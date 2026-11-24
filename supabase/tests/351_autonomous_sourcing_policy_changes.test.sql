@@ -521,8 +521,8 @@ end
 $function$;
 grant execute on function pg_temp.bounds_refused() to public;
 
-select is(pg_temp.q('select count(*)::text from private.autonomous_sourcing_policy_limits()'), '36',
-  'there are 36 limits, one for each policy setting');
+select is(pg_temp.q('select count(*)::text from private.autonomous_sourcing_policy_limits()'), '37',
+  'there are 37 limits, one for each policy setting');
 select is(pg_temp.q($q$select pg_catalog.string_agg(limits.setting_key, ',' order by limits.ordinal)
     from private.autonomous_sourcing_policy_limits() as limits$q$),
   (select pg_catalog.string_agg(attribute_row.attname::text, ',' order by attribute_row.attnum)
@@ -1157,8 +1157,8 @@ grant execute on function pg_temp.web_policy(uuid, uuid) to public;
 
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.jsonb_object_keys(pg_temp.web_policy(pg_temp.tid(11),
-    '00000000-0000-4000-8000-000000035101') #> '{policy_json,settings}')), 36,
-  'the settings hold all 36 policy settings');
+    '00000000-0000-4000-8000-000000035101') #> '{policy_json,settings}')), 37,
+  'the settings hold all 37 policy settings');
 select is(pg_temp.web_policy(pg_temp.tid(11), '00000000-0000-4000-8000-000000035101')::text
   like '%00000000-0000-4000-8000-000003510011%', false, 'and no Member id appears anywhere in the answer');
 select is(pg_temp.web_policy(pg_temp.tid(12), '00000000-0000-4000-8000-000000035102')::text,

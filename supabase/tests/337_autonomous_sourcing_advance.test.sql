@@ -6,7 +6,7 @@
 -- start one sooner after a batch of decisions. A full queue and low approval can be lifted
 -- with Resume, which covers the cycles already seen and never the next ones.
 begin;
-select plan(248);
+select plan(260);
 
 create temporary table advance_doors (signature text primary key, runtime_role text) on commit drop;
 insert into advance_doors (signature, runtime_role) values
@@ -2224,6 +2224,64 @@ select is(pg_temp.adv(16), 'starting:-:-:threshold', 'a second version, written 
 select is(pg_temp.q(pg_catalog.format($q$select pause_queue_undecided_max::text || ':' || pause_low_approval_max_percent::text || ':'
   || pause_low_approval_min_decisions::text from app.autonomous_sourcing_policy_versions where id = %L$q$, pg_temp.tid(9001))),
   '150:5:10', 'which carries the seeded value of every column the change did not name');
+
+-- The low approval pause counts as many cycles as the policy in force says, not two. Version 2 above
+-- counts two; a third version counts one, and a fourth counts three. Each is an operator change, so its
+-- version row is written by the mirror and carries every other value of the one before.
+select pg_temp.new_role(90);
+select pg_temp.sw(90);
+select pg_temp.prep_cycle(90, pg_temp.cyc(90));
+select pg_temp.end_builds(90);
+select pg_temp.bulk(90, 'a', 10, 10);
+select pg_temp.end_cycle(90, 10);
+select is(pg_temp.adv(90), 'starting:-:-:threshold',
+  'one low cycle does not pause a Role while the policy counts two');
+select pg_temp.x(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_changes (id, version_number,
+    base_version_number, settings_json, changed_keys, change_reason, actor_member_id)
+  select %L, 3, 2, private.autonomous_sourcing_policy_settings(base_row) || '{"low_approval_cycle_count": 1}'::jsonb,
+    array['low_approval_cycle_count'], 'PRO-659 synthetic', %L
+  from app.autonomous_sourcing_policy_versions as base_row where base_row.version_number = 2$q$,
+  pg_temp.tid(9002), pg_temp.tid(11)));
+select is(pg_temp.adv(90), 'paused:low_approval:-:-',
+  'a version that counts one cycle pauses the same Role on that cycle');
+select is(pg_temp.sw(90), 'paused:paused:-', 'the cron pauses it');
+select is(pg_temp.pause_of(90), 'low_approval:1', 'and stores the reason');
+select pg_temp.x(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_changes (id, version_number,
+    base_version_number, settings_json, changed_keys, change_reason, actor_member_id)
+  select %L, 4, 3, private.autonomous_sourcing_policy_settings(base_row) || '{"low_approval_cycle_count": 3}'::jsonb,
+    array['low_approval_cycle_count'], 'PRO-659 synthetic', %L
+  from app.autonomous_sourcing_policy_versions as base_row where base_row.version_number = 3$q$,
+  pg_temp.tid(9003), pg_temp.tid(11)));
+select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.string_agg(policy_row.version_number::text || ':'
+    || policy_row.low_approval_cycle_count::text, ',' order by policy_row.version_number)
+  from app.autonomous_sourcing_policy_versions as policy_row$q$)), '1:2,2:2,3:1,4:3',
+  'the versions count two, two, one and three');
+select is(pg_temp.adv(90), 'starting:-:low_approval:threshold',
+  'a version that counts three clears the pause of the Role that one low cycle paused');
+select pg_temp.new_role(91);
+select pg_temp.sw(91);
+select pg_temp.prep_cycle(91, pg_temp.cyc(91));
+select pg_temp.end_builds(91);
+select pg_temp.bulk(91, 'a', 10, 10);
+select pg_temp.end_cycle(91, 10);
+select pg_temp.sw(91);
+select pg_temp.prep_cycle(91, pg_temp.cyc(91));
+select pg_temp.end_builds(91);
+select pg_temp.bulk(91, 'b', 10, 10);
+select pg_temp.end_cycle(91, 10);
+select is(pg_temp.adv(91), 'starting:-:-:threshold',
+  'two low cycles do not pause a Role while the policy counts three');
+select is(pg_temp.sw(91), 'started:waiting_for_cycle:-', 'the next cycle starts');
+select pg_temp.prep_cycle(91, pg_temp.cyc(91));
+select pg_temp.end_builds(91);
+select pg_temp.bulk(91, 'c', 10, 10);
+select pg_temp.end_cycle(91, 10);
+select is(pg_temp.adv(91), 'paused:low_approval:-:-', 'the third low cycle does');
+select is(pg_temp.sw(91), 'paused:paused:-', 'the cron pauses it');
+select is(pg_temp.pause_of(91), 'low_approval:1', 'and stores the reason');
+select is(pg_temp.q($q$select pg_catalog.count(*)::text from app.autonomous_sourcing_policy_versions
+    where low_approval_cycle_count not between 1 and 10$q$), '0',
+  'every version holds a count the column''s check allows');
 
 select * from finish();
 rollback;

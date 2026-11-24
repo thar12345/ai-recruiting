@@ -1026,7 +1026,14 @@ describe("schema compatibility", () => {
     // change row has no version row, a state no deployed build can reach because nothing but the
     // operator door and a restore writes a change row. Nothing is dropped, renamed, re-signed or
     // tightened for a deployed writer.
-    expect(MAX_SCHEMA_REVISION).toBe("20261124031110");
+    // The remaining limits add a defaulted column to the policy table, make the sweep's
+    // low approval rule read it where it wrote a literal 2, and lower two operator limits that
+    // only the operator doors read. The sweep's function keeps its signature and its result, no
+    // deployed build reads the new column (the one web read of the settings has no caller yet), and every
+    // stored version reads 2, the number the sweep always used, so the ledger floor and both
+    // runtime minimums stay and only the head moves. The web banner copy no longer states a
+    // number, so no read door gains a key.
+    expect(MAX_SCHEMA_REVISION).toBe("20261124072003");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123224907");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
