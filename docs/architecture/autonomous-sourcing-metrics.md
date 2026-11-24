@@ -67,8 +67,9 @@ fall. A decided result is never released.
 One dimension at a time, chosen with `split`. Each group holds the figures above for its own cycles,
 and the groups' queues and samples add up to the totals, which the repository checks across Roles.
 A cycle judges only after it pins its judge prompt, so every shown result is in a judge prompt group.
-When a split has no group, because no cycle in scope pinned a prompt, the page says there is
-nothing to split instead of drawing a table of zeros.
+When a judge prompt split has no group, because no cycle in scope pinned a prompt, the page says
+there is nothing to split instead of drawing a table of zeros. Every cycle has a settings version,
+so the repository refuses a settings split of cycles in scope that has no group.
 
 | Split          | Group key                                                                                                 |
 | -------------- | --------------------------------------------------------------------------------------------------------- |
