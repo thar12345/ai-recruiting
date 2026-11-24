@@ -437,6 +437,14 @@ describe("checkAutonomousSourcingPolicySettings", () => {
     ]);
   });
 
+  it("lists unknown keys in byte order whatever order they were given", () => {
+    expect(
+      checkAutonomousSourcingPolicySettings(
+        withChanges({ zzz: 1, Zeta: 2, aaa: 3 }),
+      ).map((problem) => problem.setting),
+    ).toEqual(["Zeta", "aaa", "zzz"]);
+  });
+
   it("uses only the codes the database knows", () => {
     expect([...autonomousSourcingPolicyProblemCodes]).toEqual([
       "unknown_setting",

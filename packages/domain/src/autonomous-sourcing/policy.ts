@@ -531,9 +531,10 @@ function numberAt(values: Record<string, unknown>, key: string): number | null {
 }
 
 /**
- * Every problem in a settings document, in the order the catalogue lists the settings, then the rules
- * between settings. `complete` asks for every setting: a stored snapshot is checked without it, so a
- * column a later version adds does not make an older snapshot invalid.
+ * Every problem in a settings document, in the order the catalogue lists the settings, then the unknown
+ * keys in byte order, then the rules between settings. `complete` asks for every setting: a stored
+ * snapshot is checked without it, so a column a later version adds does not make an older snapshot
+ * invalid.
  *
  * The rule between two settings is only checked when both are valid numbers, so one bad value is
  * named once. `market_targets_per_cycle_above_max` leaves 0 alone on either side, because a market
@@ -585,7 +586,7 @@ export function checkAutonomousSourcingPolicySettings(
       valid.add(setting.key);
     }
   }
-  for (const key of Object.keys(values)) {
+  for (const key of Object.keys(values).sort()) {
     if (!settingsByKey.has(key)) problem(key, "unknown_setting", null, null);
   }
 
