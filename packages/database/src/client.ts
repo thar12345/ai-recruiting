@@ -115,6 +115,7 @@ import type {
   MarketNewsWorkerPort,
   MarketSignalPort,
   MarketSignalScreensPort,
+  AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
@@ -279,6 +280,7 @@ import { createMarketSignalsReadRepository } from "./market-signals-read-reposit
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
+import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
 import { createAutonomousSourcingReviewRepository } from "./autonomous-sourcing-review-repository.ts";
 import { createRoleActivationRepository } from "./role-activation-repository.ts";
@@ -517,6 +519,7 @@ export interface Database
     SourcingWorkspacePort,
     RoleActivationPort,
     AutonomousSourcingPort,
+    AutonomousSourcingPolicyPort,
     AutonomousSourcingActivityPort,
     AutonomousSourcingAdvancePort,
     AutonomousSourcingAdvanceWorkerPort,
@@ -1066,6 +1069,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const autonomousSourcing = createAutonomousSourcingRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingPolicy = createAutonomousSourcingPolicyRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4291,6 +4298,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcing.setAutonomousSourcing(...arguments_);
+    },
+    loadAutonomousSourcingPolicy: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPolicyPort["loadAutonomousSourcingPolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingPolicy.loadAutonomousSourcingPolicy(
+        ...arguments_,
+      );
     },
     loadAutonomousSourcingRole: async (
       ...arguments_: Parameters<

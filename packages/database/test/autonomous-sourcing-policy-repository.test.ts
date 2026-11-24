@@ -1,0 +1,310 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const prisma = vi.hoisted(() => ({
+  disconnect: vi.fn(async () => undefined),
+  query: vi.fn(),
+}));
+vi.mock("@prisma/adapter-pg", () => ({ PrismaPg: class {} }));
+vi.mock("../src/generated/prisma/client.ts", () => ({
+  Prisma: { TransactionIsolationLevel: { ReadCommitted: "ReadCommitted" } },
+  PrismaClient: class {
+    readonly $queryRaw = prisma.query;
+    readonly $disconnect = prisma.disconnect;
+  },
+}));
+
+import {
+  autonomousSourcingPolicyDefaults,
+  autonomousSourcingPolicySettingKeys,
+  defaultMarketSignalRules,
+} from "@provena/domain";
+
+import {
+  createAutonomousSourcingPolicyRepository,
+  type AutonomousSourcingPolicyQueryExecutor,
+} from "../src/autonomous-sourcing-policy-repository.js";
+import { createDatabase, RuntimeDatabaseError } from "../src/client.ts";
+
+const ids = {
+  member: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  policy: "a5000000-0000-4000-8000-000000000001",
+  user: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+};
+const actor = { actorAuthUserId: ids.user, actorMemberId: ids.member };
+
+const settingsJson = { ...autonomousSourcingPolicyDefaults };
+const integerSettings = Object.fromEntries(
+  Object.entries(autonomousSourcingPolicyDefaults).filter(
+    ([key]) => key !== "market_signal_rules_json",
+  ),
+);
+const seedJson = {
+  changedAt: "2026-11-19T16:56:36.123456+00:00",
+  origin: "migration",
+  policyVersionId: ids.policy,
+  reason: null,
+  settings: settingsJson,
+  versionNumber: 1,
+};
+const operatorJson = {
+  ...seedJson,
+  changedAt: "2026-11-24T09:30:00+00:00",
+  origin: "operator",
+  policyVersionId: "c0000000-0000-4000-8000-000000000002",
+  reason: "Raise the cycle cap for the pilot Roles",
+  settings: { ...settingsJson, cycle_cap_micro_usd: 80_000_000 },
+  versionNumber: 2,
+};
+const loaded = (policyJson: unknown) => ({ outcome: "loaded", policyJson });
+const forbidden = { outcome: "actor_forbidden", policyJson: null };
+
+function repository(rows: unknown) {
+  const execute = vi
+    .fn<AutonomousSourcingPolicyQueryExecutor>()
+    .mockResolvedValue(rows);
+  return {
+    execute,
+    port: createAutonomousSourcingPolicyRepository(
+      execute,
+      () => new Error("database unavailable"),
+    ),
+  };
+}
+
+function refused(rows: unknown) {
+  return expect(
+    repository(rows).port.loadAutonomousSourcingPolicy(actor),
+  ).rejects.toThrow("database unavailable");
+}
+
+describe("autonomous sourcing policy", () => {
+  it("reads the seeded version with no reason", async () => {
+    const { execute, port } = repository([loaded(seedJson)]);
+
+    expect(await port.loadAutonomousSourcingPolicy(actor)).toEqual({
+      outcome: "loaded",
+      policy: {
+        changedAt: new Date("2026-11-19T16:56:36.123Z"),
+        marketSignalRules: defaultMarketSignalRules,
+        origin: "migration",
+        policyVersionId: ids.policy,
+        reason: null,
+        settings: integerSettings,
+        versionNumber: 1,
+      },
+    });
+    expect(execute.mock.calls[0]!.slice(1)).toEqual([ids.member, ids.user]);
+  });
+
+  it("reads an operator version with its reason and its changed value", async () => {
+    const result = await repository([
+      loaded(operatorJson),
+    ]).port.loadAutonomousSourcingPolicy(actor);
+
+    expect(result).toEqual({
+      outcome: "loaded",
+      policy: {
+        changedAt: new Date("2026-11-24T09:30:00.000Z"),
+        marketSignalRules: defaultMarketSignalRules,
+        origin: "operator",
+        policyVersionId: "c0000000-0000-4000-8000-000000000002",
+        reason: "Raise the cycle cap for the pilot Roles",
+        settings: { ...integerSettings, cycle_cap_micro_usd: 80_000_000 },
+        versionNumber: 2,
+      },
+    });
+  });
+
+  it("reads a rules document an operator replaced", async () => {
+    const rules = {
+      ...defaultMarketSignalRules,
+      fadeMonths: { ...defaultMarketSignalRules.fadeMonths, layoffs: 18 },
+    };
+    const result = await repository([
+      loaded({
+        ...operatorJson,
+        settings: { ...operatorJson.settings, market_signal_rules_json: rules },
+      }),
+    ]).port.loadAutonomousSourcingPolicy(actor);
+
+    expect(result).toMatchObject({
+      policy: { marketSignalRules: rules },
+    });
+  });
+
+  it("sends the actor in lowercase and refuses a malformed actor before any query", async () => {
+    const { execute, port } = repository([loaded(seedJson)]);
+
+    await port.loadAutonomousSourcingPolicy({
+      actorAuthUserId: ids.user.toUpperCase(),
+      actorMemberId: ids.member.toUpperCase(),
+    });
+    expect(execute.mock.calls[0]!.slice(1)).toEqual([ids.member, ids.user]);
+
+    for (const bad of [
+      { ...actor, actorMemberId: "not-a-uuid" },
+      { ...actor, actorAuthUserId: "" },
+    ]) {
+      await expect(port.loadAutonomousSourcingPolicy(bad)).rejects.toThrow(
+        "database unavailable",
+      );
+    }
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("answers a refused actor without a document and refuses one that carries it", async () => {
+    expect(
+      await repository([forbidden]).port.loadAutonomousSourcingPolicy(actor),
+    ).toEqual({ outcome: "actor_forbidden" });
+    await refused([{ ...forbidden, policyJson: seedJson }]);
+  });
+
+  it("refuses a result that is not exactly one row of exactly two columns", async () => {
+    await refused([]);
+    await refused([loaded(seedJson), loaded(seedJson)]);
+    await refused([{ ...loaded(seedJson), extra: 1 }]);
+    await refused([{ outcome: "loaded" }]);
+    await refused([{ ...loaded(seedJson), outcome: "unknown" }]);
+    await refused(null);
+  });
+
+  it("refuses a document whose keys are not exactly the version's", async () => {
+    const missing = { ...seedJson } as Record<string, unknown>;
+    delete missing.reason;
+    await refused([loaded(missing)]);
+    await refused([loaded({ ...seedJson, creator: ids.member })]);
+  });
+
+  it.each([...autonomousSourcingPolicySettingKeys])(
+    "refuses a settings document without %s",
+    async (key) => {
+      const without = { ...settingsJson } as Record<string, unknown>;
+      delete without[key];
+      await refused([loaded({ ...seedJson, settings: without })]);
+    },
+  );
+
+  it("refuses a settings document with a setting the catalogue does not know", async () => {
+    await refused([
+      loaded({
+        ...seedJson,
+        settings: { ...settingsJson, invented_setting: 1 },
+      }),
+    ]);
+  });
+
+  it("refuses a setting that is not a whole number", async () => {
+    for (const bad of ["75000000", 1.5, null, -1, true, Number.NaN, 2 ** 53]) {
+      await refused([
+        loaded({
+          ...seedJson,
+          settings: { ...settingsJson, cycle_cap_micro_usd: bad },
+        }),
+      ]);
+    }
+  });
+
+  it("refuses a rules document the engine's own reader refuses", async () => {
+    const withoutWeights = { ...defaultMarketSignalRules } as Record<
+      string,
+      unknown
+    >;
+    delete withoutWeights.weights;
+    for (const bad of [
+      null,
+      "rules",
+      {},
+      withoutWeights,
+      { ...defaultMarketSignalRules, unexpected: 1 },
+      {
+        ...defaultMarketSignalRules,
+        fadeMonths: { ...defaultMarketSignalRules.fadeMonths, layoffs: 0 },
+      },
+    ]) {
+      await refused([
+        loaded({
+          ...seedJson,
+          settings: { ...settingsJson, market_signal_rules_json: bad },
+        }),
+      ]);
+    }
+  });
+
+  it("refuses an identity, version, origin or time it cannot read", async () => {
+    await refused([loaded({ ...seedJson, policyVersionId: "not-a-uuid" })]);
+    await refused([loaded({ ...seedJson, versionNumber: 0 })]);
+    await refused([loaded({ ...seedJson, versionNumber: 1.5 })]);
+    await refused([loaded({ ...seedJson, origin: "web" })]);
+    await refused([loaded({ ...seedJson, changedAt: "yesterday" })]);
+    await refused([loaded({ ...seedJson, changedAt: null })]);
+  });
+
+  it("holds the reason to the version's origin and to the table's limits", async () => {
+    await refused([loaded({ ...seedJson, reason: "A seeded version" })]);
+    for (const reason of [
+      null,
+      "",
+      " padded",
+      "padded ",
+      42,
+      "x".repeat(1001),
+    ]) {
+      await refused([loaded({ ...operatorJson, reason })]);
+    }
+  });
+
+  it("counts a reason in code points, as the table counts characters", async () => {
+    const atLimit = "\u{1F600}".repeat(1000);
+    const result = await repository([
+      loaded({ ...operatorJson, reason: atLimit }),
+    ]).port.loadAutonomousSourcingPolicy(actor);
+
+    expect(result).toMatchObject({ policy: { reason: atLimit } });
+    expect([...atLimit].length).toBe(1000);
+    expect(atLimit.length).toBe(2000);
+    await refused([loaded({ ...operatorJson, reason: `${atLimit}\u{1F600}` })]);
+  });
+
+  it("turns a failed query into the runtime error and leaks nothing", async () => {
+    const execute = vi
+      .fn<AutonomousSourcingPolicyQueryExecutor>()
+      .mockRejectedValue(new Error("password=secret"));
+    const port = createAutonomousSourcingPolicyRepository(
+      execute,
+      () => new Error("database unavailable"),
+    );
+
+    await expect(port.loadAutonomousSourcingPolicy(actor)).rejects.toThrow(
+      "database unavailable",
+    );
+  });
+});
+
+describe("autonomous sourcing policy runtime guard", () => {
+  beforeEach(() => {
+    prisma.disconnect.mockClear();
+    prisma.query.mockReset();
+  });
+
+  it("serves the web runtime only and not a closed database", async () => {
+    prisma.query.mockResolvedValue([loaded(seedJson)]);
+    const web = createDatabase("postgresql://web.invalid/db", {
+      runtime: "web",
+    });
+    await expect(
+      web.loadAutonomousSourcingPolicy(actor),
+    ).resolves.toMatchObject({ outcome: "loaded" });
+    await web.close();
+    await expect(
+      web.loadAutonomousSourcingPolicy(actor),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+
+    const worker = createDatabase("postgresql://worker.invalid/db", {
+      runtime: "worker",
+    });
+    await expect(
+      worker.loadAutonomousSourcingPolicy(actor),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await worker.close();
+  });
+});
