@@ -4,6 +4,7 @@ import {
   autonomousSourcingPolicyAppliesAt,
   autonomousSourcingPolicyDefaults,
   autonomousSourcingPolicyGroups,
+  autonomousSourcingPolicyPairRules,
   autonomousSourcingPolicyProblemCodes,
   autonomousSourcingPolicySettingKeys,
   autonomousSourcingPolicySettings,
@@ -443,6 +444,30 @@ describe("checkAutonomousSourcingPolicySettings", () => {
         withChanges({ zzz: 1, Zeta: 2, aaa: 3 }),
       ).map((problem) => problem.setting),
     ).toEqual(["Zeta", "aaa", "zzz"]);
+  });
+
+  it("lists the rules between settings in the order they are checked, each between two integer settings", () => {
+    expect(
+      autonomousSourcingPolicyPairRules.map(
+        (rule) =>
+          `${rule.lower}<=${rule.upper}:${rule.code}:${rule.zeroUpperSwitchesOff}`,
+      ),
+    ).toEqual([
+      "cycle_cap_micro_usd<=monthly_role_cap_micro_usd:cycle_cap_above_monthly_cap:false",
+      "market_backfill_daily_limit_micro_usd<=market_daily_cap_micro_usd:backfill_limit_above_market_cap:false",
+      "market_lookup_reserve_micro_usd<=market_daily_cap_micro_usd:reserve_above_market_cap:false",
+      "market_news_reserve_micro_usd<=market_daily_cap_micro_usd:reserve_above_market_cap:false",
+      "market_targets_per_cycle<=market_targets_max:market_targets_per_cycle_above_max:true",
+    ]);
+    for (const rule of autonomousSourcingPolicyPairRules) {
+      expect(findAutonomousSourcingPolicySetting(rule.lower)?.kind).toBe(
+        "integer",
+      );
+      expect(findAutonomousSourcingPolicySetting(rule.upper)?.kind).toBe(
+        "integer",
+      );
+      expect(autonomousSourcingPolicyProblemCodes).toContain(rule.code);
+    }
   });
 
   it("uses only the codes the database knows", () => {

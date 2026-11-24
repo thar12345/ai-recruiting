@@ -495,6 +495,49 @@ export type AutonomousSourcingPolicyProblem = Readonly<{
   maximum: number | null;
 }>;
 
+/**
+ * The rules between two settings, in the order they are checked: the setting named `lower` may not
+ * be above the setting named `upper`. Where `zeroUpperSwitchesOff` is set, an `upper` of 0 turns the
+ * feature off and leaves `lower` alone. The database holds the same list.
+ */
+export const autonomousSourcingPolicyPairRules = Object.freeze([
+  Object.freeze({
+    lower: "cycle_cap_micro_usd",
+    upper: "monthly_role_cap_micro_usd",
+    code: "cycle_cap_above_monthly_cap",
+    zeroUpperSwitchesOff: false,
+  }),
+  Object.freeze({
+    lower: "market_backfill_daily_limit_micro_usd",
+    upper: "market_daily_cap_micro_usd",
+    code: "backfill_limit_above_market_cap",
+    zeroUpperSwitchesOff: false,
+  }),
+  Object.freeze({
+    lower: "market_lookup_reserve_micro_usd",
+    upper: "market_daily_cap_micro_usd",
+    code: "reserve_above_market_cap",
+    zeroUpperSwitchesOff: false,
+  }),
+  Object.freeze({
+    lower: "market_news_reserve_micro_usd",
+    upper: "market_daily_cap_micro_usd",
+    code: "reserve_above_market_cap",
+    zeroUpperSwitchesOff: false,
+  }),
+  Object.freeze({
+    lower: "market_targets_per_cycle",
+    upper: "market_targets_max",
+    code: "market_targets_per_cycle_above_max",
+    zeroUpperSwitchesOff: true,
+  }),
+] as const satisfies readonly Readonly<{
+  lower: string;
+  upper: string;
+  code: AutonomousSourcingPolicyProblemCode;
+  zeroUpperSwitchesOff: boolean;
+}>[]);
+
 export type AutonomousSourcingPolicyValues = Readonly<Record<string, unknown>>;
 
 const settingsByKey: ReadonlyMap<string, AutonomousSourcingPolicySetting> =
@@ -590,52 +633,22 @@ export function checkAutonomousSourcingPolicySettings(
     if (!settingsByKey.has(key)) problem(key, "unknown_setting", null, null);
   }
 
-  const pair = (
-    lower: string,
-    upper: string,
-    code: AutonomousSourcingPolicyProblemCode,
-  ) => {
-    const lowerValue = numberAt(values, lower);
-    const upperValue = numberAt(values, upper);
-    const lowerSetting = settingsByKey.get(lower);
+  for (const rule of autonomousSourcingPolicyPairRules) {
+    const lowerValue = numberAt(values, rule.lower);
+    const upperValue = numberAt(values, rule.upper);
+    const lowerSetting = settingsByKey.get(rule.lower);
     if (
-      !valid.has(lower) ||
-      !valid.has(upper) ||
+      !valid.has(rule.lower) ||
+      !valid.has(rule.upper) ||
       lowerValue === null ||
       upperValue === null ||
       lowerSetting?.kind !== "integer" ||
-      lowerValue <= upperValue
+      lowerValue <= upperValue ||
+      (rule.zeroUpperSwitchesOff && upperValue === 0)
     ) {
-      return;
+      continue;
     }
-    problem(lower, code, lowerSetting.minimum, upperValue);
-  };
-  pair(
-    "cycle_cap_micro_usd",
-    "monthly_role_cap_micro_usd",
-    "cycle_cap_above_monthly_cap",
-  );
-  pair(
-    "market_backfill_daily_limit_micro_usd",
-    "market_daily_cap_micro_usd",
-    "backfill_limit_above_market_cap",
-  );
-  pair(
-    "market_lookup_reserve_micro_usd",
-    "market_daily_cap_micro_usd",
-    "reserve_above_market_cap",
-  );
-  pair(
-    "market_news_reserve_micro_usd",
-    "market_daily_cap_micro_usd",
-    "reserve_above_market_cap",
-  );
-  if (numberAt(values, "market_targets_max") !== 0) {
-    pair(
-      "market_targets_per_cycle",
-      "market_targets_max",
-      "market_targets_per_cycle_above_max",
-    );
+    problem(rule.lower, rule.code, lowerSetting.minimum, upperValue);
   }
   return Object.freeze(problems);
 }

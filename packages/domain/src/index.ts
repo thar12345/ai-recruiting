@@ -1107,6 +1107,7 @@ export {
   autonomousSourcingPolicyAppliesAt,
   autonomousSourcingPolicyDefaults,
   autonomousSourcingPolicyGroups,
+  autonomousSourcingPolicyPairRules,
   autonomousSourcingPolicyProblemCodes,
   autonomousSourcingPolicySettingKeys,
   autonomousSourcingPolicySettings,
