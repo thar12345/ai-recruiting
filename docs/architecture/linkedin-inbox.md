@@ -60,9 +60,10 @@ poll without overwriting the earlier observation.
 
 The proven `ME` marker means outbound. Only ordinary text with that marker can
 create a canonical outbound message. Its observation links the canonical row;
-the raw provider message ID is scoped in observation storage. Other sender
-markers, media, InMail and post-link activity remain protected observations with
-holds. Reported message-count gaps remain explicit coverage gaps.
+the raw provider message ID is scoped in observation storage. Every other
+sender marker, media, InMail and post-link activity remains a protected
+observation with a hold until the reducer disposes of it. Reported
+message-count gaps remain explicit coverage gaps.
 
 ## Reply capture
 
@@ -79,7 +80,7 @@ and conversation. It never takes the Role advisory fence.
 | `outbound_echo`        | The proven `ME` marker.                                                                                                                                                                                      |
 | `pre_boundary_history` | At or before the poll boundary. No hold.                                                                                                                                                                     |
 | `quarantined`          | Redacted evidence, a conflicting or non-thread poll, a scope mismatch, a thread contested by another managed enrollment, an unproven incoming marker, an incomplete control inventory or a failed reduction. |
-| `attributed`           | A marker in `private.linkedin_inbound_marker_is_proven`. That allowlist is empty, so every incoming observation is quarantined as `direction_unproven` today.                                                |
+| `attributed`           | A marker in `private.linkedin_inbound_marker_is_proven`. The allowlist holds only `CORRESPONDENT`; any other incoming marker is quarantined as `direction_unproven`.                                         |
 
 Quarantine holds waiting and ready LinkedIn work and appends remote Stop
 intents (cause `reply`, source `quarantine:<observation>`) for every candidate
@@ -215,9 +216,9 @@ retains the existing message-history contract.
 
 ## Known gaps
 
-- The adapter establishes no incoming sender marker. Every incoming
-  observation is quarantined until a Member links it; enabling one marker is an
-  allowlist change.
+- `CORRESPONDENT` rests on one managed thread read on November 23, 2026 (three
+  messages each way, matching the dashboard's sender enum). Group chats are
+  never read; other markers still quarantine for Member review.
 - The Email reply door still refuses LinkedIn threads as `channel_unsupported`.
   LinkedIn replies use their own doors. They cannot dispatch without an
   operator-recorded `manual_reply` grant (see
