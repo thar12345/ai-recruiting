@@ -450,20 +450,20 @@ function readView(
       fail();
     }
     if (!perRoleTruncated) {
-      // Every Role with a cycle in scope is listed. The groups of a split partition the queues and
-      // the samples of the Roles, except that a cycle that pinned no judge prompt belongs to no
-      // judge prompt group, so those groups can hold less than the Roles do and never more.
+      // Every Role with a cycle in scope is listed, and the groups of a split partition their queues.
       if (rows.length !== rolesIncluded) fail();
-      const groupQueue = sumCounts(groups.map((group) => group.queue));
-      const groupSample = sumCounts(groups.map((group) => group.rejectSample));
-      const roleQueue = sumCounts(rows.map((row) => row.queue));
-      const roleSample = sumCounts(rows.map((row) => row.rejectSample));
-      const partitions =
-        split === "judge_prompt"
-          ? within(groupQueue, roleQueue) && within(groupSample, roleSample)
-          : sameCounts(groupQueue, roleQueue) &&
-            sameCounts(groupSample, roleSample);
-      if (!partitions) fail();
+      if (
+        !sameCounts(
+          sumCounts(groups.map((group) => group.queue)),
+          sumCounts(rows.map((row) => row.queue)),
+        ) ||
+        !sameCounts(
+          sumCounts(groups.map((group) => group.rejectSample)),
+          sumCounts(rows.map((row) => row.rejectSample)),
+        )
+      ) {
+        fail();
+      }
     } else if (rows.length > rolesIncluded) {
       fail();
     }
