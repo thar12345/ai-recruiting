@@ -107,7 +107,7 @@ describe("LinkedIn local negative controls", () => {
     submit(copy.stopConfirm);
     await waitFor(() => expect(screen.getByText(copy.stopped)).toBeVisible());
     expect(screen.queryByText(copy.stopRequested)).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
   });
   it("shows conflicts inside confirmation and preserves the same retry pins/key", async () => {
     mocks.stop.mockResolvedValue({ status: "error", code: "conflict" });
@@ -497,7 +497,9 @@ describe("Reviewed Resume", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(screen.getByText(copy.resume.resumed)).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByText(copy.resume.resumed)).toHaveFocus(),
+    );
     expect(
       screen.queryByRole("button", { name: copy.resume.trigger }),
     ).not.toBeInTheDocument();
