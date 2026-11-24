@@ -14,9 +14,10 @@ const pages = [
   "searches",
   "learnings",
   "activity",
+  "metrics",
 ] as const;
 
-/** The pages of one Role's autonomous sourcing: its review queue, its companies, their searches, its learnings and what it cost. */
+/** The pages of one Role's autonomous sourcing: its review queue, its companies, their searches, its learnings, what it cost and how well its review works. */
 export function AutonomousSourcingRoleNav({
   roleId,
 }: Readonly<{ roleId: string }>) {

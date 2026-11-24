@@ -17,7 +17,7 @@ describe("AutonomousSourcingRoleNav", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}/companies`;
   });
 
-  it("lists Review first, then Companies, Searches, Learnings and Activity", () => {
+  it("lists Review first, then Companies, Searches, Learnings, Activity and Metrics", () => {
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
 
     expect(
@@ -30,6 +30,7 @@ describe("AutonomousSourcingRoleNav", () => {
       [copy.searches, `/beta/autonomous-sourcing/${roleId}/searches`],
       [copy.learnings, `/beta/autonomous-sourcing/${roleId}/learnings`],
       [copy.activity, `/beta/autonomous-sourcing/${roleId}/activity`],
+      [copy.metrics, `/beta/autonomous-sourcing/${roleId}/metrics`],
     ]);
   });
 
@@ -46,6 +47,7 @@ describe("AutonomousSourcingRoleNav", () => {
       copy.searches,
       copy.learnings,
       copy.activity,
+      copy.metrics,
     ]) {
       expect(screen.getByRole("link", { name })).not.toHaveAttribute(
         "aria-current",
@@ -118,6 +120,30 @@ describe("AutonomousSourcingRoleNav", () => {
       copy.companies,
       copy.searches,
       copy.learnings,
+      copy.metrics,
+    ]) {
+      expect(screen.getByRole("link", { name })).not.toHaveAttribute(
+        "aria-current",
+      );
+    }
+  });
+
+  it("marks Metrics current on its own page", () => {
+    mocks.pathname = `/beta/autonomous-sourcing/${roleId}/metrics`;
+    renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
+
+    const metrics = screen.getByRole("link", { name: copy.metrics });
+    expect(metrics).toHaveAttribute("aria-current", "page");
+    expect(metrics).toHaveAttribute(
+      "href",
+      `/beta/autonomous-sourcing/${roleId}/metrics`,
+    );
+    for (const name of [
+      copy.review,
+      copy.companies,
+      copy.searches,
+      copy.learnings,
+      copy.activity,
     ]) {
       expect(screen.getByRole("link", { name })).not.toHaveAttribute(
         "aria-current",
@@ -135,6 +161,7 @@ describe("AutonomousSourcingRoleNav", () => {
       copy.searches,
       copy.learnings,
       copy.activity,
+      copy.metrics,
     ]) {
       expect(screen.getByRole("link", { name })).not.toHaveAttribute(
         "aria-current",

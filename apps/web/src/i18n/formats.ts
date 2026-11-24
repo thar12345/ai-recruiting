@@ -42,6 +42,11 @@ export const formats = {
       style: "percent",
       maximumFractionDigits: 1,
     },
+    /** PRO-660. An approval rate: "58%". A rate over a few dozen decisions has no use for a decimal. */
+    wholePercent: {
+      style: "percent",
+      maximumFractionDigits: 0,
+    },
     /** PRO-488. Dollar amounts of a search's spend and cap: "$0.21". */
     usd: {
       style: "currency",

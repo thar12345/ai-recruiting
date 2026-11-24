@@ -123,6 +123,25 @@ describe("AutonomousSourcingScreen", () => {
     ).toEqual(["false", "true", "false", "false"]);
   });
 
+  it("links to the review metrics across Roles from the page header, in every state and outside the settings", () => {
+    for (const state of [
+      { status: "ready", view },
+      { status: "empty" },
+      { status: "unavailable" },
+    ] as const) {
+      const rendered = renderWithIntl(
+        <AutonomousSourcingScreen policy={policy} state={state} />,
+      );
+      const link = screen.getByRole("link", { name: copy.metricsLink });
+      expect(link).toHaveAttribute("href", "/beta/autonomous-sourcing/metrics");
+      expect(screen.getByRole("banner")).toContainElement(link);
+      expect(
+        screen.getByRole("region", { name: copy.settings.title }),
+      ).not.toContainElement(link);
+      rendered.unmount();
+    }
+  });
+
   it("shows the settings in force in place of the old limits line", () => {
     renderWithIntl(
       <AutonomousSourcingScreen

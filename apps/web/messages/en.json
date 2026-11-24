@@ -5250,6 +5250,7 @@
       "off": "Off",
       "pending": "Saving",
       "truncated": "More active Roles exist than this page lists.",
+      "metricsLink": "Review metrics across Roles",
       "readiness": {
         "role_brain_not_approved": "The Role Brain isn't approved and current yet, so this Role can't be switched on.",
         "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on."
@@ -5374,7 +5375,8 @@
           "companies": "Companies",
           "searches": "Searches",
           "learnings": "Learnings",
-          "activity": "Activity"
+          "activity": "Activity",
+          "metrics": "Metrics"
         },
         "companies": {
           "description": "Every company the engine plans to search for this Role, in the order it takes them.",
@@ -6184,6 +6186,124 @@
         "unavailable": {
           "title": "Current settings couldn't be loaded",
           "description": "The settings in force couldn't be read, so no values are shown. Reload the page, or try again in a moment."
+        }
+      },
+      "metrics": {
+        "title": "Review quality across Roles",
+        "description": "How often Members approve what autonomous sourcing shows them, across every Role with a cycle in the window. This is a Beta.",
+        "back": "Back to autonomous sourcing",
+        "roleTitle": "Review quality",
+        "roleDescription": "How often Members approve what this Role's cycles showed them, and how long they take to decide.",
+        "loading": "Loading review quality",
+        "asOf": "Figures as of {asOf, date, medium}, {asOf, time, short}.",
+        "unavailable": {
+          "title": "Review quality is unavailable",
+          "description": "The figures could not be read. The page shows nothing instead of a number that might be wrong. Try again in a moment."
+        },
+        "empty": {
+          "title": "No cycles in this window",
+          "descriptionRole": "This Role has no cycle in this window ({window}). Choose a longer window to see earlier cycles.",
+          "descriptionAcross": "No Role has a cycle in this window ({window}). Choose a longer window to see earlier cycles."
+        },
+        "controls": {
+          "windowLabel": "Window",
+          "splitLabel": "Split by",
+          "windows": {
+            "30": "30 days",
+            "90": "90 days",
+            "365": "365 days",
+            "all": "All time"
+          },
+          "splits": {
+            "none": "No split",
+            "judge_prompt": "Judge prompt version",
+            "policy": "Settings version"
+          }
+        },
+        "groups": {
+          "all": "All cycles",
+          "judgePrompt": "Judge prompt version {number, number}",
+          "policy": "Settings version {number, number}"
+        },
+        "rate": {
+          "percent": "{percent, number, wholePercent}",
+          "approved": "{approved, number} of {decided, number} approved ({percent, number, wholePercent})",
+          "counts": "{approved, number} of {decided, number} approved",
+          "tooFewHeadline": "Too few decisions",
+          "tooFew": "Too few decisions to show a rate: {decided, number} of {needed, number}.",
+          "coverage": "{decided, number} of {shown, number} decided"
+        },
+        "time": {
+          "seconds": "{seconds, number} s",
+          "minutes": "{minutes, number} min",
+          "minutesSeconds": "{minutes, number} min {seconds, number} s",
+          "measured": "{count, plural, one {# decision timed} other {# decisions timed}}",
+          "missing": "{count, plural, one {# decision has no time} other {# decisions have no time}}",
+          "clamped": "{count, number} at the one hour limit"
+        },
+        "stats": {
+          "queue": "Queue approval",
+          "queueNote": "Results the judge sent to review.",
+          "sample": "AI-rejected checks",
+          "sampleNote": "Judge rejections that reviewers saw anyway, reported on their own.",
+          "median": "Median decision time",
+          "slowest": "Slowest 10% of decisions",
+          "slowestNote": "They took this long or longer.",
+          "timeTooFew": "Too few decision times",
+          "timeTooFewDetail": "{count, number} of {needed, number} needed."
+        },
+        "tables": {
+          "approval": "Approval",
+          "cycles": {
+            "heading": "By cycle",
+            "column": "Cycle",
+            "label": "Approval by cycle, {group}",
+            "roles": "{count, plural, one {# Role} other {# Roles}}",
+            "truncated": "Showing {count, number} cycles. Choose a shorter window to see the rest."
+          },
+          "verdict": {
+            "heading": "By judge verdict",
+            "column": "Verdict",
+            "label": "Approval by judge verdict, {group}"
+          },
+          "company": {
+            "heading": "By company group",
+            "column": "Company group",
+            "label": "Approval by company group, {group}",
+            "note": "A company counts under the group it was first added under."
+          },
+          "signal": {
+            "heading": "By market signal",
+            "column": "Market signal",
+            "label": "Approval by market signal, {group}",
+            "note": "A search can have several signals, so a result can be in more than one row. The rows do not add up to the queue."
+          }
+        },
+        "signals": {
+          "none": "No live signal",
+          "untracked": "Not tracked or not scored"
+        },
+        "roles": {
+          "heading": "By Role",
+          "note": "Each Role with a cycle in the window, the most decided first. These counts are not split.",
+          "label": "Review quality of each Role",
+          "role": "Role",
+          "queue": "Queue approval",
+          "sample": "AI-rejected checks",
+          "inactive": "Inactive Role",
+          "truncated": "Showing {count, number} Roles. Choose a shorter window to see the rest.",
+          "titlesUnavailable": {
+            "title": "Role names are unavailable",
+            "description": "The Roles' names could not be read, so this table is left out. The figures above are not affected."
+          }
+        },
+        "cautions": {
+          "heading": "How to read these figures",
+          "smallSample": "A rate needs at least {minimum, number} decisions. Below that the page shows only the counts.",
+          "dwell": "Decision time is measured in the browser while a card is open and stops at one hour, so a tab left open raises it. A decision changed later from the decided list has no time.",
+          "sample": "AI-rejected checks are never part of the queue's figures, the verdicts, the groups or the signals.",
+          "crossRole": "Roles are mixed here, and each Role has its own brief, so compare rates across Roles with care.",
+          "policy": "Each change to the settings makes a new version, and each cycle keeps the version it ran under."
         }
       }
     },

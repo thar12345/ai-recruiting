@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { DocumentTitle } from "@/components/document-title";
 import { PageHeader } from "@/components/product/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Empty,
   EmptyDescription,
@@ -89,7 +90,18 @@ export function AutonomousSourcingScreen({
   return (
     <div className="flex min-h-svh flex-col">
       <DocumentTitle>{t("title")}</DocumentTitle>
-      <PageHeader title={t("title")} description={t("description")} />
+      <PageHeader
+        action={
+          <Link
+            className={buttonVariants({ variant: "outline" })}
+            href={"/beta/autonomous-sourcing/metrics" as Route}
+          >
+            {t("metricsLink")}
+          </Link>
+        }
+        description={t("description")}
+        title={t("title")}
+      />
       <div className="flex flex-col gap-4 p-4 sm:p-6">
         {state.status === "unavailable" ? (
           <Alert variant="destructive">
