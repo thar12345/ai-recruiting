@@ -95,7 +95,7 @@ function page(
 }
 function campaign(
   status: "DRAFT" | "IN_PROGRESS",
-  verification: "matched" | "unavailable" = "matched",
+  verification: "matched" | "mismatch" | "unavailable" = "matched",
 ): HeyReachCampaignObservation {
   return {
     outcome: "observed",
@@ -327,6 +327,28 @@ describe("processLinkedInDeliverySlots", () => {
     expect(mutations(h.provider)).toHaveLength(2);
   });
 
+  it("starts a DRAFT whose schedule HeyReach does not read back", async () => {
+    const h = harness();
+    h.store.claims = [
+      claim({
+        operation: "start",
+        enrollmentId: null,
+        profileUrl: null,
+        firstName: null,
+        participationIds: [ids[8]!],
+      }),
+    ];
+    h.provider.scriptedCampaignResults.push(
+      campaign("DRAFT", "unavailable"),
+      campaign("IN_PROGRESS"),
+    );
+    h.provider.mutationResult = { ...acknowledged, importCounts: null };
+    await processLinkedInDeliverySlots(h.ports, command);
+    expect(mutations(h.provider).map((m) => m.operation)).toEqual([
+      "startCampaign",
+    ]);
+  });
+
   it("starts only a matched DRAFT, once, and reads the campaign back", async () => {
     const h = harness();
     h.store.claims = [
@@ -357,7 +379,7 @@ describe("processLinkedInDeliverySlots", () => {
 
   it.each([
     [campaign("IN_PROGRESS"), "campaign_not_draft"],
-    [campaign("DRAFT", "unavailable"), "campaign_settings_unverified"],
+    [campaign("DRAFT", "mismatch"), "campaign_settings_unverified"],
   ] as const)("refuses to start from %o", async (observed, reason) => {
     const h = harness();
     h.store.claims = [

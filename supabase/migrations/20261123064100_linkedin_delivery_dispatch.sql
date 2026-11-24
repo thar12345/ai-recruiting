@@ -1215,7 +1215,7 @@ begin
   return '{"outcome":"dispatching"}'::jsonb;
 end
 $function$;
-comment on function private.mark_linkedin_delivery_dispatching(uuid,uuid,bigint,uuid,text) is 'Worker-only. Under the sender authority lock, the Role fence and the live claim: require this generation''s admission, rerun authority, activation, pause, Stop, inbound, suppression, contact policy, incident, sender health and calendar-verified stage fences and the credential binding (refusal is terminal and provably unsent); defer outside the window or during a provider cooldown; then record sticky ledger possible dispatch and the action''s provider attempt. HTTP may start only after this commits.';
+comment on function private.mark_linkedin_delivery_dispatching(uuid,uuid,bigint,uuid,text) is 'Worker-only. Under the sender authority lock, the Role fence and the live claim: require this generation''s admission, rerun authority, activation, pause, Stop, inbound, suppression, contact policy, incident, sender health and prepared stage fences and the credential binding (refusal is terminal and provably unsent); defer outside the window or during a provider cooldown; then record sticky ledger possible dispatch and the action''s provider attempt. HTTP may start only after this commits.';
 
 create function private.apply_linkedin_lead_readback(p_participation_id uuid,p_lead jsonb,p_correlation_id uuid) returns text
 language plpgsql volatile security definer set search_path='' as $function$

@@ -24,14 +24,14 @@ create function private.linkedin_delivery_required_capabilities(p_kind text) ret
 language sql immutable security definer set search_path='' as $function$
   select case p_kind
     when 'manual_reply' then array['rate_limits']
-    when 'invite_import' then array['calendar_readback','dispatch_point_of_no_return','p10','rate_limits','sequence_end_behaviour']
-    when 'invite_start' then array['calendar_readback','dispatch_point_of_no_return','p10','rate_limits','sequence_end_behaviour']
-    when 'message_import' then array['acceptance_timestamp','calendar_readback','dispatch_point_of_no_return','p10','rate_limits','sequence_end_behaviour']
-    when 'message_start' then array['acceptance_timestamp','calendar_readback','dispatch_point_of_no_return','p10','rate_limits','sequence_end_behaviour']
-    when 'campaign_restart' then array['calendar_readback','dispatch_point_of_no_return','p10','rate_limits','restart_after_resume','sequence_end_behaviour']
+    when 'invite_import' then array['p10','rate_limits','sequence_end_behaviour']
+    when 'invite_start' then array['p10','rate_limits','sequence_end_behaviour']
+    when 'message_import' then array['acceptance_timestamp','p10','rate_limits','sequence_end_behaviour']
+    when 'message_start' then array['acceptance_timestamp','p10','rate_limits','sequence_end_behaviour']
+    when 'campaign_restart' then array['p10','rate_limits','restart_after_resume','sequence_end_behaviour']
   end::text[];
 $function$;
-comment on function private.linkedin_delivery_required_capabilities(text) is 'Provider facts each effect kind depends on. Null for an unknown kind, which no evidence can satisfy.';
+comment on function private.linkedin_delivery_required_capabilities(text) is 'Provider facts each effect kind depends on. Null for an unknown kind, which no evidence can satisfy. No kind requires calendar_readback (the owner accepted the acknowledged schedule write plus Provena''s own send window, PRO-609 T6) or dispatch_point_of_no_return (every import is marked as a possible dispatch before the call, whatever the campaign state).';
 
 create table app.linkedin_delivery_capability_evidence (
   id uuid not null default pg_catalog.gen_random_uuid(),
@@ -597,7 +597,7 @@ begin
 $guard$||anchor_value);
 end
 $positive_fence$;
-comment on function private.linkedin_positive_effect_is_current(uuid) is 'Stale-positive fence for any positive dispatch: the subject must carry the current enabled activation generation, with no open stage pause execution and no stop execution, stop intent or unsettled inbound observation on any frozen recipient; the stage must be calendar-verified prepared on a healthy original sender with no open incident; and a current grant must cover the sender, Company, Role and effect kind. Missing facts are never current. No runtime grant.';
+comment on function private.linkedin_positive_effect_is_current(uuid) is 'Stale-positive fence for any positive dispatch: the subject must carry the current enabled activation generation, with no open stage pause execution and no stop execution, stop intent or unsettled inbound observation on any frozen recipient; the stage must be prepared on a healthy original sender with no open incident; and a current grant must cover the sender, Company, Role and effect kind. Missing facts are never current. No runtime grant.';
 
 do $manual_reply_authority$
 declare definition_value text; anchor_value text:='  select false;';

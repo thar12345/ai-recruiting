@@ -225,8 +225,9 @@ async function processSlot(
   const subjectId = claim.subjectId;
 
   if (claim.operation === "start") {
-    // Start is legal only from a reviewed DRAFT whose settings and schedule
-    // read back exactly; anything else is reviewed, never forced.
+    // Start is legal only from a reviewed DRAFT whose settings read back
+    // exactly. HeyReach's read omits the schedule, so an unread schedule is
+    // accepted by owner decision (PRO-609 T6); a read-back mismatch is not.
     const observed = await ports.provider.readCampaign(
       target,
       context(`read|${claim.dispatchId}`, specification.externalReference),
@@ -243,7 +244,7 @@ async function processSlot(
       });
     if (
       observed.settingsVerification !== "matched" ||
-      observed.scheduleVerification !== "matched"
+      observed.scheduleVerification === "mismatch"
     )
       return record({
         kind: "operator_required",

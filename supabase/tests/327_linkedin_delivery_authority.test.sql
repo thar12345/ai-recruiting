@@ -84,6 +84,9 @@ select is(pg_temp.as_operator($op$select private.record_linkedin_delivery_capabi
 insert into results values('partial',pg_temp.as_operator($op$select private.record_linkedin_delivery_capability_evidence(pg_temp.lid(41),'327',repeat('a',64),repeat('e',64),
   array['rate_limits','calendar_readback'],now()+interval '30 days',pg_temp.lid(11),pg_temp.lid(703),pg_temp.lid(901))$op$));
 select is(pg_temp.r('partial')->>'outcome','recorded','partial evidence is recorded with sorted capabilities');
+set local role provena_migrator;
+select is(private.linkedin_delivery_required_capabilities('invite_import'),array['p10','rate_limits','sequence_end_behaviour']::text[],'no kind requires calendar readback or the dispatch point of no return');
+reset role;
 select is(pg_temp.as_operator($op$select private.authorize_linkedin_delivery('327',pg_temp.lid(51),pg_temp.lid(21),null,array['invite_import'],'{}'::uuid[],now(),now()+interval '10 days',repeat('c',64),pg_temp.lid(11),pg_temp.lid(710),pg_temp.lid(901))$op$)->>'code',
   'capability_unproven','a kind whose facts are unproven cannot be granted');
 insert into results values('full',pg_temp.as_operator($op$select private.record_linkedin_delivery_capability_evidence(pg_temp.lid(41),'327',repeat('a',64),repeat('f',64),

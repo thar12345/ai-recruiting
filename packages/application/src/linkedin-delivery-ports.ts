@@ -6,7 +6,7 @@ import type { LinkedInControlSpecificationInputs } from "./linkedin-remote-contr
  * Positive LinkedIn delivery contract. Nothing here grants sending: every
  * positive effect is re-fenced in the database at admission and again at the
  * possible-dispatch mark (authority, credential binding, budget, Toronto send
- * window, controls, incidents and a calendar-verified prepared stage). Facts
+ * window, controls, incidents and a prepared stage). Facts
  * HeyReach has not proven are typed capabilities that default to unproven.
  */
 

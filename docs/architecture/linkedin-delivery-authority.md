@@ -51,12 +51,12 @@ manual replies are separate grants. A grant is refused with
 needs. `private.linkedin_delivery_required_capabilities` holds these provisional
 rules.
 
-| Kinds                             | Capabilities required                                                                              |
-| --------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `invite_import`, `invite_start`   | `calendar_readback`, `dispatch_point_of_no_return`, `p10`, `rate_limits`, `sequence_end_behaviour` |
-| `message_import`, `message_start` | The invitation set plus `acceptance_timestamp`                                                     |
-| `campaign_restart`                | The invitation set plus `restart_after_resume`                                                     |
-| `manual_reply`                    | `rate_limits`                                                                                      |
+| Kinds                             | Capabilities required                          |
+| --------------------------------- | ---------------------------------------------- |
+| `invite_import`, `invite_start`   | `p10`, `rate_limits`, `sequence_end_behaviour` |
+| `message_import`, `message_start` | The invitation set plus `acceptance_timestamp` |
+| `campaign_restart`                | The invitation set plus `restart_after_resume` |
+| `manual_reply`                    | `rate_limits`                                  |
 
 The dispatch marks compare the worker's key digest with the digest on the
 current grant's evidence. Rotating the HeyReach key lapses every grant.
@@ -68,8 +68,8 @@ evidence proves it.
 
 | Capability                    | Unproven fact                                                              |
 | ----------------------------- | -------------------------------------------------------------------------- |
-| `calendar_readback`           | The campaign schedule reads back as configured.                            |
-| `dispatch_point_of_no_return` | Whether import into a draft or into a running campaign dispatches.         |
+| `calendar_readback`           | The schedule reads back. Waived by the owner; no kind requires it.         |
+| `dispatch_point_of_no_return` | Not required: every import is marked as a possible dispatch first.         |
 | `already_connected_readback`  | A lead already connected to the sender is visible as such.                 |
 | `acceptance_timestamp`        | An acceptance time exists. Acceptance is recorded at the DB clock.         |
 | `sequence_end_behaviour`      | What a lead's sequence does after its last step.                           |

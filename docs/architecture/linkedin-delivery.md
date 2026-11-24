@@ -3,9 +3,9 @@
 Positive LinkedIn delivery imports one admitted lead into a prepared HeyReach
 campaign, starts that campaign once, and reads the result back. Three
 independent locks keep it dark: the workflows gate, operator-recorded
-authority, and a stage that only becomes `prepared` once calendar readback is
-proven. No stage reaches `prepared` and no capability evidence proves the facts
-a grant needs, so no positive effect can be admitted.
+authority, and capability evidence for the provider facts each grant needs. No
+capability evidence proves those facts yet, so no positive effect can be
+admitted.
 
 Authority, budgets and refunds are in
 [linkedin-delivery-authority.md](linkedin-delivery-authority.md). Participation
@@ -41,7 +41,7 @@ are in [linkedin-remote-controls.md](linkedin-remote-controls.md).
    window or during a provider cooldown.
 4. `private.mark_linkedin_delivery_dispatching` reruns authority, activation,
    pause, Stop, inbound, suppression, contact policy, incident, sender health,
-   the calendar-verified stage and the credential binding. It then records
+   the prepared stage and the credential binding. It then records
    sticky possible dispatch on the ledger subject. HTTP starts only after it
    commits.
 5. One `addLead` or `startCampaign` runs as a claimed provider effect outside
