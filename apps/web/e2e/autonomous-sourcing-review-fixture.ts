@@ -123,6 +123,8 @@ export async function insertJudgedPerson(
     verdict: AutonomousSourcingReviewVerdict;
     /** A judged-no person is drawn into the reject sample unless this says otherwise. */
     drawn?: boolean;
+    /** The judge prompt version the judgement carries; the seeded one unless this says otherwise. */
+    promptVersionId?: string;
   }>,
 ): Promise<AutonomousSourcingReviewPerson> {
   const personId = randomUUID();
@@ -270,7 +272,7 @@ export async function insertJudgedPerson(
         : input.verdict === "maybe"
           ? "Runs payment systems, but the profile does not say who they led."
           : "Leads engineers, but the profile shows no payment systems work.",
-      judgePromptVersionId,
+      input.promptVersionId ?? judgePromptVersionId,
       input.roleBrainVersionId,
       snapshotId,
       input.judgedMinutesAgo,
