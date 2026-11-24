@@ -161,8 +161,10 @@ retries, global concurrency one and a throttle of five runs per minute. Busy and
 unknown outcomes remain durable recovery work.
 
 A stage becomes prepared only after exact draft identity, empty membership,
-fixed sender, graph, settings and schedule readback match. An unobservable
-calendar becomes `blocked_schedule_verification`. The adapter exposes inactive
+fixed sender, graph and settings readback match. HeyReach's campaign read omits
+the schedule, so an acknowledged Toronto schedule write stands in for readback
+(`configuration_verified_schedule_unread`) by owner decision. A schedule that
+is read back must match exactly. The adapter exposes inactive
 configuration operations. Preparation creates no recipient enrollment or provider
 activation. Saved stage state distinguishes unknown, blocked and failed work
 from verified preparation.
