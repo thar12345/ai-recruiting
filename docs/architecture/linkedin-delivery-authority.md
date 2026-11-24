@@ -19,7 +19,10 @@ The operator command runs as
 `pnpm exec tsx scripts/operators/linkedin-delivery-authority.ts`. It targets
 the local stack unless a hosted environment is named and separately approved
 with `--approved-hosted-target`. It takes only digests and prints only ids and
-codes.
+codes. `show` reads the current grant and its capabilities. `status` calls
+`private.load_linkedin_delivery_status`, which returns each stage's status,
+reason and Start-blocked reason, today's Toronto budget use and dispatch counts
+by kind and state for one Company and sender.
 
 ## Authority
 

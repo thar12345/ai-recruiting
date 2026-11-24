@@ -258,6 +258,14 @@ select ok((select bool_and(not pg_catalog.has_function_privilege('provena_worker
   'dispatch helpers have no runtime grant');
 select ok((select bool_and(class.relrowsecurity) from pg_catalog.pg_class class where class.oid in ('app.linkedin_delivery_dispatches'::regclass,'app.linkedin_delivery_observations'::regclass)),
   'dispatch tables have row-level security');
+select ok(pg_catalog.has_function_privilege('provena_release_operator','private.load_linkedin_delivery_status(uuid,uuid)','EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker','private.load_linkedin_delivery_status(uuid,uuid)','EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_web','private.load_linkedin_delivery_status(uuid,uuid)','EXECUTE'),'the delivery status read belongs to the release operator only');
+insert into results values('status',pg_temp.as_operator($op$select private.load_linkedin_delivery_status(pg_temp.lid(21),pg_temp.lid(51))$op$));
+select is((select pg_catalog.array_agg(key order by key collate "C") from pg_catalog.jsonb_object_keys(pg_temp.r('status')) key),array['budgetDay','budgets','dispatches','outcome','stages'],'the status read has its frozen keys');
+select ok(pg_catalog.jsonb_array_length(pg_temp.r('status')->'stages')>0 and pg_catalog.jsonb_array_length(pg_temp.r('status')->'dispatches')>0,'the status read lists the fixture stages and dispatch counts');
+select is((select pg_catalog.array_agg(key order by key collate "C") from pg_catalog.jsonb_object_keys(pg_temp.r('status')->'stages'->0) key),array['reasonCode','roleId','stage','stageId','startBlockedReason','status'],'a stage row carries codes and identifiers only');
+select is(pg_temp.as_operator($op$select private.load_linkedin_delivery_status(null,pg_temp.lid(51))$op$)->>'outcome','invalid_input','the status read requires a Company and sender');
 
 select * from finish();
 rollback;

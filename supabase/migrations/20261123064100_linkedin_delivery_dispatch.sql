@@ -1511,6 +1511,27 @@ grant execute on function private.claim_linkedin_delivery_slots(integer,uuid,int
   private.mark_linkedin_delivery_dispatching(uuid,uuid,bigint,uuid,text),private.record_linkedin_delivery_result(uuid,uuid,bigint,jsonb),
   private.claim_linkedin_delivery_observations(integer,uuid,integer),private.settle_linkedin_delivery_observation(uuid,uuid,bigint,jsonb) to provena_worker;
 
+create function private.load_linkedin_delivery_status(p_company_id uuid,p_physical_sender_id uuid) returns jsonb
+language plpgsql stable security definer set search_path='' as $function$
+declare budget_day_value date:=private.linkedin_budget_day(pg_catalog.clock_timestamp());
+begin
+  if p_company_id is null or p_physical_sender_id is null then return '{"outcome":"invalid_input"}'::jsonb; end if;
+  return pg_catalog.jsonb_build_object('outcome','loaded','budgetDay',budget_day_value,
+    'stages',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('stageId',stage.id,'roleId',stage.role_id,'stage',stage.stage,'status',stage.status,
+        'reasonCode',stage.last_reason_code,'startBlockedReason',stage.delivery_start_blocked_reason) order by stage.created_at,stage.id)
+      from app.linkedin_campaign_stages stage where stage.company_id=p_company_id and stage.physical_sender_id=p_physical_sender_id),'[]'::jsonb),
+    'budgets',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('actionKind',budget.action_kind,'cap',budget.cap,'manualReserve',budget.manual_reserve,
+        'consumed',budget.consumed,'refunded',budget.refunded) order by budget.action_kind)
+      from app.linkedin_sender_action_budgets budget where budget.physical_sender_id=p_physical_sender_id and budget.budget_day=budget_day_value),'[]'::jsonb),
+    'dispatches',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('effectKind',grouped.effect_kind,'state',grouped.state,'count',grouped.total) order by grouped.effect_kind,grouped.state)
+      from (select dispatch.effect_kind,dispatch.state,pg_catalog.count(*)::integer as total from app.linkedin_delivery_dispatches dispatch
+        where dispatch.company_id=p_company_id and dispatch.physical_sender_id=p_physical_sender_id group by dispatch.effect_kind,dispatch.state) grouped),'[]'::jsonb));
+end
+$function$;
+comment on function private.load_linkedin_delivery_status(uuid,uuid) is 'Operator-only read for one Company and sender: each stage''s status, reason and Start-blocked reason, today''s Toronto budget use, and dispatch counts by kind and state. Identifiers, codes and counts only; no recipient, copy or credential.';
+revoke all on function private.load_linkedin_delivery_status(uuid,uuid) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup;
+grant execute on function private.load_linkedin_delivery_status(uuid,uuid) to provena_release_operator;
+
 do $check$
 begin
   if pg_catalog.to_regprocedure('private.ensure_linkedin_delivery_effect_subject(text,uuid,uuid[],uuid)') is null

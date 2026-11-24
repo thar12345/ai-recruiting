@@ -396,6 +396,82 @@ test("show returns only allow-listed authority fields", async () => {
   assert.match(text, /"p10":false/u);
 });
 
+test("status returns only identifiers, codes and counts", async () => {
+  const fake = fakeClient({
+    outcome: "loaded",
+    budgetDay: "2026-11-24",
+    stages: [
+      {
+        stageId: ids.authorization,
+        roleId: ids.company,
+        stage: "invite",
+        status: "prepared",
+        reasonCode: "configuration_verified_schedule_unread",
+        startBlockedReason: null,
+        providerText: "Hi Ada",
+      },
+    ],
+    budgets: [
+      {
+        actionKind: "invite",
+        cap: 20,
+        manualReserve: 0,
+        consumed: 1,
+        refunded: 0,
+      },
+    ],
+    dispatches: [{ effectKind: "invite_import", state: "observed", count: 1 }],
+  });
+  const result = await executeLinkedInDeliveryAuthorityOperation(
+    { directUrl: localUrl, environment: "local" },
+    parse([
+      "status",
+      "--company-id",
+      ids.company,
+      "--physical-sender-id",
+      ids.sender,
+    ]) as LinkedInDeliveryAuthorityArguments,
+    fake.factory,
+  );
+  assert.equal(result.outcome, "succeeded");
+  const text = JSON.stringify(result);
+  assert.doesNotMatch(text, /Hi Ada/u);
+  assert.match(text, /"startBlockedReason":null/u);
+  assert.match(text, /"consumed":1/u);
+});
+
+test("status rejects a malformed stage row", async () => {
+  const fake = fakeClient({
+    outcome: "loaded",
+    budgetDay: "2026-11-24",
+    stages: [
+      {
+        stageId: "not-a-uuid",
+        roleId: ids.company,
+        stage: "invite",
+        status: "prepared",
+        reasonCode: null,
+        startBlockedReason: null,
+      },
+    ],
+    budgets: [],
+    dispatches: [],
+  });
+  await assert.rejects(
+    executeLinkedInDeliveryAuthorityOperation(
+      { directUrl: localUrl, environment: "local" },
+      parse([
+        "status",
+        "--company-id",
+        ids.company,
+        "--physical-sender-id",
+        ids.sender,
+      ]) as LinkedInDeliveryAuthorityArguments,
+      fake.factory,
+    ),
+  );
+});
+
 test("the CLI never prints the connection string or an error message", async () => {
   const output: string[] = [];
   const exitCode = await runLinkedInDeliveryAuthorityCli(revoke, {

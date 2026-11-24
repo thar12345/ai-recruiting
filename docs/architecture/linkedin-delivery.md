@@ -260,7 +260,6 @@ mutation.
 
 ## Known gaps
 
-- No stage reaches `prepared`, so no dispatch is claimed.
 - `campaign_restart` is a grantable kind but no processor performs it.
 - Already-connected leads are not handled: `already_connected_readback` is
   named but no code skips acceptance for them.
@@ -268,8 +267,9 @@ mutation.
 - No concurrency test proves that a manual Triage reply mark and a delivery
   mark for the same sender serialize. Both take the sender authority advisory
   lock.
-- No page or operator command reads `delivery_start_blocked_reason` yet. A
-  held Start is visible only in that column and its audit events.
+- No page reads `delivery_start_blocked_reason`. Operators read it with the
+  operator command's `status`
+  (see [linkedin-delivery-authority.md](linkedin-delivery-authority.md)).
 - A stage stays frozen, with its reason recorded, when its Start is `unknown`
   or needs an operator after it may have been sent (`start_unknown`,
   `start_operator_required`, including five definite rejections), when a Start

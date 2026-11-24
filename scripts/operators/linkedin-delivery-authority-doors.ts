@@ -105,3 +105,12 @@ export const loadAuthorityDoor = (
   ) as result`,
   parameters: [command.companyId, command.physicalSenderId],
 });
+
+export const loadStatusDoor = (
+  command: Readonly<{ companyId: string; physicalSenderId: string }>,
+): LinkedInDeliveryAuthorityDoorCall => ({
+  statement: `select private.load_linkedin_delivery_status(
+    $1::uuid,$2::uuid
+  ) as result`,
+  parameters: [command.companyId, command.physicalSenderId],
+});

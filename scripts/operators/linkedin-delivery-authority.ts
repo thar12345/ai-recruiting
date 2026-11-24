@@ -7,6 +7,7 @@ import { verifiedPostgresConnection } from "@provena/database/transport-security
 import {
   authorizeDeliveryDoor,
   loadAuthorityDoor,
+  loadStatusDoor,
   recordCapabilityEvidenceDoor,
   revokeAuthorizationDoor,
   type LinkedInDeliveryAuthorityDoorCall,
@@ -21,7 +22,8 @@ import {
  * Operator path for positive LinkedIn delivery authority: record PRO-609
  * capability evidence bound to a HeyReach credential digest, grant a scoped
  * time-boxed authorization with the hiring manager's consent digest, revoke
- * it, or read the current grant. Every call runs as
+ * it, read the current grant, or read stage, budget and dispatch status. Every
+ * call runs as
  * `provena_release_operator` in one transaction. The target is the local
  * stack unless a hosted environment is named AND separately approved with
  * `--approved-hosted-target <same environment>`; hosted targets then pass the
@@ -38,6 +40,7 @@ const usageMessage = [
   "  linkedin-delivery-authority authorize --workspace-id <id> --physical-sender-id <uuid> --company-id <uuid> --role-ids <uuid,...|all> --effect-kinds <kind,...> --member-ids <uuid,...|none> --valid-from <timestamp> --valid-until <timestamp> --consent-sha256 <hex64> --actor-member-id <uuid> --idempotency-key <uuid> --correlation-id <uuid>",
   "  linkedin-delivery-authority revoke --authorization-id <uuid> --reason-code <code> --actor-member-id <uuid> --idempotency-key <uuid> --correlation-id <uuid>",
   "  linkedin-delivery-authority show --company-id <uuid> --physical-sender-id <uuid>",
+  "  linkedin-delivery-authority status --company-id <uuid> --physical-sender-id <uuid>",
   "Optional on every command: --environment <local|staging|production> (default local); a hosted environment also needs --approved-hosted-target <the same environment>.",
 ].join("\n");
 
@@ -115,7 +118,7 @@ export type LinkedInDeliveryAuthorityArguments = Target &
         correlationId: string;
       }>
     | Readonly<{
-        operation: "show";
+        operation: "show" | "status";
         companyId: string;
         physicalSenderId: string;
       }>
@@ -241,6 +244,7 @@ const commandFlags = Object.freeze({
     "--correlation-id",
   ],
   show: ["--company-id", "--physical-sender-id"],
+  status: ["--company-id", "--physical-sender-id"],
 } as const);
 
 export function parseLinkedInDeliveryAuthorityArguments(
@@ -253,7 +257,8 @@ export function parseLinkedInDeliveryAuthorityArguments(
     operation !== "record-capability" &&
     operation !== "authorize" &&
     operation !== "revoke" &&
-    operation !== "show"
+    operation !== "show" &&
+    operation !== "status"
   )
     return undefined;
   const required: readonly string[] = commandFlags[operation];
@@ -267,7 +272,7 @@ export function parseLinkedInDeliveryAuthorityArguments(
   if (environment === undefined) return undefined;
   const flag = (name: string) => flags.get(name);
 
-  if (operation === "show") {
+  if (operation === "show" || operation === "status") {
     const companyId = flag("--company-id");
     const physicalSenderId = flag("--physical-sender-id");
     return validUuid(companyId) && validUuid(physicalSenderId)
@@ -432,6 +437,11 @@ function doorFor(arguments_: LinkedInDeliveryAuthorityArguments): Readonly<{
         call: loadAuthorityDoor(arguments_),
         succeeded: new Set(["loaded"]),
       };
+    case "status":
+      return {
+        call: loadStatusDoor(arguments_),
+        succeeded: new Set(["loaded"]),
+      };
   }
 }
 
@@ -440,6 +450,7 @@ const idKeys = Object.freeze({
   authorize: ["authorizationId", "generation"],
   revoke: ["revocationId"],
   show: [],
+  status: [],
 } as const);
 
 function stringList(value: unknown): readonly string[] | null | undefined {
@@ -447,6 +458,102 @@ function stringList(value: unknown): readonly string[] | null | undefined {
   return Array.isArray(value) && value.every((item) => typeof item === "string")
     ? value
     : undefined;
+}
+
+const statusCodePattern = /^[a-z][a-z0-9_]{0,79}$/u;
+const budgetDayPattern = /^\d{4}-\d{2}-\d{2}$/u;
+
+function records(
+  value: unknown,
+): readonly Readonly<Record<string, unknown>>[] | undefined {
+  return Array.isArray(value) &&
+    value.every(
+      (item) =>
+        typeof item === "object" && item !== null && !Array.isArray(item),
+    )
+    ? (value as Readonly<Record<string, unknown>>[])
+    : undefined;
+}
+const statusCode = (value: unknown): value is string =>
+  typeof value === "string" && statusCodePattern.test(value);
+const statusCount = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0;
+
+/** Stage, budget and dispatch status: identifiers, codes and counts only. */
+function sanitizeStatus(
+  result: object,
+  summary: Record<string, unknown>,
+): LinkedInDeliveryAuthorityResult | undefined {
+  const budgetDay = Reflect.get(result, "budgetDay");
+  const stages = records(Reflect.get(result, "stages"));
+  const budgets = records(Reflect.get(result, "budgets"));
+  const dispatches = records(Reflect.get(result, "dispatches"));
+  if (
+    typeof budgetDay !== "string" ||
+    !budgetDayPattern.test(budgetDay) ||
+    stages === undefined ||
+    budgets === undefined ||
+    dispatches === undefined
+  )
+    return undefined;
+  const stageRows = stages.map((row) => ({
+    stageId: row.stageId,
+    roleId: row.roleId,
+    stage: row.stage,
+    status: row.status,
+    reasonCode: row.reasonCode,
+    startBlockedReason: row.startBlockedReason,
+  }));
+  const budgetRows = budgets.map((row) => ({
+    actionKind: row.actionKind,
+    cap: row.cap,
+    manualReserve: row.manualReserve,
+    consumed: row.consumed,
+    refunded: row.refunded,
+  }));
+  const dispatchRows = dispatches.map((row) => ({
+    effectKind: row.effectKind,
+    state: row.state,
+    count: row.count,
+  }));
+  if (
+    !stageRows.every(
+      (row) =>
+        validUuid(String(row.stageId)) &&
+        validUuid(String(row.roleId)) &&
+        (row.stage === "invite" || row.stage === "message") &&
+        statusCode(row.status) &&
+        (row.reasonCode === null || statusCode(row.reasonCode)) &&
+        (row.startBlockedReason === null || statusCode(row.startBlockedReason)),
+    ) ||
+    !budgetRows.every(
+      (row) =>
+        (row.actionKind === "invite" || row.actionKind === "message") &&
+        statusCount(row.cap) &&
+        statusCount(row.manualReserve) &&
+        statusCount(row.consumed) &&
+        statusCount(row.refunded),
+    ) ||
+    !dispatchRows.every(
+      (row) =>
+        (linkedInDeliveryEffectKindNames as readonly string[]).includes(
+          String(row.effectKind),
+        ) &&
+        statusCode(row.state) &&
+        statusCount(row.count),
+    )
+  )
+    return undefined;
+  return {
+    outcome: "succeeded",
+    summary: {
+      ...summary,
+      budgetDay,
+      stages: stageRows,
+      budgets: budgetRows,
+      dispatches: dispatchRows,
+    },
+  };
 }
 
 /** Only allow-listed identifiers, codes, booleans and timestamps leave the
@@ -491,6 +598,7 @@ export function sanitizeLinkedInDeliveryAuthorityResult(
       return undefined;
     summary[key] = value;
   }
+  if (arguments_.operation === "status") return sanitizeStatus(result, summary);
   if (arguments_.operation !== "show") return { outcome: "succeeded", summary };
 
   const authorization = Reflect.get(result, "authorization");
