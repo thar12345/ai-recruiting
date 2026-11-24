@@ -39,21 +39,39 @@ async function migrations(): Promise<
   );
 }
 
-async function changesMigration(): Promise<string> {
+async function migrationNamed(suffix: string): Promise<string> {
   const found = (await migrations()).filter(({ name }) =>
-    name.endsWith("_autonomous_sourcing_policy_changes.sql"),
+    name.endsWith(suffix),
   );
-  assert.equal(found.length, 1, "the policy changes migration exists once");
+  assert.equal(found.length, 1, `${suffix} exists once`);
   return found[0]!.sql;
 }
 
+const changesMigration = () =>
+  migrationNamed("_autonomous_sourcing_policy_changes.sql");
+const remainingLimitsMigration = () =>
+  migrationNamed("_autonomous_sourcing_policy_remaining_limits.sql");
+
 /** The body of one function the migration creates, up to its closing `$function$`. */
 function functionBody(sql: string, name: string): string {
-  const start = sql.indexOf(`create function private.${name}(`);
+  const start = sql.search(
+    new RegExp(`create (?:or replace )?function private\\.${name}\\(`, "u"),
+  );
   assert.notEqual(start, -1, `${name} is created`);
   const end = sql.indexOf("$function$;", sql.indexOf("$function$", start) + 1);
   assert.notEqual(end, -1, `${name} ends`);
   return sql.slice(start, end);
+}
+
+/** The newest migration's body of a function, which is the one in force. */
+async function latestFunctionBody(name: string): Promise<string> {
+  const pattern = new RegExp(
+    `create (?:or replace )?function private\\.${name}\\(`,
+    "u",
+  );
+  const defining = (await migrations()).filter(({ sql }) => pattern.test(sql));
+  assert.ok(defining.length > 0, `${name} is created`);
+  return functionBody(defining.at(-1)!.sql, name);
 }
 
 /** The text between the parenthesis that opens at `open` and its match. */
@@ -180,16 +198,25 @@ test("every policy column has a catalogue entry, and the catalogue has no other 
     names,
     autonomousSourcingPolicySettings.map((setting) => setting.key),
   );
-  assert.equal(names.length, 36);
+  assert.equal(names.length, 37);
   assert.equal(
     columns.length,
     metadataColumns.length + autonomousSourcingPolicySettings.length,
   );
   assert.ok(
     (await changesMigration()).includes(
-      `if column_total <> ${columns.length} then`,
+      `if column_total <> ${columns.length - 1} then`,
     ),
-    "the migration's self-check counts the same columns",
+    "the first migration's self-check counts the columns it bounds",
+  );
+  const remaining = await remainingLimitsMigration();
+  assert.ok(
+    remaining.includes(`if column_total <> ${columns.length - 1} then`),
+    "the second migration counts the same columns before it adds one",
+  );
+  assert.ok(
+    remaining.includes(`not attribute_row.attisdropped) <> ${columns.length}`),
+    "and the columns after it",
   );
 });
 
@@ -217,11 +244,8 @@ test("every default is the column's own default, and the seeded version's", asyn
   }
 });
 
-test("the migration's limits are the catalogue's, in the same order", async () => {
-  const body = functionBody(
-    await changesMigration(),
-    "autonomous_sourcing_policy_limits",
-  );
+test("the limits in force are the catalogue's, in the same order", async () => {
+  const body = await latestFunctionBody("autonomous_sourcing_policy_limits");
   const rows = Array.from(
     body.matchAll(
       /\((\d+), '([a-z_]+)', '(integer|rules)', (\d+|null), (\d+|null)\)/gu,
@@ -278,8 +302,7 @@ test("every limit lies inside the column's own check", async () => {
 });
 
 test("the rules between two settings are the same list, in the same order", async () => {
-  const body = functionBody(
-    await changesMigration(),
+  const body = await latestFunctionBody(
     "autonomous_sourcing_policy_setting_problems",
   );
   const pairs = Array.from(
@@ -316,8 +339,7 @@ test("the rules between two settings are the same list, in the same order", asyn
 });
 
 test("the database names problems with the domain's codes", async () => {
-  const body = functionBody(
-    await changesMigration(),
+  const body = await latestFunctionBody(
     "autonomous_sourcing_policy_setting_problems",
   );
   const codes = new Set(
@@ -334,10 +356,7 @@ test("the database names problems with the domain's codes", async () => {
 });
 
 test("the operator door refuses a request with the contract's codes and its reason limit", async () => {
-  const body = functionBody(
-    await changesMigration(),
-    "set_autonomous_sourcing_policy",
-  );
+  const body = await latestFunctionBody("set_autonomous_sourcing_policy");
   const codes = Array.from(
     body.matchAll(/'code', '([a-z_]+_invalid)'/gu),
     (match) => match[1]!,
@@ -356,5 +375,66 @@ test("the operator door refuses a request with the contract's codes and its reas
       `pg_catalog.char_length(change_reason) <= ${autonomousSourcingPolicyReasonMaximum}`,
     ),
     "the table holds the same limit",
+  );
+});
+
+test("the learning lines and examples stop where the active learning prompt's output schema stops", async () => {
+  const sql = await migrationNamed(
+    "20261121232126_autonomous_sourcing_learning_prompt.sql",
+  );
+  const literal =
+    /expected_schema constant jsonb := \$schema\$([\s\S]*?)\$schema\$::jsonb/u.exec(
+      sql,
+    )?.[1];
+  assert.ok(literal, "the prompt migration carries its output schema");
+  const schema = JSON.parse(literal) as {
+    properties: {
+      examples: { maxItems: number };
+      lines: {
+        items: { properties: { decisionRefs: { maxItems: number } } };
+        maxItems: number;
+      };
+    };
+  };
+  const maximum = (key: string): number => {
+    const setting = autonomousSourcingPolicySettings.find(
+      (entry) => entry.key === key,
+    );
+    assert.equal(setting?.kind, "integer", key);
+    return (setting as { maximum: number }).maximum;
+  };
+  assert.equal(maximum("learning_lines_max"), schema.properties.lines.maxItems);
+  assert.equal(
+    maximum("learning_examples_max"),
+    schema.properties.examples.maxItems,
+  );
+  assert.ok(
+    sql.includes('"pattern": "^d[0-9]{1,3}$"') &&
+      sql.includes('"pattern": "^l[0-9]{1,2}$"'),
+    "a decision ref reaches d999 and a line ref l99",
+  );
+  assert.ok(
+    maximum("learning_decisions_max") <= 999,
+    "every decision the run sends has a ref the schema accepts",
+  );
+  assert.ok(
+    maximum("learning_lines_max") <= 99,
+    "every current line has a ref the schema accepts",
+  );
+  assert.equal(
+    schema.properties.lines.items.properties.decisionRefs.maxItems,
+    20,
+    "the citations of a line are capped by the schema and are not a setting",
+  );
+});
+
+test("the second migration refuses to narrow a limit below a stored value", async () => {
+  const sql = await remainingLimitsMigration();
+  assert.ok(
+    sql.includes("policy_row.learning_lines_max > 15") &&
+      sql.includes("policy_row.learning_examples_max > 10") &&
+      sql.includes("'learning_lines_max')::numeric > 15") &&
+      sql.includes("'learning_examples_max')::numeric > 10"),
+    "it looks at every stored version and change before it narrows",
   );
 });

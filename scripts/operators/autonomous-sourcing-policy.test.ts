@@ -788,7 +788,7 @@ test("shows every setting in the catalogue's order with when it applies", async 
     `Autonomous sourcing policy: version=2 origin=operator policy_version_id=${policyId} changed_at=2026-11-24T03:16:15.083139+00:00`,
   );
   assert.deepEqual(
-    output.stdout.slice(1, 37),
+    output.stdout.slice(1, 1 + autonomousSourcingPolicySettings.length),
     autonomousSourcingPolicySettings.map(
       (setting) =>
         `setting=${setting.key} value=${
@@ -802,10 +802,13 @@ test("shows every setting in the catalogue's order with when it applies", async 
     output.stdout[1],
     "setting=cycle_cap_micro_usd value=75000000 applies=next_cycle",
   );
-  assert.deepEqual(output.stdout.slice(37), [
-    `history version=2 policy_version_id=${policyId} changed_at=2026-11-24T03:16:15.083139+00:00 actor_member_id=${actor} changed=profiles_per_company,reject_sample_max`,
-    "history_truncated=true",
-  ]);
+  assert.deepEqual(
+    output.stdout.slice(1 + autonomousSourcingPolicySettings.length),
+    [
+      `history version=2 policy_version_id=${policyId} changed_at=2026-11-24T03:16:15.083139+00:00 actor_member_id=${actor} changed=profiles_per_company,reject_sample_max`,
+      "history_truncated=true",
+    ],
+  );
   assert.deepEqual(output.stderr, []);
 });
 
