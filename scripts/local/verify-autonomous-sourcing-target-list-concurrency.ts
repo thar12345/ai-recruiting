@@ -719,6 +719,13 @@ async function seedRejections(
       [cycle.roleId, result, cycle.cycleId, batch, snapshot],
     );
     await owner.query(
+      `update app.autonomous_sourcing_cycles
+          set judgement_prompt_version_id=(select id from app.ai_prompt_versions
+            where capability='autonomous_sourcing_judgement' and version_number=1)
+        where id=$1::uuid and judgement_prompt_version_id is null`,
+      [cycle.cycleId],
+    );
+    await owner.query(
       `insert into app.autonomous_sourcing_review_decisions(role_id,result_id,person_id,cycle_id,decision,quick_picks,judge_verdict,decided_by_member_id,judgement_id)
        select $1::uuid,$2::uuid,$3::uuid,$4::uuid,'rejected',array['wrong_level'],'strong',$5::uuid,judgement_row.id
        from app.autonomous_sourcing_judgements as judgement_row where judgement_row.result_id=$2::uuid`,

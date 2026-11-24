@@ -139,6 +139,17 @@ async function insertPeople(
        from nums cross join context where nums.n <= $4::integer`,
     [roleId, label, total, decided, memberId, readings, judgePromptVersionId],
   );
+  // The engine pins the judge prompt on a cycle before it judges anything.
+  await owner.query(
+    `update app.autonomous_sourcing_cycles
+        set judgement_prompt_version_id = $2::uuid
+      where id = (
+          select cycle_row.id from app.autonomous_sourcing_cycles as cycle_row
+           where cycle_row.role_id = $1::uuid
+           order by cycle_row.cycle_number desc limit 1)
+        and judgement_prompt_version_id is null`,
+    [roleId, judgePromptVersionId],
+  );
 }
 
 async function storePause(

@@ -278,6 +278,14 @@ export async function insertJudgedPerson(
       input.judgedMinutesAgo,
     ],
   );
+  // The engine pins the judge prompt on a cycle before it judges anything, and writes each
+  // judgement's prompt from that pin, so a cycle with a judgement carries the prompt of it.
+  await owner.query(
+    `update app.autonomous_sourcing_cycles
+        set judgement_prompt_version_id = $2::uuid
+      where id = $1::uuid and judgement_prompt_version_id is null`,
+    [input.cycleId, input.promptVersionId ?? judgePromptVersionId],
+  );
   // The judge's answer decides the status: strong and maybe wait in the queue, and a
   // no is hidden, until the end of the cycle draws it into the reject sample.
   await owner.query(

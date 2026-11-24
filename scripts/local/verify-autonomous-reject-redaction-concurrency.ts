@@ -267,6 +267,14 @@ async function createDrawnResult(
        $5::uuid,$6::uuid,1,pg_catalog.now() - interval '40 days'`,
     [roleId, resultId, cycleId, batchId, version, snapshotId],
   );
+  // A cycle pins its judge prompt before it judges, so a cycle with a judgement carries it.
+  await owner.query(
+    `update app.autonomous_sourcing_cycles
+        set judgement_prompt_version_id=(select id from app.ai_prompt_versions
+          where capability='autonomous_sourcing_judgement' and version_number=1)
+      where id=$1::uuid and judgement_prompt_version_id is null`,
+    [cycleId],
+  );
   await owner.query(
     "update app.autonomous_sourcing_results set status='hidden', reject_sample=true where id=$1::uuid",
     [resultId],

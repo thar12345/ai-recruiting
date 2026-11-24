@@ -681,6 +681,7 @@ async function createDecidedRole(owner: Client, world: World): Promise<string> {
            '[]'::jsonb,'The profile fits the role as the Role Brain describes it.',
            (select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement'),
            '${approved}','${snapshot}',1;
+       update app.autonomous_sourcing_cycles set judgement_prompt_version_id=(select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement' and prompt_row.version_number=1) where id='${cycleId}' and judgement_prompt_version_id is null;
        update app.autonomous_sourcing_results set status='queued' where id='${result}';`,
     );
     const rejected = await as<{ outcome: string }>(
@@ -1266,6 +1267,7 @@ async function addSampledApproval(
          '[]'::jsonb,'The profile shows no payment systems work.',
          (select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement'),
          '${role.approved}','${snapshot}',1;
+     update app.autonomous_sourcing_cycles set judgement_prompt_version_id=(select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement' and prompt_row.version_number=1) where id='${role.cycleId}' and judgement_prompt_version_id is null;
      update app.autonomous_sourcing_results set status='hidden', reject_sample=true where id='${result}';`,
   );
   const approved = await as<{ outcome: string }>(
