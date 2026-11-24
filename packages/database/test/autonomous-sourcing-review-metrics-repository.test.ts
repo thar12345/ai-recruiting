@@ -206,6 +206,70 @@ const acrossMetrics = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+/** Every Role, split by judge prompt version: two groups of one Role whose counts are the Role's. */
+const promptSplitMetrics = (
+  roleQueue = counts(25, 22, 11),
+  scopeSplit = "judge_prompt",
+) => {
+  const promptGroups = [
+    acrossGroup({
+      byCycle: [cycleRow(null, 2, null, 1, 13, 11, 6)],
+      decisionTime: {
+        clampedCount: 0,
+        count: 9,
+        medianMs: 5_000,
+        missingCount: 2,
+        p90Ms: 9_000,
+      },
+      key: {
+        ...noKey,
+        judgePromptVersionId: ids.promptTwo,
+        judgePromptVersionNumber: 2,
+      },
+      queue: counts(13, 11, 6),
+      byGroup: groupRows({
+        market: [0, 0, 0],
+        mentioned: [13, 11, 6],
+      }),
+      byVerdict: { maybe: counts(10, 8, 4), strong: counts(3, 3, 2) },
+      bySignal: signalRows({ untracked: [13, 11, 6] }),
+      rejectSample: counts(2, 1, 1),
+    }),
+    acrossGroup({
+      byCycle: [cycleRow(null, 1, null, 1, 12, 11, 5)],
+      decisionTime: {
+        clampedCount: 1,
+        count: 8,
+        medianMs: 6_000,
+        missingCount: 3,
+        p90Ms: 3_600_000,
+      },
+      key: {
+        ...noKey,
+        judgePromptVersionId: ids.promptOne,
+        judgePromptVersionNumber: 1,
+      },
+      queue: counts(12, 11, 5),
+      byGroup: groupRows({ mentioned: [12, 11, 5] }),
+      byVerdict: { maybe: counts(10, 9, 4), strong: counts(2, 2, 1) },
+      bySignal: signalRows({ untracked: [12, 11, 5] }),
+      rejectSample: counts(4, 3, 1),
+    }),
+  ];
+  return acrossMetrics({
+    groups: promptGroups,
+    perRole: [
+      { queue: roleQueue, rejectSample: counts(6, 4, 2), roleId: ids.role },
+    ],
+    scope: roleScope({
+      cyclesIncluded: 3,
+      roleId: null,
+      rolesIncluded: 1,
+      split: scopeSplit,
+    }),
+  });
+};
+
 const loaded = (metricsJson: unknown) => [{ metricsJson, outcome: "loaded" }];
 
 function repository(rows: unknown) {
@@ -360,71 +424,7 @@ describe("autonomous sourcing review metrics read", () => {
   });
 
   it("reads a split with its groups newest version first", async () => {
-    const promptGroups = [
-      acrossGroup({
-        byCycle: [cycleRow(null, 2, null, 1, 13, 11, 6)],
-        decisionTime: {
-          clampedCount: 0,
-          count: 9,
-          medianMs: 5_000,
-          missingCount: 2,
-          p90Ms: 9_000,
-        },
-        key: {
-          ...noKey,
-          judgePromptVersionId: ids.promptTwo,
-          judgePromptVersionNumber: 2,
-        },
-        queue: counts(13, 11, 6),
-        byGroup: groupRows({
-          market: [0, 0, 0],
-          mentioned: [13, 11, 6],
-        }),
-        byVerdict: { maybe: counts(10, 8, 4), strong: counts(3, 3, 2) },
-        bySignal: signalRows({ untracked: [13, 11, 6] }),
-        rejectSample: counts(2, 1, 1),
-      }),
-      acrossGroup({
-        byCycle: [cycleRow(null, 1, null, 1, 12, 11, 5)],
-        decisionTime: {
-          clampedCount: 1,
-          count: 8,
-          medianMs: 6_000,
-          missingCount: 3,
-          p90Ms: 3_600_000,
-        },
-        key: {
-          ...noKey,
-          judgePromptVersionId: ids.promptOne,
-          judgePromptVersionNumber: 1,
-        },
-        queue: counts(12, 11, 5),
-        byGroup: groupRows({ mentioned: [12, 11, 5] }),
-        byVerdict: { maybe: counts(10, 9, 4), strong: counts(2, 2, 1) },
-        bySignal: signalRows({ untracked: [12, 11, 5] }),
-        rejectSample: counts(4, 3, 1),
-      }),
-    ];
-    const { execute, port } = repository(
-      loaded(
-        acrossMetrics({
-          groups: promptGroups,
-          perRole: [
-            {
-              queue: counts(25, 22, 11),
-              rejectSample: counts(6, 4, 2),
-              roleId: ids.role,
-            },
-          ],
-          scope: roleScope({
-            cyclesIncluded: 3,
-            roleId: null,
-            rolesIncluded: 1,
-            split: "judge_prompt",
-          }),
-        }),
-      ),
-    );
+    const { execute, port } = repository(loaded(promptSplitMetrics()));
 
     const result = await port.loadAutonomousSourcingReviewMetrics(
       actor,
@@ -438,6 +438,56 @@ describe("autonomous sourcing review metrics read", () => {
     ).toEqual([2, 1]);
     expect(result.view.scope.split).toBe("judge_prompt");
     expect(execute.mock.calls[0]?.[6]).toBe("judge_prompt");
+  });
+
+  it("holds the groups of a judge prompt split to the Roles' totals exactly, because a cycle judges only after it pins its prompt", async () => {
+    // The two groups hold 25 queued, 22 decided and 11 approved, as the Role does.
+    for (const queue of [
+      counts(28, 22, 11),
+      counts(24, 22, 11),
+      counts(25, 21, 11),
+      counts(25, 23, 11),
+      counts(25, 22, 10),
+      counts(25, 22, 12),
+    ]) {
+      await refuses(
+        promptSplitMetrics(queue),
+        ask({ roleId: null, split: "judge_prompt" }),
+      );
+    }
+    const { port } = repository(loaded(promptSplitMetrics()));
+    await expect(
+      port.loadAutonomousSourcingReviewMetrics(
+        actor,
+        ask({ roleId: null, split: "judge_prompt" }),
+      ),
+    ).resolves.toMatchObject({ outcome: "loaded" });
+  });
+
+  it("holds the groups of a settings split to the Roles' totals exactly, because every cycle pins a settings version", async () => {
+    const policyKeys = (roleQueue: ReturnType<typeof counts>) =>
+      edits(promptSplitMetrics(roleQueue), [
+        ["scope.split", "policy"],
+        [
+          "groups.0.key",
+          { ...noKey, policyVersionId: ids.policyTwo, policyVersionNumber: 2 },
+        ],
+        [
+          "groups.1.key",
+          { ...noKey, policyVersionId: ids.policyOne, policyVersionNumber: 1 },
+        ],
+      ]);
+    const { port } = repository(loaded(policyKeys(counts(25, 22, 11))));
+    await expect(
+      port.loadAutonomousSourcingReviewMetrics(
+        actor,
+        ask({ roleId: null, split: "policy" }),
+      ),
+    ).resolves.toMatchObject({ outcome: "loaded" });
+    await refuses(
+      policyKeys(counts(28, 22, 11)),
+      ask({ roleId: null, split: "policy" }),
+    );
   });
 
   it("reads a settings split with the version's number in its key", async () => {
