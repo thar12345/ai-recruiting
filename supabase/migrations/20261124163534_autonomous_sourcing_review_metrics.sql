@@ -154,6 +154,7 @@ as $function$
     select decision_row.decision
     from app.autonomous_sourcing_review_decisions as decision_row
     where decision_row.result_id = result_row.id
+      and decision_row.role_id = result_row.role_id
       and decision_row.decided_at <= p_as_of
       and not exists (
         select 1 from app.autonomous_sourcing_review_decisions as later_row
@@ -166,6 +167,7 @@ as $function$
     select first_row.id, first_row.dwell_ms
     from app.autonomous_sourcing_review_decisions as first_row
     where first_row.result_id = result_row.id
+      and first_row.role_id = result_row.role_id
       and first_row.supersedes_decision_id is null
       and first_row.decided_at <= p_as_of
     limit 1
