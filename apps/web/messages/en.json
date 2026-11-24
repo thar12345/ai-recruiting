@@ -6207,8 +6207,7 @@
         },
         "noGroups": {
           "title": "Nothing to split",
-          "descriptionJudgePrompt": "No cycle in this window pinned a judge prompt version, so there is nothing to group by. Choose No split or another window.",
-          "descriptionPolicy": "No cycle in this window has a settings version to group by. Choose No split or another window."
+          "description": "No cycle in this window pinned a judge prompt version, so there is nothing to group by. Choose No split or another window."
         },
         "controls": {
           "windowLabel": "Window",
@@ -6256,7 +6255,7 @@
           "slowest": "Slowest 10% of decisions",
           "slowestNote": "They took this long or longer.",
           "timeTooFew": "Too few decision times",
-          "timeTooFewDetail": "{count, number} of {needed, number} needed."
+          "timeTooFewDetail": "{count, number} timed, {needed, number} needed."
         },
         "tables": {
           "approval": "Approval",

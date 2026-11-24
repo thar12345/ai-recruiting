@@ -519,11 +519,7 @@ function MetricsBody({
                   <GaugeIcon aria-hidden="true" />
                 </EmptyMedia>
                 <EmptyTitle>{t("noGroups.title")}</EmptyTitle>
-                <EmptyDescription>
-                  {view.split === "policy"
-                    ? t("noGroups.descriptionPolicy")
-                    : t("noGroups.descriptionJudgePrompt")}
-                </EmptyDescription>
+                <EmptyDescription>{t("noGroups.description")}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (

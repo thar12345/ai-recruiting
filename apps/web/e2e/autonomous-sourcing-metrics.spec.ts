@@ -248,7 +248,7 @@ test.describe("a Role's review metrics", () => {
       median.getByText(metrics.stats.timeTooFew, { exact: true }),
     ).toBeVisible();
     await expect(
-      median.getByText("3 of 10 needed.", { exact: true }),
+      median.getByText("3 timed, 10 needed.", { exact: true }),
     ).toBeVisible();
     // No table of the group draws a percentage either.
     await expect(all.getByRole("table").getByText("%")).toHaveCount(0);

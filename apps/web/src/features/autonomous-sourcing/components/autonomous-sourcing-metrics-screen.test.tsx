@@ -153,7 +153,7 @@ describe("AutonomousSourcingMetricsScreen", () => {
 
     const median = tile(metrics.stats.median);
     expect(within(median).getByText(metrics.stats.timeTooFew)).toBeVisible();
-    expect(within(median).getByText("9 of 10 needed.")).toBeVisible();
+    expect(within(median).getByText("9 timed, 10 needed.")).toBeVisible();
     expect(within(median).getByText("9 decisions timed")).toBeVisible();
     expect(within(median).queryByText(/ s$/u)).toBeNull();
     expect(
@@ -263,28 +263,17 @@ describe("AutonomousSourcingMetricsScreen", () => {
     expect(screen.queryByText(metrics.cautions.policy)).toBeNull();
   });
 
-  it("draws a split that yields no group as empty, naming the split and keeping the cautions", () => {
+  it("draws a judge prompt split that yields no group as empty, keeping the cautions", () => {
     showRole(ready({ ...roleView, groups: [], split: "judge_prompt" }));
 
     expect(screen.getByText(metrics.noGroups.title)).toBeVisible();
-    expect(
-      screen.getByText(metrics.noGroups.descriptionJudgePrompt),
-    ).toBeVisible();
+    expect(screen.getByText(metrics.noGroups.description)).toBeVisible();
     expect(screen.queryByText(metrics.empty.title)).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("term")).toBeNull();
     expect(
       screen.getByRole("heading", { level: 3, name: metrics.cautions.heading }),
     ).toBeVisible();
-  });
-
-  it("says a settings split with no group has no settings version to group by", () => {
-    showRole(ready({ ...roleView, groups: [], split: "policy" }));
-
-    expect(screen.getByText(metrics.noGroups.descriptionPolicy)).toBeVisible();
-    expect(
-      screen.queryByText(metrics.noGroups.descriptionJudgePrompt),
-    ).toBeNull();
   });
 
   it("links the windows and splits with the current ones marked, and says when the figures are as of", () => {
@@ -475,9 +464,7 @@ describe("AutonomousSourcingMetricsAcrossScreen", () => {
     );
 
     expect(screen.getByText(metrics.noGroups.title)).toBeVisible();
-    expect(
-      screen.getByText(metrics.noGroups.descriptionJudgePrompt),
-    ).toBeVisible();
+    expect(screen.getByText(metrics.noGroups.description)).toBeVisible();
     expect(screen.queryByText(metrics.empty.title)).toBeNull();
     expect(
       screen.getByRole("heading", { level: 2, name: metrics.cautions.heading }),
