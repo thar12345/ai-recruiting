@@ -79,7 +79,10 @@ export const autonomousSourcingLearningAttemptsMaximum = 2;
 
 /**
  * The fewest decisions an agent line must cite, all with the same outcome. A
- * lesson drawn from one or two decisions is an anecdote.
+ * lesson drawn from one or two decisions is an anecdote. This is a constant, not a
+ * policy setting: the active learning prompt (`autonomous_sourcing_learning` v1)
+ * tells the agent "at least three decisions" in its text, so a different number
+ * would contradict the prompt. The SQL completion door holds the same 3.
  */
 export const autonomousSourcingLearningMinimumCitations = 3;
 

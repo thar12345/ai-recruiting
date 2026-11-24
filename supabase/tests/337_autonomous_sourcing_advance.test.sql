@@ -837,6 +837,7 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 0
         }
       ],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": true
@@ -850,6 +851,7 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 0
         }
       ],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": false
@@ -857,6 +859,7 @@ insert into advance_vectors (v) values ($advance_vectors$
     {
       "name": "no cycle does not",
       "cycles": [],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": false
@@ -875,6 +878,7 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 3
         }
       ],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": false
@@ -893,6 +897,7 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 0
         }
       ],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": false
@@ -911,6 +916,7 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 0
         }
       ],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": false
@@ -929,6 +935,7 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 0
         }
       ],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": true
@@ -947,6 +954,7 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 0
         }
       ],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": true
@@ -970,6 +978,7 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 9
         }
       ],
+      "cycleCount": 2,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": true
@@ -993,6 +1002,276 @@ insert into advance_vectors (v) values ($advance_vectors$
           "approved": 0
         }
       ],
+      "cycleCount": 2,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "one low cycle pauses at a count of 1",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "cycleCount": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "no cycle does not pause at a count of 1",
+      "cycles": [],
+      "cycleCount": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "a kept newest cycle does not pause at a count of 1",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 3
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "cycleCount": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "only the newest cycle is read at a count of 1",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 3
+        }
+      ],
+      "cycleCount": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "two low cycles do not pause at a count of 3",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "cycleCount": 3,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "three low cycles pause at a count of 3",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "cycleCount": 3,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "a kept cycle among the three does not pause at a count of 3",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 3
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "cycleCount": 3,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "only the three newest are read at a count of 3",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 3
+        }
+      ],
+      "cycleCount": 3,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "ten low cycles pause at a count of 10",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "cycleCount": 10,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "nine low cycles do not pause at a count of 10",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "cycleCount": 10,
       "minDecisions": 10,
       "maxApprovalPercent": 5,
       "expected": false
@@ -1021,20 +1300,20 @@ select is((select pg_catalog.count(*)::integer
       (vec.entry ->> 'maxApprovalPercent')::integer)
     is distinct from (vec.entry ->> 'expected')::boolean),
   0, 'the SQL low approval rule reads every vector as the domain function does');
-select is((select pg_catalog.jsonb_array_length(v -> 'lowApprovalPause') from advance_vectors), 10,
-  'ten two-cycle pause vectors are carried');
+select is((select pg_catalog.jsonb_array_length(v -> 'lowApprovalPause') from advance_vectors), 20,
+  'twenty pause vectors are carried, ten at two cycles and ten at one, three and ten');
 select is((select pg_catalog.count(*)::integer
   from advance_vectors, pg_catalog.jsonb_array_elements(v -> 'lowApprovalPause') as vec(entry)
-  where (select pg_catalog.count(*) = 2
+  where (select pg_catalog.count(*) = (vec.entry ->> 'cycleCount')::integer
         and pg_catalog.bool_and(private.autonomous_sourcing_cycle_is_low_approval(
           (cycle.entry ->> 'queuedCount')::integer, (cycle.entry ->> 'decided')::integer,
           (cycle.entry ->> 'approved')::integer, (vec.entry ->> 'minDecisions')::integer,
           (vec.entry ->> 'maxApprovalPercent')::integer))
       from (select cycle_entry.entry
         from pg_catalog.jsonb_array_elements(vec.entry -> 'cycles') with ordinality as cycle_entry(entry, position)
-        order by cycle_entry.position limit 2) as cycle)
+        order by cycle_entry.position limit (vec.entry ->> 'cycleCount')::integer) as cycle)
     is distinct from (vec.entry ->> 'expected')::boolean),
-  0, 'and the two newest cycles pause the Role exactly when the domain function says');
+  0, 'and the newest cycles, as many as the count says, pause the Role exactly when the domain function says');
 reset role;
 
 -- ---------------------------------------------------------------------------

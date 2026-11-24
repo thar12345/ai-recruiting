@@ -22,7 +22,7 @@ function withChanges(changes: Record<string, unknown>) {
 }
 
 describe("autonomous sourcing policy catalogue", () => {
-  it("lists the thirty-six policy columns once each, in column order", () => {
+  it("lists the thirty-seven policy columns once each, in column order", () => {
     expect(autonomousSourcingPolicySettingKeys).toEqual([
       "cycle_cap_micro_usd",
       "monthly_role_cap_micro_usd",
@@ -60,8 +60,9 @@ describe("autonomous sourcing policy catalogue", () => {
       "market_targets_max",
       "market_fit_min_headcount",
       "market_fit_headcount_max_age_days",
+      "low_approval_cycle_count",
     ]);
-    expect(new Set(autonomousSourcingPolicySettingKeys).size).toBe(36);
+    expect(new Set(autonomousSourcingPolicySettingKeys).size).toBe(37);
   });
 
   it("gives every setting a known group, unit, effect time and ticket", () => {
@@ -132,6 +133,73 @@ describe("autonomous sourcing policy catalogue", () => {
     expect(
       findAutonomousSourcingPolicySetting("persona_rewrite_min_rejects"),
     ).toMatchObject({ minimum: 1, maximum: 1000 });
+  });
+
+  it("limits the learning lines and examples to what the active learning prompt's schema accepts, and keeps their defaults", () => {
+    expect(
+      findAutonomousSourcingPolicySetting("learning_lines_max"),
+    ).toMatchObject({ default: 15, minimum: 1, maximum: 15 });
+    expect(
+      findAutonomousSourcingPolicySetting("learning_examples_max"),
+    ).toMatchObject({ default: 10, minimum: 0, maximum: 10 });
+    expect(
+      checkAutonomousSourcingPolicySettings(
+        withChanges({ learning_lines_max: 16, learning_examples_max: 11 }),
+      ),
+    ).toEqual([
+      {
+        setting: "learning_lines_max",
+        code: "above_maximum",
+        minimum: 1,
+        maximum: 15,
+      },
+      {
+        setting: "learning_examples_max",
+        code: "above_maximum",
+        minimum: 0,
+        maximum: 10,
+      },
+    ]);
+  });
+
+  it("counts how many low approval cycles in a row pause a Role from 1 to 10, two by default, at the next sweep", () => {
+    expect(
+      findAutonomousSourcingPolicySetting("low_approval_cycle_count"),
+    ).toEqual({
+      appliesAt: "next_sweep",
+      default: 2,
+      group: "review",
+      key: "low_approval_cycle_count",
+      kind: "integer",
+      maximum: 10,
+      minimum: 1,
+      ticket: "PRO-659",
+      unit: "count",
+    });
+    expect(
+      checkAutonomousSourcingPolicySettings(
+        withChanges({ low_approval_cycle_count: 0 }),
+      ),
+    ).toEqual([
+      {
+        setting: "low_approval_cycle_count",
+        code: "below_minimum",
+        minimum: 1,
+        maximum: 10,
+      },
+    ]);
+    expect(
+      checkAutonomousSourcingPolicySettings(
+        withChanges({ low_approval_cycle_count: 11 }),
+      ),
+    ).toEqual([
+      {
+        setting: "low_approval_cycle_count",
+        code: "above_maximum",
+        minimum: 1,
+        maximum: 10,
+      },
+    ]);
   });
 });
 

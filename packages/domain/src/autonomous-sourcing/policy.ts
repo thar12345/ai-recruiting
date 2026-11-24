@@ -16,8 +16,9 @@ import {
  * bound differs from the entry here, or when a bound lies outside its column's own check.
  *
  * Money is in millionths of a US dollar. A limit is narrower than the column's check only where the
- * engine cannot use more: a search keeps at most 100 profiles, and the money ceilings bound what one
- * mistyped number can authorise.
+ * engine cannot use more: a search keeps at most 100 profiles, the active learning prompt's output
+ * schema accepts at most 15 lines and 10 examples, and the money ceilings bound what one mistyped number
+ * can authorise.
  */
 
 export const autonomousSourcingPolicyGroups = [
@@ -169,7 +170,7 @@ export const autonomousSourcingPolicySettings: readonly AutonomousSourcingPolicy
       "count",
       15,
       1,
-      50,
+      15,
       "learning",
       "at_once",
       "PRO-646",
@@ -179,7 +180,7 @@ export const autonomousSourcingPolicySettings: readonly AutonomousSourcingPolicy
       "count",
       10,
       0,
-      50,
+      10,
       "learning",
       "next_learning_run",
       "PRO-646",
@@ -461,6 +462,16 @@ export const autonomousSourcingPolicySettings: readonly AutonomousSourcingPolicy
       "market",
       "next_cycle",
       "PRO-657",
+    ),
+    integer(
+      "low_approval_cycle_count",
+      "count",
+      2,
+      1,
+      10,
+      "review",
+      "next_sweep",
+      "PRO-659",
     ),
   ]);
 

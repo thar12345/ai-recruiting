@@ -11,11 +11,13 @@ import { classifyRoleBrainApproval } from "../role-readiness.ts";
  *
  * There are two low approval rules and they measure different things. This file's
  * is the cycle-level pause: the Members approved too few of what a whole cycle
- * showed, twice in a row, so the engine stops searching until a Member resumes it
- * or the approvals recover. `company-approval.ts` holds the per-company drop: one
+ * showed, in as many cycles in a row as the policy's `low_approval_cycle_count`
+ * says (two unless an operator changed it), so the engine stops searching until a
+ * Member resumes it or the approvals recover. `company-approval.ts` holds the per-company drop: one
  * target company whose results the Members keep rejecting is taken off the list
  * while the rest of the list keeps being searched. The columns that tune them are
- * named apart for that reason (`pause_low_approval_*` and `company_drop_*`).
+ * named apart for that reason (`pause_low_approval_*`, `low_approval_cycle_count`
+ * and `company_drop_*`).
  *
  * Every tuple and default is also a literal in SQL, in the CHECKs, the policy
  * columns and the doors, and `cycle-triggers.vectors.json` is executed by both.
@@ -104,16 +106,24 @@ export type AutonomousSourcingAdvanceRule = Readonly<{
   pauseLowApprovalMaxPercent: number;
   /** The fewest non-sample decisions before a cycle can be low approval. */
   pauseLowApprovalMinDecisions: number;
+  /** How many of the newest counted cycles, in a row, must all be low approval to pause. */
+  pauseLowApprovalCycleCount: number;
 }>;
 
-/** What the policy says when no later version changed it. */
+/**
+ * What the policy says when no later version changed it. The cycle count is left out: the policy
+ * catalogue (`autonomousSourcingPolicySettings`) is the one place that writes its default.
+ */
 export const autonomousSourcingAdvanceDefaults = {
   cycleDecidedPercent: 80,
   decisionBatchMin: 10,
   pauseLowApprovalMaxPercent: 5,
   pauseLowApprovalMinDecisions: 10,
   pauseQueueUndecidedMax: 150,
-} as const satisfies AutonomousSourcingAdvanceRule;
+} as const satisfies Omit<
+  AutonomousSourcingAdvanceRule,
+  "pauseLowApprovalCycleCount"
+>;
 
 /**
  * The range each new policy column's CHECK allows, both ends included. The first
@@ -171,21 +181,23 @@ export function isAutonomousSourcingCycleLowApproval(
 }
 
 /**
- * Whether the two newest cycles that count were both low approval. `cycles` are the
- * ended cycles created since the Role was switched on, and numbered above the
- * Resume window when a Member resumed a low approval pause, newest first. One
- * cycle is never enough.
+ * Whether the newest cycles that count, as many as the rule's cycle count, were all
+ * low approval. `cycles` are the ended cycles created since the Role was switched on,
+ * and numbered above the Resume window when a Member resumed a low approval pause,
+ * newest first. Fewer cycles than the count never pause.
  */
 export function isAutonomousSourcingLowApprovalPause(
   cycles: readonly AutonomousSourcingCycleApproval[],
   rule: Pick<
     AutonomousSourcingAdvanceRule,
-    "pauseLowApprovalMaxPercent" | "pauseLowApprovalMinDecisions"
+    | "pauseLowApprovalCycleCount"
+    | "pauseLowApprovalMaxPercent"
+    | "pauseLowApprovalMinDecisions"
   >,
 ): boolean {
-  const newest = cycles.slice(0, 2);
+  const newest = cycles.slice(0, rule.pauseLowApprovalCycleCount);
   return (
-    newest.length === 2 &&
+    newest.length === rule.pauseLowApprovalCycleCount &&
     newest.every((cycle) => isAutonomousSourcingCycleLowApproval(cycle, rule))
   );
 }

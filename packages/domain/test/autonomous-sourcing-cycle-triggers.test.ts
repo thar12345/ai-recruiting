@@ -9,6 +9,7 @@ import {
   autonomousSourcingCycleTriggers,
   autonomousSourcingOverridablePauseReasons,
   autonomousSourcingPauseReasons,
+  autonomousSourcingPolicyDefaults,
   autonomousSourcingRunNowRefusal,
   autonomousSourcingRunNowRefusals,
   decideAutonomousSourcingAdvance,
@@ -22,6 +23,7 @@ import {
 const rule = {
   cycleDecidedPercent: 80,
   decisionBatchMin: 10,
+  pauseLowApprovalCycleCount: 2,
   pauseLowApprovalMaxPercent: 5,
   pauseLowApprovalMinDecisions: 10,
   pauseQueueUndecidedMax: 150,
@@ -106,8 +108,15 @@ describe("autonomous sourcing advance catalogue", () => {
     ]);
   });
 
-  it("starts at 80 percent decided, 10 decisions, 150 waiting and 5 percent approved", () => {
-    expect(autonomousSourcingAdvanceDefaults).toEqual(rule);
+  it("starts at 80 percent decided, 10 decisions, 150 waiting and 5 percent approved, and counts two low cycles from the catalogue", () => {
+    const { pauseLowApprovalCycleCount, ...thresholds } = rule;
+    expect(autonomousSourcingAdvanceDefaults).toEqual(thresholds);
+    expect(autonomousSourcingAdvanceDefaults).not.toHaveProperty(
+      "pauseLowApprovalCycleCount",
+    );
+    expect(pauseLowApprovalCycleCount).toBe(
+      autonomousSourcingPolicyDefaults.low_approval_cycle_count,
+    );
   });
 
   it("allows the policy ranges its CHECK allows", () => {
@@ -153,9 +162,10 @@ describe("shared SQL and TypeScript cycle trigger vectors", () => {
 
   it.each(vectors.lowApprovalPause)(
     "reads the pause $name",
-    ({ cycles, expected, maxApprovalPercent, minDecisions }) => {
+    ({ cycleCount, cycles, expected, maxApprovalPercent, minDecisions }) => {
       expect(
         isAutonomousSourcingLowApprovalPause(cycles, {
+          pauseLowApprovalCycleCount: cycleCount,
           pauseLowApprovalMaxPercent: maxApprovalPercent,
           pauseLowApprovalMinDecisions: minDecisions,
         }),
@@ -355,6 +365,80 @@ describe("the pause a Role gets", () => {
           override: resumed,
         }),
         rule,
+      ),
+    ).toBe("low_approval");
+  });
+
+  it("pauses after one low cycle when the policy says one, and not after two when it says three", () => {
+    const low = (cycleNumber: number) => ({
+      approved: 0,
+      cycleNumber,
+      decided: 10,
+      queuedCount: 20,
+    });
+    const one = { ...rule, pauseLowApprovalCycleCount: 1 };
+    const three = { ...rule, pauseLowApprovalCycleCount: 3 };
+    expect(
+      firstAutonomousSourcingPauseReason(
+        facts({ endedCycles: [low(1)], latestEndedCycleNumber: 1 }),
+        one,
+      ),
+    ).toBe("low_approval");
+    expect(
+      firstAutonomousSourcingPauseReason(
+        facts({ endedCycles: [low(1)], latestEndedCycleNumber: 1 }),
+        rule,
+      ),
+    ).toBeNull();
+    const twoLow = facts({
+      endedCycles: [low(2), low(1)],
+      latestEndedCycleNumber: 2,
+    });
+    expect(firstAutonomousSourcingPauseReason(twoLow, three)).toBeNull();
+    expect(
+      decideAutonomousSourcingAdvance(
+        { ...twoLow, latestCycle: decidedCycle },
+        three,
+      ),
+    ).toEqual({ action: "start", clear: null, trigger: "threshold" });
+    expect(
+      firstAutonomousSourcingPauseReason(
+        facts({
+          endedCycles: [low(3), low(2), low(1)],
+          latestEndedCycleNumber: 3,
+        }),
+        three,
+      ),
+    ).toBe("low_approval");
+  });
+
+  it("covers as many cycles after a Resume as the policy counts", () => {
+    const low = (cycleNumber: number) => ({
+      approved: 0,
+      cycleNumber,
+      decided: 10,
+      queuedCount: 20,
+    });
+    const resumed = { cycleNumber: 2, reason: "low_approval" } as const;
+    const one = { ...rule, pauseLowApprovalCycleCount: 1 };
+    expect(
+      firstAutonomousSourcingPauseReason(
+        facts({
+          endedCycles: [low(2), low(1)],
+          latestEndedCycleNumber: 2,
+          override: resumed,
+        }),
+        one,
+      ),
+    ).toBeNull();
+    expect(
+      firstAutonomousSourcingPauseReason(
+        facts({
+          endedCycles: [low(3), low(2), low(1)],
+          latestEndedCycleNumber: 3,
+          override: resumed,
+        }),
+        one,
       ),
     ).toBe("low_approval");
   });
