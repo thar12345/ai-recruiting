@@ -227,6 +227,13 @@ function ReadyThread({
     thread.introSentAt === null &&
     thread.actionRow?.introSendEligible === true &&
     model.clientState?.submissionId !== undefined;
+  // A LinkedIn candidate has no email for the intro; once the client approves,
+  // the introduction goes out as a LinkedIn reply from this thread.
+  const linkedInIntroDue =
+    !ownerInactive &&
+    thread.channel === "linkedin" &&
+    effectiveClientDecision === "approve" &&
+    thread.introSentAt === null;
   const latestIntroSend = thread.actionRow?.latestReplySend?.isIntro
     ? thread.actionRow.latestReplySend
     : null;
@@ -782,20 +789,27 @@ function ReadyThread({
           {t("intro.sendBelow")}
         </p>
       ) : introPending || footer.kind === "unmatched" ? null : (
-        <ActionRow
-          footer={footer}
-          awaitingClientDelivery={
-            model.clientDelivery?.status === "ready"
-              ? model.clientDelivery.delivery !== null &&
-                awaitingClientDeliveryStatuses.has(
-                  model.clientDelivery.delivery.status,
-                )
-              : model.clientDelivery?.status !== "unavailable"
-          }
-          onDecide={decide}
-          onReload={reload}
-          onReply={openReply}
-        />
+        <>
+          {linkedInIntroDue ? (
+            <p className="border-t px-4 py-3 type-caption text-muted-foreground">
+              {t("intro.linkedinApproved")}
+            </p>
+          ) : null}
+          <ActionRow
+            footer={footer}
+            awaitingClientDelivery={
+              model.clientDelivery?.status === "ready"
+                ? model.clientDelivery.delivery !== null &&
+                  awaitingClientDeliveryStatuses.has(
+                    model.clientDelivery.delivery.status,
+                  )
+                : model.clientDelivery?.status !== "unavailable"
+            }
+            onDecide={decide}
+            onReload={reload}
+            onReply={openReply}
+          />
+        </>
       )}
       <SubmitDialog
         model={model}

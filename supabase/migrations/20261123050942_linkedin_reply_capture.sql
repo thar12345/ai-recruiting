@@ -634,9 +634,23 @@ end
 $function$;
 comment on function private.load_triage_badge(uuid,uuid) is 'Unchanged Triage badge count plus pending LinkedIn quarantine reviews under the badge default scope.';
 
+-- Outbound LinkedIn messages are recorded as provider-sent with no name; they
+-- went out as the conversation's LinkedIn sender, so that account names them.
+create function private.linkedin_conversation_sender_name(p_conversation_id uuid) returns text
+language sql stable security definer set search_path='' as $function$
+  select account.full_name
+  from app.conversations conversation
+  join app.campaign_memberships membership on membership.candidacy_id=conversation.candidacy_id and membership.role_id=conversation.role_id
+  join app.sequence_enrollments enrollment on enrollment.campaign_membership_id=membership.id and enrollment.channel='linkedin'
+  join app.linkedin_sender_accounts account on account.id=enrollment.linkedin_sender_account_id and account.company_id=conversation.company_id
+  where conversation.id=p_conversation_id and conversation.channel='linkedin'
+  order by enrollment.created_at desc,enrollment.id limit 1;
+$function$;
+comment on function private.linkedin_conversation_sender_name(uuid) is 'Full name of the LinkedIn sender account a LinkedIn conversation''s enrollment uses; null for other channels.';
+
 create function private.load_triage_thread(p_actor_member_id uuid,p_actor_auth_user_id uuid,p_conversation_id uuid) returns jsonb
 language plpgsql stable security definer set search_path='' as $function$
-declare original jsonb; channel_value text; messages_value jsonb;
+declare original jsonb; channel_value text; messages_value jsonb; sender_name text;
 begin
   original:=private.load_triage_thread_without_channel(p_actor_member_id,p_actor_auth_user_id,p_conversation_id);
   if original->>'outcome' is distinct from 'loaded' then return original; end if;
@@ -644,15 +658,20 @@ begin
   if channel_value is distinct from 'linkedin' then
     return pg_catalog.jsonb_set(original,'{thread}',(original->'thread')||'{"channel":"email"}'::jsonb,false);
   end if;
-  select coalesce(pg_catalog.jsonb_agg(page.message_doc||'{"senderAddress":null,"recipientAddress":null}'::jsonb order by page.ordinal),'[]'::jsonb)
+  sender_name:=private.linkedin_conversation_sender_name(p_conversation_id);
+  select coalesce(pg_catalog.jsonb_agg(page.message_doc||'{"senderAddress":null,"recipientAddress":null}'::jsonb
+      ||case when page.message_doc->>'direction'='outbound' and page.message_doc->>'senderDisplayName' is null and sender_name is not null
+        then pg_catalog.jsonb_build_object('senderDisplayName',sender_name) else '{}'::jsonb end
+      order by page.ordinal),'[]'::jsonb)
   into messages_value from pg_catalog.jsonb_array_elements(original#>'{thread,messages}') with ordinality page(message_doc,ordinal);
   return pg_catalog.jsonb_set(original,'{thread}',(original->'thread')||pg_catalog.jsonb_build_object('channel','linkedin','subject',null,
     'receivingMailboxAddress',null,'actionRow',null,'messages',messages_value,
-    'availability',(original#>'{thread,availability}')||'{"submission":false,"replySend":false,"unmatchedLinking":false}'::jsonb,
+    'submissionInFlight',coalesce((original#>>'{thread,actionRow,submissionInFlight}')::boolean,false),
+    'availability',(original#>'{thread,availability}')||'{"replySend":false,"unmatchedLinking":false}'::jsonb,
     'ownerActive',coalesce(private.triage_thread_owner_is_live(p_conversation_id),false)),false);
 end
 $function$;
-comment on function private.load_triage_thread(uuid,uuid,uuid) is 'Triage thread with a channel discriminator. A LinkedIn thread has no reply composer, send facts, Submit or unmatched linking (later slices) and no Email addresses; it alone carries ownerActive, the shared Triage owner guard, because its action offers are always off.';
+comment on function private.load_triage_thread(uuid,uuid,uuid) is 'Triage thread with a channel discriminator. A LinkedIn thread has no Email reply composer, send facts, unmatched linking or Email addresses; it carries Submit availability with submissionInFlight, ownerActive (the shared Triage owner guard) and names outbound messages after the LinkedIn sender.';
 
 do $reply_send_channel$
 declare definition_value text; anchor_value text:=$anchor$  if p_intro is null then
@@ -671,22 +690,18 @@ $guard$);
 end
 $reply_send_channel$;
 
-do $submit_channel$
-declare definition_value text; anchor_value text:=$anchor$    return query select 'actor_forbidden'::text, null::bigint, null::text, null::uuid, false;
-    return;
-  end if;
-$anchor$;
+-- The Slack card's transcript names provider-sent LinkedIn messages after the
+-- conversation's LinkedIn sender rather than "Unknown".
+do $transcript_author$
+declare definition_value text; anchor_value text:=$anchor$sender_participant.display_name_snapshot, sender_participant.address_snapshot, 'Unknown'),$anchor$;
 begin
-  definition_value:=pg_catalog.pg_get_functiondef('private.submit_from_triage(uuid,uuid,uuid,bigint,uuid,uuid,text,uuid,boolean)'::pg_catalog.regprocedure);
-  if (pg_catalog.length(definition_value)-pg_catalog.length(pg_catalog.replace(definition_value,anchor_value,'')))/pg_catalog.length(anchor_value)<>1 then raise exception 'Triage Submit channel anchor changed'; end if;
-  execute pg_catalog.replace(definition_value,anchor_value,anchor_value||$guard$
-  if exists(select 1 from app.conversations conversation_row where conversation_row.id=p_conversation_id and conversation_row.channel='linkedin') then
-    return query select 'channel_unsupported'::text, null::bigint, null::text, null::uuid, false;
-    return;
-  end if;
-$guard$);
+  definition_value:=pg_catalog.pg_get_functiondef('private.slack_transcript_line(uuid)'::pg_catalog.regprocedure);
+  if (pg_catalog.length(definition_value)-pg_catalog.length(pg_catalog.replace(definition_value,anchor_value,'')))/pg_catalog.length(anchor_value)<>1 then raise exception 'Slack transcript author anchor changed'; end if;
+  execute pg_catalog.replace(definition_value,anchor_value,$new$sender_participant.display_name_snapshot, sender_participant.address_snapshot,
+        case when message.channel = 'linkedin' and message.direction = 'outbound'
+          then private.linkedin_conversation_sender_name(message.conversation_id) end, 'Unknown'),$new$);
 end
-$submit_channel$;
+$transcript_author$;
 
 do $member_facts$
 declare definition_value text; anchor_value text:=$anchor$'conversationId',null,'repliedAt',null) end) as value$anchor$;
@@ -788,7 +803,8 @@ begin
     'private.load_triage_badge(uuid,uuid)',
     'private.load_triage_thread(uuid,uuid,uuid)',
     'private.linkedin_inbound_is_unsettled(uuid)',
-    'private.linkedin_positive_effect_is_current(uuid)'
+    'private.linkedin_positive_effect_is_current(uuid)',
+    'private.linkedin_conversation_sender_name(uuid)'
   ] loop
     execute pg_catalog.format('revoke all on function %s from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup',signature);
   end loop;
@@ -812,6 +828,7 @@ begin
     or pg_catalog.has_function_privilege('provena_web','private.capture_linkedin_reply_internal(uuid,uuid,uuid)','EXECUTE')
     or pg_catalog.has_function_privilege('provena_web','private.load_triage_inbox_without_channel(uuid,uuid,text,text,uuid,uuid,text,boolean,jsonb,integer)','EXECUTE')
     or not pg_catalog.has_function_privilege('provena_web','private.load_triage_thread(uuid,uuid,uuid)','EXECUTE')
+    or pg_catalog.has_function_privilege('provena_web','private.linkedin_conversation_sender_name(uuid)','EXECUTE')
     or pg_catalog.has_table_privilege('provena_worker','app.linkedin_inbound_dispositions','SELECT')
     or private.linkedin_inbound_marker_is_proven('ME')
   then raise exception 'LinkedIn reply capture objects or grants invalid'; end if;

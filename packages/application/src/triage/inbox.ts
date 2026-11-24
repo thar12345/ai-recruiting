@@ -304,19 +304,17 @@ export type TriageThreadView = TriageThreadViewFacts &
       }>
     | Readonly<{
         /**
-         * No reply-send or submission facts: replying on LinkedIn from Triage
-         * is refused (PRO-619), and Submit is not offered from a LinkedIn
-         * conversation yet.
+         * No Email reply-send facts: LinkedIn replies use their own composer
+         * state. Submit is offered from `availability.submission`.
          */
         actionRow: null;
         channel: "linkedin";
-        /**
-         * The Role and Company are live. The email read says this through
-         * its Submit flag, which a LinkedIn thread always has off.
-         */
+        /** The Role and Company are live. */
         ownerActive: boolean;
         receivingMailboxAddress: null;
         subject: null;
+        /** A submission for this candidacy is still with the client. */
+        submissionInFlight: boolean;
       }>
   );
 

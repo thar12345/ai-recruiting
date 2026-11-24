@@ -643,14 +643,17 @@ const threadKeys = [
 ] as const;
 
 function readThread(value: unknown, conversationId: string): TriageThreadView {
-  // A LinkedIn thread adds the owner fact its Submit flag cannot carry.
+  // A LinkedIn thread adds the owner fact and the one submission fact its
+  // missing Email action row would otherwise carry.
   const channel = readMember(
     isRecord(value) ? value.channel : undefined,
     triageChannels,
   );
   const thread = readRecord(
     value,
-    channel === "linkedin" ? [...threadKeys, "ownerActive"] : threadKeys,
+    channel === "linkedin"
+      ? [...threadKeys, "ownerActive", "submissionInFlight"]
+      : threadKeys,
   );
   const facts = readFacts(thread.facts);
   const status = readMember(thread.status, triageConversationStatuses);
@@ -795,7 +798,6 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
     channel === "linkedin" &&
     (status === "unmatched" ||
       replySendAvailable ||
-      submissionAvailable ||
       readBoolean(availability.unmatchedLinking) ||
       thread.subject !== null ||
       thread.receivingMailboxAddress !== null ||
@@ -1007,6 +1009,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       ownerActive: readBoolean(thread.ownerActive),
       receivingMailboxAddress: null,
       subject: null,
+      submissionInFlight: readBoolean(thread.submissionInFlight),
     });
   }
   return Object.freeze({

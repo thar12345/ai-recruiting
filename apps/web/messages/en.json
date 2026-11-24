@@ -5345,6 +5345,7 @@
         "templatePill": "Intro from the template",
         "editFreely": "Edit freely",
         "sendBelow": "Send the intro below.",
+        "linkedinApproved": "The client approved. Introduce the candidate with a LinkedIn reply below.",
         "noSchedulingLink": "This Role has no scheduling link yet.",
         "addSchedulingLink": "Add one on the Role overview",
         "sent": "Intro sent {date}."
