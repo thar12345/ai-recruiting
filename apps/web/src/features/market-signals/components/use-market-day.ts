@@ -1,5 +1,3 @@
-"use client";
-
 import { useFormatter } from "next-intl";
 
 import { utcMomentOf } from "../market-signals-view-model";
