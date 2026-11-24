@@ -16,8 +16,8 @@ import { acceptReplies } from "./triage-fixture";
  * through the real producers in the order
  * `supabase/tests/325_linkedin_reply_capture.test.sql` uses: the web doors
  * attach the sender and activate the Role, the worker admits the candidate,
- * claims and settles the inbox reads and runs the reducer. The incoming
- * sender marker is not proven in this slice, so the candidate's message is
+ * claims and settles the inbox reads and runs the reducer. The candidate's
+ * message carries an unproven sender marker (not `CORRESPONDENT`), so it is
  * quarantined (`direction_unproven`): outreach is held and stopped, and no
  * Triage thread exists until a Member links it.
  *
