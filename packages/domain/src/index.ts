@@ -1016,6 +1016,25 @@ export {
   type AutonomousSourcingReviewReasonResult,
 } from "./autonomous-sourcing/review-reason.ts";
 export {
+  autonomousSourcingReviewMetricsDefaultWindow,
+  autonomousSourcingReviewMetricsMinDecisions,
+  autonomousSourcingReviewMetricsSplits,
+  autonomousSourcingReviewMetricsWindowDays,
+  autonomousSourcingReviewMetricsWindows,
+  autonomousSourcingSignalBuckets,
+  describeAutonomousSourcingApprovalRate,
+  describeAutonomousSourcingDecisionTime,
+  isAutonomousSourcingApprovalCountsValid,
+  isAutonomousSourcingDecisionTimeValid,
+  type AutonomousSourcingApprovalCounts,
+  type AutonomousSourcingApprovalRate,
+  type AutonomousSourcingDecisionTime,
+  type AutonomousSourcingDecisionTimeDescription,
+  type AutonomousSourcingReviewMetricsSplit,
+  type AutonomousSourcingReviewMetricsWindow,
+  type AutonomousSourcingSignalBucket,
+} from "./autonomous-sourcing/review-metrics.ts";
+export {
   autonomousSourcingLearningExampleKinds,
   autonomousSourcingLearningExamplesCeiling,
   autonomousSourcingLearningExamplesDefault,
