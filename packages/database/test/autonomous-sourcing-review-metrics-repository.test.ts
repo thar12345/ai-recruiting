@@ -490,6 +490,28 @@ describe("autonomous sourcing review metrics read", () => {
     );
   });
 
+  it("refuses a settings split with cycles in scope and no group, and reads a judge prompt split with none", async () => {
+    const base = roleMetrics();
+    const noGroups = (split: "judge_prompt" | "policy", cycles: number) =>
+      edits(base, [
+        ["scope.split", split],
+        ["scope.cyclesIncluded", cycles],
+        ["scope.rolesIncluded", cycles === 0 ? 0 : 1],
+        ["groups", []],
+      ]);
+
+    await refuses(noGroups("policy", 2), ask({ split: "policy" }));
+    for (const [split, cycles] of [
+      ["judge_prompt", 2],
+      ["policy", 0],
+    ] as const) {
+      const { port } = repository(loaded(noGroups(split, cycles)));
+      await expect(
+        port.loadAutonomousSourcingReviewMetrics(actor, ask({ split })),
+      ).resolves.toMatchObject({ outcome: "loaded" });
+    }
+  });
+
   it("reads a settings split with the version's number in its key", async () => {
     const { port } = repository(
       loaded(

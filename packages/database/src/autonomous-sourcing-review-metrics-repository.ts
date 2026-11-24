@@ -421,6 +421,9 @@ function readView(
   if (cyclesIncluded === 0 && groups.some((group) => group.queue.shown !== 0)) {
     fail();
   }
+  // Every cycle pins a settings version, so a settings split of cycles in scope has a group.
+  // Only a judge prompt split can be empty with cycles in scope: none of them judged yet.
+  if (split === "policy" && cyclesIncluded > 0 && groups.length === 0) fail();
 
   let perRole: readonly AutonomousSourcingReviewMetricsRoleRow[] | null = null;
   let perRoleTruncated: boolean | null = null;
