@@ -378,7 +378,7 @@ test("the operator door refuses a request with the contract's codes and its reas
   );
 });
 
-test("the learning lines and examples stop where the active learning prompt's output schema stops", async () => {
+test("the learning examples stop where the active learning prompt's output schema stops, and the lines setting caps the whole list", async () => {
   const sql = await migrationNamed(
     "20261121232126_autonomous_sourcing_learning_prompt.sql",
   );
@@ -403,7 +403,16 @@ test("the learning lines and examples stop where the active learning prompt's ou
     assert.equal(setting?.kind, "integer", key);
     return (setting as { maximum: number }).maximum;
   };
-  assert.equal(maximum("learning_lines_max"), schema.properties.lines.maxItems);
+  assert.equal(
+    schema.properties.lines.maxItems,
+    15,
+    "the schema holds the agent's lines of one run, which is only a share of the Role's list",
+  );
+  assert.equal(
+    maximum("learning_lines_max"),
+    50,
+    "the lines setting caps the whole list, Members' lines and the agent's, so it is not the schema's cap",
+  );
   assert.equal(
     maximum("learning_examples_max"),
     schema.properties.examples.maxItems,
@@ -428,13 +437,31 @@ test("the learning lines and examples stop where the active learning prompt's ou
   );
 });
 
-test("the second migration refuses to narrow a limit below a stored value", async () => {
+test("the second migration refuses to narrow the examples limit below a stored value, under the set door's own lock", async () => {
   const sql = await remainingLimitsMigration();
   assert.ok(
-    sql.includes("policy_row.learning_lines_max > 15") &&
-      sql.includes("policy_row.learning_examples_max > 10") &&
-      sql.includes("'learning_lines_max')::numeric > 15") &&
+    sql.includes("policy_row.learning_examples_max > 10") &&
       sql.includes("'learning_examples_max')::numeric > 10"),
     "it looks at every stored version and change before it narrows",
+  );
+  assert.equal(
+    sql.includes("learning_lines_max > ") ||
+      sql.includes("'learning_lines_max')::numeric >"),
+    false,
+    "and leaves the lines limit alone",
+  );
+  const lockKey = "hashtextextended('autonomous-sourcing-policy', 0)";
+  const setDoor = functionBody(
+    await changesMigration(),
+    "set_autonomous_sourcing_policy",
+  );
+  assert.ok(setDoor.includes(lockKey), "the set door takes this key");
+  const lock = sql.indexOf(
+    lockKey.replace("hashtextextended", "pg_catalog.hashtextextended"),
+  );
+  assert.ok(lock > -1, "the migration takes the same key");
+  assert.ok(
+    lock < sql.indexOf("policy_row.learning_examples_max > 10"),
+    "before it reads the stored values",
   );
 });

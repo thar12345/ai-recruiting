@@ -147,16 +147,29 @@ function nameOf(node: ts.PropertyName | ts.BindingName): string | null {
   return null;
 }
 
+/** The expression under `as`, `satisfies`, parentheses and `Object.freeze(...)`. */
 function unwrap(node: ts.Expression): ts.Expression {
   let expression = node;
-  while (
-    ts.isAsExpression(expression) ||
-    ts.isParenthesizedExpression(expression) ||
-    ts.isSatisfiesExpression(expression)
-  ) {
-    expression = expression.expression;
+  for (;;) {
+    if (
+      ts.isAsExpression(expression) ||
+      ts.isParenthesizedExpression(expression) ||
+      ts.isSatisfiesExpression(expression)
+    ) {
+      expression = expression.expression;
+    } else if (
+      ts.isCallExpression(expression) &&
+      ts.isPropertyAccessExpression(expression.expression) &&
+      ts.isIdentifier(expression.expression.expression) &&
+      expression.expression.expression.text === "Object" &&
+      expression.expression.name.text === "freeze" &&
+      expression.arguments.length === 1
+    ) {
+      expression = expression.arguments[0]!;
+    } else {
+      return expression;
+    }
   }
-  return expression;
 }
 
 function numericValue(node: ts.Expression): number | null {
@@ -290,8 +303,10 @@ interface KnownException {
 
 const notReadByADoor =
   "Only a test and its catalogue test read it; no door does, because the doors read the pinned version row. Wire it to the catalogue in a follow-up.";
-const schemaCap =
-  "Also the cap the learning agent's output schema holds, which is now the operator maximum of the setting. Wire it to the catalogue in a follow-up.";
+const examplesCap =
+  "Also the cap the learning agent's output schema holds on examples, which is the operator maximum of the setting. Wire it to the catalogue in a follow-up.";
+const agentLinesCap =
+  "Also the cap the learning agent's output schema holds on the agent's lines in one run, a share of the whole list the setting caps (the operator maximum of the setting is 50). Wire it to the catalogue in a follow-up.";
 
 const knownExceptions: readonly KnownException[] = [
   {
@@ -312,12 +327,12 @@ const knownExceptions: readonly KnownException[] = [
   {
     file: "packages/domain/src/autonomous-sourcing/learnings.ts",
     what: "autonomousSourcingLearningExamplesDefault = 10 is the default of learning_examples_max",
-    reason: schemaCap,
+    reason: examplesCap,
   },
   {
     file: "packages/domain/src/autonomous-sourcing/learnings.ts",
     what: "autonomousSourcingLearningLinesDefault = 15 is the default of learning_lines_max",
-    reason: schemaCap,
+    reason: agentLinesCap,
   },
   {
     file: "packages/domain/src/autonomous-sourcing/reason-clusters.ts",
@@ -456,6 +471,29 @@ describe("a planted policy literal", () => {
         "export const advanceDefaults = { decisionBatchMin: 10, other: 3 } as const;",
       ),
       ["declares advanceDefaults, a table of policy defaults"],
+    );
+  });
+
+  it("is found as a table of defaults inside Object.freeze, with or without a cast", () => {
+    for (const written of [
+      "export const fooDefaults = Object.freeze({ minRejects: 3 });",
+      "export const fooDefaults = Object.freeze({ minRejects: 3 } as const);",
+      "export const fooDefaults = Object.freeze({ minRejects: 3 }) as const;",
+      "export const fooDefaults = (Object.freeze({ minRejects: 3 }));",
+      "export const fooDefaults = Object.freeze({ minRejects: 3 }) satisfies Rule;",
+    ]) {
+      assert.deepEqual(
+        find(written),
+        ["declares fooDefaults, a table of policy defaults"],
+        written,
+      );
+    }
+    assert.deepEqual(find("const lowApprovalCycleCount = Object.freeze(2);"), [
+      "lowApprovalCycleCount = 2 is the default of low_approval_cycle_count",
+    ]);
+    assert.deepEqual(
+      find("export const fooDefaults = Object.freeze(buildDefaults());"),
+      [],
     );
   });
 
