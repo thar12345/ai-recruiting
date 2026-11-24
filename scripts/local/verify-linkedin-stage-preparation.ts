@@ -184,16 +184,16 @@ export async function verifyLinkedInStagePreparation(
       assert.equal(stage.rowCount, 1, "only settled synthetic stage made due");
     }
 
-    step = "calendar-unobservable";
+    step = "calendar-unread";
     const calendarStage = await seed();
     const calendarProvider = fake();
     assert.equal(
       (await invoke(calendarStage, calendarProvider)).outcome,
-      "blocked",
+      "prepared",
     );
     assert.deepEqual(await state(calendarStage), {
-      status: "blocked_schedule_verification",
-      last_reason_code: "provider_schedule_unobservable",
+      status: "prepared",
+      last_reason_code: "configuration_verified_schedule_unread",
     });
     const calls = calendarProvider.requests.length;
     assert.equal(
