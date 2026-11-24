@@ -113,11 +113,11 @@ function setup(overrides: Partial<LinkedInStageClaim> = {}) {
   return { repository, idempotency, provider, execute };
 }
 describe("durable inactive stage preparation", () => {
-  it("creates only inactive resources under five claims and keeps unobservable schedule blocked", async () => {
+  it("creates only inactive resources under five claims and prepares on an acknowledged unread schedule", async () => {
     const s = setup();
     expect(await s.execute()).toEqual({
       stageId: stage.stageId,
-      outcome: "blocked" as const,
+      outcome: "prepared" as const,
     });
     expect(s.idempotency.claim).toHaveBeenCalledTimes(5);
     expect(s.provider.createDraft).toHaveBeenCalledWith(
@@ -134,12 +134,12 @@ describe("durable inactive stage preparation", () => {
       s.repository.settleLinkedInStagePreparation,
     ).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        state: "blocked_schedule_verification" as const,
-        reasonCode: "provider_schedule_unobservable",
+        state: "prepared" as const,
+        reasonCode: "configuration_verified_schedule_unread",
       }),
     );
   });
-  it("marks prepared only after exact final calendar readback", async () => {
+  it("records a read-back schedule as fully verified", async () => {
     const s = setup();
     vi.mocked(s.provider.inspectDraft).mockResolvedValue({
       outcome: "matched" as const,
@@ -147,6 +147,11 @@ describe("durable inactive stage preparation", () => {
       scheduleVerification: "verified" as const,
     });
     expect((await s.execute()).outcome).toBe("prepared");
+    expect(
+      s.repository.settleLinkedInStagePreparation,
+    ).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reasonCode: "configuration_verified" }),
+    );
   });
   it("holds lost list create without retry or name-only lookup", async () => {
     const s = setup();
