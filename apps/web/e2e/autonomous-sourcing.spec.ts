@@ -373,16 +373,31 @@ test.describe("autonomous sourcing under Beta", () => {
   });
 });
 
+/**
+ * The panel does not depend on any Role, and every spec before this one leaves active Roles behind
+ * (the home lists at most 500), so these stories wait for the page and the panel instead of a
+ * fixture's switch and create no rows of their own.
+ */
+async function openSettings(page: Page): Promise<void> {
+  await page.goto(route);
+  await waitForLandmark(
+    page.getByRole("heading", { level: 1, name: copy.title }),
+  );
+  await expect(
+    page.getByRole("heading", { level: 2, name: settings.title }),
+  ).toBeVisible();
+  await expectHydrated(groupOf(panelOf(page), policyGroups[0]!.title).trigger);
+}
+
 const settingsWidths = [320, 390, 1280] as const;
 
 test.describe("the Current settings panel on the Beta home", () => {
   for (const width of settingsWidths) {
     test(`shows the seeded settings read-only at ${width} px`, async ({
-      fixture,
       page,
     }, testInfo) => {
       await page.setViewportSize({ height: width === 1280 ? 900 : 844, width });
-      await openPage(page, fixture.readyRole);
+      await openSettings(page);
       const panel = panelOf(page);
 
       await expect(
@@ -446,10 +461,9 @@ test.describe("the Current settings panel on the Beta home", () => {
   }
 
   test("opens and closes a group from the keyboard and keeps focus on its button", async ({
-    fixture,
     page,
   }) => {
-    await openPage(page, fixture.readyRole);
+    await openSettings(page);
     const { content, trigger } = groupOf(panelOf(page), policyGroups[0]!.title);
     await expectHydrated(trigger);
 
@@ -470,10 +484,9 @@ test.describe("the Current settings panel on the Beta home", () => {
   });
 
   test("sends no write request when every group is opened", async ({
-    fixture,
     page,
   }) => {
-    await openPage(page, fixture.readyRole);
+    await openSettings(page);
     const posts: string[] = [];
     page.on("request", (request) => {
       if (request.method() !== "GET") posts.push(request.url());
@@ -491,14 +504,13 @@ test.describe("the Current settings panel on the Beta home", () => {
 
     for (const width of settingsWidths) {
       test(`has the same rows and no accessibility violations at ${width} px`, async ({
-        fixture,
         page,
       }, testInfo) => {
         await page.setViewportSize({
           height: width === 1280 ? 900 : 844,
           width,
         });
-        await openPage(page, fixture.readyRole);
+        await openSettings(page);
         const panel = panelOf(page);
         await expect(
           panel.getByText(settings.defaultVersion, { exact: true }),
