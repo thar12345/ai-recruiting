@@ -63,8 +63,10 @@ fall. A decided result is never released.
 
 ## Splits
 
-One dimension at a time, chosen with `split`. Each group holds the figures above for its own cycles,
-and the groups' queues add up to the unsplit queue, which the repository checks across Roles.
+One dimension at a time, chosen with `split`. Each group holds the figures above for its own cycles.
+Across Roles the repository checks that the groups' queues and samples add up to the Roles' totals. A
+cycle that pinned no judge prompt belongs to no judge prompt group, so for that split the groups may
+hold less than the Roles do and never more.
 
 | Split          | Group key                                                                                                 |
 | -------------- | --------------------------------------------------------------------------------------------------------- |
