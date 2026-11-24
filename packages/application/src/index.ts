@@ -3179,6 +3179,12 @@ export {
   type SetAutonomousSourcingResult,
 } from "./autonomous-sourcing.ts";
 export {
+  loadAutonomousSourcingPolicy,
+  type AutonomousSourcingCurrentPolicy,
+  type AutonomousSourcingPolicyOrigin,
+  type AutonomousSourcingPolicyPort,
+} from "./autonomous-sourcing-policy.ts";
+export {
   deadLetterAutonomousSourcingCycle,
   finalizeAutonomousSourcingCycleStep,
   loadAutonomousSourcingRole,
