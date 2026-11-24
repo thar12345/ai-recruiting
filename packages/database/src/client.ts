@@ -96,6 +96,7 @@ import type {
   AutonomousSourcingCyclePort,
   AutonomousSourcingCycleWorkerPort,
   AutonomousSourcingJudgementWorkerPort,
+  AutonomousSourcingReviewMetricsPort,
   AutonomousSourcingReviewPort,
   AutonomousSourcingPersonaWorkerPort,
   AutonomousSourcingSearchWorkerPort,
@@ -253,6 +254,7 @@ import {
   createAutonomousSourcingSearchesRepository,
 } from "./autonomous-sourcing-persona-repository.ts";
 import { createAutonomousSourcingActivityRepository } from "./autonomous-sourcing-activity-repository.ts";
+import { createAutonomousSourcingReviewMetricsRepository } from "./autonomous-sourcing-review-metrics-repository.ts";
 import {
   createAutonomousSourcingAdvanceRepository,
   createAutonomousSourcingAdvanceWorkerRepository,
@@ -521,6 +523,7 @@ export interface Database
     AutonomousSourcingPort,
     AutonomousSourcingPolicyPort,
     AutonomousSourcingActivityPort,
+    AutonomousSourcingReviewMetricsPort,
     AutonomousSourcingAdvancePort,
     AutonomousSourcingAdvanceWorkerPort,
     AutonomousSourcingCyclePort,
@@ -1084,6 +1087,11 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const autonomousSourcingReviewMetrics =
+    createAutonomousSourcingReviewMetricsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
   const autonomousSourcingAdvance = createAutonomousSourcingAdvanceRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -4362,6 +4370,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingActivity.setAutonomousSourcingMonthlyCap(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingReviewMetrics: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewMetricsPort["loadAutonomousSourcingReviewMetrics"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReviewMetrics.loadAutonomousSourcingReviewMetrics(
         ...arguments_,
       );
     },
