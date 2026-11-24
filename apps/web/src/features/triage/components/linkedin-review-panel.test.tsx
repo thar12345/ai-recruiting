@@ -160,7 +160,7 @@ describe("LinkedInReviewPane", () => {
       note: "",
       observationId,
     });
-    expect(screen.getByRole("status")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
     expect(
       screen.getByRole("link", { name: copy.panel.openConversation }),
     ).toHaveAttribute("href", `/triage?thread=${conversationId}`);
@@ -236,7 +236,7 @@ describe("LinkedInReviewPane", () => {
     expect(
       screen.queryByRole("link", { name: copy.panel.openConversation }),
     ).toBeNull();
-    expect(screen.getByRole("status")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
     rerender(pane({ status: "not_found" }));
     expect(screen.getByRole("status")).toHaveTextContent(copy.panel.dismissed);
     expect(screen.queryByText(copy.panel.notFound)).toBeNull();
