@@ -892,7 +892,10 @@ describe("the market company read", () => {
       "a refresh flag that is not a boolean",
       detailRow({ listedOnRefreshPending: "true" }),
     ],
-    ["a refresh flag with no Member decision", detailRow({ listedOnRefreshPending: true })],
+    [
+      "a refresh flag with no Member decision",
+      detailRow({ listedOnRefreshPending: true }),
+    ],
     [
       "a refresh flag on a news day",
       detailRow({

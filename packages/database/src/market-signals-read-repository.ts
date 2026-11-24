@@ -444,8 +444,7 @@ function readListing(
         sourceUrl === null ||
         setByName !== null ||
         setAt !== null)) ||
-    (origin === "member" &&
-      (sourceUrl !== null || setAt === null))
+    (origin === "member" && (sourceUrl !== null || setAt === null))
   ) {
     fail();
   }
