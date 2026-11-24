@@ -67,12 +67,6 @@ describe("loadAutonomousSourcingHomeData", () => {
     await expect(loadAutonomousSourcingHomeData()).resolves.toEqual({
       status: "ready",
       view: {
-        limits: {
-          companiesPerCycle: 15,
-          cycleCapUsd: 75,
-          monthlyRoleCapUsd: 500,
-          profilesPerCompany: 50,
-        },
         rows: [
           {
             companyName: "Alpha Co",

@@ -24,6 +24,7 @@ export default function AutonomousSourcingLoading() {
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-40 w-full" />
       </div>
     </div>
   );

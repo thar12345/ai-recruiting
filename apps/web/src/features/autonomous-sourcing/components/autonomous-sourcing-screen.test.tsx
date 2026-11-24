@@ -6,6 +6,9 @@ vi.mock("@/features/autonomous-sourcing/autonomous-sourcing-actions", () => ({
 }));
 
 import englishMessages from "../../../../messages/en.json";
+import { currentPolicyFixture } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-test-fixtures";
+import type { AutonomousSourcingPolicyState } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-state";
+import { toAutonomousSourcingPolicyView } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-view-model";
 import type {
   AutonomousSourcingHomeView,
   AutonomousSourcingRowView,
@@ -27,13 +30,11 @@ const row = (
     roleTitle: "Staff Engineer",
     ...overrides,
   });
+const policy: AutonomousSourcingPolicyState = Object.freeze({
+  status: "ready",
+  view: toAutonomousSourcingPolicyView(currentPolicyFixture()),
+});
 const view: AutonomousSourcingHomeView = Object.freeze({
-  limits: Object.freeze({
-    companiesPerCycle: 15,
-    cycleCapUsd: 75,
-    monthlyRoleCapUsd: 500,
-    profilesPerCompany: 50,
-  }),
   rows: Object.freeze([
     row({}),
     row({
@@ -62,7 +63,10 @@ const view: AutonomousSourcingHomeView = Object.freeze({
 describe("AutonomousSourcingScreen", () => {
   it("links each Role's title to its autonomous sourcing page", () => {
     renderWithIntl(
-      <AutonomousSourcingScreen state={{ status: "ready", view }} />,
+      <AutonomousSourcingScreen
+        policy={policy}
+        state={{ status: "ready", view }}
+      />,
     );
 
     const table = screen.getByRole("table");
@@ -92,7 +96,10 @@ describe("AutonomousSourcingScreen", () => {
 
   it("lists every active Role with its client and switch", () => {
     renderWithIntl(
-      <AutonomousSourcingScreen state={{ status: "ready", view }} />,
+      <AutonomousSourcingScreen
+        policy={policy}
+        state={{ status: "ready", view }}
+      />,
     );
 
     expect(
@@ -116,21 +123,75 @@ describe("AutonomousSourcingScreen", () => {
     ).toEqual(["false", "true", "false", "false"]);
   });
 
-  it("shows the limits from the stored policy", () => {
+  it("shows the settings in force in place of the old limits line", () => {
     renderWithIntl(
-      <AutonomousSourcingScreen state={{ status: "ready", view }} />,
+      <AutonomousSourcingScreen
+        policy={policy}
+        state={{ status: "ready", view }}
+      />,
     );
 
     expect(
-      screen.getByText(
-        "Starting limits: $75.00 a cycle, $500.00 a Role each month, 50 profiles a company, 15 companies a cycle.",
-      ),
+      screen.getByRole("region", { name: copy.settings.title }),
     ).toBeVisible();
+    expect(screen.queryByText(/Starting limits/u)).toBeNull();
+  });
+
+  it("shows the settings in every state of the Roles, below them", () => {
+    for (const state of [
+      { status: "ready", view },
+      { status: "empty" },
+      { status: "unavailable" },
+    ] as const) {
+      const rendered = renderWithIntl(
+        <AutonomousSourcingScreen policy={policy} state={state} />,
+      );
+      const heading = screen.getByRole("heading", {
+        level: 2,
+        name: copy.settings.title,
+      });
+      expect(heading).toBeVisible();
+      expect(
+        screen
+          .getByRole("heading", { level: 1, name: copy.title })
+          .compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      rendered.unmount();
+    }
+  });
+
+  it("keeps the Roles when the settings cannot be read, and the settings when the Roles cannot", () => {
+    const failedSettings = renderWithIntl(
+      <AutonomousSourcingScreen
+        policy={{ status: "unavailable" }}
+        state={{ status: "ready", view }}
+      />,
+    );
+    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      copy.settings.unavailable.title,
+    );
+    failedSettings.unmount();
+
+    renderWithIntl(
+      <AutonomousSourcingScreen
+        policy={policy}
+        state={{ status: "unavailable" }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(copy.unavailable.title);
+    expect(
+      screen.getByRole("region", { name: copy.settings.title }),
+    ).toBeVisible();
+    expect(screen.getAllByRole("button")).toHaveLength(6);
   });
 
   it("disables only the off Roles that are not ready, each with its reason", () => {
     renderWithIntl(
-      <AutonomousSourcingScreen state={{ status: "ready", view }} />,
+      <AutonomousSourcingScreen
+        policy={policy}
+        state={{ status: "ready", view }}
+      />,
     );
 
     const disabled = screen
@@ -152,13 +213,17 @@ describe("AutonomousSourcingScreen", () => {
 
   it("says when more Roles exist than the page lists", () => {
     const first = renderWithIntl(
-      <AutonomousSourcingScreen state={{ status: "ready", view }} />,
+      <AutonomousSourcingScreen
+        policy={policy}
+        state={{ status: "ready", view }}
+      />,
     );
     expect(screen.queryByText(copy.truncated)).toBeNull();
     first.unmount();
 
     renderWithIntl(
       <AutonomousSourcingScreen
+        policy={policy}
         state={{ status: "ready", view: { ...view, truncated: true } }}
       />,
     );
@@ -166,7 +231,9 @@ describe("AutonomousSourcingScreen", () => {
   });
 
   it("explains an empty list instead of drawing an empty table", () => {
-    renderWithIntl(<AutonomousSourcingScreen state={{ status: "empty" }} />);
+    renderWithIntl(
+      <AutonomousSourcingScreen policy={policy} state={{ status: "empty" }} />,
+    );
 
     expect(screen.getByText(copy.empty.title)).toBeVisible();
     expect(screen.getByText(copy.empty.description)).toBeVisible();
@@ -176,7 +243,10 @@ describe("AutonomousSourcingScreen", () => {
 
   it("announces a failed read and draws no list", () => {
     renderWithIntl(
-      <AutonomousSourcingScreen state={{ status: "unavailable" }} />,
+      <AutonomousSourcingScreen
+        policy={policy}
+        state={{ status: "unavailable" }}
+      />,
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(copy.unavailable.title);

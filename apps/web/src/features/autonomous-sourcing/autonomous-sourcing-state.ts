@@ -11,16 +11,7 @@ export type AutonomousSourcingRowView = Readonly<{
   readiness: AutonomousSourcingReadiness;
 }>;
 
-/** The stored policy's numbers, in the units the page shows. */
-export type AutonomousSourcingLimitsView = Readonly<{
-  cycleCapUsd: number;
-  monthlyRoleCapUsd: number;
-  profilesPerCompany: number;
-  companiesPerCycle: number;
-}>;
-
 export type AutonomousSourcingHomeView = Readonly<{
-  limits: AutonomousSourcingLimitsView;
   rows: readonly AutonomousSourcingRowView[];
   /** True when more Roles qualified than the page lists. */
   truncated: boolean;

@@ -41,15 +41,6 @@ const home: AutonomousSourcingHome = {
 };
 
 describe("toAutonomousSourcingHomeView", () => {
-  it("shows the stored policy numbers in dollars and counts", () => {
-    expect(toAutonomousSourcingHomeView(home).limits).toEqual({
-      companiesPerCycle: 15,
-      cycleCapUsd: 75,
-      monthlyRoleCapUsd: 500.5,
-      profilesPerCompany: 50,
-    });
-  });
-
   it("turns lock versions into exact strings and keeps readiness and order", () => {
     const view = toAutonomousSourcingHomeView(home);
 

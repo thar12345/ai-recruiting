@@ -5240,7 +5240,6 @@
     "AutonomousSourcing": {
       "title": "Autonomous sourcing",
       "description": "Switch autonomous sourcing on or off for each active Role, and open a Role to start a cycle that builds its company list. This is a Beta: searches for people don't run yet.",
-      "limits": "Starting limits: {cycle, number, usd} a cycle, {monthly, number, usd} a Role each month, {profiles, number, integer} profiles a company, {companies, number, integer} companies a cycle.",
       "loading": "Loading autonomous sourcing",
       "tableLabel": "Active Roles and their autonomous sourcing switch",
       "roleColumn": "Role",
@@ -6076,6 +6075,115 @@
             },
             "notApplicable": "Not applicable"
           }
+        }
+      },
+      "settings": {
+        "title": "Current settings",
+        "description": "These values are read-only. An operator changes them, with a reason, and a cycle that has already started keeps the settings it started with.",
+        "defaultVersion": "Default settings",
+        "version": "Version {version, number, integer} · {date, date, shortDate} (UTC)",
+        "reason": "Reason: {reason}",
+        "groupCount": "{count, plural, one {# setting} other {# settings}}",
+        "groups": {
+          "spend": {
+            "title": "Spend",
+            "description": "The most one cycle, and one Role in a month, may spend."
+          },
+          "cycle_size": {
+            "title": "Cycle size",
+            "description": "How much one cycle searches."
+          },
+          "review": {
+            "title": "Review and next cycle",
+            "description": "How decisions are sampled, when they feed the next learning run and cycle, and when a Role pauses itself."
+          },
+          "learning": {
+            "title": "Learning",
+            "description": "What the learning run and the Role Brain suggestions read and keep."
+          },
+          "market": {
+            "title": "Market",
+            "description": "The daily market refresh, what it may spend, and the market companies a cycle may add."
+          },
+          "signal_fades": {
+            "title": "Signal fades",
+            "description": "How long each kind of market signal counts after its event, and how much a live signal adds to a company's score. The thresholds of the three data rules are not listed here."
+          }
+        },
+        "items": {
+          "cycle_cap_micro_usd": "Spend cap for one cycle",
+          "monthly_role_cap_micro_usd": "Default monthly spend cap for a Role",
+          "profiles_per_company": "Profiles kept per company",
+          "companies_per_cycle": "Companies searched per cycle",
+          "reject_sample_percent": "Share of rejected results sampled for review",
+          "reject_sample_max": "Most rejected results sampled per cycle",
+          "decision_batch_min": "New decisions that make a Role due for learning",
+          "cycle_decided_percent": "Share of a cycle's results to decide before learning",
+          "company_drop_min_decisions": "Decisions needed before a company can be dropped",
+          "company_drop_max_approval_percent": "Approval share below which a company is dropped",
+          "persona_rewrite_min_rejects": "Rejects needed before a new persona is asked for",
+          "persona_rewrite_share_percent": "Share of rejects that makes a reject cluster",
+          "pause_queue_undecided_max": "Undecided results that pause a Role",
+          "pause_low_approval_max_percent": "Approval share below which a cycle counts as low approval",
+          "pause_low_approval_min_decisions": "Decisions needed before a cycle can count as low approval",
+          "low_approval_cycle_count": "Low-approval cycles in a row that pause a Role",
+          "learning_lines_max": "Most learnings a Role keeps",
+          "learning_examples_max": "Most example decisions kept with a learnings version",
+          "learning_decisions_max": "Most decisions one learning run reads",
+          "role_brain_suggestion_min_disagreements": "Disagreements with the judge that raise a Role Brain suggestion",
+          "market_daily_cap_micro_usd": "Market refresh spend cap per UTC day",
+          "market_lookup_reserve_micro_usd": "Amount held for one company lookup",
+          "market_news_reserve_micro_usd": "Amount held for one news research call",
+          "market_credit_price_micro_usd": "Price of one headcount data credit",
+          "market_backfill_reserve_credits": "Credits held for one headcount backfill",
+          "market_top_companies": "Market companies shown on a target list",
+          "market_dormant_after_days": "Days without a Role or live signal before a company is dormant",
+          "market_backfill_daily_limit_micro_usd": "Headcount backfill spend limit per UTC day",
+          "market_news_industry_limit": "Industries covered by the daily news research",
+          "market_news_lookback_days": "How far back a news event may be dated",
+          "market_news_dedupe_days": "Window in which two news signals are the same event",
+          "market_news_confirmations_per_task": "Lookups queued for strong events per research task",
+          "market_targets_per_cycle": "Market companies added to a list per cycle",
+          "market_targets_max": "Most market-only companies a list may hold",
+          "market_fit_min_headcount": "Fewest people a market company needs to be added",
+          "market_fit_headcount_max_age_days": "Oldest headcount snapshot a market company may be added with",
+          "fade_layoffs": "Layoffs",
+          "fade_stalled_funding": "Stalled funding",
+          "fade_headcount_shrinking": "Shrinking headcount",
+          "fade_hiring_freeze": "Hiring freeze",
+          "fade_down_round": "Down round",
+          "fade_leadership_exits": "Leadership exits",
+          "fade_acquired": "Acquired",
+          "fade_rto_mandate": "Return-to-office mandate",
+          "fade_vesting_cohort": "Vesting cohort",
+          "fade_strategy_change": "Strategy change",
+          "weight_low": "Score added by a low-strength signal",
+          "weight_medium": "Score added by a medium-strength signal",
+          "weight_high": "Score added by a high-strength signal"
+        },
+        "values": {
+          "money": "{value, number, usdMicro}",
+          "count": "{value, number, integer}",
+          "percent": "{value, number, percent}",
+          "days": "{value, plural, one {# day} other {# days}}",
+          "credits": "{value, plural, one {# credit} other {# credits}}",
+          "fadeMonths": "Fades after {value, plural, one {# month} other {# months}}",
+          "noFade": "Does not fade; counts while its data rule holds",
+          "weight": "{value, plural, one {# point} other {# points}}"
+        },
+        "appliesAt": {
+          "at_once": "Takes effect at once",
+          "next_cycle": "Takes effect from the next cycle",
+          "next_sweep": "Takes effect at the next background check",
+          "next_scan": "Takes effect at the next scan",
+          "next_learning_run": "Takes effect from the next learning run",
+          "next_utc_day": "Takes effect from the next UTC day",
+          "next_tracking_pass": "Takes effect at the next market tracking pass",
+          "next_recompute": "Takes effect at the next daily recompute"
+        },
+        "unavailable": {
+          "title": "Current settings couldn't be loaded",
+          "description": "The settings in force couldn't be read, so no values are shown. Reload the page, or try again in a moment."
         }
       }
     },

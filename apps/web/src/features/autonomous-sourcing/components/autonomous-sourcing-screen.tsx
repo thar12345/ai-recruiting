@@ -21,11 +21,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { AutonomousSourcingPolicyState } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-state";
 import type {
   AutonomousSourcingHomeState,
   AutonomousSourcingHomeView,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-state";
 
+import { AutonomousSourcingPolicyPanel } from "./autonomous-sourcing-policy-panel";
 import { AutonomousSourcingRoleSwitch } from "./autonomous-sourcing-role-switch";
 
 function ReadyList({ view }: Readonly<{ view: AutonomousSourcingHomeView }>) {
@@ -33,14 +35,6 @@ function ReadyList({ view }: Readonly<{ view: AutonomousSourcingHomeView }>) {
 
   return (
     <>
-      <p className="type-body text-muted-foreground">
-        {t("limits", {
-          companies: view.limits.companiesPerCycle,
-          cycle: view.limits.cycleCapUsd,
-          monthly: view.limits.monthlyRoleCapUsd,
-          profiles: view.limits.profilesPerCompany,
-        })}
-      </p>
       <div className="rounded-lg border bg-card">
         <Table scrollRegionLabel={t("tableLabel")}>
           <TableHeader>
@@ -80,8 +74,13 @@ function ReadyList({ view }: Readonly<{ view: AutonomousSourcingHomeView }>) {
 }
 
 export function AutonomousSourcingScreen({
+  policy,
   state,
-}: Readonly<{ state: AutonomousSourcingHomeState }>) {
+}: Readonly<{
+  /** The settings in force, read apart from the Roles: either can fail without the other. */
+  policy: AutonomousSourcingPolicyState;
+  state: AutonomousSourcingHomeState;
+}>) {
   const t = useTranslations("Product.AutonomousSourcing");
 
   return (
@@ -108,6 +107,7 @@ export function AutonomousSourcingScreen({
         ) : (
           <ReadyList view={state.view} />
         )}
+        <AutonomousSourcingPolicyPanel state={policy} />
       </div>
     </div>
   );
