@@ -307,11 +307,11 @@ begin
  select * into stage_row from app.linkedin_campaign_stages where id=p_stage_id for update;
  if not found or stage_row.status<>'preparing' or stage_row.claim_token is distinct from p_claim_token or stage_row.claim_generation is distinct from p_generation or stage_row.lease_expires_at<=pg_catalog.transaction_timestamp() then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
  if p_state is null or p_state not in ('unknown','blocked','blocked_schedule_verification','failed','prepared') or p_reason_code is null or p_reason_code !~ '^[a-z][a-z0-9_]{0,79}$' then raise exception 'Invalid LinkedIn preparation settlement'; end if;
- if p_state='prepared' and(not private.linkedin_campaign_stage_is_usable(stage_row.id) or(select pg_catalog.count(*) from app.linkedin_campaign_stage_effects where stage_id=stage_row.id and completed_at is not null)<>5 or p_reason_code<>'configuration_verified') then raise exception 'Unverified LinkedIn preparation'; end if;
+ if p_state='prepared' and(not private.linkedin_campaign_stage_is_usable(stage_row.id) or(select pg_catalog.count(*) from app.linkedin_campaign_stage_effects where stage_id=stage_row.id and completed_at is not null)<>5 or p_reason_code not in ('configuration_verified','configuration_verified_schedule_unread')) then raise exception 'Unverified LinkedIn preparation'; end if;
  update app.linkedin_campaign_stages set status=p_state,last_reason_code=p_reason_code,claim_token=null,lease_expires_at=null,next_attempt_at=pg_catalog.transaction_timestamp()+interval '5 minutes',updated_at=pg_catalog.transaction_timestamp() where id=stage_row.id;
  return pg_catalog.jsonb_build_object('outcome','settled');
 end $f$;
-comment on function private.settle_linkedin_stage_preparation(uuid,uuid,bigint,text,text) is 'Settles inactive preparation only. Prepared requires five completed durable operations plus exact final readback; an unobservable calendar stays blocked.';
+comment on function private.settle_linkedin_stage_preparation(uuid,uuid,bigint,text,text) is 'Settles inactive preparation only. Prepared requires five completed durable operations plus exact final readback; a schedule HeyReach does not read back is accepted as configuration_verified_schedule_unread by owner decision (PRO-609 T6).';
 revoke all on function private.settle_linkedin_stage_preparation(uuid,uuid,bigint,text,text) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup;
 grant execute on function private.settle_linkedin_stage_preparation(uuid,uuid,bigint,text,text) to provena_worker;
 
