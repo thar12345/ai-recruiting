@@ -335,7 +335,9 @@ export function createHeyReachDelivery(
             updated: parsed.data.updatedLeadsCount,
             failed: parsed.data.failedLeadsCount,
           };
-        } else if (text.trim() !== "") {
+        } else if (text.trim() !== "" && text.trim() !== "null") {
+          // HeyReach documents a JSON null body for successful control calls
+          // such as StopLeadInCampaign; any other body is unproven.
           const paused =
             operation === "pause"
               ? z
