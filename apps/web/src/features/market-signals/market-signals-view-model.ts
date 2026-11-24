@@ -130,18 +130,12 @@ export function publisherOf(url: string | null): string | null {
 
 function toListingView(company: MarketCompanySignals): MarketListingView {
   const { listing } = company;
-  // A plain comparison of days, not a rule about liveness: the decision is newer than the last
-  // evaluation when it was made on that day or later, or the company was never evaluated.
-  const refreshPending =
-    listing.setAt !== null &&
-    (company.score.scoredOn === null ||
-      utcDayOf(listing.setAt) >= company.score.scoredOn);
   return Object.freeze({
     listedOn: listing.listedOn,
     lockVersion: listing.lockVersion.toString(),
     origin: listing.origin,
     publisher: publisherOf(listing.sourceUrl),
-    refreshPending,
+    refreshPending: listing.refreshPending,
     setAt: listing.setAt === null ? null : listing.setAt.toISOString(),
     setByName: listing.setByName,
     sourceUrl: listing.sourceUrl,
@@ -183,7 +177,6 @@ export function toTargetMarketCells(
       target.market === null
         ? Object.freeze({ status: "untracked" as const })
         : Object.freeze({
-            dormant: target.market.trackingStatus === "dormant",
             marketCompanyId: target.market.marketCompanyId,
             status: "matched" as const,
             summary: toMarketSignalSummaryView(

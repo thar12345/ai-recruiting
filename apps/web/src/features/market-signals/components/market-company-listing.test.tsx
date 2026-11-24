@@ -121,6 +121,28 @@ describe("what the listing says", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it("names no one, and never an email, for a Member who has no display name", () => {
+    show({ ...member, setByName: null });
+
+    expect(
+      screen.getByText(
+        `Marked listed on Apr 1, 2025 by ${englishMessages.Product.Shell.memberFallback}, Nov 23, 2026, 22:57 (UTC)`,
+        { exact: false },
+      ),
+    ).toBeVisible();
+  });
+
+  it("falls back the same way for a Member who marked it not listed", () => {
+    show({ ...member, listedOn: null, setByName: null });
+
+    expect(
+      screen.getByText(
+        `Marked not listed by ${englishMessages.Product.Shell.memberFallback}, Nov 23, 2026, 22:57 (UTC)`,
+        { exact: false },
+      ),
+    ).toBeVisible();
+  });
+
   it("says who marked it not listed and when", () => {
     show({ ...member, listedOn: null });
 
@@ -286,7 +308,86 @@ describe("saving a day", () => {
       marketCompanyId: company,
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("status")).toHaveTextContent(copy.savedCleared);
+    expect(screen.getByRole("status")).not.toHaveTextContent(copy.saved);
+  });
+
+  it("announces that the company is marked not listed, not that a date was saved, for a clear that changed nothing", async () => {
+    mocks.set.mockResolvedValue(
+      success({ listedOn: null, lockVersion: "7", outcome: "unchanged" }),
+    );
+    show({ ...member, listedOn: null });
+
+    const dialog = await openDialog(copy.markListed);
+    fireEvent.change(field(dialog), { target: { value: "2026-10-01" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("status")).toHaveTextContent(copy.savedCleared);
+  });
+
+  it("names the lock version a save was answered with in the next save, before the page has refreshed", async () => {
+    mocks.set
+      .mockResolvedValueOnce(
+        success({ listedOn: "2026-10-01", lockVersion: "5" }),
+      )
+      .mockResolvedValueOnce(
+        success({ listedOn: "2026-10-02", lockVersion: "6" }),
+      )
+      .mockResolvedValueOnce(
+        success({ listedOn: null, lockVersion: "7", outcome: "cleared" }),
+      );
+    show(none);
+
+    let dialog = await openDialog(copy.markListed);
+    fireEvent.change(field(dialog), { target: { value: "2026-10-01" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("status")).toHaveTextContent(copy.saved);
+
+    dialog = await openDialog(copy.markListed);
+    expect(field(dialog).value).toBe("2026-10-01");
+    fireEvent.change(field(dialog), { target: { value: "2026-10-02" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => expect(mocks.set).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    dialog = await openDialog(copy.markListed);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: copy.markNotListed }),
+    );
+    await waitFor(() => expect(mocks.set).toHaveBeenCalledTimes(3));
+
+    expect(posted(0).expectedLockVersion).toBe("4");
+    expect(posted(1).expectedLockVersion).toBe("5");
+    expect(posted(2).expectedLockVersion).toBe("6");
+    expect(screen.queryByText(copy.errors.conflict)).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(copy.savedCleared),
+    );
+  });
+
+  it("goes back to the page's lock version once the page has refreshed with a newer one", async () => {
+    const { rerender } = show(none);
+
+    const dialog = await openDialog(copy.markListed);
+    fireEvent.change(field(dialog), { target: { value: "2026-10-01" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    rerender(
+      <MarketCompanyListing
+        listing={{ ...member, lockVersion: "9", listedOn: "2026-10-01" }}
+        marketCompanyId={company}
+        todayUtc="2026-11-23"
+      />,
+    );
+
+    const again = await openDialog(copy.changeDate);
+    fireEvent.change(field(again), { target: { value: "2026-10-03" } });
+    fireEvent.submit(again.querySelector("form")!);
+    await waitFor(() => expect(mocks.set).toHaveBeenCalledTimes(2));
+
+    expect(posted(1).expectedLockVersion).toBe("9");
   });
 
   it("will not save an empty day, and says so without calling the action", async () => {

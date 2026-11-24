@@ -36,7 +36,6 @@ const summary: MarketSignalSummaryView = {
   signalsTruncated: false,
 };
 const matched: TargetMarketCellView = {
-  dormant: false,
   marketCompanyId: company,
   status: "matched",
   summary,

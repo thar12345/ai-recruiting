@@ -468,6 +468,7 @@ test.describe("the listing day of a company", () => {
       .click();
     await expect(dialog).toBeHidden();
 
+    await expect(page.getByText(copy.listing.savedCleared)).toBeVisible();
     await expect(
       page.getByText(`Marked not listed by ${syntheticMemberDisplayName}`, {
         exact: false,

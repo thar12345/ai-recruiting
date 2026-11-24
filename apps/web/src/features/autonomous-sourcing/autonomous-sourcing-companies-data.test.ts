@@ -232,7 +232,6 @@ describe("loadAutonomousSourcingCompaniesData", () => {
         companies: [
           {
             market: {
-              dormant: false,
               marketCompanyId: "00000000-0000-4000-8000-000000000901",
               status: "matched",
               summary: { liveSignalCount: 1, score: 30, scoreState: "current" },

@@ -201,6 +201,7 @@ describe("one company", () => {
           listedOn: "2025-03-01",
           lockVersion: BigInt(0),
           origin: "news",
+          refreshPending: false,
           setAt: null,
           setByName: null,
           sourceUrl: "https://News.Example.test/path/listing?x=1",
@@ -218,58 +219,53 @@ describe("one company", () => {
     });
   });
 
-  it.each([
-    [
-      "a decision made after the last evaluation day",
-      "2026-11-23T22:00:00Z",
-      "2026-11-22",
-      true,
-    ],
-    [
-      "a decision made on the day of the last evaluation",
-      "2026-11-23T01:00:00Z",
-      "2026-11-23",
-      true,
-    ],
-    [
-      "a decision made before the last evaluation day",
-      "2026-11-22T23:59:59Z",
-      "2026-11-23",
-      false,
-    ],
-  ])("marks %s", (_name, setAt, scoredOn, pending) => {
-    const view = toMarketCompanyView(
-      companyOf({
-        listing: {
-          listedOn: "2025-03-01",
-          lockVersion: BigInt(9),
-          origin: "member",
-          setAt: new Date(setAt),
-          setByName: "Active Member",
-          sourceUrl: null,
-        },
-        score: { opennessScore: 30, scoredOn, state: "current" },
-      }),
-      now,
-    );
+  it.each([true, false])(
+    "takes whether a Member's decision waits for an evaluation from the database: %s",
+    (pending) => {
+      const setAt = new Date("2026-11-23T22:00:00Z");
+      const view = toMarketCompanyView(
+        companyOf({
+          listing: {
+            listedOn: "2025-03-01",
+            lockVersion: BigInt(9),
+            origin: "member",
+            refreshPending: pending,
+            setAt,
+            setByName: "Active Member",
+            sourceUrl: null,
+          },
+          score: {
+            opennessScore: 30,
+            scoredOn: "2026-11-23",
+            state: "current",
+          },
+        }),
+        now,
+      );
 
-    expect(view.listing).toMatchObject({
-      lockVersion: "9",
-      refreshPending: pending,
-      setAt: new Date(setAt).toISOString(),
-      setByName: "Active Member",
-    });
-  });
+      expect(view.listing).toEqual({
+        listedOn: "2025-03-01",
+        lockVersion: "9",
+        origin: "member",
+        publisher: null,
+        refreshPending: pending,
+        setAt: setAt.toISOString(),
+        setByName: "Active Member",
+        sourceUrl: null,
+      });
+    },
+  );
 
-  it("marks a decision pending for a company never scored", () => {
+  it("carries a Member with no display name as no name, whatever the score says", () => {
     const view = toMarketCompanyView(
       companyOf({
         listing: {
           listedOn: null,
           lockVersion: BigInt(1),
           origin: "member",
+          refreshPending: false,
           setAt: new Date("2026-11-23T10:00:00Z"),
-          setByName: "Active Member",
+          setByName: null,
           sourceUrl: null,
         },
         score: unscoredScore,
@@ -277,7 +273,10 @@ describe("one company", () => {
       now,
     );
 
-    expect(view.listing.refreshPending).toBe(true);
+    expect(view.listing).toMatchObject({
+      refreshPending: false,
+      setByName: null,
+    });
   });
 
   it("names no publisher for a page that is not a URL", () => {
@@ -304,14 +303,13 @@ describe("the market of a Role's targets", () => {
     });
 
     expect(cells(marketIds.target)).toMatchObject({
-      dormant: false,
       marketCompanyId: marketIds.company,
       status: "matched",
       summary: { score: 30 },
     });
     expect(cells("untracked")).toEqual({ status: "untracked" });
     expect(cells("dormant")).toMatchObject({
-      dormant: true,
+      marketCompanyId: marketIds.company,
       status: "matched",
     });
   });

@@ -401,13 +401,15 @@ const detailCompanyKeys = [
   "listedOnOrigin",
   "listedOnSetByName",
   "listedOnSetAt",
+  "listedOnRefreshPending",
   "lockVersion",
   "changesTruncated",
 ] as const;
 
 /**
  * The listing day with what explains it: no origin means nothing is set; news means a day with
- * its page and no Member; a Member means who and when, no page, and a day that may be null.
+ * its page and no Member; a Member means when, no page, a day that may be null, and a display
+ * name that is null when that Member has none. Only a Member's edit can wait for an evaluation.
  */
 function readListing(
   record: Readonly<Record<string, unknown>>,
@@ -419,6 +421,7 @@ function readListing(
       ? null
       : readHttpsUrl(record.listedOnSourceUrl);
   const setByName = readNullableString(record.listedOnSetByName);
+  const refreshPending = readBoolean(record.listedOnRefreshPending);
   const setAt =
     record.listedOnSetAt === null
       ? null
@@ -430,6 +433,7 @@ function readListing(
     fail();
   }
   if (
+    (refreshPending && (origin !== "member" || setAt === null)) ||
     (origin === null &&
       (listedOn !== null ||
         sourceUrl !== null ||
@@ -441,7 +445,7 @@ function readListing(
         setByName !== null ||
         setAt !== null)) ||
     (origin === "member" &&
-      (sourceUrl !== null || setByName === null || setAt === null))
+      (sourceUrl !== null || setAt === null))
   ) {
     fail();
   }
@@ -449,6 +453,7 @@ function readListing(
     listedOn,
     lockVersion: BigInt(readInteger(record.lockVersion, 0)),
     origin,
+    refreshPending,
     setAt,
     setByName,
     sourceUrl,

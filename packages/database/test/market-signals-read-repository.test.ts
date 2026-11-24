@@ -646,6 +646,7 @@ describe("the market signals overview read", () => {
 const listing = {
   listedOn: null,
   listedOnOrigin: null,
+  listedOnRefreshPending: false,
   listedOnSetAt: null,
   listedOnSetByName: null,
   listedOnSourceUrl: null,
@@ -687,6 +688,7 @@ describe("the market company read", () => {
           listedOn: null,
           lockVersion: BigInt(4),
           origin: null,
+          refreshPending: false,
           setAt: null,
           setByName: null,
           sourceUrl: null,
@@ -727,6 +729,7 @@ describe("the market company read", () => {
         listing: {
           listedOn: "2025-03-01",
           origin: "news",
+          refreshPending: false,
           setAt: null,
           setByName: null,
           sourceUrl: "https://news.example.test/listing",
@@ -752,6 +755,7 @@ describe("the market company read", () => {
         listing: {
           listedOn: "2025-04-01",
           origin: "member",
+          refreshPending: false,
           setAt: new Date("2026-11-23T22:57:01.123Z"),
           setByName: "Active Member",
           sourceUrl: null,
@@ -765,6 +769,43 @@ describe("the market company read", () => {
     ).toMatchObject({
       company: { listing: { listedOn: null, origin: "member" } },
     });
+  });
+
+  it("reads a Member's listing with no name, when that Member has no display name", async () => {
+    expect(
+      await repository([
+        detailRow({
+          listedOn: "2025-04-01",
+          listedOnOrigin: "member",
+          listedOnSetAt: "2026-11-23T22:57:01+00:00",
+          listedOnSetByName: null,
+        }),
+      ]).port.loadMarketCompanySignals(actor, ids.company),
+    ).toMatchObject({
+      company: {
+        listing: {
+          origin: "member",
+          setAt: new Date("2026-11-23T22:57:01.000Z"),
+          setByName: null,
+        },
+      },
+    });
+  });
+
+  it("reads whether a Member's edit waits for an evaluation", async () => {
+    const edit = {
+      listedOn: "2025-04-01",
+      listedOnOrigin: "member",
+      listedOnSetAt: "2026-11-23T22:57:01+00:00",
+      listedOnSetByName: "Active Member",
+    };
+    for (const pending of [true, false]) {
+      expect(
+        await repository([
+          detailRow({ ...edit, listedOnRefreshPending: pending }),
+        ]).port.loadMarketCompanySignals(actor, ids.company),
+      ).toMatchObject({ company: { listing: { refreshPending: pending } } });
+    }
   });
 
   it("reads a dormant company", async () => {
@@ -844,11 +885,30 @@ describe("the market company read", () => {
       }),
     ],
     [
-      "a Member origin without who",
+      "a company without the refresh flag",
+      detailRow({ listedOnRefreshPending: undefined }),
+    ],
+    [
+      "a refresh flag that is not a boolean",
+      detailRow({ listedOnRefreshPending: "true" }),
+    ],
+    ["a refresh flag with no Member decision", detailRow({ listedOnRefreshPending: true })],
+    [
+      "a refresh flag on a news day",
+      detailRow({
+        listedOn: "2025-04-01",
+        listedOnOrigin: "news",
+        listedOnRefreshPending: true,
+        listedOnSourceUrl: "https://news.example.test/x",
+      }),
+    ],
+    [
+      "a Member origin with a blank name",
       detailRow({
         listedOn: "2025-04-01",
         listedOnOrigin: "member",
         listedOnSetAt: "2026-11-23T22:57:01+00:00",
+        listedOnSetByName: "",
       }),
     ],
     [

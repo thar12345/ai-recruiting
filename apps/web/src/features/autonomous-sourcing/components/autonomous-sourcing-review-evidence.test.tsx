@@ -176,7 +176,6 @@ describe("the market signals of the company that found the person", () => {
     strength: "high",
   } as const;
   const matched = {
-    dormant: false,
     marketCompanyId: "00000000-0000-4000-8000-000000000901",
     status: "matched",
     summary: {

@@ -96,9 +96,18 @@ export type MarketCompanyListing = Readonly<{
   origin: MarketCompanyListingOrigin | null;
   /** The page a news source reported the listing at. Only for the news origin. */
   sourceUrl: string | null;
-  /** Who set, changed or cleared it. Only for the Member origin. */
+  /**
+   * The display name of the Member who set, changed or cleared it. Only for the Member origin, and
+   * null there when that Member has no display name: the email is never given.
+   */
   setByName: string | null;
   setAt: Date | null;
+  /**
+   * Whether a Member's edit is not yet in the score: no evaluation has stored a score since the
+   * edit, and the daily evaluation would still pick the company up. False for a dormant company
+   * scored zero, which it never reads.
+   */
+  refreshPending: boolean;
   lockVersion: bigint;
 }>;
 

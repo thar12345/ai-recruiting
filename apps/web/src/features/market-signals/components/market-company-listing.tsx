@@ -32,11 +32,16 @@ import { useMarketDay, useMarketMoment } from "./use-market-day";
 
 const earliestListingDay = "1900-01-01";
 
-/** What the form works from: the page's listing, or what a conflict said the company holds now. */
+/**
+ * What the form works from: the page's listing, or what the company held at the last answer, which
+ * names the lock version the next request must. `basedOn` is the page's lock version when the
+ * answer came, so a page that refreshed since holds fresher news than the answer.
+ */
 type Held = Readonly<{
   listedOn: string | null;
   lockVersion: string;
 }>;
+type Known = Held & Readonly<{ basedOn: string }>;
 
 type Intent = "set" | "clear";
 
@@ -45,7 +50,8 @@ type Intent = "set" | "clear";
  * a news source (with its page), a Member (and when), or nobody. A button opens a dialog with one
  * date field, bounded to the first day of 1900 and today (UTC), which saves the day, or says the
  * company is not listed. A stale page gets the company's current day back with a message and saves
- * on a second confirmation. A request keeps one idempotency key for as long as its answer is
+ * on a second confirmation, and a save keeps the lock version it was answered with, so a second
+ * save before the page has refreshed is not taken for a conflict. A request keeps one idempotency key for as long as its answer is
  * unknown, so pressing Save again after a failure repeats it instead of making a second one. The
  * score and the signals follow at the next daily refresh, and the page says so.
  */
@@ -60,6 +66,7 @@ export function MarketCompanyListing({
 }>) {
   const t = useTranslations("Product.MarketSignals.listing");
   const common = useTranslations("Product.Common");
+  const shell = useTranslations("Product.Shell");
   const day = useMarketDay();
   const moment = useMarketMoment();
   const router = useRouter();
@@ -75,7 +82,7 @@ export function MarketCompanyListing({
 
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [conflict, setConflict] = useState<Held | null>(null);
+  const [known, setKnown] = useState<Known | null>(null);
   const [value, setValue] = useState(listing.listedOn ?? "");
   const [error, setError] = useState<MarketCompanyListingErrorCode | null>(
     null,
@@ -98,12 +105,13 @@ export function MarketCompanyListing({
     setFocus({ nonce: focusNonce.current, target });
   }
 
-  const held: Held = conflict ?? listing;
+  const held: Held =
+    known !== null && known.basedOn === listing.lockVersion ? known : listing;
   const hasDay = held.listedOn !== null;
   const fieldInvalid = error === "invalid" || error === "date_out_of_range";
 
   function reset() {
-    setConflict(null);
+    setKnown(null);
     setError(null);
     setValue(listing.listedOn ?? "");
   }
@@ -143,16 +151,21 @@ export function MarketCompanyListing({
     }
     if (state.status === "success") {
       saved.current = true;
-      setConflict(null);
+      setKnown({
+        basedOn: listing.lockVersion,
+        listedOn: state.listedOn,
+        lockVersion: state.lockVersion,
+      });
       setValue(state.listedOn ?? "");
-      setAnnouncement(t("saved"));
+      setAnnouncement(state.listedOn === null ? t("savedCleared") : t("saved"));
       setOpen(false);
       router.refresh();
       return;
     }
     setError(state.code);
     if (state.code === "conflict" && state.current !== null) {
-      setConflict({
+      setKnown({
+        basedOn: listing.lockVersion,
         listedOn: state.current.listedOn,
         lockVersion: state.current.lockVersion,
       });
@@ -169,20 +182,19 @@ export function MarketCompanyListing({
   }
 
   const origin = listing.origin;
+  const setByName = listing.setByName ?? shell("memberFallback");
   const status =
     origin === "news" && listing.listedOn !== null
       ? t("newsSource", { date: day(listing.listedOn) })
-      : origin === "member" &&
-          listing.setByName !== null &&
-          listing.setAt !== null
+      : origin === "member" && listing.setAt !== null
         ? listing.listedOn === null
           ? t("memberCleared", {
-              name: listing.setByName,
+              name: setByName,
               when: moment(listing.setAt),
             })
           : t("memberSet", {
               date: day(listing.listedOn),
-              name: listing.setByName,
+              name: setByName,
               when: moment(listing.setAt),
             })
         : t("none");

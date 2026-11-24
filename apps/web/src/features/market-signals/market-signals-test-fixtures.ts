@@ -147,6 +147,7 @@ export function companyOf(
       listedOn: null,
       lockVersion: BigInt(4),
       origin: null,
+      refreshPending: false,
       setAt: null,
       setByName: null,
       sourceUrl: null,

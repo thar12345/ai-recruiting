@@ -978,7 +978,6 @@ describe("the market signals of a listed company", () => {
     signalsTruncated: false,
   } as const;
   const matched = {
-    dormant: false,
     marketCompanyId: id(901),
     status: "matched",
     summary,

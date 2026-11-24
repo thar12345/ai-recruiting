@@ -83,14 +83,16 @@ export type MarketListingView = Readonly<{
   /** The host of the news page, shown as the link text. */
   publisher: string | null;
   sourceUrl: string | null;
+  /** The Member's display name; null when that Member has none, and never an email. */
   setByName: string | null;
   /** When the Member decided, as an ISO 8601 time. */
   setAt: string | null;
   /** Decimal text of the lock version the next change names; a client cannot hold a bigint. */
   lockVersion: string;
   /**
-   * True while a Member's decision is newer than the last evaluation, so the signals and the score
-   * still read the listing as it was; the next daily evaluation clears it.
+   * True while a Member's decision is not yet in the score, as the database reports it: no
+   * evaluation has stored a score since the decision, and the daily evaluation would still pick
+   * the company up. The next daily evaluation clears it.
    */
   refreshPending: boolean;
 }>;
@@ -110,7 +112,8 @@ export type MarketCompanyView = Readonly<{
 
 /**
  * What a Role's target company shows of the market: the read failed, no market company matches
- * it, or a market company with its signals. `dormant` companies are listed with their last state.
+ * it, or a market company with its summary. A dormant company is matched like any other, and its
+ * summary is what the read answered for it.
  */
 export type TargetMarketCellView =
   | Readonly<{ status: "unavailable" }>
@@ -118,7 +121,6 @@ export type TargetMarketCellView =
   | Readonly<{
       status: "matched";
       marketCompanyId: string;
-      dormant: boolean;
       summary: MarketSignalSummaryView;
     }>;
 
