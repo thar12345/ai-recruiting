@@ -1104,6 +1104,28 @@ export {
   type AutonomousSourcingSpendSource,
 } from "./autonomous-sourcing/spend.ts";
 export {
+  autonomousSourcingPolicyAppliesAt,
+  autonomousSourcingPolicyDefaults,
+  autonomousSourcingPolicyGroups,
+  autonomousSourcingPolicyProblemCodes,
+  autonomousSourcingPolicySettingKeys,
+  autonomousSourcingPolicySettings,
+  autonomousSourcingPolicyUnits,
+  checkAutonomousSourcingPolicySettings,
+  diffAutonomousSourcingPolicy,
+  findAutonomousSourcingPolicySetting,
+  type AutonomousSourcingPolicyAppliesAt,
+  type AutonomousSourcingPolicyDiff,
+  type AutonomousSourcingPolicyGroup,
+  type AutonomousSourcingPolicyIntegerSetting,
+  type AutonomousSourcingPolicyProblem,
+  type AutonomousSourcingPolicyProblemCode,
+  type AutonomousSourcingPolicyRulesSetting,
+  type AutonomousSourcingPolicySetting,
+  type AutonomousSourcingPolicyUnit,
+  type AutonomousSourcingPolicyValues,
+} from "./autonomous-sourcing/policy.ts";
+export {
   autonomousSourcingRoleBrainSuggestionDefaults,
   autonomousSourcingRoleBrainSuggestionKinds,
   autonomousSourcingRoleBrainSuggestionRanges,
