@@ -11,12 +11,20 @@ import {
 } from "./autonomous-sourcing-review-fixture";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
+import {
+  deleteMarketCompanies,
+  insertMarketCompanyForTarget,
+  insertMarketSignal,
+  readTargetProviderId,
+} from "./market-signals-fixture";
+import { archiveRole } from "./autonomous-sourcing-fixture";
 
 const role = englishMessages.Product.AutonomousSourcing.role;
 const review = role.review;
 const decision = review.decision;
 const listRoute = "/beta/autonomous-sourcing";
 const candidates = englishMessages.Product.Role.candidates;
+const marketCopy = englishMessages.Product.MarketSignals;
 
 const test = authenticatedTest.extend<{
   fixture: AutonomousSourcingReviewFixture;
@@ -149,6 +157,86 @@ test.describe("reviewing the autonomous sourcing queue", () => {
             .resultsShown,
       )
       .toBe(1);
+  });
+
+  for (const width of [320, 390, 1280] as const) {
+    test(`shows the market signals of the company that found the person on the card at ${String(width)}px`, async ({
+      fixture,
+      page,
+    }, testInfo) => {
+      const target = fixture.phoneRole;
+      const providerId = await readTargetProviderId(
+        target.roleId,
+        target.companyName,
+      );
+      const market = await insertMarketCompanyForTarget(providerId, {
+        name: `${target.companyName} Market`,
+        score: 9_850,
+      });
+      try {
+        await insertMarketSignal(market.marketCompanyId, {
+          daysAgo: 12,
+          kind: "down_round",
+          strength: "medium",
+        });
+        await page.setViewportSize({ width, height: 900 });
+        const region = await openReview(page, target);
+        const card = region.getByRole("article");
+
+        const section = card
+          .getByRole("heading", {
+            name: marketCopy.target.sectionTitle.replace(
+              "{company}",
+              target.companyName,
+            ),
+          })
+          .locator("xpath=ancestor::section[1]");
+        await expect(section).toBeVisible();
+        await expect(section.getByText("Openness score 9,850")).toBeVisible();
+        await expect(
+          section
+            .getByRole("list", { name: marketCopy.summary.signalsLabel })
+            .getByRole("listitem"),
+        ).toHaveCount(1);
+        await expect(section).toContainText(marketCopy.kinds.down_round);
+        await expect(section).toContainText(marketCopy.strengths.medium);
+        await expect(section.locator("form")).toHaveCount(0);
+        await expect(section.getByRole("button")).toHaveCount(0);
+        await expectNoOverflow(page);
+        await attachScreenshot(
+          page,
+          testInfo,
+          `review-market-signals-${width}`,
+        );
+        await expectNoAccessibilityViolations({
+          attachmentName: `review-market-signals-${width}`,
+          page,
+          testInfo,
+        });
+      } finally {
+        await deleteMarketCompanies([market]);
+        for (const created of Object.values(fixture)) {
+          await archiveRole(created.roleId);
+        }
+      }
+    });
+  }
+
+  test("says a company no market company matches is not tracked, beside a card that still shows", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.orderRole);
+    const card = region.getByRole("article");
+
+    await expect(
+      card.getByText(marketCopy.target.untracked, { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText(/Openness score/u)).toHaveCount(0);
+    for (const created of Object.values(fixture)) {
+      await archiveRole(created.roleId);
+    }
   });
 
   test("approves a person into the Ready pool and sends nothing", async ({

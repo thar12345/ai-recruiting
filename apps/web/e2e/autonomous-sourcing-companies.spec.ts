@@ -20,9 +20,16 @@ import {
 } from "./autonomous-sourcing-fixture";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
+import {
+  deleteMarketCompanies,
+  insertMarketCompanyForTarget,
+  insertMarketSignal,
+  readTargetProviderId,
+} from "./market-signals-fixture";
 
 const role = englishMessages.Product.AutonomousSourcing.role;
 const companies = role.companies;
+const marketCopy = englishMessages.Product.MarketSignals;
 const notFoundCopy = englishMessages.AppState.notFound;
 const listRoute = "/beta/autonomous-sourcing";
 
@@ -288,6 +295,94 @@ test.describe("the Companies section of a Role", () => {
         // The Roles page lists the first 500 active Roles by Company name and title, and this
         // story needs no Role afterwards, so it archives the four its fixture made and leaves
         // that list as it found it.
+        for (const target of [
+          fixture.listRole,
+          fixture.noCycleRole,
+          fixture.offEmptyRole,
+          fixture.offRole,
+        ]) {
+          await archiveRole(target.roleId);
+        }
+      }
+    });
+  }
+
+  for (const width of [320, 390, 1280] as const) {
+    test(`shows a company's market signals in a disclosure at ${String(width)}px, with the score only when it is open`, async ({
+      fixture,
+      page,
+    }, testInfo) => {
+      const name = fixture.listedNames.searched;
+      const providerId = await readTargetProviderId(
+        fixture.listRole.roleId,
+        name,
+      );
+      const market = await insertMarketCompanyForTarget(providerId, {
+        name: `${name} Market`,
+        score: 9_860,
+      });
+      try {
+        await insertMarketSignal(market.marketCompanyId, {
+          daysAgo: 10,
+          kind: "layoffs",
+          strength: "high",
+        });
+        await insertMarketSignal(market.marketCompanyId, {
+          daysAgo: 40,
+          kind: "stalled_funding",
+          news: false,
+          strength: "medium",
+        });
+        await page.setViewportSize({ width, height: 800 });
+        await openCompanies(page, fixture.listRole);
+
+        const row = rows(page).filter({ hasText: name });
+        const trigger = row.getByRole("button", {
+          name: marketCopy.target.trigger.replace("{count, number}", "2"),
+        });
+        await expect(trigger).toBeVisible();
+        await expectHydrated(trigger);
+        // Closed, the row never shows the score.
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+        await expect(row).not.toContainText("Openness score");
+        await expect(row).not.toContainText("9,860");
+        // The companies no market company matches say so in plain text.
+        await expect(
+          rows(page).filter({ hasText: fixture.listedNames.pinned }),
+        ).toContainText(marketCopy.target.untracked);
+
+        await trigger.click();
+
+        await expect(trigger).toHaveAttribute("aria-expanded", "true");
+        await expect(row.getByText("Openness score 9,860")).toBeVisible();
+        const signals = row.getByRole("list", {
+          name: marketCopy.summary.signalsLabel,
+        });
+        await expect(signals.getByRole("listitem")).toHaveCount(2);
+        await expect(signals).toContainText(marketCopy.kinds.layoffs);
+        await expect(signals).toContainText(marketCopy.strengths.high);
+        await expect(
+          signals.getByRole("link", {
+            name: "Read on news.example.test (opens in a new tab)",
+          }),
+        ).toHaveAttribute("target", "_blank");
+        await expect(row.locator("form")).toHaveCount(0);
+        await expectNoOverflow(page);
+        const shot = testInfo.outputPath(
+          `autonomous-sourcing-market-signals-${width}.png`,
+        );
+        await page.screenshot({ fullPage: true, path: shot });
+        await testInfo.attach(`autonomous-sourcing-market-signals-${width}`, {
+          contentType: "image/png",
+          path: shot,
+        });
+        await expectNoAccessibilityViolations({
+          attachmentName: `autonomous-sourcing-market-signals-${width}`,
+          page,
+          testInfo,
+        });
+      } finally {
+        await deleteMarketCompanies([market]);
         for (const target of [
           fixture.listRole,
           fixture.noCycleRole,

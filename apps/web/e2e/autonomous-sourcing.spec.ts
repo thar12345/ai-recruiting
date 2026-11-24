@@ -81,7 +81,7 @@ test.describe("autonomous sourcing under Beta", () => {
       name: sidebar.betaNavigationLabel,
     });
     await expect(beta).toBeVisible();
-    await expect(beta.getByRole("link")).toHaveCount(1);
+    await expect(beta.getByRole("link")).toHaveCount(2);
     const link = beta.getByRole("link", { name: shell.autonomousSourcing });
     await expectHydrated(link);
 
