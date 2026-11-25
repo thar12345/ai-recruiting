@@ -6,14 +6,15 @@
 // writes it.
 //
 // Two Roles of the metrics fixture are used, and each is new per call:
-//   ratesRole: seven engine approvals and a search that cost 60000 micro-dollars plus a multiple of
-//     seven that is new per call, reported;
-//     a company check of 9000 outside the cycle; a chat search run on Exa that cost 50000
-//     with a judge attempt of 10000 and two approvals; a legacy chat turn of 5000; twelve
+//   ratesRole: seven engine approvals and a reported search that cost 70000 micro-dollars for each
+//     cent of the cost per approved candidate, a number no earlier search of the database used;
+//     a company check of 70000 outside the cycle, one more cent per approved candidate; a chat
+//     search run on Exa that cost 50000 with a judge attempt of 10000 and two approvals; a legacy
+//     chat turn whose AI cost is 94000 and whose stored cost is 1000; twelve
 //     sourcing candidacies of which ten were sent to and four replied (two interested, one by
 //     the classifier and one by a Member, one not interested, one with no label); and three
 //     autonomously sourced candidacies, one of which replied.
-//   fewRole: two engine approvals and a search whose cost the provider did not report, so
+//   fewRole: two engine approvals and a search of 40000 whose cost the provider did not report, so
 //     its cost per approved candidate is unknown; two chat search runs, both on Crustdata, so
 //     the chat side is not comparable; nine sourcing candidacies, all sent to, two replied.
 //
@@ -34,11 +35,12 @@ export type AutonomousSourcingOutcomeMetricsFixture =
   AutonomousSourcingMetricsFixture &
     Readonly<{
       /**
-       * What the search of ratesRole cost, in micro-dollars. It is different on every call, so the
-       * Role's row across Roles is found by its figures however the Beta home lists the Roles:
-       * the table names a Role the home does not list "Role not listed".
+       * The engine's cost per approved candidate on ratesRole in whole cents: its seven approvals
+       * share a search that cost seven times that many cents. No search of the database cost the
+       * same when it was chosen, so the Role's row across Roles is found by the figure however the
+       * Beta home lists the Roles: the table names a Role the home does not list "Role not listed".
        */
-      ratesSearchCostMicroUsd: number;
+      ratesPerApprovedCents: number;
     }>;
 
 type Origin = "sourcing" | "autonomous_sourcing";
@@ -531,7 +533,19 @@ export async function createAutonomousSourcingOutcomeMetricsFixture(
   memberId: string,
 ): Promise<AutonomousSourcingOutcomeMetricsFixture> {
   const base = await createAutonomousSourcingMetricsFixture(memberId);
-  const ratesSearchCostMicroUsd = 60_000 + 7 * randomInt(1, 10_000);
+  const ratesPerApprovedCents = await withMigrator(async (owner) => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const cents = randomInt(100, 10_000);
+      const taken = await owner.query(
+        `select 1 from app.autonomous_sourcing_searches
+          where cost_micro_usd = $1::bigint limit 1`,
+        [cents * 70_000],
+      );
+      if (taken.rowCount === 0) return cents;
+    }
+    throw new Error("No unused cost per approved candidate was found");
+  });
+  const ratesSearchCostMicroUsd = ratesPerApprovedCents * 70_000;
   await withMigrator(async (owner) => {
     const connectionId = await providerConnection(owner, memberId);
 
@@ -539,7 +553,7 @@ export async function createAutonomousSourcingOutcomeMetricsFixture(
     const rates = base.ratesRole;
     const ratesCompany = await companyOf(owner, rates.roleId);
     await paySearch(owner, rates.roleId, ratesSearchCostMicroUsd, true);
-    await companyCheck(owner, rates.roleId, 9_000);
+    await companyCheck(owner, rates.roleId, 70_000);
     const ratesChat = await createChatContext(owner, memberId, rates.roleId);
     const exaRun = await insertRun(owner, memberId, rates.roleId, ratesChat, {
       costMicroUsd: 50_000,
@@ -556,7 +570,7 @@ export async function createAutonomousSourcingOutcomeMetricsFixture(
       rates.roleId,
       ratesCompany,
       ratesChat,
-      4_000,
+      94_000,
       1_000,
     );
     const ratesCampaign = await createCampaign(
@@ -629,7 +643,7 @@ export async function createAutonomousSourcingOutcomeMetricsFixture(
     // fewRole: two engine approvals, a search whose cost was not reported, Crustdata chat runs.
     const few: AutonomousSourcingReviewRole = base.fewRole;
     const fewCompany = await companyOf(owner, few.roleId);
-    await paySearch(owner, few.roleId, 30_000, false);
+    await paySearch(owner, few.roleId, 40_000, false);
     const fewChat = await createChatContext(owner, memberId, few.roleId);
     for (const number of [1, 2]) {
       const runId = await insertRun(owner, memberId, few.roleId, fewChat, {
@@ -666,5 +680,5 @@ export async function createAutonomousSourcingOutcomeMetricsFixture(
       );
     }
   });
-  return Object.freeze({ ...base, ratesSearchCostMicroUsd });
+  return Object.freeze({ ...base, ratesPerApprovedCents });
 }

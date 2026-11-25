@@ -525,7 +525,7 @@ async function checkAcross(
     `metrics-across-${state}-${width}-${scheme}`,
   );
   await main
-    .getByRole("heading", { name: metrics.roles.heading })
+    .getByRole("heading", { exact: true, name: metrics.roles.heading })
     .scrollIntoViewIfNeeded();
   await attachScreenshot(
     page,

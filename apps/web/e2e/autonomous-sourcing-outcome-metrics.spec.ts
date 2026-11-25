@@ -77,23 +77,24 @@ const region = (scope: Locator, name: string): Locator =>
   scope.getByRole("region", { exact: true, name });
 
 /** The body row of a table of a region that holds the given text. */
-const rowWith = (scope: Locator, text: string): Locator =>
+const rowWith = (scope: Locator, text: string | RegExp): Locator =>
   scope.getByRole("row").filter({ hasText: text });
 
-/** A cost in micro-dollars as the page writes it, from the formatter the copy names usdMicro. */
-const usdMicro = (microUsd: number): string =>
-  new Intl.NumberFormat("en-US", {
-    currency: "USD",
-    maximumFractionDigits: 6,
-    minimumFractionDigits: 2,
-    style: "currency",
-  }).format(microUsd / 1_000_000);
-/** A cost per approved candidate: the quotient to the nearest micro-dollar, halves up. */
-const perApproved = (microUsd: number, approved: number): string =>
-  `${usdMicro(Math.floor((microUsd * 2 + approved) / (approved * 2)))} per approved`;
+/** The text as a pattern that is not the tail of a longer number: "$2.00" is not in "$12.00". */
+const standalone = (text: string): RegExp =>
+  new RegExp(
+    `(^|[^\\d.,])${text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`,
+    "u",
+  );
 
-const tooFew = (numerator: number, denominator: number) =>
-  `${numerator} of ${denominator}. A rate needs at least 10.`;
+/** Whole cents as the page writes money: the copy's `usd` format. */
+const usd = (cents: number): string =>
+  new Intl.NumberFormat("en-US", { currency: "USD", style: "currency" }).format(
+    cents / 100,
+  );
+const perApproved = (cents: number): string => `${usd(cents)} per approved`;
+
+const needed = "A rate needs at least 10.";
 
 test.describe("cost per approved candidate on a Role's page", () => {
   test("shows cost per approved for the engine and for chat, each with its unknown count", async ({
@@ -106,23 +107,20 @@ test.describe("cost per approved candidate on a Role's page", () => {
 
     await expect(engine.getByText("7 approvals by Members")).toBeVisible();
     await expect(
-      engine.getByText(perApproved(fixture.ratesSearchCostMicroUsd, 7), {
+      engine.getByText(perApproved(fixture.ratesPerApprovedCents), {
         exact: true,
       }),
     ).toBeVisible();
     await expect(
       engine.getByText(
-        `${perApproved(fixture.ratesSearchCostMicroUsd, 7)} counted against the monthly cap`,
+        `${perApproved(fixture.ratesPerApprovedCents)} counted against the monthly cap`,
         { exact: true },
       ),
     ).toBeVisible();
     await expect(
-      engine.getByText(
-        perApproved(fixture.ratesSearchCostMicroUsd + 9_000, 7),
-        {
-          exact: true,
-        },
-      ),
+      engine.getByText(perApproved(fixture.ratesPerApprovedCents + 1), {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       engine.getByText("No unknown costs", { exact: true }),
@@ -145,7 +143,7 @@ test.describe("cost per approved candidate on a Role's page", () => {
       chat.getByText("$0.03 per approved", { exact: true }),
     ).toBeVisible();
     await expect(
-      chat.getByText("$0.0325 per approved", { exact: true }),
+      chat.getByText("$0.08 per approved", { exact: true }),
     ).toBeVisible();
     await expect(
       chat.getByText("No unknown costs", { exact: true }),
@@ -182,9 +180,9 @@ test.describe("cost per approved candidate on a Role's page", () => {
     await expect(engine.getByText("1 cost with an unknown amount")).toHaveCount(
       2,
     );
-    // The cap counted the unreported 30000, which is shown as such and is not the headline.
+    // The cap counted the unreported 40000, which is shown as such and is not the headline.
     await expect(
-      engine.getByText("$0.015 per approved counted against the monthly cap", {
+      engine.getByText("$0.02 per approved counted against the monthly cap", {
         exact: true,
       }),
     ).toBeVisible();
@@ -216,12 +214,15 @@ test.describe("what came of approval on a Role's page", () => {
     const table = region(main, outcomes.heading);
 
     const sourcing = rowWith(table, "Chat-driven or imported");
-    await expect(sourcing.getByText("10 of 12 (83%)")).toBeVisible();
-    await expect(sourcing.getByText("4 of 10 (40%)")).toBeVisible();
-    await expect(sourcing.getByText("2 of 10 (20%)")).toBeVisible();
+    await expect(sourcing.getByText("10 of 12 approved (83%)")).toBeVisible();
+    await expect(sourcing.getByText("4 of 10 contacted (40%)")).toBeVisible();
+    await expect(sourcing.getByText("2 of 10 contacted (20%)")).toBeVisible();
+    await expect(sourcing.getByText(needed)).toHaveCount(0);
+    // Below ten each cell is one statement and the number a rate needs is under it.
     const autonomousRow = rowWith(table, "Autonomously sourced");
-    await expect(autonomousRow.getByText(tooFew(2, 3))).toBeVisible();
-    await expect(autonomousRow.getByText(tooFew(1, 2))).toHaveCount(2);
+    await expect(autonomousRow.getByText("2 of 3 approved")).toBeVisible();
+    await expect(autonomousRow.getByText("1 of 2 contacted")).toHaveCount(2);
+    await expect(autonomousRow.getByText(needed)).toHaveCount(3);
     await expect(autonomousRow).not.toContainText("%");
 
     const labels = region(main, outcomes.labels.heading);
@@ -248,8 +249,9 @@ test.describe("what came of approval on a Role's page", () => {
     const table = region(main, outcomes.heading);
 
     const sourcing = rowWith(table, "Chat-driven or imported");
-    await expect(sourcing.getByText(tooFew(9, 9))).toBeVisible();
-    await expect(sourcing.getByText(tooFew(2, 9))).toHaveCount(2);
+    await expect(sourcing.getByText("9 of 9 approved")).toBeVisible();
+    await expect(sourcing.getByText("2 of 9 contacted")).toHaveCount(2);
+    await expect(sourcing.getByText(needed)).toHaveCount(3);
     await expect(sourcing).not.toContainText("%");
   });
 });
@@ -263,11 +265,12 @@ test.describe("cost per approved candidate across Roles", () => {
     const main = await openAcross(page);
     const table = region(main, cost.roles.label);
 
-    // The Role's row is found by its own figures: the search cost is new on every call. The home
-    // lists at most 500 active Roles, and a Role it does not list is named "Role not listed".
+    // The Role's row is found by its own figure: no search of the database cost the same when the
+    // fixture chose it. The home lists at most 500 active Roles, and a Role it does not list is
+    // named "Role not listed".
     const rates = rowWith(
       table,
-      perApproved(fixture.ratesSearchCostMicroUsd, 7),
+      standalone(perApproved(fixture.ratesPerApprovedCents)),
     );
     await expect(rates).toHaveCount(1);
     await expect(rates.getByText("7", { exact: true })).toBeVisible();
