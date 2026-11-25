@@ -6354,7 +6354,7 @@
             "noChatRuns": "No chat-driven search in this window"
           },
           "roles": {
-            "heading": "Cost per approved by Role",
+            "heading": "Each Role's cost per approved",
             "note": "Each Role with a cycle in the window, the most approved first. Each figure is search and judging.",
             "label": "Cost per approved candidate of each Role",
             "role": "Role",
