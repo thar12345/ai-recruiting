@@ -138,9 +138,19 @@ function event() {
 const client = () =>
   new Inngest({ id: "replay-autonomous-sourcing-judgement-test", isDev: true });
 
-function workflow(db: Doors, judge: FakeAutonomousSourcingProfileJudge) {
+function workflow(
+  db: Doors,
+  judge: FakeAutonomousSourcingProfileJudge,
+  sleeps: readonly { handler?: () => void; id: string }[] = [],
+) {
+  // The engine does not resolve a sleep on its own, so each sleep a test reaches is mocked as
+  // a step that completes at once.
   return new InngestTestEngine({
     function: createReplayAutonomousSourcingJudgement(client(), db, judge),
+    steps: sleeps.map(({ handler, id }) => ({
+      handler: handler ?? (() => undefined),
+      id,
+    })),
   });
 }
 
@@ -261,6 +271,76 @@ describe("replay autonomous sourcing judgement workflow", () => {
     });
     expect(result.result).toMatchObject({ stopReason: "judge_unavailable" });
   });
+
+  it("sleeps until the retry time after a rate limit and judges again in the next round", async () => {
+    const judge = new FakeAutonomousSourcingProfileJudge("rate_limited");
+    const rateLimited = judge.judge;
+    judge.judge = async (request) => {
+      const outcome = await rateLimited(request);
+      judge.setScenario("success");
+      return outcome;
+    };
+    vi.mocked(db.settleAutonomousJudgeReplayBatch).mockResolvedValueOnce({
+      batchStatus: "pending",
+      invalidCount: 0,
+      judgedCount: 0,
+      notReachedCount: 0,
+      outcome: "settled",
+    });
+
+    const result = await workflow(db, judge, [
+      { id: "judge-replay-backoff-1" },
+    ]).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(judge.requests).toHaveLength(2);
+    expect(
+      vi.mocked(db.settleAutonomousJudgeReplayBatch).mock.calls[0]![0],
+    ).toMatchObject({
+      errorCode: "provider_rate_limited",
+      outcome: "provider_failed",
+    });
+    expect(logged.map((entry) => entry.fields.outcome)).toEqual([
+      "replay_backoff",
+      "replay_done",
+      "finalized",
+    ]);
+    expect(db.finalizeAutonomousJudgeReplay).toHaveBeenCalledWith({
+      claimToken: ids.claim,
+      replayId: ids.replay,
+      stopReason: null,
+    });
+  });
+
+  it("ends with rounds_exhausted when sixty rounds leave work and does not run a sixty-first", async () => {
+    const judge = new FakeAutonomousSourcingProfileJudge("rate_limited");
+    vi.mocked(db.settleAutonomousJudgeReplayBatch).mockResolvedValue({
+      batchStatus: "pending",
+      invalidCount: 0,
+      judgedCount: 0,
+      notReachedCount: 0,
+      outcome: "settled",
+    });
+
+    const result = await workflow(
+      db,
+      judge,
+      Array.from({ length: 60 }, (_, index) => ({
+        id: `judge-replay-backoff-${String(index + 1)}`,
+      })),
+    ).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(judge.requests).toHaveLength(60);
+    // One claim for each round and one for the end.
+    expect(db.claimAutonomousJudgeReplay).toHaveBeenCalledTimes(61);
+    expect(db.finalizeAutonomousJudgeReplay).toHaveBeenCalledWith({
+      claimToken: ids.claim,
+      replayId: ids.replay,
+      stopReason: "rounds_exhausted",
+    });
+    expect(result.result).toMatchObject({ stopReason: "rounds_exhausted" });
+  }, 60_000);
 
   it("returns a stale or missing replay without calling the judge or finalizing", async () => {
     for (const outcome of ["stale", "not_found"] as const) {

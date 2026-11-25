@@ -27,8 +27,11 @@ export const autonomousSourcingJudgeReplayRequestedEvent = eventType(
 const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
 
 /**
- * Each round is one step of up to four batches of about 150 seconds of model calls at once,
- * so the most results one replay selects (1,000, in 125 batches) fit inside sixty rounds. A
+ * Each round is one step that judges up to four batches at once inside its 200 second budget.
+ * A batch holds at most eight results, and never mixes Roles, Role Brain versions or learnings
+ * versions, so the 1,000 results a replay may select make at least 125 batches and can make
+ * more. A step can also yield early, and a rate-limited or crashed attempt is tried again in a
+ * later round. Sixty rounds therefore bound the work and do not promise that it all fits: a
  * replay still unfinished after the last round ends with `rounds_exhausted`, and the batches
  * left are recorded as not reached.
  */
