@@ -743,9 +743,11 @@ describe("schema compatibility", () => {
     // 20261125091325 adds the booking alert, task and review doors the web Candidates
     // tab, the Company booking card and the booking alert worker call, so both
     // minimums move to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125091325");
+    // 20261125105707 adds the not-booked task sweep the worker calls and a task type the
+    // web already reads through the existing Tasks door, so only the worker minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261125105707");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125091325");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125091325");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125105707");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
