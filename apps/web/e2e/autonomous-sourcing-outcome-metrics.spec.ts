@@ -77,15 +77,8 @@ const region = (scope: Locator, name: string): Locator =>
   scope.getByRole("region", { exact: true, name });
 
 /** The body row of a table of a region that holds the given text. */
-const rowWith = (scope: Locator, text: string | RegExp): Locator =>
+const rowWith = (scope: Locator, text: string): Locator =>
   scope.getByRole("row").filter({ hasText: text });
-
-/** The text as a pattern that is not the tail of a longer number: "$2.00" is not in "$12.00". */
-const standalone = (text: string): RegExp =>
-  new RegExp(
-    `(^|[^\\d.,])${text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`,
-    "u",
-  );
 
 /** Whole cents as the page writes money: the copy's `usd` format. */
 const usd = (cents: number): string =>
@@ -268,10 +261,8 @@ test.describe("cost per approved candidate across Roles", () => {
     // The Role's row is found by its own figure: no search of the database cost the same when the
     // fixture chose it. The home lists at most 500 active Roles, and a Role it does not list is
     // named "Role not listed".
-    const rates = rowWith(
-      table,
-      standalone(perApproved(fixture.ratesPerApprovedCents)),
-    );
+    // "$68.52" is never the tail of a longer amount, because the amount begins at its dollar sign.
+    const rates = rowWith(table, perApproved(fixture.ratesPerApprovedCents));
     await expect(rates).toHaveCount(1);
     await expect(rates.getByText("7", { exact: true })).toBeVisible();
     await expect(rates.getByText("$0.03 per approved")).toBeVisible();
