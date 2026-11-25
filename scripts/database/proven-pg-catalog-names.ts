@@ -81,6 +81,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "jsonb_populate_record",
   "jsonb_set",
   "jsonb_strip_nulls",
+  "jsonb_to_recordset",
   "jsonb_typeof",
   "jsonpath",
   "lag",
