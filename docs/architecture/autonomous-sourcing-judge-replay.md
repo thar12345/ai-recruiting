@@ -50,12 +50,12 @@ judgement with a stored profile snapshot.
 
 A decision is left out for the first of four reasons, counted by reason on the replay.
 
-| Reason       | Rule                                                                                                                                                                                                              |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `consent`    | `private.company_training_use_allowed_at` is false for the Company at the decision time or at the request time.                                                                                                   |
-| `redacted`   | The profile snapshot has `profile_redacted_at`. |
-| `projection` | The judgement was made under another profile projection version than `private.autonomous_sourcing_judge_projection_version`.                                                                                      |
-| `suppressed` | `private.find_person_suppression` finds the person for the Company.                                                                                                                                               |
+| Reason       | Rule                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `consent`    | `private.company_training_use_allowed_at` is false for the Company at the decision time or at the request time.              |
+| `redacted`   | The profile snapshot has `profile_redacted_at`.                                                                              |
+| `projection` | The judgement was made under another profile projection version than `private.autonomous_sourcing_judge_projection_version`. |
+| `suppressed` | `private.find_person_suppression` finds the person for the Company.                                                          |
 
 No current decision can have a redacted snapshot today. `private.redact_expired_autonomous_reject_profiles`
 blanks a snapshot only when every autonomous result that references it is still `hidden` and was
