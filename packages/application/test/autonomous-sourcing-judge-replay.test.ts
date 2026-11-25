@@ -1,21 +1,34 @@
+import { autonomousSourcingLearningAgentJsonSchema } from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   buildAutonomousJudgeRequest,
   deadLetterAutonomousJudgeReplay,
   finalizeAutonomousJudgeReplay,
+  runAutonomousJudgeReplayLearningStep,
   runAutonomousJudgeReplayStep,
   toAutonomousJudgeReplayRows,
+  type AutonomousJudgeReplayLearningStepDependencies,
   type AutonomousJudgeReplayPendingBatch,
   type AutonomousJudgeReplayStepDependencies,
+  type AutonomousSourcingLearningAgentOutcome,
+  type AutonomousSourcingLearningAgentPort,
+  type AutonomousSourcingLearningAgentRequest,
+  type AutonomousSourcingLearningContext,
+  type AutonomousSourcingLearningPrompt,
   type AutonomousSourcingJudgementBrain,
   type AutonomousSourcingJudgementRow,
   type AutonomousSourcingProfileJudgeOutcome,
   type AutonomousSourcingProfileJudgeRequest,
   type BeginAutonomousJudgeReplayBatchCommand,
   type BeginAutonomousJudgeReplayBatchPortResult,
+  type BeginAutonomousJudgeReplayLearningPortResult,
   type ClaimAutonomousJudgeReplayPortResult,
+  type CompleteAutonomousJudgeReplayLearningCommand,
+  type CompleteAutonomousJudgeReplayLearningPortResult,
   type FinalizeAutonomousJudgeReplayPortResult,
+  type RecordAutonomousJudgeReplayLearningAttemptCommand,
+  type RecordAutonomousJudgeReplayLearningAttemptPortResult,
   type SettleAutonomousJudgeReplayBatchCommand,
   type SettleAutonomousJudgeReplayBatchPortResult,
 } from "../src/index.ts";
@@ -206,6 +219,11 @@ function setup(options: Options = {}) {
         };
       },
     ),
+    beginAutonomousJudgeReplayLearning: vi.fn(
+      async (): Promise<BeginAutonomousJudgeReplayLearningPortResult> => ({
+        outcome: "not_applicable",
+      }),
+    ),
     claimAutonomousJudgeReplay: vi.fn(
       async (): Promise<ClaimAutonomousJudgeReplayPortResult> =>
         options.claim ?? {
@@ -214,6 +232,11 @@ function setup(options: Options = {}) {
           outcome: "claimed",
           pending: batches,
         },
+    ),
+    completeAutonomousJudgeReplayLearning: vi.fn(
+      async (): Promise<CompleteAutonomousJudgeReplayLearningPortResult> => ({
+        outcome: "stale",
+      }),
     ),
     deadLetterAutonomousJudgeReplay: vi.fn(async () => ({
       outcome: "dead_lettered" as const,
@@ -225,6 +248,11 @@ function setup(options: Options = {}) {
         notReachedCount: 2,
         outcome: "finalized",
         skippedCount: 3,
+      }),
+    ),
+    recordAutonomousJudgeReplayLearningAttempt: vi.fn(
+      async (): Promise<RecordAutonomousJudgeReplayLearningAttemptPortResult> => ({
+        outcome: "replayed",
       }),
     ),
     releaseAutonomousJudgeReplay: vi.fn(async () => ({
@@ -751,5 +779,532 @@ describe("deadLetterAutonomousJudgeReplay", () => {
       });
     }
     expect(doors.deadLetterAutonomousJudgeReplay).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PRO-663. The learning step
+// ---------------------------------------------------------------------------
+
+const canaryLine = "Canary line about founders who left a scale-up early.";
+const canaryNote = "Canary note about the wrong stage.";
+const humanLine = "Prefer people who ran a payments team.";
+const learningRunId = id(7100);
+
+const learningPrompt: AutonomousSourcingLearningPrompt = Object.freeze({
+  jsonSchema: autonomousSourcingLearningAgentJsonSchema,
+  model: "gpt-6-sol",
+  promptTemplate: "Stored learning template.",
+  reasoningEffort: "medium",
+});
+
+function learningContext(
+  overrides: Partial<AutonomousSourcingLearningContext> = {},
+): AutonomousSourcingLearningContext {
+  const decision = (
+    number: number,
+    outcome: "approved" | "rejected",
+    verdict: "strong" | "maybe" | "no",
+    kind: "reject" | "approval" | "overrule",
+  ) => ({
+    decision: outcome,
+    judgeVerdict: verdict,
+    kind,
+    note: number === 1 ? canaryNote : null,
+    number,
+    quickPicks: [outcome === "approved" ? "great_fit" : "wrong_level"] as const,
+    targetCompany: { group: "mentioned", name: "Quartz Payments" },
+  });
+  return {
+    decisions: [
+      decision(1, "rejected", "maybe", "reject"),
+      decision(2, "rejected", "maybe", "reject"),
+      decision(3, "rejected", "strong", "overrule"),
+      decision(4, "approved", "strong", "approval"),
+    ],
+    dismissedLines: ["Avoid anyone who has worked in finance."],
+    limits: { examples: 10, humanLines: 1, lines: 15 },
+    lines: [{ number: 1, origin: "human", text: humanLine }],
+    roleBrain: {
+      antiPatterns: [],
+      locationRule: [],
+      mustHaves: ["Payments experience"],
+      niceToHaves: [],
+      seniority: [],
+      targetBackgrounds: [],
+    },
+    ...overrides,
+  };
+}
+
+const learningAnswer = (
+  lines: readonly object[],
+  examples: readonly string[],
+) => ({
+  examples: examples.map((decisionRef) => ({ decisionRef })),
+  lines,
+});
+const learningLine = (overrides: Record<string, unknown> = {}) => ({
+  basedOnLineRef: null,
+  decisionRefs: ["d1", "d2", "d3"],
+  text: canaryLine,
+  ...overrides,
+});
+const goodLearningOutput = learningAnswer([learningLine()], ["d1", "d3", "d4"]);
+
+const learningUsage = Object.freeze({
+  cachedInputTokens: 0,
+  inputTokens: 1_000,
+  outputTokens: 200,
+  reasoningTokens: 0,
+  webSearchCalls: 0,
+});
+
+const learningSucceeded = (
+  output: unknown,
+): AutonomousSourcingLearningAgentOutcome => ({
+  inputTokenCount: 1_000,
+  outcome: "succeeded",
+  output,
+  outputTokenCount: 200,
+  usage: learningUsage,
+});
+
+type LearningSetup = Readonly<{
+  begin?: BeginAutonomousJudgeReplayLearningPortResult;
+  claim?: ClaimAutonomousJudgeReplayPortResult;
+  complete?: CompleteAutonomousJudgeReplayLearningPortResult;
+  context?: AutonomousSourcingLearningContext;
+  record?: RecordAutonomousJudgeReplayLearningAttemptPortResult;
+  release?: "released" | "stale" | "invalid_state";
+}>;
+
+function learningSetup(
+  agentOutcome: AutonomousSourcingLearningAgentOutcome | Error,
+  options: LearningSetup = {},
+) {
+  const requests: AutonomousSourcingLearningAgentRequest[] = [];
+  const records: RecordAutonomousJudgeReplayLearningAttemptCommand[] = [];
+  const completions: CompleteAutonomousJudgeReplayLearningCommand[] = [];
+  const agent: AutonomousSourcingLearningAgentPort = {
+    draftLearnings: vi.fn(async (request) => {
+      requests.push(request);
+      if (agentOutcome instanceof Error) throw agentOutcome;
+      return agentOutcome;
+    }),
+  };
+  const doors = {
+    beginAutonomousJudgeReplayLearning: vi.fn(
+      async (): Promise<BeginAutonomousJudgeReplayLearningPortResult> =>
+        options.begin ?? {
+          aiRunId: learningRunId,
+          attemptNumber: 1,
+          context: options.context ?? learningContext(),
+          outcome: "admitted",
+          prompt: learningPrompt,
+          promptVersionId: id(8100),
+        },
+    ),
+    claimAutonomousJudgeReplay: vi.fn(
+      async (): Promise<ClaimAutonomousJudgeReplayPortResult> =>
+        options.claim ?? {
+          claimToken,
+          leaseExpiresAt: "2026-11-25T10:11:00.000Z",
+          outcome: "claimed",
+          pending: [batch(0)],
+        },
+    ),
+    completeAutonomousJudgeReplayLearning: vi.fn(
+      async (
+        command: CompleteAutonomousJudgeReplayLearningCommand,
+      ): Promise<CompleteAutonomousJudgeReplayLearningPortResult> => {
+        completions.push(command);
+        return (
+          options.complete ?? {
+            agentLinesWritten: 1,
+            examplesWritten: 3,
+            humanLinesKept: 1,
+            outcome: "completed",
+          }
+        );
+      },
+    ),
+    recordAutonomousJudgeReplayLearningAttempt: vi.fn(
+      async (
+        command: RecordAutonomousJudgeReplayLearningAttemptCommand,
+      ): Promise<RecordAutonomousJudgeReplayLearningAttemptPortResult> => {
+        records.push(command);
+        return options.record ?? { outcome: "retry" };
+      },
+    ),
+    releaseAutonomousJudgeReplay: vi.fn(async () => ({
+      outcome: options.release ?? ("released" as const),
+    })),
+  };
+  const dependencies: AutonomousJudgeReplayLearningStepDependencies = {
+    agent,
+    clock: { now: () => now },
+    doors,
+  };
+  return { agent, completions, dependencies, doors, records, requests };
+}
+
+const runLearning = (
+  dependencies: AutonomousJudgeReplayLearningStepDependencies,
+) => runAutonomousJudgeReplayLearningStep(dependencies, { replayId });
+
+describe("runAutonomousJudgeReplayLearningStep", () => {
+  it.each(["not_applicable", "already_completed"] as const)(
+    "calls no agent for %s and releases the claim",
+    async (outcome) => {
+      const { agent, doors, dependencies } = learningSetup(
+        learningSucceeded(goodLearningOutput),
+        { begin: { outcome } },
+      );
+      expect(await runLearning(dependencies)).toEqual({
+        agentCalled: false,
+        counts: null,
+        outcome,
+        retryAt: null,
+        stopReason: null,
+      });
+      expect(agent.draftLearnings).not.toHaveBeenCalled();
+      expect(doors.releaseAutonomousJudgeReplay).toHaveBeenCalledWith({
+        claimToken,
+        replayId,
+      });
+      expect(
+        doors.recordAutonomousJudgeReplayLearningAttempt,
+      ).not.toHaveBeenCalled();
+      expect(
+        doors.completeAutonomousJudgeReplayLearning,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it("builds the request from the context and completes with the resolved answer and counts", async () => {
+    const { completions, dependencies, requests } = learningSetup(
+      learningSucceeded(goodLearningOutput),
+    );
+    const result = await runLearning(dependencies);
+    expect(result).toEqual({
+      agentCalled: true,
+      counts: {
+        agentLinesWritten: 1,
+        droppedDismissed: 0,
+        droppedDuplicate: 0,
+        droppedMixedOutcome: 0,
+        droppedOverLimit: 0,
+        droppedPersonalData: 0,
+        droppedProtected: 0,
+        droppedUncited: 0,
+        examplesFilled: 0,
+        examplesWritten: 3,
+        humanLinesKept: 1,
+        humanLinesScreenedOut: 0,
+      },
+      outcome: "completed",
+      retryAt: null,
+      stopReason: null,
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.input.currentLines).toEqual([
+      { origin: "human", ref: "l1", text: humanLine },
+    ]);
+    expect(requests[0]!.input.decisions).toHaveLength(4);
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toMatchObject({
+      aiRunId: learningRunId,
+      answer: {
+        examples: [1, 3, 4],
+        lines: [{ basedOnLine: null, decisions: [1, 2, 3], text: canaryLine }],
+      },
+      claimToken,
+      counts: { examplesFilled: 0, humanLinesScreenedOut: 0 },
+      inputTokenCount: 1_000,
+      outputTokenCount: 200,
+      replayId,
+    });
+    expect(completions[0]!.cost.status).toBe("calculated");
+  });
+
+  it("counts the human lines the screen kept out of the request, and keeps them for the database", async () => {
+    const { completions, dependencies, requests } = learningSetup(
+      learningSucceeded(goodLearningOutput),
+      {
+        context: learningContext({
+          limits: { examples: 10, humanLines: 2, lines: 15 },
+          lines: [
+            { number: 1, origin: "human", text: humanLine },
+            { number: 2, origin: "human", text: "Skip anyone who is too old." },
+          ],
+        }),
+      },
+    );
+    await runLearning(dependencies);
+    expect(requests[0]!.input.currentLines.map((line) => line.ref)).toEqual([
+      "l1",
+    ]);
+    expect(completions[0]!.counts.humanLinesScreenedOut).toBe(1);
+  });
+
+  it("counts a line that mentions a protected attribute as dropped, and never completes it", async () => {
+    const { completions, dependencies } = learningSetup(
+      learningSucceeded(
+        learningAnswer(
+          [learningLine({ text: "Prefer men for this role." }), learningLine()],
+          ["d1", "d3", "d4"],
+        ),
+      ),
+    );
+    await runLearning(dependencies);
+    expect(completions[0]!.answer.lines).toEqual([
+      { basedOnLine: null, decisions: [1, 2, 3], text: canaryLine },
+    ]);
+    expect(completions[0]!.counts.droppedProtected).toBe(1);
+  });
+
+  it("settles an invalid answer once more, and asks the same of the next step", async () => {
+    const { agent, doors, dependencies, records } = learningSetup(
+      learningSucceeded({ nonsense: true }),
+    );
+    const result = await runLearning(dependencies);
+    expect(result).toMatchObject({
+      agentCalled: true,
+      outcome: "retry",
+      stopReason: null,
+    });
+    expect(agent.draftLearnings).toHaveBeenCalledTimes(1);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      aiRunId: learningRunId,
+      errorCode: null,
+      outcome: "output_invalid",
+      replayId,
+    });
+    expect(doors.completeAutonomousJudgeReplayLearning).not.toHaveBeenCalled();
+    expect(doors.releaseAutonomousJudgeReplay).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the step with the stop reason the record door gives", async () => {
+    const { dependencies } = learningSetup(
+      learningSucceeded({ nonsense: true }),
+      {
+        record: { outcome: "stopped", stopReason: "learning_output_invalid" },
+      },
+    );
+    expect(await runLearning(dependencies)).toMatchObject({
+      outcome: "stopped",
+      stopReason: "learning_output_invalid",
+    });
+  });
+
+  it.each([
+    ["provider_rate_limited", "provider_failed"],
+    ["provider_incomplete", "provider_failed"],
+    ["configuration_unavailable", "agent_unavailable"],
+    ["provider_credits_exhausted", "agent_unavailable"],
+  ] as const)("settles the failure %s as %s", async (errorCode, expected) => {
+    const { dependencies, records } = learningSetup({
+      errorCode,
+      inputTokenCount: 500,
+      outcome: "failed",
+      outputTokenCount: 0,
+      retryable: false,
+      usage: { ...learningUsage, inputTokens: 500, outputTokens: 0 },
+    });
+    await runLearning(dependencies);
+    expect(records[0]).toMatchObject({
+      errorCode,
+      inputTokenCount: 500,
+      outcome: expected,
+    });
+    expect(records[0]!.cost.status).toBe("calculated");
+  });
+
+  it("settles a call that threw as a failure with no cost, never as a retry of the call", async () => {
+    const { agent, dependencies, records } = learningSetup(
+      new Error("socket hang up"),
+    );
+    await runLearning(dependencies);
+    expect(agent.draftLearnings).toHaveBeenCalledTimes(1);
+    expect(records[0]).toMatchObject({
+      errorCode: "provider_unknown_failure",
+      outcome: "provider_failed",
+    });
+    expect(records[0]!.cost.status).not.toBe("calculated");
+  });
+
+  it("returns the stop of a begin that refuses before the call, with no agent call", async () => {
+    const { agent, dependencies } = learningSetup(
+      learningSucceeded(goodLearningOutput),
+      { begin: { outcome: "stopped", stopReason: "cost_cap_reached" } },
+    );
+    expect(await runLearning(dependencies)).toMatchObject({
+      agentCalled: false,
+      outcome: "stopped",
+      stopReason: "cost_cap_reached",
+    });
+    expect(agent.draftLearnings).not.toHaveBeenCalled();
+  });
+
+  it("returns a refused completion as a stop, with the counts", async () => {
+    const { dependencies } = learningSetup(
+      learningSucceeded(goodLearningOutput),
+      {
+        complete: { outcome: "completion_refused" },
+      },
+    );
+    expect(await runLearning(dependencies)).toMatchObject({
+      agentCalled: true,
+      counts: { droppedUncited: 0 },
+      outcome: "stopped",
+      stopReason: "learning_completion_refused",
+    });
+  });
+
+  it.each([
+    [{ outcome: "busy", retryAt: "2026-11-25T10:09:00.000Z" } as const, "busy"],
+    [{ outcome: "stale" } as const, "stale"],
+    [{ outcome: "not_found" } as const, "not_found"],
+  ])(
+    "answers %o of the claim with no begin and no call",
+    async (claim, outcome) => {
+      const { agent, doors, dependencies } = learningSetup(
+        learningSucceeded(goodLearningOutput),
+        { claim },
+      );
+      const result = await runLearning(dependencies);
+      expect(result.outcome).toBe(outcome);
+      expect(result.retryAt).toBe("retryAt" in claim ? claim.retryAt : null);
+      expect(doors.beginAutonomousJudgeReplayLearning).not.toHaveBeenCalled();
+      expect(agent.draftLearnings).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["stale", "invalid_request"] as const)(
+    "answers stale for a begin that is %s, with no call and no release",
+    async (outcome) => {
+      const { agent, doors, dependencies } = learningSetup(
+        learningSucceeded(goodLearningOutput),
+        { begin: { outcome } },
+      );
+      expect((await runLearning(dependencies)).outcome).toBe("stale");
+      expect(agent.draftLearnings).not.toHaveBeenCalled();
+      expect(doors.releaseAutonomousJudgeReplay).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers stale when the claim cannot be released", async () => {
+    const { dependencies } = learningSetup(
+      learningSucceeded(goodLearningOutput),
+      {
+        release: "stale",
+      },
+    );
+    expect((await runLearning(dependencies)).outcome).toBe("stale");
+  });
+
+  it("makes no second call after the completion door answers replayed or stale", async () => {
+    for (const complete of [
+      { outcome: "replayed" },
+      { outcome: "stale" },
+    ] as const) {
+      const { agent, dependencies } = learningSetup(
+        learningSucceeded(goodLearningOutput),
+        { complete },
+      );
+      expect(await runLearning(dependencies)).toMatchObject({
+        agentCalled: true,
+        outcome: "stale",
+      });
+      expect(agent.draftLearnings).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("throws when a paid call cannot be recorded or completed, so that the lease finds it", async () => {
+    await expect(
+      runLearning(
+        learningSetup(learningSucceeded({ nonsense: true }), {
+          record: { outcome: "invalid_request" },
+        }).dependencies,
+      ),
+    ).rejects.toThrow("autonomous_judge_replay_learning_record_refused");
+    await expect(
+      runLearning(
+        learningSetup(learningSucceeded(goodLearningOutput), {
+          complete: { outcome: "invalid_request" },
+        }).dependencies,
+      ),
+    ).rejects.toThrow("autonomous_judge_replay_learning_complete_refused");
+  });
+
+  it("keeps every line, note and name out of the result", async () => {
+    const results = [
+      await runLearning(
+        learningSetup(learningSucceeded(goodLearningOutput)).dependencies,
+      ),
+      await runLearning(
+        learningSetup(learningSucceeded({ nonsense: true })).dependencies,
+      ),
+      await runLearning(
+        learningSetup(learningSucceeded(goodLearningOutput), {
+          complete: { outcome: "completion_refused" },
+        }).dependencies,
+      ),
+    ];
+    for (const result of results) {
+      const text = JSON.stringify(result);
+      expect(text).not.toContain(canaryLine);
+      expect(text).not.toContain(canaryNote);
+      expect(text).not.toContain(humanLine);
+      expect(text).not.toContain("Quartz");
+    }
+  });
+});
+
+describe("the judge step of a learning replay", () => {
+  it("is given the replay's lines and examples, re-screened, and no note", () => {
+    const { request } = buildAutonomousJudgeRequest({
+      examples: [
+        {
+          judgeVerdict: "maybe",
+          kind: "reject",
+          outcome: "rejected",
+          quickPicks: ["wrong_level"],
+        },
+      ],
+      jsonSchema: { type: "object" },
+      learnings: [
+        humanLine,
+        "Skip anyone who is too old.",
+        "Email lead@example.test about it.",
+      ],
+      model: "gpt-6-sol",
+      promptTemplate: "template",
+      reasoningEffort: "medium",
+      roleBrain: brain,
+      rows: [row(1)],
+    });
+    expect(request.input.learnings).toEqual([
+      humanLine,
+      "Email [redacted] about it.",
+    ]);
+    expect(request.input.examples).toEqual([
+      {
+        judgeVerdict: "maybe",
+        kind: "reject",
+        outcome: "rejected",
+        quickPicks: ["wrong_level"],
+      },
+    ]);
+    expect(JSON.stringify(request.input)).not.toContain("note");
+  });
+
+  it("refuses to judge before the learnings are written, so that the failure handler ends the replay", async () => {
+    const { dependencies } = setup({ begin: () => "learning_not_ready" });
+    await expect(run(dependencies)).rejects.toThrow(
+      "autonomous_judge_replay_learning_not_ready",
+    );
   });
 });

@@ -18,6 +18,15 @@
  * the reason a judgement gives are dropped here, before the port, so they never reach
  * the database, a step output or a log. A replay writes no judgement, batch, result
  * status, decision, candidacy or learning: it is read only against the engine.
+ *
+ * PRO-663. A learning replay adds one paid step before the judge batches: the learning
+ * agent is asked to rebuild the Role's learnings from the decisions made before the test
+ * cycle began, by the same request builder and answer resolver the engine's learning run
+ * uses. The step is `runAutonomousJudgeReplayLearningStep`, with the same order around the
+ * paid call: the begin door writes the AI run first, the record or complete door settles
+ * what the call cost and returned, and a crash between the two is charged and never
+ * repeated. The answer reaches the database only as line text and decision numbers inside
+ * the complete door's arguments; nothing of it is a step output, a log or a count.
  */
 
 import {
@@ -27,6 +36,7 @@ import {
 import type {
   AiRunCost,
   AutonomousJudgeReplayStopReason,
+  AutonomousLearningReplayStopReason,
   AutonomousSourcingVerdict,
 } from "@provena/domain";
 
@@ -47,6 +57,19 @@ import {
   type AutonomousSourcingProfileJudgeOutcome,
   type AutonomousSourcingProfileJudgePort,
 } from "./autonomous-sourcing-judgement.ts";
+import {
+  buildAutonomousSourcingLearningRequest,
+  resolveAutonomousSourcingLearningAnswer,
+  type AutonomousSourcingLearningAgentFailureCode,
+  type AutonomousSourcingLearningAgentOutcome,
+  type AutonomousSourcingLearningAgentPort,
+  type AutonomousSourcingLearningAnswer,
+  type AutonomousSourcingLearningAnswerCounts,
+  type AutonomousSourcingLearningContext,
+  type AutonomousSourcingLearningMapping,
+  type AutonomousSourcingLearningPrompt,
+  type AutonomousSourcingLearningProviderFailureCode,
+} from "./autonomous-sourcing-learning-run.ts";
 
 // ---------------------------------------------------------------------------
 // Worker doors
@@ -107,6 +130,8 @@ export type BeginAutonomousJudgeReplayBatchPortResult =
         | "not_found"
         | "already_settled"
         | "busy"
+        /** A learning replay's learnings are not written yet, which the worker's order prevents. */
+        | "learning_not_ready"
         | AutonomousJudgeReplayStopOutcome;
     }>;
 
@@ -186,10 +211,95 @@ export type DeadLetterAutonomousJudgeReplayPortResult =
   | Readonly<{ outcome: "dead_lettered" | "replayed" | "not_found" }>
   | Readonly<{ outcome: "busy"; retryAt: string }>;
 
+/** Why a learning step stopped: its own six reasons, and the cap shared with the judge stage. */
+export type AutonomousJudgeReplayLearningStopReason =
+  AutonomousLearningReplayStopReason | "cost_cap_reached";
+
+export type BeginAutonomousJudgeReplayLearningPortResult =
+  | Readonly<{
+      outcome: "admitted";
+      aiRunId: string;
+      attemptNumber: number;
+      promptVersionId: string;
+      prompt: AutonomousSourcingLearningPrompt;
+      context: AutonomousSourcingLearningContext;
+    }>
+  | Readonly<{
+      outcome: "stopped";
+      stopReason: AutonomousJudgeReplayLearningStopReason;
+    }>
+  | Readonly<{
+      outcome:
+        | "not_applicable"
+        | "already_completed"
+        | "stale"
+        | "not_found"
+        | "invalid_request";
+    }>;
+
+export type RecordAutonomousJudgeReplayLearningAttemptCommand = Readonly<{
+  replayId: string;
+  aiRunId: string;
+  outcome: "output_invalid" | "provider_failed" | "agent_unavailable";
+  /** Set for `provider_failed` and `agent_unavailable` only. */
+  errorCode: AutonomousSourcingLearningProviderFailureCode | null;
+  inputTokenCount: number;
+  outputTokenCount: number;
+  cost: AiRunCost;
+}>;
+
+export type RecordAutonomousJudgeReplayLearningAttemptPortResult =
+  | Readonly<{ outcome: "retry" }>
+  | Readonly<{
+      outcome: "stopped";
+      stopReason: AutonomousJudgeReplayLearningStopReason;
+    }>
+  | Readonly<{ outcome: "replayed" | "not_found" | "invalid_request" }>;
+
+/** What the application counted of one answer: PRO-647's eight counts and the human lines it kept out. */
+export type AutonomousJudgeReplayLearningCounts =
+  AutonomousSourcingLearningAnswerCounts &
+    Readonly<{ humanLinesScreenedOut: number }>;
+
+export type CompleteAutonomousJudgeReplayLearningCommand = Readonly<{
+  replayId: string;
+  claimToken: string;
+  aiRunId: string;
+  answer: AutonomousSourcingLearningAnswer;
+  counts: AutonomousJudgeReplayLearningCounts;
+  inputTokenCount: number;
+  outputTokenCount: number;
+  cost: AiRunCost;
+}>;
+
+export type CompleteAutonomousJudgeReplayLearningPortResult =
+  | Readonly<{
+      outcome: "completed";
+      humanLinesKept: number;
+      agentLinesWritten: number;
+      examplesWritten: number;
+    }>
+  /** The database would not keep the answer, and stopped the learning step. */
+  | Readonly<{ outcome: "completion_refused" }>
+  | Readonly<{
+      outcome: "replayed" | "stale" | "not_found" | "invalid_request";
+    }>;
+
 export interface AutonomousJudgeReplayWorkerPort {
   claimAutonomousJudgeReplay: (
     replayId: string,
   ) => Promise<ClaimAutonomousJudgeReplayPortResult>;
+  beginAutonomousJudgeReplayLearning: (
+    command: Readonly<{ replayId: string; claimToken: string }>,
+  ) => Promise<BeginAutonomousJudgeReplayLearningPortResult>;
+  /** Not fenced by the replay claim: the provider was paid either way. */
+  recordAutonomousJudgeReplayLearningAttempt: (
+    command: RecordAutonomousJudgeReplayLearningAttemptCommand,
+  ) => Promise<RecordAutonomousJudgeReplayLearningAttemptPortResult>;
+  /** The cost is settled whatever the claim; the learnings need the claim. */
+  completeAutonomousJudgeReplayLearning: (
+    command: CompleteAutonomousJudgeReplayLearningCommand,
+  ) => Promise<CompleteAutonomousJudgeReplayLearningPortResult>;
   beginAutonomousJudgeReplayBatch: (
     command: BeginAutonomousJudgeReplayBatchCommand,
   ) => Promise<BeginAutonomousJudgeReplayBatchPortResult>;
@@ -466,6 +576,11 @@ async function runBatch(
       replayId,
     });
     if (begun.outcome === "already_settled") return run({ finished: true });
+    // The worker's order writes the learnings before any batch is judged, so this is a defect, and a
+    // thrown error lets the retries and the failure handler end the replay.
+    if (begun.outcome === "learning_not_ready") {
+      throw new Error("autonomous_judge_replay_learning_not_ready");
+    }
     if (isStopOutcome(begun.outcome)) {
       return run({ stopReason: stopOutcomeReasons[begun.outcome] });
     }
@@ -615,6 +730,308 @@ export async function runAutonomousJudgeReplayStep(
     remaining > 0 && stopReason === null ? "replay_yielded" : "replay_done",
     { ...totals, stopReason },
   );
+}
+
+// ---------------------------------------------------------------------------
+// Worker: the learning step of a learning replay
+// ---------------------------------------------------------------------------
+
+export type AutonomousJudgeReplayLearningStepDependencies = Readonly<{
+  doors: Pick<
+    AutonomousJudgeReplayWorkerPort,
+    | "beginAutonomousJudgeReplayLearning"
+    | "claimAutonomousJudgeReplay"
+    | "completeAutonomousJudgeReplayLearning"
+    | "recordAutonomousJudgeReplayLearningAttempt"
+    | "releaseAutonomousJudgeReplay"
+  >;
+  agent: AutonomousSourcingLearningAgentPort;
+  clock?: AiRunClock;
+}>;
+
+export type AutonomousJudgeReplayLearningStepResult = Readonly<{
+  /**
+   * `not_applicable`: a prompt replay has no learning step. `already_completed`: an earlier step wrote the
+   * learnings. `completed`: this step did. `retry`: the answer was invalid and one attempt is left.
+   * `stopped`: the step ended with `stopReason` and the replay is to be finalized with it. `busy`,
+   * `stale` and `not_found` leave the replay as it is.
+   */
+  outcome:
+    | "not_applicable"
+    | "already_completed"
+    | "completed"
+    | "retry"
+    | "stopped"
+    | "busy"
+    | "stale"
+    | "not_found";
+  stopReason: AutonomousJudgeReplayLearningStopReason | null;
+  /** Whether this step called the agent. */
+  agentCalled: boolean;
+  /** What code dropped, filled and wrote: counts only. */
+  counts: Readonly<
+    Partial<AutonomousJudgeReplayLearningCounts> & {
+      agentLinesWritten?: number;
+      examplesWritten?: number;
+      humanLinesKept?: number;
+    }
+  > | null;
+  /** When a busy lease ends. */
+  retryAt: string | null;
+}>;
+
+function learningStepResult(
+  outcome: AutonomousJudgeReplayLearningStepResult["outcome"],
+  fields: Partial<
+    Omit<AutonomousJudgeReplayLearningStepResult, "outcome">
+  > = {},
+): AutonomousJudgeReplayLearningStepResult {
+  return Object.freeze({
+    agentCalled: false,
+    counts: null,
+    retryAt: null,
+    stopReason: null,
+    ...fields,
+    outcome,
+  });
+}
+
+const learningAgentUnavailableCodes: ReadonlySet<AutonomousSourcingLearningAgentFailureCode> =
+  new Set([
+    "configuration_unavailable",
+    "provider_authentication_failed",
+    "provider_credits_exhausted",
+    "provider_permission_denied",
+  ]);
+
+type SettledLearningAttempt =
+  | Readonly<{
+      kind: "record";
+      command: Omit<
+        RecordAutonomousJudgeReplayLearningAttemptCommand,
+        "aiRunId" | "replayId"
+      >;
+    }>
+  | Readonly<{
+      kind: "complete";
+      command: Omit<
+        CompleteAutonomousJudgeReplayLearningCommand,
+        "aiRunId" | "claimToken" | "replayId"
+      >;
+    }>;
+
+/**
+ * What to settle for one agent outcome. A call is priced from the usage it reported whether it answered or
+ * failed after a paid response, and a call with none is never given an amount, so the door charges the
+ * reserve. An answer that does not resolve is invalid output, never repaired.
+ */
+function settleLearningAttempt(
+  agentOutcome: AutonomousSourcingLearningAgentOutcome,
+  mapping: AutonomousSourcingLearningMapping,
+  model: string,
+  humanLinesScreenedOut: number,
+  clock: AiRunClock,
+): SettledLearningAttempt {
+  const cost = priceOpenAiRun(model, agentOutcome.usage ?? null, clock);
+  const tokens = {
+    inputTokenCount: agentOutcome.inputTokenCount ?? 0,
+    outputTokenCount: agentOutcome.outputTokenCount ?? 0,
+  };
+  if (agentOutcome.outcome === "failed") {
+    const code = agentOutcome.errorCode;
+    if (code === "learning_output_invalid") {
+      return {
+        command: {
+          ...tokens,
+          cost,
+          errorCode: null,
+          outcome: "output_invalid",
+        },
+        kind: "record",
+      };
+    }
+    return {
+      command: {
+        ...tokens,
+        cost,
+        errorCode: code,
+        outcome: learningAgentUnavailableCodes.has(code)
+          ? "agent_unavailable"
+          : "provider_failed",
+      },
+      kind: "record",
+    };
+  }
+  const resolved = resolveAutonomousSourcingLearningAnswer(
+    agentOutcome.output,
+    mapping,
+  );
+  if (resolved.outcome === "invalid") {
+    return {
+      command: { ...tokens, cost, errorCode: null, outcome: "output_invalid" },
+      kind: "record",
+    };
+  }
+  return {
+    command: {
+      ...tokens,
+      answer: resolved.answer,
+      cost,
+      counts: { ...resolved.counts, humanLinesScreenedOut },
+    },
+    kind: "complete",
+  };
+}
+
+/**
+ * One attempt of one claim of a learning replay: claim, begin, call, resolve, settle, release. A prompt
+ * replay, and a learning replay whose learnings are already written, make no call. The claim token, the
+ * decisions the agent was shown and its answer stay inside this step, and so does everything of them: the
+ * result carries a closed outcome, a stop reason and counts. An attempt a crash left open was charged the
+ * reserve by the claim and is never sent again, and a replay that made two calls makes no third. A refusal
+ * before the call (the prompt was retired, a Company withdrew its consent, the cap has no room for a judge
+ * batch after the learning call) stops the step at no cost and is returned for finalizing. A throw from a
+ * settling door propagates: the AI run stays processing and the next claim after the lease settles it as
+ * interrupted instead of calling again.
+ */
+export async function runAutonomousJudgeReplayLearningStep(
+  dependencies: AutonomousJudgeReplayLearningStepDependencies,
+  command: Readonly<{ replayId: string }>,
+): Promise<AutonomousJudgeReplayLearningStepResult> {
+  const { doors } = dependencies;
+  const clock = dependencies.clock ?? systemAiRunClock;
+  const { replayId } = command;
+
+  const claim = await doors.claimAutonomousJudgeReplay(replayId);
+  if (claim.outcome === "busy") {
+    return learningStepResult("busy", { retryAt: claim.retryAt });
+  }
+  if (claim.outcome !== "claimed") return learningStepResult(claim.outcome);
+  const { claimToken } = claim;
+
+  const release = async (
+    result: AutonomousJudgeReplayLearningStepResult,
+  ): Promise<AutonomousJudgeReplayLearningStepResult> => {
+    const released = await doors.releaseAutonomousJudgeReplay({
+      claimToken,
+      replayId,
+    });
+    return released.outcome === "released"
+      ? result
+      : learningStepResult("stale");
+  };
+
+  const begun = await doors.beginAutonomousJudgeReplayLearning({
+    claimToken,
+    replayId,
+  });
+  switch (begun.outcome) {
+    case "not_applicable":
+    case "already_completed":
+      return release(learningStepResult(begun.outcome));
+    case "stopped":
+      return release(
+        learningStepResult("stopped", { stopReason: begun.stopReason }),
+      );
+    case "stale":
+    case "invalid_request":
+      return learningStepResult("stale");
+    case "not_found":
+      return learningStepResult("not_found");
+    case "admitted":
+      break;
+  }
+
+  const { mapping, request } = buildAutonomousSourcingLearningRequest(
+    begun.prompt,
+    begun.context,
+  );
+  const humanLinesScreenedOut =
+    begun.context.lines.filter((line) => line.origin === "human").length -
+    request.input.currentLines.filter((line) => line.origin === "human").length;
+  let agentOutcome: AutonomousSourcingLearningAgentOutcome;
+  try {
+    agentOutcome = await dependencies.agent.draftLearnings(request);
+  } catch {
+    // The call may have been sent, so the attempt is settled as a failure the door charges the reserve
+    // for, instead of left processing for a lease to find.
+    agentOutcome = {
+      errorCode: "provider_unknown_failure",
+      outcome: "failed",
+      retryable: false,
+    };
+  }
+  const settled = settleLearningAttempt(
+    agentOutcome,
+    mapping,
+    begun.prompt.model,
+    humanLinesScreenedOut,
+    clock,
+  );
+
+  if (settled.kind === "record") {
+    const recorded = await doors.recordAutonomousJudgeReplayLearningAttempt({
+      ...settled.command,
+      aiRunId: begun.aiRunId,
+      replayId,
+    });
+    switch (recorded.outcome) {
+      case "retry":
+        return release(learningStepResult("retry", { agentCalled: true }));
+      case "stopped":
+        return release(
+          learningStepResult("stopped", {
+            agentCalled: true,
+            stopReason: recorded.stopReason,
+          }),
+        );
+      case "replayed":
+        return learningStepResult("stale", { agentCalled: true });
+      case "not_found":
+        return learningStepResult("not_found", { agentCalled: true });
+      case "invalid_request":
+        // The call was paid and cannot be recorded, so retrying the step must not call the agent again:
+        // the AI run stays processing until its lease lapses.
+        throw new Error("autonomous_judge_replay_learning_record_refused");
+    }
+  }
+
+  const completed = await doors.completeAutonomousJudgeReplayLearning({
+    ...settled.command,
+    aiRunId: begun.aiRunId,
+    claimToken,
+    replayId,
+  });
+  const counts = settled.command.counts;
+  switch (completed.outcome) {
+    case "completed":
+      return release(
+        learningStepResult("completed", {
+          agentCalled: true,
+          counts: {
+            ...counts,
+            agentLinesWritten: completed.agentLinesWritten,
+            examplesWritten: completed.examplesWritten,
+            humanLinesKept: completed.humanLinesKept,
+          },
+        }),
+      );
+    case "completion_refused":
+      return release(
+        learningStepResult("stopped", {
+          agentCalled: true,
+          counts,
+          stopReason: "learning_completion_refused",
+        }),
+      );
+    case "replayed":
+    case "stale":
+      return learningStepResult("stale", { agentCalled: true });
+    case "not_found":
+      return learningStepResult("not_found", { agentCalled: true });
+    case "invalid_request":
+      throw new Error("autonomous_judge_replay_learning_complete_refused");
+  }
 }
 
 // ---------------------------------------------------------------------------
