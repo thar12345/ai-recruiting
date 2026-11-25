@@ -8,6 +8,7 @@ import {
   authorizeDeliveryDoor,
   loadAuthorityDoor,
   loadStatusDoor,
+  linkCompanyWorkspaceDoor,
   recordCapabilityEvidenceDoor,
   revokeAuthorizationDoor,
   type LinkedInDeliveryAuthorityDoorCall,
@@ -36,6 +37,7 @@ import {
 const failureMessage = "LinkedIn delivery authority operation failed.";
 const usageMessage = [
   "Usage: pnpm exec tsx scripts/operators/linkedin-delivery-authority.ts <command> (local stack unless a hosted target is separately approved)",
+  "  linkedin-delivery-authority link-workspace --company-id <uuid> --workspace-id <id> --actor-member-id <uuid> --correlation-id <uuid>",
   "  linkedin-delivery-authority record-capability --provider-connection-id <uuid> --workspace-id <id> --credential-sha256 <hex64> --evidence-sha256 <hex64> --capabilities <name,...|none> --valid-until <timestamp> --actor-member-id <uuid> --idempotency-key <uuid> --correlation-id <uuid>",
   "  linkedin-delivery-authority authorize --workspace-id <id> --physical-sender-id <uuid> --company-id <uuid> --role-ids <uuid,...|all> --effect-kinds <kind,...> --member-ids <uuid,...|none> --valid-from <timestamp> --valid-until <timestamp> --consent-sha256 <hex64> --actor-member-id <uuid> --idempotency-key <uuid> --correlation-id <uuid>",
   "  linkedin-delivery-authority revoke --authorization-id <uuid> --reason-code <code> --actor-member-id <uuid> --idempotency-key <uuid> --correlation-id <uuid>",
@@ -82,6 +84,13 @@ type Target = Readonly<{ environment: LinkedInDeliveryAuthorityEnvironment }>;
 
 export type LinkedInDeliveryAuthorityArguments = Target &
   (
+    | Readonly<{
+        operation: "link-workspace";
+        companyId: string;
+        workspaceId: string;
+        actorMemberId: string;
+        correlationId: string;
+      }>
     | Readonly<{
         operation: "record-capability";
         providerConnectionId: string;
@@ -211,6 +220,12 @@ function parseTarget(
 
 const targetFlags = ["--environment", "--approved-hosted-target"] as const;
 const commandFlags = Object.freeze({
+  "link-workspace": [
+    "--company-id",
+    "--workspace-id",
+    "--actor-member-id",
+    "--correlation-id",
+  ],
   "record-capability": [
     "--provider-connection-id",
     "--workspace-id",
@@ -254,6 +269,7 @@ export function parseLinkedInDeliveryAuthorityArguments(
   const normalized = arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
   const operation = normalized[0];
   if (
+    operation !== "link-workspace" &&
     operation !== "record-capability" &&
     operation !== "authorize" &&
     operation !== "revoke" &&
@@ -277,6 +293,27 @@ export function parseLinkedInDeliveryAuthorityArguments(
     const physicalSenderId = flag("--physical-sender-id");
     return validUuid(companyId) && validUuid(physicalSenderId)
       ? { environment, operation, companyId, physicalSenderId }
+      : undefined;
+  }
+
+  if (operation === "link-workspace") {
+    const companyId = flag("--company-id");
+    const workspaceId = flag("--workspace-id");
+    const actorMemberId = flag("--actor-member-id");
+    const correlationId = flag("--correlation-id");
+    return validUuid(companyId) &&
+      workspaceId !== undefined &&
+      workspaceIdPattern.test(workspaceId) &&
+      validUuid(actorMemberId) &&
+      validUuid(correlationId)
+      ? {
+          environment,
+          operation,
+          companyId,
+          workspaceId,
+          actorMemberId,
+          correlationId,
+        }
       : undefined;
   }
 
@@ -417,6 +454,11 @@ function doorFor(arguments_: LinkedInDeliveryAuthorityArguments): Readonly<{
   succeeded: ReadonlySet<string>;
 }> {
   switch (arguments_.operation) {
+    case "link-workspace":
+      return {
+        call: linkCompanyWorkspaceDoor(arguments_),
+        succeeded: new Set(["linked", "unchanged"]),
+      };
     case "record-capability":
       return {
         call: recordCapabilityEvidenceDoor(arguments_),
@@ -446,6 +488,7 @@ function doorFor(arguments_: LinkedInDeliveryAuthorityArguments): Readonly<{
 }
 
 const idKeys = Object.freeze({
+  "link-workspace": ["providerConnectionId"],
   "record-capability": ["evidenceId"],
   authorize: ["authorizationId", "generation"],
   revoke: ["revocationId"],

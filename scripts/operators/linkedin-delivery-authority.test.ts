@@ -338,6 +338,113 @@ test("runs each door as the release operator in one transaction", async () => {
   assert.equal(fake.ended(), true);
 });
 
+const link = [
+  "link-workspace",
+  "--company-id",
+  ids.company,
+  "--workspace-id",
+  "123",
+  "--actor-member-id",
+  ids.actor,
+  "--correlation-id",
+  ids.correlation,
+];
+
+test("link-workspace parses a Company, workspace id, actor and correlation only", () => {
+  assert.deepEqual(parse(link), {
+    environment: "local",
+    operation: "link-workspace",
+    companyId: ids.company,
+    workspaceId: "123",
+    actorMemberId: ids.actor,
+    correlationId: ids.correlation,
+  });
+  assert.equal(parse(link.slice(0, -2)), undefined);
+  assert.equal(
+    parse([...link, "--idempotency-key", ids.idempotency]),
+    undefined,
+  );
+  assert.equal(
+    parse(link.map((value) => (value === "123" ? "0123" : value))),
+    undefined,
+  );
+  assert.equal(
+    parse(link.map((value) => (value === ids.company ? "company" : value))),
+    undefined,
+  );
+  assert.equal(parse([...link, "--environment", "production"]), undefined);
+  assert.equal(
+    parse([
+      ...link,
+      "--environment",
+      "production",
+      "--approved-hosted-target",
+      "production",
+    ])?.environment,
+    "production",
+  );
+});
+
+test("link-workspace runs its door and returns only the connection id", async () => {
+  const fake = fakeClient({
+    outcome: "linked",
+    providerConnectionId: ids.connection,
+  });
+  const result = await executeLinkedInDeliveryAuthorityOperation(
+    { directUrl: localUrl, environment: "local" },
+    parse(link) as LinkedInDeliveryAuthorityArguments,
+    fake.factory,
+  );
+  assert.deepEqual(result, {
+    outcome: "succeeded",
+    summary: {
+      operation: "link-workspace",
+      outcome: "linked",
+      providerConnectionId: ids.connection,
+    },
+  });
+  assert.equal(
+    fake.queries[5]?.statement.split("(")[0]?.trim(),
+    "select private.link_linkedin_company_workspace",
+  );
+  assert.deepEqual(fake.queries[5]?.parameters, [
+    ids.company,
+    "123",
+    ids.actor,
+    ids.correlation,
+  ]);
+  assert.equal(fake.queries.at(-1)?.statement, "commit");
+
+  const unchanged = fakeClient({
+    outcome: "unchanged",
+    providerConnectionId: ids.connection,
+  });
+  assert.equal(
+    (
+      await executeLinkedInDeliveryAuthorityOperation(
+        { directUrl: localUrl, environment: "local" },
+        parse(link) as LinkedInDeliveryAuthorityArguments,
+        unchanged.factory,
+      )
+    ).outcome,
+    "succeeded",
+  );
+
+  const conflict = fakeClient({
+    outcome: "conflict",
+    providerConnectionId: ids.connection,
+  });
+  assert.deepEqual(
+    await executeLinkedInDeliveryAuthorityOperation(
+      { directUrl: localUrl, environment: "local" },
+      parse(link) as LinkedInDeliveryAuthorityArguments,
+      conflict.factory,
+    ),
+    { outcome: "refused", code: "conflict" },
+  );
+  assert.equal(conflict.queries.at(-1)?.statement, "rollback");
+});
+
 test("a refusal rolls back and reports only its code", async () => {
   const fake = fakeClient({ outcome: "refused", code: "capability_unproven" });
   const result = await executeLinkedInDeliveryAuthorityOperation(

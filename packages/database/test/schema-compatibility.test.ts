@@ -765,7 +765,9 @@ describe("schema compatibility", () => {
     // LinkedIn delivery dispatch adds worker-only claim, admit, mark, record
     // and observation doors, so only the worker minimum moves while the ledger
     // floor stays at the authority migration.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123064100");
+    // The company workspace link adds one operator-only door that no runtime
+    // role calls, so every runtime minimum stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261125001725");
     // The web build calls the new reject and switch doors, so its minimum moves.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123064000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123064100");

@@ -14,6 +14,7 @@ Dispatch, scheduling and observation are in
 | Operator command       | `scripts/operators/linkedin-delivery-authority.ts`                                |
 | Operator door names    | `scripts/operators/linkedin-delivery-authority-doors.ts`                          |
 | Authority and capacity | `supabase/migrations/20261123064000_linkedin_delivery_authority_and_capacity.sql` |
+| Company workspace link | `supabase/migrations/20261125001725_linkedin_company_workspace_link.sql`          |
 
 The operator command runs as
 `pnpm exec tsx scripts/operators/linkedin-delivery-authority.ts`. It targets
@@ -29,18 +30,25 @@ by kind and state for one Company and sender.
 Authority is granted only by an operator through the operator command, which
 runs each door as `provena_release_operator` in one transaction.
 
-1. `private.record_linkedin_delivery_capability_evidence` records which
+1. `private.link_linkedin_company_workspace` (`link-workspace`) binds one active
+   Company to the HeyReach workspace named by `HEYREACH_WORKSPACE_ID`. It creates
+   a Company-scoped HeyReach provider connection and a `ready`
+   `linkedin_company_workspaces` row, which hiring-manager connection
+   invitations require. It prints the provider connection id that evidence is
+   recorded against. Running it again for the same workspace is `unchanged`;
+   a Company already bound elsewhere is a `conflict` and is never rebound.
+2. `private.record_linkedin_delivery_capability_evidence` records which
    provider facts are proven for one connection and HeyReach workspace. It
    binds the evidence to the sha256 of the HeyReach key and to an evidence
    digest. Its validity ends at most 90 days ahead.
-2. `private.authorize_linkedin_delivery` grants one physical sender within one
+3. `private.authorize_linkedin_delivery` grants one physical sender within one
    Company. A grant names its effect kinds, optional Role ids, the Members
    allowed to send manual replies, a validity window of at most 90 days and the
    sha256 of the hiring manager's written consent. Grant generations are
    numbered per HeyReach workspace.
-3. `private.revoke_linkedin_delivery_authorization` revokes a grant under the
+4. `private.revoke_linkedin_delivery_authorization` revokes a grant under the
    same per-sender advisory lock that every positive mark takes.
-4. `private.load_linkedin_delivery_authority` returns the current grant with
+5. `private.load_linkedin_delivery_authority` returns the current grant with
    each capability as an explicit boolean and never a credential digest.
 
 For a Company and sender only the grant with the highest generation counts. A revoked or expired newest grant never

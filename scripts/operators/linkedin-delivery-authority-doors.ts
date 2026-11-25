@@ -1,6 +1,7 @@
 /**
  * The only file that names the operator database doors for LinkedIn delivery
- * authority (migration 20261123064000_linkedin_delivery_authority_and_capacity).
+ * authority (migration 20261123064000_linkedin_delivery_authority_and_capacity)
+ * and the Company workspace link (20261125001725_linkedin_company_workspace_link).
  * Each door is granted to `provena_release_operator` only and returns jsonb.
  * Hashes are 64-character lowercase hex without a `sha256:` prefix.
  */
@@ -10,6 +11,24 @@ export type LinkedInDeliveryAuthorityDoorCall = Readonly<{
   parameters: readonly unknown[];
 }>;
 
+export const linkCompanyWorkspaceDoor = (
+  command: Readonly<{
+    companyId: string;
+    workspaceId: string;
+    actorMemberId: string;
+    correlationId: string;
+  }>,
+): LinkedInDeliveryAuthorityDoorCall => ({
+  statement: `select private.link_linkedin_company_workspace(
+    $1::uuid,$2::text,$3::uuid,$4::uuid
+  ) as result`,
+  parameters: [
+    command.companyId,
+    command.workspaceId,
+    command.actorMemberId,
+    command.correlationId,
+  ],
+});
 export const recordCapabilityEvidenceDoor = (
   command: Readonly<{
     providerConnectionId: string;
