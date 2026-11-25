@@ -151,6 +151,9 @@ export function createHeyReachLogin(
         "Connect",
         {
           ...parsed.data,
+          // HeyReach's GetProxyCountries lists lowercase codes and Connect
+          // refuses "CA" as unsupported, so the ISO code is lowercased here.
+          proxyCountryCode: parsed.data.proxyCountryCode.toLowerCase(),
           twoFactorAuthKey: "",
           inboxScrapeMode: "HeyReachOnly",
         },
@@ -212,7 +215,9 @@ export function createHeyReachLogin(
               }
             : null;
         const status =
-          parsed.data.status === "Available"
+          // GetAccountStatus reports a usable account as "Connected"; the
+          // HeyReach web app labels the same account "Available".
+          parsed.data.status === "Connected"
             ? "connected"
             : parsed.data.status === "Disconnected"
               ? "disconnected"
