@@ -3148,6 +3148,19 @@ export {
   type SetAutonomousSourcingMonthlyCapResult,
 } from "./autonomous-sourcing-activity.ts";
 export {
+  isValidAutonomousSourcingOutcomeMetricsQuery,
+  loadAutonomousSourcingOutcomeMetrics,
+  type AutonomousSourcingOutcomeChat,
+  type AutonomousSourcingOutcomeEngine,
+  type AutonomousSourcingOutcomeFigures,
+  type AutonomousSourcingOutcomeKnownCost,
+  type AutonomousSourcingOutcomeMetricsPort,
+  type AutonomousSourcingOutcomeMetricsQuery,
+  type AutonomousSourcingOutcomeMetricsView,
+  type AutonomousSourcingOutcomeRoleRow,
+  type LoadAutonomousSourcingOutcomeMetricsPortResult,
+} from "./autonomous-sourcing-outcome-metrics.ts";
+export {
   isValidAutonomousSourcingReviewMetricsQuery,
   loadAutonomousSourcingReviewMetrics,
   type AutonomousSourcingReviewMetricsCycleRow,
