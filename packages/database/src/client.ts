@@ -5479,6 +5479,42 @@ export function createDatabase(
         ...arguments_,
       );
     },
+    beginAutonomousJudgeReplayLearning: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["beginAutonomousJudgeReplayLearning"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.beginAutonomousJudgeReplayLearning(
+        ...arguments_,
+      );
+    },
+    recordAutonomousJudgeReplayLearningAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["recordAutonomousJudgeReplayLearningAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.recordAutonomousJudgeReplayLearningAttempt(
+        ...arguments_,
+      );
+    },
+    completeAutonomousJudgeReplayLearning: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["completeAutonomousJudgeReplayLearning"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.completeAutonomousJudgeReplayLearning(
+        ...arguments_,
+      );
+    },
     deadLetterAutonomousJudgeReplay: async (
       ...arguments_: Parameters<
         AutonomousJudgeReplayWorkerPort["deadLetterAutonomousJudgeReplay"]

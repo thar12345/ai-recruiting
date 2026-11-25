@@ -236,7 +236,13 @@ function readLine(text: unknown, maximum: number): string {
   return line;
 }
 
-function readContext(value: unknown): AutonomousSourcingLearningContext {
+/**
+ * The context the learning agent is given, read with exact keys and the limits of the learnings tables.
+ * The learning replay's begin door builds the same document, so it is read by this function too.
+ */
+export function readAutonomousSourcingLearningContext(
+  value: unknown,
+): AutonomousSourcingLearningContext {
   const record = readRecord(value, contextKeys);
   if (
     !Array.isArray(record.lines) ||
@@ -429,7 +435,7 @@ function readBegin(
       1,
       autonomousSourcingLearningAttemptsMaximum,
     ),
-    context: readContext(row.contextJson),
+    context: readAutonomousSourcingLearningContext(row.contextJson),
     outcome,
     prompt: Object.freeze({
       jsonSchema: schema,

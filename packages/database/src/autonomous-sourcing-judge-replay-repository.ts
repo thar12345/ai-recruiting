@@ -4,22 +4,31 @@ import type {
   AutonomousJudgeReplaySettleOutcome,
   AutonomousJudgeReplaySettleRow,
   AutonomousJudgeReplayWorkerPort,
+  AutonomousJudgeReplayLearningStopReason,
   BeginAutonomousJudgeReplayBatchCommand,
   BeginAutonomousJudgeReplayBatchPortResult,
+  BeginAutonomousJudgeReplayLearningPortResult,
   ClaimAutonomousJudgeReplayPortResult,
+  CompleteAutonomousJudgeReplayLearningCommand,
+  CompleteAutonomousJudgeReplayLearningPortResult,
   DeadLetterAutonomousJudgeReplayPortResult,
   FinalizeAutonomousJudgeReplayPortResult,
+  RecordAutonomousJudgeReplayLearningAttemptCommand,
+  RecordAutonomousJudgeReplayLearningAttemptPortResult,
   ReleaseAutonomousJudgeReplayPortResult,
   SettleAutonomousJudgeReplayBatchCommand,
   SettleAutonomousJudgeReplayBatchPortResult,
 } from "@provena/application";
 import {
-  autonomousJudgeReplayStopReasons,
+  autonomousJudgeReplayRecordedStopReasons,
+  autonomousLearningReplayAttemptsMaximum,
+  autonomousLearningReplayStopReasons,
   autonomousSourcingReadings,
   autonomousSourcingVerdicts,
   type AutonomousJudgeReplayStopReason,
 } from "@provena/domain";
 
+import { readAutonomousSourcingLearningContext } from "./autonomous-sourcing-learning-run-repository.ts";
 import {
   readJudgementBrain,
   readLearnings,
@@ -98,6 +107,7 @@ const beginRefusals = [
   "busy",
   "prompt_unavailable",
   "cost_cap_reached",
+  "learning_not_ready",
 ] as const satisfies readonly Exclude<
   BeginAutonomousJudgeReplayBatchPortResult["outcome"],
   "admitted"
@@ -169,6 +179,87 @@ const finalizeOutcomes = [
   "not_found",
   "invalid_request",
 ] as const satisfies readonly FinalizeAutonomousJudgeReplayPortResult["outcome"][];
+const beginLearningKeys = [
+  "outcome",
+  "stopReason",
+  "aiRunId",
+  "attemptNumber",
+  "promptVersionId",
+  "model",
+  "promptTemplate",
+  "outputSchemaJson",
+  "reasoningEffort",
+  "contextJson",
+] as const;
+const beginLearningOutcomes = [
+  "admitted",
+  "not_applicable",
+  "already_completed",
+  "stopped",
+  "stale",
+  "not_found",
+  "invalid_request",
+] as const satisfies readonly BeginAutonomousJudgeReplayLearningPortResult["outcome"][];
+/** A learning step stops for one of its own six reasons or for the cap it shares with the judge stage. */
+const learningStopReasons = [
+  ...autonomousLearningReplayStopReasons,
+  "cost_cap_reached",
+] as const satisfies readonly AutonomousJudgeReplayLearningStopReason[];
+const recordLearningKeys = ["outcome", "stopReason"] as const;
+const recordLearningOutcomes = [
+  "retry",
+  "stopped",
+  "replayed",
+  "not_found",
+  "invalid_request",
+] as const satisfies readonly RecordAutonomousJudgeReplayLearningAttemptPortResult["outcome"][];
+const completeLearningKeys = [
+  "outcome",
+  "humanLinesKept",
+  "agentLinesWritten",
+  "examplesWritten",
+] as const;
+const completeLearningOutcomes = [
+  "completed",
+  "completion_refused",
+  "replayed",
+  "stale",
+  "not_found",
+  "invalid_request",
+] as const satisfies readonly CompleteAutonomousJudgeReplayLearningPortResult["outcome"][];
+const learningProviderFailureCodes = [
+  "provider_rate_limited",
+  "provider_refused",
+  "provider_timeout",
+  "provider_unavailable",
+  "provider_unknown_failure",
+  "provider_incomplete",
+] as const;
+const learningAgentUnavailableCodes = [
+  "configuration_unavailable",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_permission_denied",
+] as const;
+const learningRecordedOutcomes = [
+  "output_invalid",
+  "provider_failed",
+  "agent_unavailable",
+] as const satisfies readonly RecordAutonomousJudgeReplayLearningAttemptCommand["outcome"][];
+const learningCountKeys = [
+  "droppedDismissed",
+  "droppedDuplicate",
+  "droppedMixedOutcome",
+  "droppedOverLimit",
+  "droppedPersonalData",
+  "droppedProtected",
+  "droppedUncited",
+  "examplesFilled",
+  "humanLinesScreenedOut",
+] as const;
+const maximumAnswerLines = 50;
+const maximumLineCitations = 20;
+const maximumExamples = 50;
 const deadLetterKeys = ["outcome", "retryAt"] as const;
 const deadLetterOutcomes = [
   "dead_lettered",
@@ -283,6 +374,79 @@ function readSettle(
     });
   }
   for (const key of settleKeys) {
+    if (key !== "outcome" && row[key] !== null) fail();
+  }
+  return Object.freeze({ outcome });
+}
+
+function readBeginLearning(
+  row: Readonly<Record<string, unknown>>,
+): BeginAutonomousJudgeReplayLearningPortResult {
+  const outcome = readMember(row.outcome, beginLearningOutcomes);
+  if (outcome === "admitted") {
+    const schema = row.outputSchemaJson;
+    if (!isRecord(schema) || row.stopReason !== null) fail();
+    return Object.freeze({
+      aiRunId: readUuid(row.aiRunId),
+      attemptNumber: readInteger(
+        row.attemptNumber,
+        1,
+        autonomousLearningReplayAttemptsMaximum,
+      ),
+      context: readAutonomousSourcingLearningContext(row.contextJson),
+      outcome,
+      prompt: Object.freeze({
+        jsonSchema: schema,
+        model: readNonEmptyString(row.model),
+        promptTemplate: readNonEmptyString(row.promptTemplate),
+        reasoningEffort: readNullableMember(
+          row.reasoningEffort,
+          reasoningEfforts,
+        ),
+      }),
+      promptVersionId: readUuid(row.promptVersionId),
+    });
+  }
+  for (const key of beginLearningKeys) {
+    if (key !== "outcome" && key !== "stopReason" && row[key] !== null) fail();
+  }
+  if (outcome === "stopped") {
+    return Object.freeze({
+      outcome,
+      stopReason: readMember(row.stopReason, learningStopReasons),
+    });
+  }
+  if (row.stopReason !== null) fail();
+  return Object.freeze({ outcome });
+}
+
+function readRecordLearning(
+  row: Readonly<Record<string, unknown>>,
+): RecordAutonomousJudgeReplayLearningAttemptPortResult {
+  const outcome = readMember(row.outcome, recordLearningOutcomes);
+  if (outcome === "stopped") {
+    return Object.freeze({
+      outcome,
+      stopReason: readMember(row.stopReason, learningStopReasons),
+    });
+  }
+  if (row.stopReason !== null) fail();
+  return Object.freeze({ outcome });
+}
+
+function readCompleteLearning(
+  row: Readonly<Record<string, unknown>>,
+): CompleteAutonomousJudgeReplayLearningPortResult {
+  const outcome = readMember(row.outcome, completeLearningOutcomes);
+  if (outcome === "completed") {
+    return Object.freeze({
+      agentLinesWritten: readInteger(row.agentLinesWritten, 0, 50),
+      examplesWritten: readInteger(row.examplesWritten, 0, 50),
+      humanLinesKept: readInteger(row.humanLinesKept, 0, 50),
+      outcome,
+    });
+  }
+  for (const key of completeLearningKeys) {
     if (key !== "outcome" && row[key] !== null) fail();
   }
   return Object.freeze({ outcome });
@@ -491,12 +655,115 @@ function settleOperands(command: SettleAutonomousJudgeReplayBatchCommand) {
   };
 }
 
+/** The operands of one learning record, checked before anything is sent. */
+function recordLearningOperands(
+  command: RecordAutonomousJudgeReplayLearningAttemptCommand,
+) {
+  const outcome = requireMember(command.outcome, learningRecordedOutcomes);
+  // A code goes with a provider failure or an agent that is not available, and an agent that is not
+  // available gives one of four, so the door never has to guess which one a caller meant.
+  const errorCode =
+    command.errorCode === null
+      ? null
+      : requireMember(
+          command.errorCode,
+          outcome === "agent_unavailable"
+            ? learningAgentUnavailableCodes
+            : learningProviderFailureCodes,
+        );
+  if ((errorCode !== null) !== (outcome !== "output_invalid")) {
+    throw new Error();
+  }
+  const cost = command.cost;
+  return {
+    aiRunId: requireUuid(command.aiRunId),
+    costMicroUsd:
+      cost.status === "calculated"
+        ? requireCount(cost.costMicroUsd, maximumCostMicroUsd)
+        : null,
+    costStatus: requireMember(cost.status, [
+      "calculated",
+      "unpriced",
+      "unknown",
+    ] as const),
+    errorCode,
+    inputTokenCount: requireCount(command.inputTokenCount, maximumTokenCount),
+    outcome,
+    outputTokenCount: requireCount(command.outputTokenCount, maximumTokenCount),
+    replayId: requireUuid(command.replayId),
+  };
+}
+
+/**
+ * The operands of one learning completion, checked before anything is sent. The answer is lines of
+ * exactly {basedOnLine, decisions, text} and examples as numbers, and the counts are exactly the nine the
+ * door holds, each a whole number.
+ */
+function completeLearningOperands(
+  command: CompleteAutonomousJudgeReplayLearningCommand,
+) {
+  if (
+    command.answer.lines.length > maximumAnswerLines ||
+    command.answer.examples.length > maximumExamples
+  ) {
+    throw new Error();
+  }
+  const number = (value: number) => {
+    if (!Number.isSafeInteger(value) || value < 1 || value > 999) {
+      throw new Error();
+    }
+    return value;
+  };
+  const answer = {
+    examples: command.answer.examples.map(number),
+    lines: command.answer.lines.map((line) => {
+      if (
+        line.decisions.length > maximumLineCitations ||
+        typeof line.text !== "string"
+      ) {
+        throw new Error();
+      }
+      return {
+        basedOnLine:
+          line.basedOnLine === null ? null : requireCount(line.basedOnLine, 99),
+        decisions: line.decisions.map(number),
+        text: line.text,
+      };
+    }),
+  };
+  const counts = Object.fromEntries(
+    learningCountKeys.map((key) => [
+      key,
+      requireCount(command.counts[key], 100_000),
+    ]),
+  );
+  const cost = command.cost;
+  return {
+    aiRunId: requireUuid(command.aiRunId),
+    answerJson: JSON.stringify(answer),
+    claimToken: requireUuid(command.claimToken),
+    costMicroUsd:
+      cost.status === "calculated"
+        ? requireCount(cost.costMicroUsd, maximumCostMicroUsd)
+        : null,
+    costStatus: requireMember(cost.status, [
+      "calculated",
+      "unpriced",
+      "unknown",
+    ] as const),
+    countsJson: JSON.stringify(counts),
+    inputTokenCount: requireCount(command.inputTokenCount, maximumTokenCount),
+    outputTokenCount: requireCount(command.outputTokenCount, maximumTokenCount),
+    replayId: requireUuid(command.replayId),
+  };
+}
+
 function requireStopReason(
   value: AutonomousJudgeReplayStopReason | null,
 ): AutonomousJudgeReplayStopReason | null {
   return value === null
     ? null
-    : requireMember(value, autonomousJudgeReplayStopReasons);
+    : requireMember(value, autonomousJudgeReplayRecordedStopReasons);
 }
 
 /** The worker doors of a judge replay: the claim, the paid attempt and its cost, and the ends. */
@@ -539,6 +806,27 @@ export function createAutonomousJudgeReplayWorkerRepository(
         `;
         return readBegin(readSingleRow(rows, beginKeys));
       }),
+    beginAutonomousJudgeReplayLearning: (
+      command: Parameters<
+        AutonomousJudgeReplayWorkerPort["beginAutonomousJudgeReplayLearning"]
+      >[0],
+    ) =>
+      run(async () => {
+        const replayId = requireUuid(command.replayId);
+        const claimToken = requireUuid(command.claimToken);
+        const rows = await execute`
+          select opened.outcome, opened.stop_reason as "stopReason",
+            opened.ai_run_id as "aiRunId", opened.attempt_number as "attemptNumber",
+            opened.prompt_version_id as "promptVersionId", opened.model,
+            opened.prompt_template as "promptTemplate",
+            opened.output_schema_json as "outputSchemaJson",
+            opened.reasoning_effort as "reasoningEffort",
+            opened.context_json as "contextJson"
+          from private.begin_autonomous_sourcing_judge_replay_learning(
+            ${replayId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid) as opened
+        `;
+        return readBeginLearning(readSingleRow(rows, beginLearningKeys));
+      }),
     claimAutonomousJudgeReplay: (replayId: string) =>
       run(async () => {
         const id = requireUuid(replayId);
@@ -550,6 +838,28 @@ export function createAutonomousJudgeReplayWorkerRepository(
             ${id}::pg_catalog.uuid) as claimed
         `;
         return readClaim(readSingleRow(rows, claimKeys));
+      }),
+    completeAutonomousJudgeReplayLearning: (
+      command: CompleteAutonomousJudgeReplayLearningCommand,
+    ) =>
+      run(async () => {
+        const operands = completeLearningOperands(command);
+        const rows = await execute`
+          select completed.outcome, completed.human_lines_kept as "humanLinesKept",
+            completed.agent_lines_written as "agentLinesWritten",
+            completed.examples_written as "examplesWritten"
+          from private.complete_autonomous_sourcing_judge_replay_learning(
+            ${operands.replayId}::pg_catalog.uuid,
+            ${operands.claimToken}::pg_catalog.uuid,
+            ${operands.aiRunId}::pg_catalog.uuid,
+            ${operands.answerJson}::pg_catalog.jsonb,
+            ${operands.countsJson}::pg_catalog.jsonb,
+            ${operands.inputTokenCount}::pg_catalog.int4,
+            ${operands.outputTokenCount}::pg_catalog.int4,
+            ${operands.costMicroUsd}::pg_catalog.int8,
+            ${operands.costStatus}::pg_catalog.text) as completed
+        `;
+        return readCompleteLearning(readSingleRow(rows, completeLearningKeys));
       }),
     deadLetterAutonomousJudgeReplay: (replayId: string) =>
       run(async () => {
@@ -580,6 +890,25 @@ export function createAutonomousJudgeReplayWorkerRepository(
             ${stopReason}::pg_catalog.text) as ended
         `;
         return readFinalize(readSingleRow(rows, finalizeKeys));
+      }),
+    recordAutonomousJudgeReplayLearningAttempt: (
+      command: RecordAutonomousJudgeReplayLearningAttemptCommand,
+    ) =>
+      run(async () => {
+        const operands = recordLearningOperands(command);
+        const rows = await execute`
+          select recorded.outcome, recorded.stop_reason as "stopReason"
+          from private.record_autonomous_sourcing_judge_replay_learning_attempt(
+            ${operands.replayId}::pg_catalog.uuid,
+            ${operands.aiRunId}::pg_catalog.uuid,
+            ${operands.outcome}::pg_catalog.text,
+            ${operands.errorCode}::pg_catalog.text,
+            ${operands.inputTokenCount}::pg_catalog.int4,
+            ${operands.outputTokenCount}::pg_catalog.int4,
+            ${operands.costMicroUsd}::pg_catalog.int8,
+            ${operands.costStatus}::pg_catalog.text) as recorded
+        `;
+        return readRecordLearning(readSingleRow(rows, recordLearningKeys));
       }),
     releaseAutonomousJudgeReplay: (
       command: Parameters<

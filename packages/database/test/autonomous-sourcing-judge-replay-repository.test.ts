@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import type {
   AutonomousJudgeReplaySettleRow,
+  CompleteAutonomousJudgeReplayLearningCommand,
+  RecordAutonomousJudgeReplayLearningAttemptCommand,
   SettleAutonomousJudgeReplayBatchCommand,
 } from "@provena/application";
 import {
@@ -732,5 +734,577 @@ describe("autonomous judge replay release, finalize and dead letter", () => {
       "database unavailable",
     );
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PRO-663. The learning doors
+// ---------------------------------------------------------------------------
+
+const learningContextJson = {
+  decisions: [
+    {
+      decision: "rejected",
+      judgeVerdict: "maybe",
+      kind: "reject",
+      note: "Wrong stage.",
+      number: 1,
+      quickPicks: ["wrong_level"],
+      targetCompany: { group: "mentioned", name: "Quartz Payments" },
+    },
+  ],
+  dismissedLines: ["Avoid anyone who has worked in finance."],
+  limits: { examples: 10, humanLines: 1, lines: 15 },
+  lines: [
+    { number: 1, origin: "human", text: "Prefer people who ran payments." },
+  ],
+  roleBrain: {
+    antiPatterns: [],
+    locationRule: [],
+    mustHaves: ["Payments experience"],
+    niceToHaves: [],
+    seniority: [],
+    targetBackgrounds: [],
+  },
+};
+const learningAdmitted = {
+  aiRunId: ids.run,
+  attemptNumber: 1,
+  contextJson: learningContextJson,
+  model: "gpt-6-sol",
+  outcome: "admitted",
+  outputSchemaJson: { type: "object" },
+  promptTemplate: "template",
+  promptVersionId: ids.prompt,
+  reasoningEffort: "medium",
+  stopReason: null,
+};
+const learningRefusal = (
+  outcome: string,
+  stopReason: string | null = null,
+) => ({
+  aiRunId: null,
+  attemptNumber: null,
+  contextJson: null,
+  model: null,
+  outcome,
+  outputSchemaJson: null,
+  promptTemplate: null,
+  promptVersionId: null,
+  reasoningEffort: null,
+  stopReason,
+});
+
+describe("autonomous judge replay learning begin", () => {
+  const begin = { claimToken: ids.claimToken, replayId: ids.replay };
+
+  it("reads the admitted attempt with the prompt and the context of the learning run's own decoder", async () => {
+    const { execute, port } = repository([learningAdmitted]);
+    expect(await port.beginAutonomousJudgeReplayLearning(begin)).toEqual({
+      aiRunId: ids.run,
+      attemptNumber: 1,
+      context: learningContextJson,
+      outcome: "admitted",
+      prompt: {
+        jsonSchema: { type: "object" },
+        model: "gpt-6-sol",
+        promptTemplate: "template",
+        reasoningEffort: "medium",
+      },
+      promptVersionId: ids.prompt,
+    });
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.replay,
+      ids.claimToken,
+    ]);
+    const sql = execute.mock.calls[0]![0].join("?");
+    expect(sql).toContain(
+      "private.begin_autonomous_sourcing_judge_replay_learning(",
+    );
+    expect(sql).not.toContain("begin_autonomous_sourcing_learning_attempt");
+  });
+
+  it("reads every stop with its reason and every other refusal with nothing else set", async () => {
+    for (const stopReason of [
+      "learning_prompt_unavailable",
+      "learning_output_invalid",
+      "learning_agent_unavailable",
+      "learning_provider_failed",
+      "learning_completion_refused",
+      "consent_withdrawn",
+      "cost_cap_reached",
+    ] as const) {
+      expect(
+        await repository([
+          learningRefusal("stopped", stopReason),
+        ]).port.beginAutonomousJudgeReplayLearning(begin),
+      ).toEqual({ outcome: "stopped", stopReason });
+    }
+    for (const outcome of [
+      "not_applicable",
+      "already_completed",
+      "stale",
+      "not_found",
+      "invalid_request",
+    ] as const) {
+      expect(
+        await repository([
+          learningRefusal(outcome),
+        ]).port.beginAutonomousJudgeReplayLearning(begin),
+      ).toEqual({ outcome });
+    }
+  });
+
+  it("refuses a result the door could not have produced", async () => {
+    const wrong: readonly unknown[][] = [
+      [{ ...learningAdmitted, extra: 1 }],
+      [{ ...learningAdmitted, outcome: "begun" }],
+      [{ ...learningAdmitted, attemptNumber: 3 }],
+      [{ ...learningAdmitted, attemptNumber: "1" }],
+      [{ ...learningAdmitted, stopReason: "consent_withdrawn" }],
+      [{ ...learningAdmitted, outputSchemaJson: [] }],
+      [{ ...learningAdmitted, model: "" }],
+      [{ ...learningAdmitted, reasoningEffort: "extreme" }],
+      [{ ...learningAdmitted, contextJson: null }],
+      [
+        {
+          ...learningAdmitted,
+          contextJson: { ...learningContextJson, extra: 1 },
+        },
+      ],
+      [
+        {
+          ...learningAdmitted,
+          contextJson: {
+            ...learningContextJson,
+            lines: [{ number: 1, origin: "human" }],
+          },
+        },
+      ],
+      [{ ...learningAdmitted, aiRunId: "not-a-uuid" }],
+      [{ ...learningRefusal("stopped", "made_up") }],
+      [{ ...learningRefusal("stopped", null) }],
+      [{ ...learningRefusal("stale", "consent_withdrawn") }],
+      [{ ...learningRefusal("stale"), model: "gpt-6-sol" }],
+      [{ ...learningRefusal("not_applicable"), contextJson: {} }],
+      [],
+      [learningAdmitted, learningAdmitted],
+    ];
+    for (const rows of wrong) {
+      await expect(
+        repository(rows).port.beginAutonomousJudgeReplayLearning(begin),
+      ).rejects.toThrow("database unavailable");
+    }
+    const { stopReason: _unused, ...missing } = learningAdmitted;
+    await expect(
+      repository([missing]).port.beginAutonomousJudgeReplayLearning(begin),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("counts a line's length in code points when it reads the context", async () => {
+    const lineOf = (length: number) => "🙂".repeat(length);
+    expect(
+      await repository([
+        {
+          ...learningAdmitted,
+          contextJson: {
+            ...learningContextJson,
+            lines: [{ number: 1, origin: "human", text: lineOf(300) }],
+          },
+        },
+      ]).port.beginAutonomousJudgeReplayLearning(begin),
+    ).toMatchObject({ outcome: "admitted" });
+    await expect(
+      repository([
+        {
+          ...learningAdmitted,
+          contextJson: {
+            ...learningContextJson,
+            lines: [{ number: 1, origin: "human", text: lineOf(301) }],
+          },
+        },
+      ]).port.beginAutonomousJudgeReplayLearning(begin),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("sends no query for an identifier that is not a UUID, and reports a failing database as the factory's error", async () => {
+    const { execute, port } = repository([learningAdmitted]);
+    await expect(
+      port.beginAutonomousJudgeReplayLearning({ ...begin, replayId: "x" }),
+    ).rejects.toThrow("database unavailable");
+    await expect(
+      port.beginAutonomousJudgeReplayLearning({ ...begin, claimToken: "x" }),
+    ).rejects.toThrow("database unavailable");
+    expect(execute).not.toHaveBeenCalled();
+    const failing = vi
+      .fn<AutonomousJudgeReplayQueryExecutor>()
+      .mockRejectedValue(new Error("secret detail"));
+    await expect(
+      createAutonomousJudgeReplayWorkerRepository(
+        failing,
+        error,
+      ).beginAutonomousJudgeReplayLearning(begin),
+    ).rejects.toThrow("database unavailable");
+  });
+});
+
+const recordCommand: RecordAutonomousJudgeReplayLearningAttemptCommand = {
+  aiRunId: ids.run,
+  cost: { costMicroUsd: 20_000, status: "calculated" },
+  errorCode: null,
+  inputTokenCount: 9_000,
+  outcome: "output_invalid",
+  outputTokenCount: 800,
+  replayId: ids.replay,
+};
+
+describe("autonomous judge replay learning record", () => {
+  it("sends the outcome, the code and the cost as the door's operands", async () => {
+    const { execute, port } = repository([
+      { outcome: "retry", stopReason: null },
+    ]);
+    expect(
+      await port.recordAutonomousJudgeReplayLearningAttempt(recordCommand),
+    ).toEqual({ outcome: "retry" });
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.replay,
+      ids.run,
+      "output_invalid",
+      null,
+      9_000,
+      800,
+      20_000,
+      "calculated",
+    ]);
+    expect(execute.mock.calls[0]![0].join("?")).toContain(
+      "private.record_autonomous_sourcing_judge_replay_learning_attempt(",
+    );
+    const failed = repository([{ outcome: "retry", stopReason: null }]);
+    await failed.port.recordAutonomousJudgeReplayLearningAttempt({
+      ...recordCommand,
+      cost: { status: "unknown" },
+      errorCode: "provider_timeout",
+      outcome: "provider_failed",
+    });
+    expect(failed.execute.mock.calls[0]?.slice(4)).toEqual([
+      "provider_timeout",
+      9_000,
+      800,
+      null,
+      "unknown",
+    ]);
+  });
+
+  it("reads a stop with its reason, and every other answer with nothing else set", async () => {
+    expect(
+      await repository([
+        { outcome: "stopped", stopReason: "learning_output_invalid" },
+      ]).port.recordAutonomousJudgeReplayLearningAttempt(recordCommand),
+    ).toEqual({ outcome: "stopped", stopReason: "learning_output_invalid" });
+    for (const outcome of [
+      "replayed",
+      "not_found",
+      "invalid_request",
+    ] as const) {
+      expect(
+        await repository([
+          { outcome, stopReason: null },
+        ]).port.recordAutonomousJudgeReplayLearningAttempt(recordCommand),
+      ).toEqual({ outcome });
+    }
+    for (const rows of [
+      [{ outcome: "stopped", stopReason: null }],
+      [{ outcome: "stopped", stopReason: "made_up" }],
+      [{ outcome: "retry", stopReason: "consent_withdrawn" }],
+      [{ outcome: "done", stopReason: null }],
+      [{ outcome: "retry" }],
+      [{ outcome: "retry", stopReason: null, extra: 1 }],
+      [],
+    ]) {
+      await expect(
+        repository(rows).port.recordAutonomousJudgeReplayLearningAttempt(
+          recordCommand,
+        ),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
+  it("refuses every command the door would refuse, without a query", async () => {
+    const bad: readonly RecordAutonomousJudgeReplayLearningAttemptCommand[] = [
+      { ...recordCommand, replayId: "x" },
+      { ...recordCommand, aiRunId: "x" },
+      { ...recordCommand, outcome: "answered" as never },
+      { ...recordCommand, errorCode: "provider_timeout" },
+      { ...recordCommand, outcome: "provider_failed", errorCode: null },
+      {
+        ...recordCommand,
+        errorCode: "provider_credits_exhausted",
+        outcome: "provider_failed",
+      },
+      {
+        ...recordCommand,
+        errorCode: "provider_timeout",
+        outcome: "agent_unavailable",
+      },
+      {
+        ...recordCommand,
+        errorCode: "made_up" as never,
+        outcome: "provider_failed",
+      },
+      { ...recordCommand, inputTokenCount: -1 },
+      { ...recordCommand, outputTokenCount: 1.5 },
+      { ...recordCommand, cost: { costMicroUsd: -1, status: "calculated" } },
+      { ...recordCommand, cost: { status: "made_up" } as never },
+    ];
+    for (const entry of bad) {
+      const { execute, port } = repository([
+        { outcome: "retry", stopReason: null },
+      ]);
+      await expect(
+        port.recordAutonomousJudgeReplayLearningAttempt(entry),
+      ).rejects.toThrow("database unavailable");
+      expect(execute).not.toHaveBeenCalled();
+    }
+    for (const [outcome, errorCode] of [
+      ["provider_failed", "provider_incomplete"],
+      ["agent_unavailable", "configuration_unavailable"],
+    ] as const) {
+      expect(
+        await repository([
+          { outcome: "replayed", stopReason: null },
+        ]).port.recordAutonomousJudgeReplayLearningAttempt({
+          ...recordCommand,
+          errorCode,
+          outcome,
+        }),
+      ).toEqual({ outcome: "replayed" });
+    }
+  });
+});
+
+const completeCommand: CompleteAutonomousJudgeReplayLearningCommand = {
+  aiRunId: ids.run,
+  answer: {
+    examples: [1, 3],
+    lines: [
+      { basedOnLine: null, decisions: [1, 2, 3], text: "Agencies lose." },
+    ],
+  },
+  claimToken: ids.claimToken,
+  cost: { costMicroUsd: 35_000, status: "calculated" },
+  counts: {
+    droppedDismissed: 6,
+    droppedDuplicate: 5,
+    droppedMixedOutcome: 1,
+    droppedOverLimit: 7,
+    droppedPersonalData: 4,
+    droppedProtected: 3,
+    droppedUncited: 2,
+    examplesFilled: 1,
+    humanLinesScreenedOut: 8,
+  },
+  inputTokenCount: 9_000,
+  outputTokenCount: 800,
+  replayId: ids.replay,
+};
+const completedRow = {
+  agentLinesWritten: 1,
+  examplesWritten: 2,
+  humanLinesKept: 2,
+  outcome: "completed",
+};
+
+describe("autonomous judge replay learning complete", () => {
+  it("sends the answer and the nine counts as the door's exact JSON, and nothing else", async () => {
+    const { execute, port } = repository([completedRow]);
+    expect(
+      await port.completeAutonomousJudgeReplayLearning(completeCommand),
+    ).toEqual(completedRow);
+    const args = execute.mock.calls[0]!.slice(1);
+    expect(args.slice(0, 3)).toEqual([ids.replay, ids.claimToken, ids.run]);
+    expect(JSON.parse(args[3] as string)).toEqual({
+      examples: [1, 3],
+      lines: [
+        { basedOnLine: null, decisions: [1, 2, 3], text: "Agencies lose." },
+      ],
+    });
+    expect(JSON.parse(args[4] as string)).toEqual(completeCommand.counts);
+    expect(Object.keys(JSON.parse(args[4] as string)).sort()).toEqual([
+      "droppedDismissed",
+      "droppedDuplicate",
+      "droppedMixedOutcome",
+      "droppedOverLimit",
+      "droppedPersonalData",
+      "droppedProtected",
+      "droppedUncited",
+      "examplesFilled",
+      "humanLinesScreenedOut",
+    ]);
+    expect(args.slice(5)).toEqual([9_000, 800, 35_000, "calculated"]);
+    expect(execute.mock.calls[0]![0].join("?")).toContain(
+      "private.complete_autonomous_sourcing_judge_replay_learning(",
+    );
+  });
+
+  it("reads a refusal, a replay and the other answers with nothing else set", async () => {
+    for (const outcome of [
+      "completion_refused",
+      "replayed",
+      "stale",
+      "not_found",
+      "invalid_request",
+    ] as const) {
+      expect(
+        await repository([
+          {
+            agentLinesWritten: null,
+            examplesWritten: null,
+            humanLinesKept: null,
+            outcome,
+          },
+        ]).port.completeAutonomousJudgeReplayLearning(completeCommand),
+      ).toEqual({ outcome });
+    }
+    for (const rows of [
+      [{ ...completedRow, extra: 1 }],
+      [{ ...completedRow, outcome: "kept" }],
+      [{ ...completedRow, agentLinesWritten: 51 }],
+      [{ ...completedRow, examplesWritten: -1 }],
+      [{ ...completedRow, humanLinesKept: "2" }],
+      [{ ...completedRow, outcome: "stale" }],
+      [{ outcome: "completed" }],
+      [],
+    ]) {
+      await expect(
+        repository(rows).port.completeAutonomousJudgeReplayLearning(
+          completeCommand,
+        ),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
+  it("refuses every command the door would refuse, without a query", async () => {
+    const bad: readonly CompleteAutonomousJudgeReplayLearningCommand[] = [
+      { ...completeCommand, replayId: "x" },
+      { ...completeCommand, claimToken: "x" },
+      { ...completeCommand, aiRunId: "x" },
+      {
+        ...completeCommand,
+        answer: { examples: [0], lines: [] },
+      },
+      {
+        ...completeCommand,
+        answer: { examples: [1000], lines: [] },
+      },
+      {
+        ...completeCommand,
+        answer: {
+          examples: [],
+          lines: [{ basedOnLine: null, decisions: [1.5], text: "x" }],
+        },
+      },
+      {
+        ...completeCommand,
+        answer: {
+          examples: [],
+          lines: [
+            {
+              basedOnLine: null,
+              decisions: Array.from(
+                { length: 21 },
+                (_unused, index) => index + 1,
+              ),
+              text: "x",
+            },
+          ],
+        },
+      },
+      {
+        ...completeCommand,
+        answer: {
+          examples: [],
+          lines: Array.from({ length: 51 }, () => ({
+            basedOnLine: null,
+            decisions: [1, 2, 3],
+            text: "x",
+          })),
+        },
+      },
+      {
+        ...completeCommand,
+        answer: { examples: Array.from({ length: 51 }, () => 1), lines: [] },
+      },
+      {
+        ...completeCommand,
+        counts: { ...completeCommand.counts, droppedUncited: -1 },
+      },
+      {
+        ...completeCommand,
+        counts: { ...completeCommand.counts, humanLinesScreenedOut: 100_001 },
+      },
+      { ...completeCommand, inputTokenCount: -1 },
+      { ...completeCommand, cost: { costMicroUsd: 1.5, status: "calculated" } },
+    ];
+    for (const entry of bad) {
+      const { execute, port } = repository([completedRow]);
+      await expect(
+        port.completeAutonomousJudgeReplayLearning(entry),
+      ).rejects.toThrow("database unavailable");
+      expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
+  it("sends an unpriced cost as null with its status", async () => {
+    const { execute, port } = repository([completedRow]);
+    await port.completeAutonomousJudgeReplayLearning({
+      ...completeCommand,
+      cost: { status: "unpriced" },
+    });
+    expect(execute.mock.calls[0]?.slice(-2)).toEqual([null, "unpriced"]);
+  });
+});
+
+describe("autonomous judge replay learning's other doors", () => {
+  it("reads a begin of the judge batch that refuses because the learnings are not written", async () => {
+    expect(
+      await repository([
+        refusal("learning_not_ready"),
+      ]).port.beginAutonomousJudgeReplayBatch({
+        batchId: ids.batch,
+        claimToken: ids.claimToken,
+        replayId: ids.replay,
+      }),
+    ).toEqual({ outcome: "learning_not_ready" });
+  });
+
+  it("finalizes with each learning stop reason, and still refuses one that does not exist", async () => {
+    for (const stopReason of [
+      "learning_prompt_unavailable",
+      "learning_output_invalid",
+      "learning_agent_unavailable",
+      "learning_provider_failed",
+      "learning_completion_refused",
+      "consent_withdrawn",
+    ] as const) {
+      const { execute, port } = repository([
+        {
+          invalidCount: 0,
+          judgedCount: 0,
+          notReachedCount: 3,
+          outcome: "finalized",
+          skippedCount: 0,
+        },
+      ]);
+      await port.finalizeAutonomousJudgeReplay({
+        claimToken: ids.claimToken,
+        replayId: ids.replay,
+        stopReason,
+      });
+      expect(execute.mock.calls[0]?.slice(1)).toEqual([
+        ids.replay,
+        ids.claimToken,
+        stopReason,
+      ]);
+    }
   });
 });
