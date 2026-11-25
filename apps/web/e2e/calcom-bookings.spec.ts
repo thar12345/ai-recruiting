@@ -35,7 +35,7 @@ for (const width of [1440, 320]) {
     });
 
     await list
-      .getByLabel(ambiguous.candidate)
+      .getByLabel(ambiguous.candidate, { exact: true })
       .selectOption(fixture.designerCandidacyId);
     await list.getByRole("button", { name: ambiguous.link }).click();
     await expect(list).toBeHidden();
