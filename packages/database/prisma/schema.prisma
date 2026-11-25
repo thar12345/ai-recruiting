@@ -237,27 +237,28 @@ model agent_turns {
 }
 
 model ai_prompt_versions {
-  id                                       String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  capability                               String                                     @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
-  version_number                           Int
-  provider                                 String
-  model_default                            String
-  prompt_template                          String
-  output_schema_json                       Json
-  schema_hash                              String
-  created_at                               DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  activated_at                             DateTime?                                  @db.Timestamptz(6)
-  retired_at                               DateTime?                                  @db.Timestamptz(6)
-  reasoning_effort                         String?
-  agent_turns                              agent_turns[]
-  ai_runs                                  ai_runs[]
-  autonomous_sourcing_cycles               autonomous_sourcing_cycles[]
-  autonomous_sourcing_judge_replay_results autonomous_sourcing_judge_replay_results[]
-  autonomous_sourcing_judge_replays        autonomous_sourcing_judge_replays[]
-  autonomous_sourcing_judgements           autonomous_sourcing_judgements[]
-  autonomous_sourcing_learning_runs        autonomous_sourcing_learning_runs[]
-  autonomous_sourcing_target_list_builds   autonomous_sourcing_target_list_builds[]
-  market_news_tasks                        market_news_tasks[]
+  id                                                                                                                 String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  capability                                                                                                         String                                     @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
+  version_number                                                                                                     Int
+  provider                                                                                                           String
+  model_default                                                                                                      String
+  prompt_template                                                                                                    String
+  output_schema_json                                                                                                 Json
+  schema_hash                                                                                                        String
+  created_at                                                                                                         DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  activated_at                                                                                                       DateTime?                                  @db.Timestamptz(6)
+  retired_at                                                                                                         DateTime?                                  @db.Timestamptz(6)
+  reasoning_effort                                                                                                   String?
+  agent_turns                                                                                                        agent_turns[]
+  ai_runs                                                                                                            ai_runs[]
+  autonomous_sourcing_cycles                                                                                         autonomous_sourcing_cycles[]
+  autonomous_sourcing_judge_replay_results                                                                           autonomous_sourcing_judge_replay_results[]
+  autonomous_sourcing_judge_replays_autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions autonomous_sourcing_judge_replays[]        @relation("autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions")
+  autonomous_sourcing_judge_replays                                                                                  autonomous_sourcing_judge_replays[]
+  autonomous_sourcing_judgements                                                                                     autonomous_sourcing_judgements[]
+  autonomous_sourcing_learning_runs                                                                                  autonomous_sourcing_learning_runs[]
+  autonomous_sourcing_target_list_builds                                                                             autonomous_sourcing_target_list_builds[]
+  market_news_tasks                                                                                                  market_news_tasks[]
 
   @@unique([capability, version_number], map: "ai_prompt_versions_capability_version_key")
   @@unique([id, provider])
@@ -312,6 +313,7 @@ model ai_runs {
   autonomous_sourcing_cycle_personas         autonomous_sourcing_cycle_personas?
   autonomous_sourcing_judge_replay_batches   autonomous_sourcing_judge_replay_batches?
   autonomous_sourcing_judge_replay_results   autonomous_sourcing_judge_replay_results[]
+  autonomous_sourcing_judge_replays          autonomous_sourcing_judge_replays?
   autonomous_sourcing_judgement_batches      autonomous_sourcing_judgement_batches?
   autonomous_sourcing_judgements             autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs          autonomous_sourcing_learning_runs?
@@ -438,50 +440,52 @@ model autonomous_sourcing_cycle_personas {
 }
 
 model autonomous_sourcing_cycles {
-  id                                     String                                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                                String                                   @unique(map: "autonomous_sourcing_cycles_one_open_key", where: raw("(status <> ALL (ARRAY['completed'::text, 'failed'::text]))")) @db.Uuid
-  cycle_number                           Int
-  status                                 String                                   @default("queued")
-  trigger                                String
-  policy_version_id                      String                                   @db.Uuid
-  learnings_version_id                   String?                                  @db.Uuid
-  cost_micro_usd                         BigInt                                   @default(0)
-  companies_planned                      Int                                      @default(0)
-  searches_count                         Int                                      @default(0)
-  profiles_found                         Int                                      @default(0)
-  judged_count                           Int                                      @default(0)
-  queued_count                           Int                                      @default(0)
-  failure_reason                         String?
-  requested_by_member_id                 String?                                  @db.Uuid
-  started_at                             DateTime?                                @db.Timestamptz(6)
-  completed_at                           DateTime?                                @db.Timestamptz(6)
-  lock_version                           BigInt                                   @default(0)
-  created_at                             DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  role_brain_version_id                  String                                   @db.Uuid
-  job_run_id                             String                                   @unique(map: "autonomous_sourcing_cycles_job_run_key") @db.Uuid
-  stop_reason                            String?
-  personas_planned_at                    DateTime?                                @db.Timestamptz(6)
-  searches_planned_at                    DateTime?                                @db.Timestamptz(6)
-  judgement_prompt_version_id            String?                                  @db.Uuid
-  judgements_planned_at                  DateTime?                                @db.Timestamptz(6)
-  reject_sample_drawn_at                 DateTime?                                @db.Timestamptz(6)
-  autonomous_sourcing_company_lookups    autonomous_sourcing_company_lookups[]
-  autonomous_sourcing_cycle_personas     autonomous_sourcing_cycle_personas[]
-  job_runs                               job_runs                                 @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_job_run_fkey")
-  ai_prompt_versions                     ai_prompt_versions?                      @relation(fields: [judgement_prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_judgement_prompt_fkey")
-  autonomous_sourcing_learning_versions  autonomous_sourcing_learning_versions?   @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_learnings_version_fkey")
-  members                                members?                                 @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_member_fkey")
-  autonomous_sourcing_policy_versions    autonomous_sourcing_policy_versions      @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_policy_fkey")
-  role_brain_versions                    role_brain_versions                      @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_role_brain_version_fkey")
-  roles                                  roles                                    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_role_fkey")
-  autonomous_sourcing_judgement_batches  autonomous_sourcing_judgement_batches[]
-  autonomous_sourcing_judgements         autonomous_sourcing_judgements[]
-  autonomous_sourcing_learning_runs      autonomous_sourcing_learning_runs[]
-  autonomous_sourcing_persona_versions   autonomous_sourcing_persona_versions[]
-  autonomous_sourcing_results            autonomous_sourcing_results[]
-  autonomous_sourcing_review_decisions   autonomous_sourcing_review_decisions[]
-  autonomous_sourcing_searches           autonomous_sourcing_searches[]
-  autonomous_sourcing_target_list_builds autonomous_sourcing_target_list_builds[]
+  id                                                                                                                        String                                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                                                                   String                                   @unique(map: "autonomous_sourcing_cycles_one_open_key", where: raw("(status <> ALL (ARRAY['completed'::text, 'failed'::text]))")) @db.Uuid
+  cycle_number                                                                                                              Int
+  status                                                                                                                    String                                   @default("queued")
+  trigger                                                                                                                   String
+  policy_version_id                                                                                                         String                                   @db.Uuid
+  learnings_version_id                                                                                                      String?                                  @db.Uuid
+  cost_micro_usd                                                                                                            BigInt                                   @default(0)
+  companies_planned                                                                                                         Int                                      @default(0)
+  searches_count                                                                                                            Int                                      @default(0)
+  profiles_found                                                                                                            Int                                      @default(0)
+  judged_count                                                                                                              Int                                      @default(0)
+  queued_count                                                                                                              Int                                      @default(0)
+  failure_reason                                                                                                            String?
+  requested_by_member_id                                                                                                    String?                                  @db.Uuid
+  started_at                                                                                                                DateTime?                                @db.Timestamptz(6)
+  completed_at                                                                                                              DateTime?                                @db.Timestamptz(6)
+  lock_version                                                                                                              BigInt                                   @default(0)
+  created_at                                                                                                                DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  role_brain_version_id                                                                                                     String                                   @db.Uuid
+  job_run_id                                                                                                                String                                   @unique(map: "autonomous_sourcing_cycles_job_run_key") @db.Uuid
+  stop_reason                                                                                                               String?
+  personas_planned_at                                                                                                       DateTime?                                @db.Timestamptz(6)
+  searches_planned_at                                                                                                       DateTime?                                @db.Timestamptz(6)
+  judgement_prompt_version_id                                                                                               String?                                  @db.Uuid
+  judgements_planned_at                                                                                                     DateTime?                                @db.Timestamptz(6)
+  reject_sample_drawn_at                                                                                                    DateTime?                                @db.Timestamptz(6)
+  autonomous_sourcing_company_lookups                                                                                       autonomous_sourcing_company_lookups[]
+  autonomous_sourcing_cycle_personas                                                                                        autonomous_sourcing_cycle_personas[]
+  job_runs                                                                                                                  job_runs                                 @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_job_run_fkey")
+  ai_prompt_versions                                                                                                        ai_prompt_versions?                      @relation(fields: [judgement_prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_judgement_prompt_fkey")
+  autonomous_sourcing_learning_versions                                                                                     autonomous_sourcing_learning_versions?   @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_learnings_version_fkey")
+  members                                                                                                                   members?                                 @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_member_fkey")
+  autonomous_sourcing_policy_versions                                                                                       autonomous_sourcing_policy_versions      @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_policy_fkey")
+  role_brain_versions                                                                                                       role_brain_versions                      @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_role_brain_version_fkey")
+  roles                                                                                                                     roles                                    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_role_fkey")
+  autonomous_sourcing_judge_replays_autonomous_sourcing_judge_replays_test_cycle_id_role_idToautonomous_sourcing_cycles     autonomous_sourcing_judge_replays[]      @relation("autonomous_sourcing_judge_replays_test_cycle_id_role_idToautonomous_sourcing_cycles")
+  autonomous_sourcing_judge_replays_autonomous_sourcing_judge_replays_training_cycle_id_role_idToautonomous_sourcing_cycles autonomous_sourcing_judge_replays[]      @relation("autonomous_sourcing_judge_replays_training_cycle_id_role_idToautonomous_sourcing_cycles")
+  autonomous_sourcing_judgement_batches                                                                                     autonomous_sourcing_judgement_batches[]
+  autonomous_sourcing_judgements                                                                                            autonomous_sourcing_judgements[]
+  autonomous_sourcing_learning_runs                                                                                         autonomous_sourcing_learning_runs[]
+  autonomous_sourcing_persona_versions                                                                                      autonomous_sourcing_persona_versions[]
+  autonomous_sourcing_results                                                                                               autonomous_sourcing_results[]
+  autonomous_sourcing_review_decisions                                                                                      autonomous_sourcing_review_decisions[]
+  autonomous_sourcing_searches                                                                                              autonomous_sourcing_searches[]
+  autonomous_sourcing_target_list_builds                                                                                    autonomous_sourcing_target_list_builds[]
 
   @@unique([id, role_id], map: "autonomous_sourcing_cycles_id_role_key")
   @@unique([role_id, cycle_number], map: "autonomous_sourcing_cycles_role_number_key")
@@ -633,44 +637,82 @@ model autonomous_sourcing_judge_replay_results {
 }
 
 model autonomous_sourcing_judge_replays {
-  id                                       String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  kind                                     String                                     @default("prompt")
-  role_id                                  String?                                    @db.Uuid
-  prompt_version_id                        String                                     @db.Uuid
-  learnings_version_id                     String?                                    @db.Uuid
-  max_decisions                            Int
-  cost_cap_micro_usd                       BigInt
-  status                                   String                                     @default("queued")
-  stop_reason                              String?
-  error_code                               String?
-  scope_count                              Int                                        @default(0)
-  selected_count                           Int                                        @default(0)
-  excluded_consent_count                   Int                                        @default(0)
-  skipped_redacted_count                   Int                                        @default(0)
-  skipped_projection_count                 Int                                        @default(0)
-  skipped_suppressed_count                 Int                                        @default(0)
-  cost_micro_usd                           BigInt                                     @default(0)
-  job_run_id                               String                                     @unique(map: "autonomous_sourcing_judge_replays_job_run_key") @db.Uuid
-  requested_by_member_id                   String                                     @db.Uuid
-  correlation_id                           String                                     @db.Uuid
-  lock_version                             BigInt                                     @default(0)
-  created_at                               DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  started_at                               DateTime?                                  @db.Timestamptz(6)
-  completed_at                             DateTime?                                  @db.Timestamptz(6)
-  updated_at                               DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  active_key                               String?                                    @unique(map: "autonomous_sourcing_judge_replays_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['queued'::text, 'judging'::text])) THEN 'global'::text\n    ELSE NULL::text\nEND"))
-  autonomous_sourcing_judge_replay_batches autonomous_sourcing_judge_replay_batches[]
-  autonomous_sourcing_judge_replay_results autonomous_sourcing_judge_replay_results[]
-  job_runs                                 job_runs                                   @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_job_run_fkey")
-  autonomous_sourcing_learning_versions    autonomous_sourcing_learning_versions?     @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_learnings_fkey")
-  members                                  members                                    @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_member_fkey")
-  ai_prompt_versions                       ai_prompt_versions                         @relation(fields: [prompt_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_prompt_fkey")
-  roles                                    roles?                                     @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_role_fkey")
+  id                                                                                                                                                 String                                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind                                                                                                                                               String                                          @default("prompt")
+  role_id                                                                                                                                            String?                                         @db.Uuid
+  prompt_version_id                                                                                                                                  String                                          @db.Uuid
+  learnings_version_id                                                                                                                               String?                                         @db.Uuid
+  max_decisions                                                                                                                                      Int
+  cost_cap_micro_usd                                                                                                                                 BigInt
+  status                                                                                                                                             String                                          @default("queued")
+  stop_reason                                                                                                                                        String?
+  error_code                                                                                                                                         String?
+  scope_count                                                                                                                                        Int                                             @default(0)
+  selected_count                                                                                                                                     Int                                             @default(0)
+  excluded_consent_count                                                                                                                             Int                                             @default(0)
+  skipped_redacted_count                                                                                                                             Int                                             @default(0)
+  skipped_projection_count                                                                                                                           Int                                             @default(0)
+  skipped_suppressed_count                                                                                                                           Int                                             @default(0)
+  cost_micro_usd                                                                                                                                     BigInt                                          @default(0)
+  job_run_id                                                                                                                                         String                                          @unique(map: "autonomous_sourcing_judge_replays_job_run_key") @db.Uuid
+  requested_by_member_id                                                                                                                             String                                          @db.Uuid
+  correlation_id                                                                                                                                     String                                          @db.Uuid
+  lock_version                                                                                                                                       BigInt                                          @default(0)
+  created_at                                                                                                                                         DateTime                                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  started_at                                                                                                                                         DateTime?                                       @db.Timestamptz(6)
+  completed_at                                                                                                                                       DateTime?                                       @db.Timestamptz(6)
+  updated_at                                                                                                                                         DateTime                                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  active_key                                                                                                                                         String?                                         @unique(map: "autonomous_sourcing_judge_replays_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['queued'::text, 'judging'::text])) THEN 'global'::text\n    ELSE NULL::text\nEND"))
+  learning_prompt_version_id                                                                                                                         String?                                         @db.Uuid
+  test_cycle_id                                                                                                                                      String?                                         @db.Uuid
+  training_cycle_id                                                                                                                                  String?                                         @db.Uuid
+  learning_cutoff_at                                                                                                                                 DateTime?                                       @db.Timestamptz(6)
+  learning_status                                                                                                                                    String?
+  learning_stop_reason                                                                                                                               String?
+  learning_attempt_count                                                                                                                             Int                                             @default(0) @db.SmallInt
+  learning_current_ai_run_id                                                                                                                         String?                                         @unique(map: "autonomous_sourcing_judge_replays_learning_run_key", where: raw("(learning_current_ai_run_id IS NOT NULL)")) @db.Uuid
+  learning_cost_micro_usd                                                                                                                            BigInt                                          @default(0)
+  learnings_json                                                                                                                                     Json?
+  examples_json                                                                                                                                      Json?
+  training_decision_count                                                                                                                            Int                                             @default(0)
+  training_excluded_consent_count                                                                                                                    Int                                             @default(0)
+  skipped_before_cutoff_count                                                                                                                        Int                                             @default(0)
+  human_lines_kept                                                                                                                                   Int                                             @default(0)
+  human_lines_screened_out                                                                                                                           Int                                             @default(0)
+  agent_lines_written                                                                                                                                Int                                             @default(0)
+  examples_written                                                                                                                                   Int                                             @default(0)
+  examples_filled                                                                                                                                    Int                                             @default(0)
+  dropped_uncited                                                                                                                                    Int                                             @default(0)
+  dropped_mixed_outcome                                                                                                                              Int                                             @default(0)
+  dropped_protected                                                                                                                                  Int                                             @default(0)
+  dropped_personal_data                                                                                                                              Int                                             @default(0)
+  dropped_duplicate                                                                                                                                  Int                                             @default(0)
+  dropped_dismissed                                                                                                                                  Int                                             @default(0)
+  dropped_over_limit                                                                                                                                 Int                                             @default(0)
+  autonomous_sourcing_judge_replay_batches                                                                                                           autonomous_sourcing_judge_replay_batches[]
+  autonomous_sourcing_judge_replay_results                                                                                                           autonomous_sourcing_judge_replay_results[]
+  job_runs                                                                                                                                           job_runs                                        @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_job_run_fkey")
+  ai_runs                                                                                                                                            ai_runs?                                        @relation(fields: [learning_current_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_learning_ai_run_fkey")
+  ai_prompt_versions_autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions                                                ai_prompt_versions?                             @relation("autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions", fields: [learning_prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_learning_prompt_fkey")
+  autonomous_sourcing_learning_versions                                                                                                              autonomous_sourcing_learning_versions?          @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_learnings_fkey")
+  members                                                                                                                                            members                                         @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_member_fkey")
+  ai_prompt_versions                                                                                                                                 ai_prompt_versions                              @relation(fields: [prompt_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_prompt_fkey")
+  roles                                                                                                                                              roles?                                          @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_role_fkey")
+  autonomous_sourcing_cycles_autonomous_sourcing_judge_replays_test_cycle_id_role_idToautonomous_sourcing_cycles                                     autonomous_sourcing_cycles?                     @relation("autonomous_sourcing_judge_replays_test_cycle_id_role_idToautonomous_sourcing_cycles", fields: [test_cycle_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_test_cycle_fkey")
+  autonomous_sourcing_cycles_autonomous_sourcing_judge_replays_training_cycle_id_role_idToautonomous_sourcing_cycles                                 autonomous_sourcing_cycles?                     @relation("autonomous_sourcing_judge_replays_training_cycle_id_role_idToautonomous_sourcing_cycles", fields: [training_cycle_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judge_replays_training_cycle_fkey")
+  autonomous_sourcing_replay_training_decisions_autonomous_sourcing_replay_training_decisions_replay_id_cutoff_atToautonomous_sourcing_judge_replays autonomous_sourcing_replay_training_decisions[] @relation("autonomous_sourcing_replay_training_decisions_replay_id_cutoff_atToautonomous_sourcing_judge_replays")
+  autonomous_sourcing_replay_training_decisions_autonomous_sourcing_replay_training_decisions_replay_id_role_idToautonomous_sourcing_judge_replays   autonomous_sourcing_replay_training_decisions[] @relation("autonomous_sourcing_replay_training_decisions_replay_id_role_idToautonomous_sourcing_judge_replays")
 
+  @@unique([id, learning_cutoff_at], map: "autonomous_sourcing_judge_replays_id_cutoff_key")
+  @@unique([id, role_id], map: "autonomous_sourcing_judge_replays_id_role_key")
   @@index([created_at(sort: Desc)], map: "autonomous_sourcing_judge_replays_created_idx")
   @@index([requested_by_member_id], map: "autonomous_sourcing_judge_replays_member_idx")
   @@index([prompt_version_id], map: "autonomous_sourcing_judge_replays_prompt_idx")
   @@index([role_id], map: "autonomous_sourcing_judge_replays_role_idx", where: raw("(role_id IS NOT NULL)"))
+  @@index([learning_prompt_version_id], map: "autonomous_sourcing_judge_replays_learning_prompt_idx", where: raw("(learning_prompt_version_id IS NOT NULL)"))
+  @@index([learnings_version_id, role_id], map: "autonomous_sourcing_judge_replays_learnings_idx", where: raw("(learnings_version_id IS NOT NULL)"))
+  @@index([test_cycle_id, role_id], map: "autonomous_sourcing_judge_replays_test_cycle_idx", where: raw("(test_cycle_id IS NOT NULL)"))
+  @@index([training_cycle_id, role_id], map: "autonomous_sourcing_judge_replays_training_cycle_idx", where: raw("(training_cycle_id IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -1039,36 +1081,38 @@ model autonomous_sourcing_results {
 }
 
 model autonomous_sourcing_review_decisions {
-  id                                                                                                                String                                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                                                                                                           String                                               @db.Uuid
-  result_id                                                                                                         String                                               @unique(map: "autonomous_sourcing_review_decisions_one_original_key", where: raw("(supersedes_decision_id IS NULL)")) @db.Uuid
-  person_id                                                                                                         String                                               @db.Uuid
-  cycle_id                                                                                                          String                                               @db.Uuid
-  decision                                                                                                          String
-  quick_picks                                                                                                       String[]                                             @default([])
-  note                                                                                                              String?
-  judge_verdict                                                                                                     String?
-  reject_sample                                                                                                     Boolean                                              @default(false)
-  supersedes_decision_id                                                                                            String?                                              @unique(map: "autonomous_sourcing_review_decisions_supersedes_key", where: raw("(supersedes_decision_id IS NOT NULL)")) @db.Uuid
-  candidacy_id                                                                                                      String?                                              @db.Uuid
-  decided_by_member_id                                                                                              String                                               @db.Uuid
-  decided_at                                                                                                        DateTime                                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  judgement_id                                                                                                      String                                               @db.Uuid
-  dwell_ms                                                                                                          Int?
-  autonomous_sourcing_judge_replay_results                                                                          autonomous_sourcing_judge_replay_results[]
-  autonomous_sourcing_learning_examples                                                                             autonomous_sourcing_learning_examples[]
-  autonomous_sourcing_learning_line_decisions                                                                       autonomous_sourcing_learning_line_decisions[]
-  autonomous_sourcing_learning_run_decisions                                                                        autonomous_sourcing_learning_run_decisions[]
-  autonomous_sourcing_learning_versions                                                                             autonomous_sourcing_learning_versions[]
-  candidacies                                                                                                       candidacies?                                         @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_candidacy_fkey")
-  autonomous_sourcing_cycles                                                                                        autonomous_sourcing_cycles                           @relation(fields: [cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_cycle_fkey")
-  autonomous_sourcing_judgements                                                                                    autonomous_sourcing_judgements                       @relation(fields: [judgement_id, result_id], references: [id, result_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_judgement_fkey")
-  members                                                                                                           members                                              @relation(fields: [decided_by_member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_member_fkey")
-  autonomous_sourcing_results_autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results   autonomous_sourcing_results                          @relation("autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results", fields: [result_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_result_fkey")
-  autonomous_sourcing_results_autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results autonomous_sourcing_results                          @relation("autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results", fields: [result_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_result_person_fkey")
-  autonomous_sourcing_review_decisions                                                                              autonomous_sourcing_review_decisions?                @relation("autonomous_sourcing_review_decisionsToautonomous_sourcing_review_decisions", fields: [supersedes_decision_id, result_id], references: [id, result_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_supersedes_fkey")
-  other_autonomous_sourcing_review_decisions                                                                        autonomous_sourcing_review_decisions[]               @relation("autonomous_sourcing_review_decisionsToautonomous_sourcing_review_decisions")
-  autonomous_sourcing_role_brain_suggestion_evidence                                                                autonomous_sourcing_role_brain_suggestion_evidence[]
+  id                                                                                                                                                      String                                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                                                                                                 String                                               @db.Uuid
+  result_id                                                                                                                                               String                                               @unique(map: "autonomous_sourcing_review_decisions_one_original_key", where: raw("(supersedes_decision_id IS NULL)")) @db.Uuid
+  person_id                                                                                                                                               String                                               @db.Uuid
+  cycle_id                                                                                                                                                String                                               @db.Uuid
+  decision                                                                                                                                                String
+  quick_picks                                                                                                                                             String[]                                             @default([])
+  note                                                                                                                                                    String?
+  judge_verdict                                                                                                                                           String?
+  reject_sample                                                                                                                                           Boolean                                              @default(false)
+  supersedes_decision_id                                                                                                                                  String?                                              @unique(map: "autonomous_sourcing_review_decisions_supersedes_key", where: raw("(supersedes_decision_id IS NOT NULL)")) @db.Uuid
+  candidacy_id                                                                                                                                            String?                                              @db.Uuid
+  decided_by_member_id                                                                                                                                    String                                               @db.Uuid
+  decided_at                                                                                                                                              DateTime                                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  judgement_id                                                                                                                                            String                                               @db.Uuid
+  dwell_ms                                                                                                                                                Int?
+  autonomous_sourcing_judge_replay_results                                                                                                                autonomous_sourcing_judge_replay_results[]
+  autonomous_sourcing_learning_examples                                                                                                                   autonomous_sourcing_learning_examples[]
+  autonomous_sourcing_learning_line_decisions                                                                                                             autonomous_sourcing_learning_line_decisions[]
+  autonomous_sourcing_learning_run_decisions                                                                                                              autonomous_sourcing_learning_run_decisions[]
+  autonomous_sourcing_learning_versions                                                                                                                   autonomous_sourcing_learning_versions[]
+  autonomous_sourcing_replay_training_decisions_autonomous_sourcing_replay_training_decisions_decision_id_role_idToautonomous_sourcing_review_decisions   autonomous_sourcing_replay_training_decisions[]      @relation("autonomous_sourcing_replay_training_decisions_decision_id_role_idToautonomous_sourcing_review_decisions")
+  autonomous_sourcing_replay_training_decisions_autonomous_sourcing_replay_training_decisions_decision_id_result_idToautonomous_sourcing_review_decisions autonomous_sourcing_replay_training_decisions[]      @relation("autonomous_sourcing_replay_training_decisions_decision_id_result_idToautonomous_sourcing_review_decisions")
+  candidacies                                                                                                                                             candidacies?                                         @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_candidacy_fkey")
+  autonomous_sourcing_cycles                                                                                                                              autonomous_sourcing_cycles                           @relation(fields: [cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_cycle_fkey")
+  autonomous_sourcing_judgements                                                                                                                          autonomous_sourcing_judgements                       @relation(fields: [judgement_id, result_id], references: [id, result_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_judgement_fkey")
+  members                                                                                                                                                 members                                              @relation(fields: [decided_by_member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_member_fkey")
+  autonomous_sourcing_results_autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results                                         autonomous_sourcing_results                          @relation("autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results", fields: [result_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_result_fkey")
+  autonomous_sourcing_results_autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results                                       autonomous_sourcing_results                          @relation("autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results", fields: [result_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_result_person_fkey")
+  autonomous_sourcing_review_decisions                                                                                                                    autonomous_sourcing_review_decisions?                @relation("autonomous_sourcing_review_decisionsToautonomous_sourcing_review_decisions", fields: [supersedes_decision_id, result_id], references: [id, result_id], onUpdate: NoAction, map: "autonomous_sourcing_review_decisions_supersedes_fkey")
+  other_autonomous_sourcing_review_decisions                                                                                                              autonomous_sourcing_review_decisions[]               @relation("autonomous_sourcing_review_decisionsToautonomous_sourcing_review_decisions")
+  autonomous_sourcing_role_brain_suggestion_evidence                                                                                                      autonomous_sourcing_role_brain_suggestion_evidence[]
 
   @@unique([id, result_id], map: "autonomous_sourcing_review_decisions_id_result_key")
   @@unique([id, role_id], map: "autonomous_sourcing_review_decisions_id_role_key")
@@ -7139,5 +7183,28 @@ model client_mailbox_oauth_sessions {
   members                           members?                    @relation(fields: [remediation_resolved_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_mailbox_oauth_sessions_remediation_member_fkey")
 
   @@index([next_attempt_at], map: "client_mailbox_oauth_sessions_pending_idx", where: raw("(status = 'pending'::text)"))
+  @@schema("app")
+}
+
+model autonomous_sourcing_replay_training_decisions {
+  replay_id                                                                                                                                      String                               @db.Uuid
+  role_id                                                                                                                                        String                               @db.Uuid
+  ref_number                                                                                                                                     Int                                  @db.SmallInt
+  decision_id                                                                                                                                    String                               @db.Uuid
+  result_id                                                                                                                                      String                               @db.Uuid
+  decision                                                                                                                                       String
+  judge_verdict                                                                                                                                  String?
+  kind                                                                                                                                           String
+  decided_at                                                                                                                                     DateTime                             @db.Timestamptz(6)
+  cutoff_at                                                                                                                                      DateTime                             @db.Timestamptz(6)
+  autonomous_sourcing_judge_replays_autonomous_sourcing_replay_training_decisions_replay_id_cutoff_atToautonomous_sourcing_judge_replays         autonomous_sourcing_judge_replays    @relation("autonomous_sourcing_replay_training_decisions_replay_id_cutoff_atToautonomous_sourcing_judge_replays", fields: [replay_id, cutoff_at], references: [id, learning_cutoff_at], onUpdate: NoAction, map: "autonomous_sourcing_replay_training_decisions_cutoff_fkey")
+  autonomous_sourcing_review_decisions_autonomous_sourcing_replay_training_decisions_decision_id_role_idToautonomous_sourcing_review_decisions   autonomous_sourcing_review_decisions @relation("autonomous_sourcing_replay_training_decisions_decision_id_role_idToautonomous_sourcing_review_decisions", fields: [decision_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_replay_training_decisions_decision_fkey")
+  autonomous_sourcing_judge_replays_autonomous_sourcing_replay_training_decisions_replay_id_role_idToautonomous_sourcing_judge_replays           autonomous_sourcing_judge_replays    @relation("autonomous_sourcing_replay_training_decisions_replay_id_role_idToautonomous_sourcing_judge_replays", fields: [replay_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_replay_training_decisions_replay_fkey")
+  autonomous_sourcing_review_decisions_autonomous_sourcing_replay_training_decisions_decision_id_result_idToautonomous_sourcing_review_decisions autonomous_sourcing_review_decisions @relation("autonomous_sourcing_replay_training_decisions_decision_id_result_idToautonomous_sourcing_review_decisions", fields: [decision_id, result_id], references: [id, result_id], onUpdate: NoAction, map: "autonomous_sourcing_replay_training_decisions_review_fkey")
+
+  @@id([replay_id, ref_number])
+  @@unique([replay_id, decision_id], map: "autonomous_sourcing_replay_training_decisions_decision_key")
+  @@index([decision_id], map: "autonomous_sourcing_replay_training_decisions_decision_idx")
+  @@index([decision_id, result_id], map: "autonomous_sourcing_replay_training_decisions_result_idx")
   @@schema("app")
 }
