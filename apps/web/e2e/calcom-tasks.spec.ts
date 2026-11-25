@@ -51,7 +51,7 @@ test("booking-sync tasks link to their screens and close once the booking is res
   await ambiguousTask.click();
   const list = page.getByRole("region", { name: ambiguous.title });
   await list
-    .getByLabel(ambiguous.candidate)
+    .getByLabel(ambiguous.candidate, { exact: true })
     .selectOption(fixture.designerCandidacyId);
   await list.getByRole("button", { name: ambiguous.link }).click();
   await expect(list).toBeHidden();
