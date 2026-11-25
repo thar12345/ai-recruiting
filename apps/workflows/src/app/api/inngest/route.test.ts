@@ -1183,7 +1183,10 @@ describe("Inngest serve route", () => {
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
         ["provena-workflows-replay-autonomous-sourcing-judgement-v1", 1],
-        ["provena-workflows-replay-autonomous-sourcing-judgement-v1-failure", 1],
+        [
+          "provena-workflows-replay-autonomous-sourcing-judgement-v1-failure",
+          1,
+        ],
         ["provena-workflows-rescore-sourcing-run-v1", 1],
         ["provena-workflows-rescore-sourcing-run-v1-failure", 1],
         ["provena-workflows-research-market-news-v1", 1],
