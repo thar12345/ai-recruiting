@@ -14,22 +14,16 @@ alter table app.operator_tasks
     'candidate_not_booked'));
 
 -- Weekdays after the day of p_from up to and including the day of p_to, both
--- read in the Role's time zone. An unknown zone counts in UTC.
+-- read in p_time_zone, which the caller has checked is a known zone.
 create function private.calcom_business_days(p_from timestamptz, p_to timestamptz, p_time_zone text)
-returns integer language plpgsql stable set search_path = '' as $function$
-declare zone text := 'UTC';
-begin
-  if p_time_zone is not null and exists (select 1 from pg_catalog.pg_timezone_names where name = p_time_zone) then
-    zone := p_time_zone;
-  end if;
-  return (select pg_catalog.count(*)::integer from pg_catalog.generate_series(
-    (pg_catalog.timezone(zone, p_from)::date + 1)::timestamp,
-    pg_catalog.timezone(zone, p_to)::date::timestamp, '1 day'::interval) d
-    where pg_catalog.date_part('isodow', d) <= 5);
-end
+returns integer language sql stable set search_path = '' as $function$
+  select pg_catalog.count(*)::integer from pg_catalog.generate_series(
+    (pg_catalog.timezone(p_time_zone, p_from)::date + 1)::timestamp,
+    pg_catalog.timezone(p_time_zone, p_to)::date::timestamp, '1 day'::interval) d
+  where pg_catalog.date_part('isodow', d) <= 5
 $function$;
 comment on function private.calcom_business_days(timestamptz, timestamptz, text) is
-  'Internal. Weekdays after the start day through the end day in the given time zone; an unknown zone counts in UTC.';
+  'Internal. Weekdays after the start day through the end day in the given, already checked, time zone.';
 
 -- The candidacy has a booking that still stands: matched or linked, not
 -- cancelled or rejected.
@@ -40,6 +34,18 @@ returns boolean language sql stable set search_path = '' as $function$
 $function$;
 comment on function private.candidacy_has_kept_booking(uuid) is
   'Internal. True while a matched or linked booking for the candidacy is accepted or pending.';
+
+-- The Role's hiring manager has a connected cal.com at the Role's Company.
+create function private.role_has_connected_calcom(p_role_id uuid)
+returns boolean language sql stable set search_path = '' as $function$
+  select exists (select 1 from app.roles r
+    join app.calcom_accounts a on a.company_id = r.company_id
+      and pg_catalog.lower(a.hiring_manager_email) = pg_catalog.lower(r.hiring_manager_email)
+    join app.provider_connections pc on pc.id = a.provider_connection_id and pc.status = 'connected'
+    where r.id = p_role_id)
+$function$;
+comment on function private.role_has_connected_calcom(uuid) is
+  'Internal. True while the Role''s hiring manager has a connected cal.com connection at the Role''s Company.';
 
 create function private.raise_unbooked_candidate_tasks(p_now timestamptz, p_limit integer)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
@@ -55,7 +61,8 @@ begin
     where t.type = 'candidate_not_booked' and t.status = 'open'
       and (not exists (select 1 from app.candidacies x where x.id = t.candidacy_id
              and x.current_pipeline_state = 'introduced')
-        or private.candidacy_has_kept_booking(t.candidacy_id))
+        or private.candidacy_has_kept_booking(t.candidacy_id)
+        or not private.role_has_connected_calcom(t.role_id))
     returning 1)
   select pg_catalog.count(*)::integer into closed from stale;
   for c in
@@ -64,16 +71,15 @@ begin
     join app.roles r on r.id = x.role_id
     join app.companies co on co.id = r.company_id
     join app.candidate_state_events e on e.id = x.current_state_event_id and e.candidacy_id = x.id
+    -- Joined once per sweep rather than checked per row; an unknown zone counts in UTC.
+    left join pg_catalog.pg_timezone_names z on z.name = coalesce(r.time_zone, co.time_zone)
     where x.current_pipeline_state = 'introduced'
-      and r.hiring_manager_email is not null
-      and exists (select 1 from app.calcom_accounts a
-        join app.provider_connections pc on pc.id = a.provider_connection_id
-        where a.company_id = r.company_id and pc.status = 'connected'
-          and pg_catalog.lower(a.hiring_manager_email) = pg_catalog.lower(r.hiring_manager_email))
+      and private.role_has_connected_calcom(r.id)
       and not private.candidacy_has_kept_booking(x.id)
+      -- A Member's dismissal stands until the candidacy books or moves on.
       and not exists (select 1 from app.operator_tasks t
-        where t.dedupe_key = 'candidate_not_booked:' || x.id::text and t.status = 'open')
-      and private.calcom_business_days(e.occurred_at, p_now, coalesce(r.time_zone, co.time_zone)) >= 3
+        where t.dedupe_key = 'candidate_not_booked:' || x.id::text and t.status in ('open', 'dismissed'))
+      and private.calcom_business_days(e.occurred_at, p_now, coalesce(z.name, 'UTC')) >= 3
     order by e.occurred_at, x.id
     limit p_limit
   loop
@@ -85,7 +91,7 @@ begin
 end
 $function$;
 comment on function private.raise_unbooked_candidate_tasks(timestamptz, integer) is
-  'Worker sweep: opens one task for each candidacy introduced three or more business days ago (Role time zone) with no kept booking while its hiring manager''s cal.com is connected, and closes tasks whose candidacy booked or moved on.';
+  'Worker sweep: opens one task for each candidacy introduced three or more business days ago (Role time zone) with no kept booking while its hiring manager''s cal.com is connected, unless a Member dismissed it; closes tasks whose candidacy booked, moved on or lost its connected hiring manager.';
 
 create function private.close_unbooked_candidate_task()
 returns trigger language plpgsql security definer set search_path = '' as $function$
@@ -122,12 +128,38 @@ AS $function$
     and (t.role_id is null or r.assigned_member_id is null or r.assigned_member_id=p_member_id))
 $function$;
 
+CREATE OR REPLACE FUNCTION private.slack_task_work_is_done(p_task_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select case t.type
+    when 'pending_client_chase' then s.status<>'pending'
+    when 'submission_delivery_failed' then s.slack_message_external_id is not null
+    when 'post_approval_intro' then c.current_pipeline_state in ('introduced','scheduled','interviewing','offer')
+    when 'slack_channel_unhealthy' then exists(select 1 from app.slack_channels ch where ch.company_id=t.company_id
+      and ch.retired_at is null and ch.status='connected')
+    when 'calcom_booking_ambiguous' then not exists(select 1 from app.calcom_bookings b
+      where b.id::text=pg_catalog.split_part(t.dedupe_key,':',2) and b.match_state='ambiguous')
+    when 'candidate_meeting_cancelled' then not exists(select 1 from app.calcom_bookings b
+      where b.id::text=pg_catalog.split_part(t.dedupe_key,':',2) and b.status='cancelled')
+    when 'candidate_not_booked' then c.current_pipeline_state<>'introduced'
+      or private.candidacy_has_kept_booking(c.id) or not private.role_has_connected_calcom(t.role_id)
+    when 'calcom_connection_unhealthy' then not exists(select 1 from app.provider_connections pc
+      where pc.id::text=pg_catalog.split_part(t.dedupe_key,':',2) and pc.status in ('revoked','degraded'))
+    else false end
+  from app.operator_tasks t left join app.submissions s on s.id=t.submission_id
+    left join app.candidacies c on c.id=t.candidacy_id where t.id=p_task_id
+$function$;
+
 do $grants$
 declare f text;
 begin
   foreach f in array array[
     'private.calcom_business_days(timestamptz,timestamptz,text)',
     'private.candidacy_has_kept_booking(uuid)',
+    'private.role_has_connected_calcom(uuid)',
     'private.raise_unbooked_candidate_tasks(timestamptz,integer)',
     'private.close_unbooked_candidate_task()'
   ] loop
