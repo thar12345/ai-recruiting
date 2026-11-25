@@ -51,6 +51,8 @@ describe("provider-free test environment", () => {
       SLACK_BOT_TOKEN: "",
       SLACK_CORE_MEMBER_USER_IDS: "",
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
+      CALCOM_OAUTH_CLIENT_ID: "",
+      CALCOM_OAUTH_CLIENT_SECRET: "",
     });
     const inherited = createWorkflowsTestEnv({
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",

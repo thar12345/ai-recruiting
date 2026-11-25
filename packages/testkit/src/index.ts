@@ -230,3 +230,4 @@ export {
 
 export { FakeContactEnrichmentDiscovery } from "./contact-enrichment-discovery-fake.ts";
 export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";
+export { FakeCalcomApi, fakeCalcomSecretCipher } from "./calcom-fakes.ts";

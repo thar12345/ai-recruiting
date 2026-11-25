@@ -5,6 +5,7 @@ import {
   a3CompanyBrainOutboxEventNames,
   genericOutboxEventNames,
   interestedReplyNotifyRequestedEventName,
+  calcomConnectionSetupRequestedEventName,
   messageDraftGenerateRequestedEventName,
   outboxEventNames,
   outboxEventRegistry,
@@ -39,6 +40,7 @@ function envelope(
 describe("outbox event registry", () => {
   it("registers the events checked slices produce or consume, and Triage's pinned names", () => {
     expect(outboxEventNames).toEqual([
+      "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
       "provena/enrollment.resume.requested.v1",
@@ -409,6 +411,7 @@ describe("outbox event registry", () => {
       "provena/company-brain.generate.requested.v1",
     ]);
     expect(genericOutboxEventNames).toEqual([
+      "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
@@ -459,6 +462,7 @@ describe("outbox event registry", () => {
     // `Object.freeze`'s return value, which is not fresh, so both Triage names
     // were registered outside the union and only this shape notices.
     const everyName = {
+      "provena/calcom.connection.setup.requested.v1": true,
       "provena/campaign-copy.draft.requested.v1": true,
       "provena/company-brain.generate.requested.v1": true,
       "provena/enrollment.resume.requested.v1": true,
@@ -510,6 +514,33 @@ describe("outbox event registry", () => {
     for (const name of triagePinnedNames) {
       expect(outboxEventNames).toContain(name);
     }
+  });
+
+  describe("provena/calcom.connection.setup.requested.v1", () => {
+    const name = "provena/calcom.connection.setup.requested.v1";
+
+    it("pins the name the SQL producer writes and routes it to the generic lane", () => {
+      expect(calcomConnectionSetupRequestedEventName).toBe(name);
+      expect(validateOutboxEvent(name, 1, envelope())).toMatchObject({
+        ok: true,
+        value: { lane: "integration" },
+      });
+      expect(genericOutboxEventNames).toContain(name);
+    });
+
+    it("accepts exactly the producer's keys and never a credential or address", () => {
+      for (const invalid of [
+        envelope({ companyId: null }),
+        envelope({ roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" }),
+        envelope({ candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" }),
+        { ...envelope(), apiKey: "cal_live_0123456789abcdef" },
+        { ...envelope(), hiringManagerEmail: "manager@example.com" },
+      ]) {
+        expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
+          ok: false,
+        });
+      }
+    });
   });
 
   describe("provena/interested-reply.notify.requested.v1", () => {

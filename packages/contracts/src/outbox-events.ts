@@ -440,6 +440,32 @@ export type TriageReplySendRequestedEnvelope = z.infer<
   typeof triageReplySendRequestedEnvelopeSchema
 >;
 
+export const calcomConnectionSetupRequestedEventName =
+  "provena/calcom.connection.setup.requested.v1" as const;
+
+/**
+ * Written by the cal.com connect doors (`private.request_calcom_connection_setup`
+ * and `private.request_calcom_teardown`) whenever a hiring manager's
+ * connection has setup or teardown work to do. `recordId` is the
+ * `app.provider_connections.id`; the worker claims the work and reads the
+ * encrypted credential inside the step that calls cal.com, so the event
+ * carries only the owning Company.
+ */
+export const calcomConnectionSetupRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type CalcomConnectionSetupRequestedEnvelope = z.infer<
+  typeof calcomConnectionSetupRequestedEnvelopeSchema
+>;
+
 export const interestedReplyNotifyRequestedEventName =
   "provena/interested-reply.notify.requested.v1" as const;
 
@@ -587,6 +613,11 @@ export type OutboxEventRegistryEntry = Readonly<{
  * fresh, so two registered Triage names sat outside the union unnoticed.
  */
 const outboxEventRegistrySource = {
+  "provena/calcom.connection.setup.requested.v1": Object.freeze({
+    lane: "integration",
+    schema: calcomConnectionSetupRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/campaign-copy.draft.requested.v1": Object.freeze({
     lane: "bulk",
     schema: campaignCopyDraftRequestedEnvelopeSchema,

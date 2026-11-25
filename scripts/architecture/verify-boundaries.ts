@@ -401,6 +401,11 @@ async function main() {
       },
       {
         allowed: true,
+        name: "cal.com connect ingress",
+        source: 'import "@provena/integrations/calcom/ingress";',
+      },
+      {
+        allowed: true,
         name: "Slack interactive replies",
         source: 'import "@provena/integrations/slack/interactive";',
       },
@@ -481,6 +486,11 @@ async function main() {
         allowed: false,
         name: "provider execution",
         source: 'import "@provena/integrations/slack/execution";',
+      },
+      {
+        allowed: false,
+        name: "cal.com provider execution",
+        source: 'import "@provena/integrations/calcom/execution";',
       },
       {
         allowed: false,
