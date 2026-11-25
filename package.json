@@ -15,6 +15,7 @@
     "members:chat-pilot": "tsx scripts/members/chat-pilot.ts",
     "members:chat-rollout": "tsx scripts/members/chat-rollout.ts",
     "outreach:admit-staging-ready-pool": "tsx scripts/outreach/admit-staging-ready-pool.ts",
+    "ai:judge-replay": "tsx scripts/operators/autonomous-judge-replay.ts",
     "ai:spend": "tsx scripts/operators/ai-spend.ts",
     "autonomous-sourcing:policy": "tsx scripts/operators/autonomous-sourcing-policy.ts",
     "sending-release:authority": "tsx scripts/operators/sending-release-authority.ts",

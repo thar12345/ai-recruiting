@@ -1,0 +1,792 @@
+import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+
+import { Client, type ClientConfig } from "pg";
+
+import { verifiedPostgresConnection } from "@provena/database/transport-security";
+import {
+  autonomousJudgeReplayErrorCodes,
+  autonomousJudgeReplayKinds,
+  autonomousJudgeReplayMaxDecisions,
+  autonomousJudgeReplayReserveMicroUsd,
+  autonomousJudgeReplayStatuses,
+  autonomousJudgeReplayStopReasons,
+  autonomousSourcingVerdicts,
+  isAutonomousJudgeReplayLimitValid,
+  scoreAutonomousJudgeReplay,
+  type AutonomousJudgeReplayCubeCell,
+  type AutonomousJudgeReplayReadingCell,
+} from "@provena/domain";
+
+import {
+  loadMemberBootstrapConfig,
+  readEnvironment,
+  type MemberBootstrapConfig,
+  type MemberBootstrapEnvironment,
+} from "../members/bootstrap.js";
+
+/*
+ * Asks for a replay of a judge prompt against the decisions Members already made, asks what a request
+ * would select and cost, and reads a replay's report. The request is a file of identifiers and numbers
+ * (at most 4,096 bytes) so that nothing travels in a command line, which pnpm prints unless it is run with
+ * --silent. Nothing here reads a provider key, calls a provider or writes a prompt row: a request only
+ * queues a replay, and the worker that runs it holds the provider key. An estimate runs in a read only
+ * transaction that is rolled back. Output is identifiers, counts and closed codes.
+ */
+
+const failureMessage = "Autonomous judge replay command failed.";
+export const autonomousJudgeReplayUsageMessage = [
+  "Usage:",
+  "  pnpm --silent ai:judge-replay estimate --environment <local|staging|production> --request-file <path>",
+  "  pnpm --silent ai:judge-replay request --environment <local|staging|production> --request-file <path>",
+  "  pnpm --silent ai:judge-replay report --environment <local|staging|production> --request-file <path>",
+  "A request file holds the exact keys actorMemberId, actorAuthUserId, promptVersionId, roleId (null for every Role), maxDecisions, costCapMicroUsd, idempotencyKey and correlationId; a report file holds replayId alone.",
+].join("\n");
+const requestFileBytes = 4_096;
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+export type AutonomousJudgeReplayEnvironment = MemberBootstrapEnvironment;
+
+export type AutonomousJudgeReplayArguments = Readonly<{
+  action: "estimate" | "request" | "report";
+  environment: AutonomousJudgeReplayEnvironment;
+  requestFile: string;
+}>;
+
+export type AutonomousJudgeReplayRequest = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+  correlationId: string;
+  costCapMicroUsd: number;
+  idempotencyKey: string;
+  maxDecisions: number;
+  promptVersionId: string;
+  roleId: string | null;
+}>;
+
+const requestKeys = [
+  "actorAuthUserId",
+  "actorMemberId",
+  "correlationId",
+  "costCapMicroUsd",
+  "idempotencyKey",
+  "maxDecisions",
+  "promptVersionId",
+  "roleId",
+] as const;
+
+const requestOutcomes = [
+  "estimated",
+  "requested",
+  "replayed",
+  "actor_forbidden",
+  "invalid_request",
+  "cost_cap_too_low",
+  "prompt_not_found",
+  "prompt_retired",
+  "role_not_found",
+  "replay_active",
+  "nothing_to_replay",
+  "idempotency_conflict",
+] as const;
+export type AutonomousJudgeReplayRequestOutcome =
+  (typeof requestOutcomes)[number];
+
+export interface AutonomousJudgeReplayReceipt {
+  readonly estimatedBatchCount: number | null;
+  readonly estimatedMaxCostMicroUsd: number | null;
+  readonly excludedConsentCount: number | null;
+  readonly outboxEventId: string | null;
+  readonly outcome: AutonomousJudgeReplayRequestOutcome;
+  readonly replayId: string | null;
+  readonly scopeCount: number | null;
+  readonly selectedCount: number | null;
+  readonly skippedProjectionCount: number | null;
+  readonly skippedRedactedCount: number | null;
+  readonly skippedSuppressedCount: number | null;
+  readonly wasReplayed: boolean;
+}
+
+interface JudgeReplayDatabaseClient {
+  readonly connect: () => Promise<void>;
+  readonly end: () => Promise<void>;
+  readonly query: (
+    statement: string,
+    parameters?: readonly unknown[],
+  ) => Promise<{ readonly rows: readonly Record<string, unknown>[] }>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+): boolean {
+  const actual = Object.keys(value);
+  return (
+    actual.length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && uuidPattern.test(value);
+}
+
+function flagMap(
+  words: readonly string[],
+): ReadonlyMap<string, string> | undefined {
+  const flags = new Map<string, string>();
+  for (let index = 0; index < words.length; index += 2) {
+    const name = words[index];
+    const value = words[index + 1];
+    if (
+      name === undefined ||
+      value === undefined ||
+      flags.has(name) ||
+      (name !== "--environment" && name !== "--request-file")
+    ) {
+      return undefined;
+    }
+    flags.set(name, value);
+  }
+  return flags;
+}
+
+export function parseAutonomousJudgeReplayArguments(
+  arguments_: readonly string[],
+): AutonomousJudgeReplayArguments | undefined {
+  const normalized = arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
+  const [action, ...words] = normalized;
+  if (action !== "estimate" && action !== "request" && action !== "report") {
+    return undefined;
+  }
+  const flags = flagMap(words);
+  const environment = flags?.get("--environment");
+  const requestFile = flags?.get("--request-file");
+  if (
+    flags === undefined ||
+    flags.size !== 2 ||
+    (environment !== "local" &&
+      environment !== "staging" &&
+      environment !== "production") ||
+    requestFile === undefined ||
+    requestFile === ""
+  ) {
+    return undefined;
+  }
+  return { action, environment, requestFile };
+}
+
+/** A request file: exact keys, identifiers that are UUIDs, and limits inside the ceilings. */
+export function parseAutonomousJudgeReplayRequest(
+  value: unknown,
+): AutonomousJudgeReplayRequest | null {
+  if (!isRecord(value) || !hasExactKeys(value, requestKeys)) return null;
+  if (
+    !isUuid(value.actorAuthUserId) ||
+    !isUuid(value.actorMemberId) ||
+    !isUuid(value.correlationId) ||
+    !isUuid(value.idempotencyKey) ||
+    !isUuid(value.promptVersionId) ||
+    (value.roleId !== null && !isUuid(value.roleId)) ||
+    typeof value.maxDecisions !== "number" ||
+    typeof value.costCapMicroUsd !== "number" ||
+    !isAutonomousJudgeReplayLimitValid(
+      value.maxDecisions,
+      value.costCapMicroUsd,
+    )
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    actorAuthUserId: value.actorAuthUserId,
+    actorMemberId: value.actorMemberId,
+    correlationId: value.correlationId,
+    costCapMicroUsd: value.costCapMicroUsd,
+    idempotencyKey: value.idempotencyKey,
+    maxDecisions: value.maxDecisions,
+    promptVersionId: value.promptVersionId,
+    roleId: value.roleId,
+  });
+}
+
+export function parseAutonomousJudgeReplayReportRequest(
+  value: unknown,
+): Readonly<{ replayId: string }> | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["replayId"])) return null;
+  return isUuid(value.replayId)
+    ? Object.freeze({ replayId: value.replayId })
+    : null;
+}
+
+export function autonomousJudgeReplayClientConfig(
+  connectionString: string,
+): Readonly<ClientConfig> {
+  return Object.freeze({
+    application_name: "provena_autonomous_judge_replay",
+    ...verifiedPostgresConnection(connectionString),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+}
+
+function realClient(connectionString: string): JudgeReplayDatabaseClient {
+  const client = new Client(
+    autonomousJudgeReplayClientConfig(connectionString),
+  );
+  return {
+    connect: async () => {
+      await client.connect();
+    },
+    end: async () => {
+      await client.end();
+    },
+    query: async (statement, parameters) => {
+      const result =
+        parameters === undefined
+          ? await client.query<Record<string, unknown>>(statement)
+          : await client.query<Record<string, unknown>>(statement, [
+              ...parameters,
+            ]);
+      return { rows: result.rows };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The request and the estimate
+// ---------------------------------------------------------------------------
+
+const receiptKeys = [
+  "estimatedBatchCount",
+  "estimatedMaxCostMicroUsd",
+  "excludedConsentCount",
+  "outboxEventId",
+  "outcome",
+  "replayId",
+  "scopeCount",
+  "selectedCount",
+  "skippedProjectionCount",
+  "skippedRedactedCount",
+  "skippedSuppressedCount",
+  "wasReplayed",
+] as const;
+
+function count(value: unknown, maximum: number): number {
+  if (
+    !Number.isSafeInteger(value) ||
+    (value as number) < 0 ||
+    (value as number) > maximum
+  ) {
+    throw new Error(failureMessage);
+  }
+  return value as number;
+}
+
+function nullableCount(value: unknown, maximum: number): number | null {
+  return value === null ? null : count(value, maximum);
+}
+
+function decimalText(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/u.test(value)) {
+    throw new Error(failureMessage);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) throw new Error(failureMessage);
+  return parsed;
+}
+
+/**
+ * The door's answer, held to what the request could produce: exact keys, a closed outcome, identifiers
+ * exactly when a replay exists and counts that add up. Anything else is not a receipt.
+ */
+export function readAutonomousJudgeReplayReceipt(
+  row: unknown,
+  request: AutonomousJudgeReplayRequest,
+): AutonomousJudgeReplayReceipt {
+  if (!isRecord(row) || !hasExactKeys(row, receiptKeys)) {
+    throw new Error(failureMessage);
+  }
+  const outcome = requestOutcomes.find(
+    (candidate) => candidate === row.outcome,
+  );
+  if (outcome === undefined || typeof row.wasReplayed !== "boolean") {
+    throw new Error(failureMessage);
+  }
+  const receipt: AutonomousJudgeReplayReceipt = {
+    estimatedBatchCount: nullableCount(
+      row.estimatedBatchCount,
+      autonomousJudgeReplayMaxDecisions,
+    ),
+    estimatedMaxCostMicroUsd: decimalText(row.estimatedMaxCostMicroUsd),
+    excludedConsentCount: nullableCount(row.excludedConsentCount, 2_000_000),
+    outboxEventId:
+      row.outboxEventId === null ? null : String(row.outboxEventId),
+    outcome,
+    replayId: row.replayId === null ? null : String(row.replayId),
+    scopeCount: nullableCount(row.scopeCount, 2_000_000),
+    selectedCount: nullableCount(
+      row.selectedCount,
+      autonomousJudgeReplayMaxDecisions,
+    ),
+    skippedProjectionCount: nullableCount(
+      row.skippedProjectionCount,
+      2_000_000,
+    ),
+    skippedRedactedCount: nullableCount(row.skippedRedactedCount, 2_000_000),
+    skippedSuppressedCount: nullableCount(
+      row.skippedSuppressedCount,
+      2_000_000,
+    ),
+    wasReplayed: row.wasReplayed,
+  };
+  const counts = [
+    receipt.scopeCount,
+    receipt.selectedCount,
+    receipt.excludedConsentCount,
+    receipt.skippedRedactedCount,
+    receipt.skippedProjectionCount,
+    receipt.skippedSuppressedCount,
+  ];
+  const hasCounts = counts.every((entry) => entry !== null);
+  if (!hasCounts && counts.some((entry) => entry !== null)) {
+    throw new Error(failureMessage);
+  }
+  if (hasCounts) {
+    const [scope, selected, consent, redacted, projection, suppressed] =
+      counts as number[];
+    if (
+      selected! > request.maxDecisions ||
+      selected! + consent! + redacted! + projection! + suppressed! > scope!
+    ) {
+      throw new Error(failureMessage);
+    }
+  }
+  const hasIds = receipt.replayId !== null || receipt.outboxEventId !== null;
+  if (hasIds && (!isUuid(receipt.replayId) || !isUuid(receipt.outboxEventId))) {
+    throw new Error(failureMessage);
+  }
+  const hasEstimate =
+    receipt.estimatedBatchCount !== null ||
+    receipt.estimatedMaxCostMicroUsd !== null;
+  if (hasEstimate) {
+    if (
+      receipt.estimatedBatchCount === null ||
+      receipt.estimatedMaxCostMicroUsd === null ||
+      receipt.estimatedBatchCount < 1 ||
+      receipt.selectedCount === null ||
+      receipt.estimatedBatchCount > receipt.selectedCount ||
+      receipt.estimatedMaxCostMicroUsd !==
+        receipt.estimatedBatchCount * 2 * autonomousJudgeReplayReserveMicroUsd
+    ) {
+      throw new Error(failureMessage);
+    }
+  }
+  if (outcome === "estimated") {
+    if (hasIds || !hasEstimate || !hasCounts || receipt.wasReplayed) {
+      throw new Error(failureMessage);
+    }
+  } else if (outcome === "requested") {
+    if (!hasIds || !hasEstimate || !hasCounts || receipt.wasReplayed) {
+      throw new Error(failureMessage);
+    }
+  } else if (outcome === "replayed") {
+    if (!hasIds || hasEstimate || !hasCounts || !receipt.wasReplayed) {
+      throw new Error(failureMessage);
+    }
+  } else if (hasIds || hasEstimate || receipt.wasReplayed) {
+    throw new Error(failureMessage);
+  }
+  return Object.freeze(receipt);
+}
+
+/**
+ * Runs the request door as the release operator. An estimate is a dry run in a read only transaction
+ * that is rolled back, so it writes nothing; a request commits.
+ */
+export async function requestAutonomousJudgeReplay(
+  config: MemberBootstrapConfig,
+  action: "estimate" | "request",
+  request: AutonomousJudgeReplayRequest,
+  createClient: (
+    connectionString: string,
+  ) => JudgeReplayDatabaseClient = realClient,
+): Promise<AutonomousJudgeReplayReceipt> {
+  const client = createClient(config.directUrl);
+  const dryRun = action === "estimate";
+  let connected = false;
+  let transactionStarted = false;
+  try {
+    await client.connect();
+    connected = true;
+    await client.query(dryRun ? "begin read only" : "begin");
+    transactionStarted = true;
+    await client.query("set local statement_timeout = '20s'");
+    await client.query("set local lock_timeout = '5s'");
+    await client.query("set local role provena_release_operator");
+    const result = await client.query(
+      `select door.outcome, door.replay_id::text as "replayId",
+         door.outbox_event_id::text as "outboxEventId",
+         door.scope_count as "scopeCount", door.selected_count as "selectedCount",
+         door.excluded_consent_count as "excludedConsentCount",
+         door.skipped_redacted_count as "skippedRedactedCount",
+         door.skipped_projection_count as "skippedProjectionCount",
+         door.skipped_suppressed_count as "skippedSuppressedCount",
+         door.estimated_batch_count as "estimatedBatchCount",
+         door.estimated_max_cost_micro_usd::text as "estimatedMaxCostMicroUsd",
+         door.was_replayed as "wasReplayed"
+       from private.request_autonomous_sourcing_judge_replay(
+         $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::integer, $6::bigint, $7::uuid,
+         $8::uuid, $9::boolean) as door`,
+      [
+        request.actorMemberId,
+        request.actorAuthUserId,
+        request.promptVersionId,
+        request.roleId,
+        request.maxDecisions,
+        request.costCapMicroUsd,
+        request.idempotencyKey,
+        request.correlationId,
+        dryRun,
+      ],
+    );
+    if (result.rows.length !== 1) throw new Error(failureMessage);
+    const receipt = readAutonomousJudgeReplayReceipt(result.rows[0], request);
+    // A dry run answers estimated or a refusal, and never a replay; a request never answers estimated.
+    if (
+      (dryRun &&
+        (receipt.outcome === "requested" || receipt.outcome === "replayed")) ||
+      (!dryRun && receipt.outcome === "estimated")
+    ) {
+      throw new Error(failureMessage);
+    }
+    await client.query(dryRun ? "rollback" : "commit");
+    transactionStarted = false;
+    return receipt;
+  } catch (error) {
+    if (transactionStarted) await client.query("rollback");
+    throw error;
+  } finally {
+    if (connected) await client.end();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The report
+// ---------------------------------------------------------------------------
+
+const populations = ["queue", "sample"] as const;
+const humanDecisions = ["approved", "rejected"] as const;
+const replayKeys = [
+  "completedAt",
+  "costCapMicroUsd",
+  "costMicroUsd",
+  "counts",
+  "createdAt",
+  "errorCode",
+  "id",
+  "kind",
+  "maxDecisions",
+  "promptVersionId",
+  "results",
+  "roleId",
+  "status",
+  "stopReason",
+] as const;
+const countKeys = [
+  "excludedConsent",
+  "scope",
+  "selected",
+  "skippedProjection",
+  "skippedRedacted",
+  "skippedSuppressed",
+] as const;
+const resultKeys = [
+  "invalid",
+  "judged",
+  "notReached",
+  "pending",
+  "skippedConsentWithdrawn",
+  "skippedProfileRedacted",
+  "skippedSuppressed",
+] as const;
+const cellKeys = [
+  "count",
+  "human",
+  "original",
+  "population",
+  "replay",
+  "samePrompt",
+] as const;
+const readingKeys = [
+  "compared",
+  "matching",
+  "population",
+  "samePrompt",
+] as const;
+
+function closed<T extends string>(value: unknown, allowed: readonly T[]): T {
+  const found = allowed.find((candidate) => candidate === value);
+  if (found === undefined) throw new Error(failureMessage);
+  return found;
+}
+
+function nullableClosed<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): T | null {
+  return value === null ? null : closed(value, allowed);
+}
+
+function countsObject<K extends string>(
+  value: unknown,
+  keys: readonly K[],
+): Readonly<Record<K, number>> {
+  if (!isRecord(value) || !hasExactKeys(value, keys)) {
+    throw new Error(failureMessage);
+  }
+  const out = {} as Record<K, number>;
+  for (const key of keys) out[key] = count(value[key], 2_000_000);
+  return Object.freeze(out);
+}
+
+function timestamp(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) {
+    throw new Error(failureMessage);
+  }
+  return value;
+}
+
+export interface AutonomousJudgeReplayReportView {
+  readonly replay: Readonly<Record<string, unknown>>;
+  readonly score: ReturnType<typeof scoreAutonomousJudgeReplay>;
+}
+
+/**
+ * The report door's three documents, read with exact keys and closed values and turned into the scores.
+ * A cube or reading count that contradicts itself is refused by the domain's own check.
+ */
+export function readAutonomousJudgeReplayReport(
+  row: unknown,
+  replayId: string,
+): AutonomousJudgeReplayReportView {
+  if (
+    !isRecord(row) ||
+    !hasExactKeys(row, ["cubeJson", "outcome", "readingsJson", "replayJson"]) ||
+    row.outcome !== "loaded" ||
+    !isRecord(row.replayJson) ||
+    !hasExactKeys(row.replayJson, replayKeys) ||
+    !Array.isArray(row.cubeJson) ||
+    !Array.isArray(row.readingsJson)
+  ) {
+    throw new Error(failureMessage);
+  }
+  const replay = row.replayJson;
+  if (replay.id !== replayId || !isUuid(replay.promptVersionId)) {
+    throw new Error(failureMessage);
+  }
+  if (replay.roleId !== null && !isUuid(replay.roleId)) {
+    throw new Error(failureMessage);
+  }
+  const view = Object.freeze({
+    completedAt: timestamp(replay.completedAt),
+    costCapMicroUsd: count(replay.costCapMicroUsd, 50_000_000),
+    costMicroUsd: count(replay.costMicroUsd, 1_000_000_000),
+    counts: countsObject(replay.counts, countKeys),
+    createdAt: timestamp(replay.createdAt),
+    errorCode: nullableClosed(
+      replay.errorCode,
+      autonomousJudgeReplayErrorCodes,
+    ),
+    id: replay.id,
+    kind: closed(replay.kind, autonomousJudgeReplayKinds),
+    maxDecisions: count(replay.maxDecisions, autonomousJudgeReplayMaxDecisions),
+    promptVersionId: replay.promptVersionId,
+    results: countsObject(replay.results, resultKeys),
+    roleId: replay.roleId,
+    status: closed(replay.status, autonomousJudgeReplayStatuses),
+    stopReason: nullableClosed(
+      replay.stopReason,
+      autonomousJudgeReplayStopReasons,
+    ),
+  });
+  const cube: AutonomousJudgeReplayCubeCell[] = row.cubeJson.map((entry) => {
+    if (!isRecord(entry) || !hasExactKeys(entry, cellKeys)) {
+      throw new Error(failureMessage);
+    }
+    if (typeof entry.samePrompt !== "boolean") throw new Error(failureMessage);
+    return Object.freeze({
+      count: count(entry.count, 2_000_000),
+      human: closed(entry.human, humanDecisions),
+      original: closed(entry.original, autonomousSourcingVerdicts),
+      population: closed(entry.population, populations),
+      replay: closed(entry.replay, autonomousSourcingVerdicts),
+      samePrompt: entry.samePrompt,
+    });
+  });
+  const readings: AutonomousJudgeReplayReadingCell[] = row.readingsJson.map(
+    (entry) => {
+      if (!isRecord(entry) || !hasExactKeys(entry, readingKeys)) {
+        throw new Error(failureMessage);
+      }
+      if (typeof entry.samePrompt !== "boolean")
+        throw new Error(failureMessage);
+      return Object.freeze({
+        compared: count(entry.compared, 2_000_000),
+        matching: count(entry.matching, 2_000_000),
+        population: closed(entry.population, populations),
+        samePrompt: entry.samePrompt,
+      });
+    },
+  );
+  const judged = cube.reduce((total, cell) => total + cell.count, 0);
+  if (judged !== view.results.judged) throw new Error(failureMessage);
+  return Object.freeze({
+    replay: view,
+    score: scoreAutonomousJudgeReplay({ cube, readings }),
+  });
+}
+
+export async function readAutonomousJudgeReplayReportFromDatabase(
+  config: MemberBootstrapConfig,
+  replayId: string,
+  createClient: (
+    connectionString: string,
+  ) => JudgeReplayDatabaseClient = realClient,
+): Promise<AutonomousJudgeReplayReportView> {
+  const client = createClient(config.directUrl);
+  let connected = false;
+  let transactionStarted = false;
+  try {
+    await client.connect();
+    connected = true;
+    await client.query("begin read only");
+    transactionStarted = true;
+    await client.query("set local statement_timeout = '20s'");
+    await client.query("set local role provena_release_operator");
+    const result = await client.query(
+      `select door.outcome, door.replay_json as "replayJson", door.cube_json as "cubeJson",
+         door.readings_json as "readingsJson"
+       from private.read_autonomous_sourcing_judge_replay_report($1::uuid) as door`,
+      [replayId],
+    );
+    if (result.rows.length !== 1) throw new Error(failureMessage);
+    const view = readAutonomousJudgeReplayReport(result.rows[0], replayId);
+    await client.query("rollback");
+    transactionStarted = false;
+    return view;
+  } catch (error) {
+    if (transactionStarted) await client.query("rollback");
+    throw error;
+  } finally {
+    if (connected) await client.end();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The command
+// ---------------------------------------------------------------------------
+
+interface JudgeReplayDependencies {
+  readonly loadConfig: (
+    environment: AutonomousJudgeReplayEnvironment,
+  ) => MemberBootstrapConfig;
+  readonly readReport: (
+    config: MemberBootstrapConfig,
+    replayId: string,
+  ) => Promise<AutonomousJudgeReplayReportView>;
+  readonly readTextFile: (path: string) => Promise<string>;
+  readonly request: (
+    config: MemberBootstrapConfig,
+    action: "estimate" | "request",
+    request: AutonomousJudgeReplayRequest,
+  ) => Promise<AutonomousJudgeReplayReceipt>;
+  readonly stderr: (message: string) => void;
+  readonly stdout: (message: string) => void;
+}
+
+export async function runAutonomousJudgeReplayCli(
+  arguments_: readonly string[],
+  dependencies: JudgeReplayDependencies,
+): Promise<number> {
+  const parsed = parseAutonomousJudgeReplayArguments(arguments_);
+  if (parsed === undefined) {
+    dependencies.stderr(autonomousJudgeReplayUsageMessage);
+    return 2;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(await dependencies.readTextFile(parsed.requestFile));
+  } catch {
+    dependencies.stderr(autonomousJudgeReplayUsageMessage);
+    return 2;
+  }
+  try {
+    if (parsed.action === "report") {
+      const report = parseAutonomousJudgeReplayReportRequest(value);
+      if (report === null) {
+        dependencies.stderr(autonomousJudgeReplayUsageMessage);
+        return 2;
+      }
+      const view = await dependencies.readReport(
+        dependencies.loadConfig(parsed.environment),
+        report.replayId,
+      );
+      dependencies.stdout(JSON.stringify(view));
+      return 0;
+    }
+    const request = parseAutonomousJudgeReplayRequest(value);
+    if (request === null) {
+      dependencies.stderr(autonomousJudgeReplayUsageMessage);
+      return 2;
+    }
+    const receipt = await dependencies.request(
+      dependencies.loadConfig(parsed.environment),
+      parsed.action,
+      request,
+    );
+    dependencies.stdout(JSON.stringify(receipt));
+    return receipt.outcome === "estimated" ||
+      receipt.outcome === "requested" ||
+      receipt.outcome === "replayed"
+      ? 0
+      : 1;
+  } catch {
+    dependencies.stderr(failureMessage);
+    return 1;
+  }
+}
+
+async function readBoundedFile(path: string): Promise<string> {
+  const text = await readFile(path, "utf8");
+  if (Buffer.byteLength(text, "utf8") > requestFileBytes) {
+    throw new Error(failureMessage);
+  }
+  return text;
+}
+
+const invokedModule = process.argv[1];
+if (
+  invokedModule !== undefined &&
+  import.meta.url === pathToFileURL(invokedModule).href
+) {
+  void runAutonomousJudgeReplayCli(process.argv.slice(2), {
+    loadConfig: (environment) =>
+      loadMemberBootstrapConfig(environment, readEnvironment()),
+    readReport: (config, replayId) =>
+      readAutonomousJudgeReplayReportFromDatabase(config, replayId),
+    readTextFile: readBoundedFile,
+    request: (config, action, request) =>
+      requestAutonomousJudgeReplay(config, action, request),
+    stderr: (message) => console.error(message),
+    stdout: (message) => console.log(message),
+  }).then((exitCode) => {
+    process.exitCode = exitCode;
+  });
+}
