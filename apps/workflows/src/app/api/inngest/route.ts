@@ -83,6 +83,7 @@ import { createRefreshMarketCompany } from "../../../inngest/refresh-market-comp
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
+import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
@@ -625,6 +626,11 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           autonomousSourcingLearningAgent,
+        ),
+        createReplayAutonomousSourcingJudgement(
+          client,
+          database,
+          autonomousSourcingProfileJudge,
         ),
         createAcceptReply(
           client,
