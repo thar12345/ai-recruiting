@@ -19,6 +19,8 @@ values
   ('ai_run_sources'),
   ('ai_runs'),
   ('audit_events'),
+  ('calcom_accounts'),
+  ('calcom_connect_invitations'),
   ('campaign_batch_dismissals'),
   ('campaign_bounce_acknowledgements'),
   ('campaign_copy_drafts'),
