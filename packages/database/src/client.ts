@@ -5,6 +5,8 @@ import {
 import type {
   CalcomConnectionPort,
   CalcomConnectionWorkerPort,
+  CalcomInboxStore,
+  CalcomReconcileStore,
   ClientMailboxPort,
   ClientMailboxWorkerPort,
 } from "@provena/application";
@@ -12,6 +14,10 @@ import {
   createCalcomConnectionRepository,
   createCalcomConnectionWorkerRepository,
 } from "./calcom-connection-repository.ts";
+import {
+  createCalcomBookingRepository,
+  type CalcomWebhookIntakeStore,
+} from "./calcom-booking-repository.ts";
 import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
@@ -556,6 +562,9 @@ export interface Database
     ClientMailboxWorkerPort,
     CalcomConnectionPort,
     CalcomConnectionWorkerPort,
+    CalcomWebhookIntakeStore,
+    CalcomInboxStore,
+    CalcomReconcileStore,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -1272,6 +1281,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const calcomConnectionWorker = createCalcomConnectionWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const calcomBookings = createCalcomBookingRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2584,6 +2597,69 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return calcomConnectionWorker.settleCalcomConnectionWork(...args);
+    },
+    loadCalcomWebhookSecret: async (
+      ...args: Parameters<CalcomWebhookIntakeStore["loadCalcomWebhookSecret"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.loadCalcomWebhookSecret(...args);
+    },
+    acceptCalcomWebhook: async (
+      ...args: Parameters<CalcomWebhookIntakeStore["acceptCalcomWebhook"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.acceptCalcomWebhook(...args);
+    },
+    claimCalcomWebhooks: async (
+      ...args: Parameters<CalcomInboxStore["claimCalcomWebhooks"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.claimCalcomWebhooks(...args);
+    },
+    processCalcomWebhook: async (
+      ...args: Parameters<CalcomInboxStore["processCalcomWebhook"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.processCalcomWebhook(...args);
+    },
+    recordCalcomWebhookFailure: async (
+      ...args: Parameters<CalcomInboxStore["recordCalcomWebhookFailure"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.recordCalcomWebhookFailure(...args);
+    },
+    claimCalcomReconcile: async (
+      ...args: Parameters<CalcomReconcileStore["claimCalcomReconcile"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.claimCalcomReconcile(...args);
+    },
+    loadCalcomReconcileClaim: async (
+      ...args: Parameters<CalcomReconcileStore["loadCalcomReconcileClaim"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.loadCalcomReconcileClaim(...args);
+    },
+    applyCalcomBooking: async (
+      ...args: Parameters<CalcomReconcileStore["applyCalcomBooking"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.applyCalcomBooking(...args);
+    },
+    finishCalcomReconcile: async (
+      ...args: Parameters<CalcomReconcileStore["finishCalcomReconcile"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.finishCalcomReconcile(...args);
     },
     commandClientMailbox: async (
       ...args: Parameters<ClientMailboxPort["commandClientMailbox"]>

@@ -93,6 +93,8 @@ import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-ch
 import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
 import { createNotifyInterestedReply } from "../../../inngest/notify-interested-reply";
 import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-connection";
+import { createProcessCalcomInbox } from "../../../inngest/process-calcom-inbox";
+import { createReconcileCalcomBookings } from "../../../inngest/reconcile-calcom-bookings";
 import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
@@ -539,6 +541,8 @@ function createHandlers(config: WorkflowsConfig) {
           config.slackClientApprovalEnabled === true,
         ),
         createSetupCalcomConnection(client, calcom),
+        createProcessCalcomInbox(client, database),
+        createReconcileCalcomBookings(client, calcom),
       ],
     }),
   };

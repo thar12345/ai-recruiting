@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 67 and
+      .data.functionCount == 69 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=67" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=69" && \
     jq --exit-status '
-      (.data | length) == 67 and
+      (.data | length) == 69 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -130,12 +130,14 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "notify-interested-reply-v1",
     "notify-interested-reply-v1-failure",
     "post-submission-card-v1",
+    "process-calcom-inbox-v1",
     "process-slack-inbox-v1",
     "process-webhook-inbox-v1",
     "provision-role-sending-v1",
     "provision-slack-channel-v1",
     "provision-slack-channel-v1-failure",
     "raise-pending-client-chases-v1",
+    "reconcile-calcom-bookings-v1",
     "reconcile-provider-v1",
     "reconcile-sending-v1",
     "recover-scoped-sending-stops-v1",
@@ -199,12 +201,14 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
     ["post-submission-card-v1", 2],
+    ["process-calcom-inbox-v1", 2],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
     ["provision-role-sending-v1", 2],
     ["provision-slack-channel-v1", 1],
     ["provision-slack-channel-v1-failure", 1],
     ["raise-pending-client-chases-v1", 1],
+    ["reconcile-calcom-bookings-v1", 1],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],

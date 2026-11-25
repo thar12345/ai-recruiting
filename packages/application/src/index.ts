@@ -3138,3 +3138,17 @@ export {
   type PublicCalcomCommandResult,
   type PublicCalcomInvitation,
 } from "./calcom-connection.ts";
+export {
+  calcomReconcilePageLimit,
+  reconcileCalcomConnection,
+  type CalcomApplyBookingResult,
+  type CalcomInboxDelivery,
+  type CalcomInboxStore,
+  type CalcomReconcileClaim,
+  type CalcomReconcileDependencies,
+  type CalcomReconcileResult,
+  type CalcomReconcileStore,
+  type CalcomReconcileSummary,
+  type CalcomWebhookProcessResult,
+} from "./calcom-bookings.ts";
+export type { CalcomBookingPage } from "./calcom-connection.ts";
