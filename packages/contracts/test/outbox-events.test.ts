@@ -4,6 +4,7 @@ import {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   autonomousSourcingCycleRequestedEventName,
+  autonomousSourcingJudgeReplayRequestedEventName,
   autonomousSourcingLearningsUpdateRequestedEventName,
   autonomousSourcingTargetCompanyConfirmRequestedEventName,
   autonomousSourcingTargetListBuildRequestedEventName,
@@ -47,6 +48,7 @@ describe("outbox event registry", () => {
   it("registers the events checked slices produce or consume, and Triage's pinned names", () => {
     expect(outboxEventNames).toEqual([
       "provena/autonomous-sourcing-cycle.requested.v1",
+      "provena/autonomous-sourcing-judge-replay.requested.v1",
       "provena/autonomous-sourcing-learnings.update.requested.v1",
       "provena/autonomous-sourcing-target-company.confirm.requested.v1",
       "provena/autonomous-sourcing-target-list.build.requested.v1",
@@ -224,6 +226,49 @@ describe("outbox event registry", () => {
       error: { code: "unsupported_schema_version" },
       ok: false,
     });
+  });
+
+  it("routes a judge replay through the generic bulk lane on identifiers alone, with no Company or Role", () => {
+    const payload = envelope({ companyId: null });
+    expect(autonomousSourcingJudgeReplayRequestedEventName).toBe(
+      "provena/autonomous-sourcing-judge-replay.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingJudgeReplayRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      autonomousSourcingJudgeReplayRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      autonomousSourcingJudgeReplayRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      autonomousSourcingJudgeReplayRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // No decision, profile, prompt or verdict travels in the event: a strict
+      // envelope keeps them out.
+      { ...payload, promptVersionId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, decisionIds: ["fd0a73dc-cc7d-4648-981c-eb279c2c0a10"] },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          autonomousSourcingJudgeReplayRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
   });
 
   it("routes a learnings update through the generic bulk lane on identifiers alone", () => {
@@ -816,6 +861,7 @@ describe("outbox event registry", () => {
     ]);
     expect(genericOutboxEventNames).toEqual([
       "provena/autonomous-sourcing-cycle.requested.v1",
+      "provena/autonomous-sourcing-judge-replay.requested.v1",
       "provena/autonomous-sourcing-learnings.update.requested.v1",
       "provena/autonomous-sourcing-target-company.confirm.requested.v1",
       "provena/autonomous-sourcing-target-list.build.requested.v1",
@@ -873,6 +919,7 @@ describe("outbox event registry", () => {
     // were registered outside the union and only this shape notices.
     const everyName = {
       "provena/autonomous-sourcing-cycle.requested.v1": true,
+      "provena/autonomous-sourcing-judge-replay.requested.v1": true,
       "provena/autonomous-sourcing-learnings.update.requested.v1": true,
       "provena/autonomous-sourcing-target-company.confirm.requested.v1": true,
       "provena/autonomous-sourcing-target-list.build.requested.v1": true,
