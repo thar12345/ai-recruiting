@@ -20,6 +20,7 @@ values
   ('ai_runs'),
   ('audit_events'),
   ('calcom_accounts'),
+  ('calcom_bookings'),
   ('calcom_connect_invitations'),
   ('campaign_batch_dismissals'),
   ('campaign_bounce_acknowledgements'),

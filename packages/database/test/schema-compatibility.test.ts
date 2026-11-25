@@ -736,9 +736,11 @@ describe("schema compatibility", () => {
     // shape, so the floor stays put; the worker reads the new lookup.
     // The cal.com connection migration adds tables and new doors only, so the
     // ledger floor stays put; both runtimes call its doors, so both minimums move.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125063039");
+    // Receiving cal.com bookings adds a table and worker-only doors and lets the
+    // shared webhook claim admit calcom, so the floor stays put and only the worker minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261125075609");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125063039");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125063039");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125075609");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
