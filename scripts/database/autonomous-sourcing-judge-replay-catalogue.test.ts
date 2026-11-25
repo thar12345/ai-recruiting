@@ -156,23 +156,36 @@ test("the request's ceilings and the reserve are the domain's", () => {
   );
 });
 
+const squeezed = migration.replace(/\s+/gu, " ");
+
+function sweepInterval(condition: RegExp): readonly string[] {
+  return [...squeezed.matchAll(condition)].map((found) => found[1]!);
+}
+
 test("a queued replay is ended as dispatch lost after the domain's hours", () => {
   assert.equal(autonomousJudgeReplayDispatchLostAfterHours, 1);
-  assert.ok(
-    migration.includes(
-      `replay_row.created_at <= as_of - interval '${String(autonomousJudgeReplayDispatchLostAfterHours)} hour'`,
+  // The condition of the queued sweep itself, so another interval in the file cannot satisfy it.
+  assert.deepEqual(
+    sweepInterval(
+      /where replay_row\.status = 'queued' and replay_row\.created_at <= as_of - interval '(\d+ hours?)' order by/gu,
     ),
+    [`${String(autonomousJudgeReplayDispatchLostAfterHours)} hour`],
+  );
+  assert.ok(
+    squeezed.includes("lost.id, 'failed', null, 'dispatch_lost', 'failed'"),
   );
 });
 
 test("a judging replay nothing has touched is ended as run lost after the domain's hours", () => {
   assert.equal(autonomousJudgeReplayRunLostAfterHours, 1);
-  assert.ok(
-    migration.includes(
-      `<= as_of - interval '${String(autonomousJudgeReplayRunLostAfterHours)} hour'`,
+  // The condition of the judging sweep itself: the lease end or the last heartbeat of its job run.
+  assert.deepEqual(
+    sweepInterval(
+      /where job_row\.id = lost\.job_run_id and coalesce\(job_row\.lease_expires_at, job_row\.heartbeat_at\) <= as_of - interval '(\d+ hours?)' for update/gu,
     ),
+    [`${String(autonomousJudgeReplayRunLostAfterHours)} hour`],
   );
-  assert.ok(migration.includes("'run_lost'"));
+  assert.ok(squeezed.includes("lost.id, 'failed', null, 'run_lost', 'failed'"));
 });
 
 test("every attempt's AI run has the replay capability and a key of its own prefix", () => {
