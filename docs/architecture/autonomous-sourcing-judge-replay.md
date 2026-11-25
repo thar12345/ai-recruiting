@@ -53,9 +53,17 @@ A decision is left out for the first of four reasons, counted by reason on the r
 | Reason       | Rule                                                                                                                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `consent`    | `private.company_training_use_allowed_at` is false for the Company at the decision time or at the request time.                                                                                                   |
-| `redacted`   | The profile snapshot has `profile_redacted_at`. The 30 day redaction cleans only the unreviewed rejections of the reject sample, so a sample result a Member decided after its profile was cleaned up lands here. |
+| `redacted`   | The profile snapshot has `profile_redacted_at`. |
 | `projection` | The judgement was made under another profile projection version than `private.autonomous_sourcing_judge_projection_version`.                                                                                      |
 | `suppressed` | `private.find_person_suppression` finds the person for the Company.                                                                                                                                               |
+
+No current decision can have a redacted snapshot today. `private.redact_expired_autonomous_reject_profiles`
+blanks a snapshot only when every autonomous result that references it is still `hidden` and was
+judged no at least 30 days ago, a drawn reject-sample result included, and it releases the sample flag of
+those results in the same transaction. A Member's decision moves its result to `approved` or `rejected`
+and never back to `hidden`, so a decided result keeps its snapshot out of the redaction, and a redacted
+result is no longer reviewable. The `redacted` exclusion and skip stay as a guard that fails closed if a
+profile is cleaned up another way.
 
 The same checks run again when each batch begins, at the clock time of that moment. A
 member that now fails one is skipped, counted and never sent. A skip is a result row, so
