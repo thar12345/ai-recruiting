@@ -16,7 +16,13 @@ import {
 import type {
   AutonomousSourcingMetricsState,
   AutonomousSourcingMetricsView,
+  AutonomousSourcingOutcomeState,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-metrics-state";
+import {
+  screenOutcomeAcrossView,
+  screenOutcomeEmptyView,
+  screenOutcomeRoleView,
+} from "@/features/autonomous-sourcing/autonomous-sourcing-outcome-metrics-test-fixtures";
 import { toAutonomousSourcingMetricsView } from "@/features/autonomous-sourcing/autonomous-sourcing-metrics-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -32,10 +38,17 @@ const acrossPath = "/beta/autonomous-sourcing/metrics";
 
 type Shown = Exclude<AutonomousSourcingMetricsState, { status: "not_found" }>;
 
+/** The outcome sections of a screen that is not about them: nothing approved, so they draw as empty. */
+const noOutcome: AutonomousSourcingOutcomeState = {
+  roleTitles: "not_needed",
+  status: "ready",
+  view: screenOutcomeEmptyView,
+};
 const ready = (
   view: AutonomousSourcingMetricsView,
   roleTitles: "ready" | "unavailable" | "not_needed" = "not_needed",
-): Shown => ({ roleTitles, status: "ready", view });
+  outcome: AutonomousSourcingOutcomeState = noOutcome,
+): Shown => ({ outcome, roleTitles, status: "ready", view });
 const roleView = toAutonomousSourcingMetricsView(
   90,
   applicationRoleMetricsView,
@@ -289,7 +302,7 @@ describe("AutonomousSourcingMetricsScreen", () => {
   });
 
   it("draws an unavailable read as an alert, with no table, no tile and no zero", () => {
-    showRole({ status: "unavailable" });
+    showRole({ outcome: noOutcome, status: "unavailable" });
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       metrics.unavailable.title,
@@ -348,7 +361,8 @@ describe("AutonomousSourcingMetricsScreen", () => {
           "",
       );
     expect(new Set(labelled).size).toBe(labelled.length);
-    expect(labelled).toHaveLength(11);
+    // Eleven landmarks of the review figures, and the cost and outcome sections beside them.
+    expect(labelled).toHaveLength(13);
   });
 
   it("names a settings version and says what a version is", () => {
@@ -505,7 +519,7 @@ describe("AutonomousSourcingMetricsAcrossScreen", () => {
   });
 
   it("draws an unavailable read as an alert, with no table and no zero", () => {
-    showAcross({ status: "unavailable" });
+    showAcross({ outcome: noOutcome, status: "unavailable" });
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       metrics.unavailable.title,
@@ -541,6 +555,103 @@ describe("AutonomousSourcingMetricsAcrossScreen", () => {
           "All time",
         ),
       ),
+    ).toBeVisible();
+  });
+});
+
+describe("the cost and outcome sections of the Metrics screens", () => {
+  const outcomeReady: AutonomousSourcingOutcomeState = {
+    roleTitles: "not_needed",
+    status: "ready",
+    view: screenOutcomeRoleView,
+  };
+  const outcomeUnavailable: AutonomousSourcingOutcomeState = {
+    status: "unavailable",
+  };
+
+  it("shows both sections on a Role's tab after the review figures, one level under the page title", () => {
+    showRole(ready(roleView, "not_needed", outcomeReady));
+
+    const headings = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(headings).toContain(metrics.cost.heading);
+    expect(headings).toContain(metrics.outcomes.heading);
+    expect(headings.indexOf(metrics.cautions.heading)).toBeLessThan(
+      headings.indexOf(metrics.cost.heading),
+    );
+    expect(headings.indexOf(metrics.cost.heading)).toBeLessThan(
+      headings.indexOf(metrics.outcomes.heading),
+    );
+    expect(
+      screen.getByRole("heading", {
+        level: 4,
+        name: metrics.cost.engine.heading,
+      }),
+    ).toBeVisible();
+    expect(screen.getAllByText("$0.0425 per approved")).not.toHaveLength(0);
+  });
+
+  it("shows both sections at the page's own level across Roles, with the Role table", () => {
+    showAcross(
+      ready(acrossView, "ready", {
+        ...outcomeReady,
+        view: screenOutcomeAcrossView,
+        roleTitles: "ready",
+      }),
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: metrics.cost.heading }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { level: 2, name: metrics.outcomes.heading }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: metrics.cost.roles.label }),
+    ).toBeVisible();
+  });
+
+  it("draws an unavailable outcome read in its own sections and leaves the review figures", () => {
+    showRole(ready(roleView, "not_needed", outcomeUnavailable));
+
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts.map((alert) => alert.textContent)).toEqual([
+      expect.stringContaining(metrics.cost.unavailable.title),
+      expect.stringContaining(metrics.outcomes.unavailable.title),
+    ]);
+    expect(
+      screen.getByRole("heading", { level: 3, name: metrics.groups.all }),
+    ).toBeVisible();
+    expect(tile(metrics.stats.queue)).toBeVisible();
+    expect(screen.queryByText(/\$/u)).toBeNull();
+  });
+
+  it("draws an unavailable review read and still shows the cost and outcome figures", () => {
+    showRole({ outcome: outcomeReady, status: "unavailable" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      metrics.unavailable.title,
+    );
+    expect(screen.getAllByText("$0.0425 per approved")).not.toHaveLength(0);
+    expect(
+      screen.getByRole("region", { name: metrics.outcomes.heading }),
+    ).toBeVisible();
+  });
+
+  it("shows the sections of a Role that has no cycle in the window", () => {
+    showRole(
+      ready(
+        toAutonomousSourcingMetricsView(30, applicationEmptyMetricsView, null),
+        "not_needed",
+        outcomeReady,
+      ),
+      30,
+    );
+
+    expect(screen.getByText(metrics.empty.title)).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: metrics.cost.heading }),
     ).toBeVisible();
   });
 });

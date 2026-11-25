@@ -36,38 +36,19 @@ import type {
 import { autonomousSourcingReviewMetricsMinDecisions } from "@provena/domain";
 
 import { AutonomousSourcingApprovalRate } from "./autonomous-sourcing-approval-rate";
+import { AutonomousSourcingCostPerApproved } from "./autonomous-sourcing-cost-per-approved";
 import { AutonomousSourcingMetricsControls } from "./autonomous-sourcing-metrics-controls";
+import { AutonomousSourcingOutcomeRates } from "./autonomous-sourcing-outcome-rates";
+import {
+  AutonomousSourcingMetricsHeading,
+  AutonomousSourcingMetricsStat,
+  type AutonomousSourcingMetricsHeadingLevel,
+} from "./autonomous-sourcing-metrics-parts";
 
 type ReadyState = Extract<AutonomousSourcingMetricsState, { status: "ready" }>;
-type Level = 2 | 3 | 4;
-
-/** A heading of the level the page's outline needs at this depth. */
-function Heading({
-  children,
-  id,
-  level,
-}: Readonly<{ children: ReactNode; id?: string; level: Level }>) {
-  const className =
-    level === 2
-      ? "font-heading type-section-title font-semibold"
-      : "font-heading type-card-title font-semibold";
-  if (level === 2) {
-    return (
-      <h2 className={className} id={id}>
-        {children}
-      </h2>
-    );
-  }
-  return level === 3 ? (
-    <h3 className={className} id={id}>
-      {children}
-    </h3>
-  ) : (
-    <h4 className={className} id={id}>
-      {children}
-    </h4>
-  );
-}
+type Level = AutonomousSourcingMetricsHeadingLevel;
+const Heading = AutonomousSourcingMetricsHeading;
+const Stat = AutonomousSourcingMetricsStat;
 
 function Duration({
   duration,
@@ -111,22 +92,6 @@ function TimeNotes({
         </span>
       ) : null}
     </>
-  );
-}
-
-function Stat({
-  caption,
-  children,
-  label,
-}: Readonly<{ caption?: string; children: ReactNode; label: string }>) {
-  return (
-    <div className="flex flex-col gap-1 rounded-lg border bg-card p-3">
-      <dt className="type-label text-muted-foreground">{label}</dt>
-      <dd className="flex flex-col gap-0.5">{children}</dd>
-      {caption === undefined ? null : (
-        <dd className="type-caption text-muted-foreground">{caption}</dd>
-      )}
-    </div>
   );
 }
 
@@ -460,6 +425,37 @@ function Cautions({
   );
 }
 
+/** The sections that come after the review figures: what an approved candidate cost, and what came of it. */
+function OutcomeSections({
+  level,
+  state,
+  window,
+}: Readonly<{
+  level: Level;
+  state: Exclude<AutonomousSourcingMetricsState, { status: "not_found" }>;
+  window: AutonomousSourcingMetricsChoice["window"];
+}>) {
+  const controlCopy = useTranslations(
+    "Product.AutonomousSourcing.metrics.controls",
+  );
+  const windowLabel = controlCopy(`windows.${window}`);
+
+  return (
+    <>
+      <AutonomousSourcingCostPerApproved
+        level={level}
+        state={state.outcome}
+        windowLabel={windowLabel}
+      />
+      <AutonomousSourcingOutcomeRates
+        level={level}
+        state={state.outcome}
+        windowLabel={windowLabel}
+      />
+    </>
+  );
+}
+
 function MetricsBody({
   choice,
   level,
@@ -478,11 +474,14 @@ function MetricsBody({
 
   if (state.status === "unavailable") {
     return (
-      <Alert variant="destructive">
-        <CircleAlertIcon aria-hidden="true" />
-        <AlertTitle>{t("unavailable.title")}</AlertTitle>
-        <AlertDescription>{t("unavailable.description")}</AlertDescription>
-      </Alert>
+      <>
+        <Alert variant="destructive">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertTitle>{t("unavailable.title")}</AlertTitle>
+          <AlertDescription>{t("unavailable.description")}</AlertDescription>
+        </Alert>
+        <OutcomeSections level={level} state={state} window={choice.window} />
+      </>
     );
   }
   const { view } = state;
@@ -536,6 +535,7 @@ function MetricsBody({
           <Cautions level={level} view={view} />
         </>
       )}
+      <OutcomeSections level={level} state={state} window={view.window} />
     </>
   );
 }

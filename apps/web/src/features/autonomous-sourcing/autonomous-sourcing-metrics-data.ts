@@ -1,6 +1,9 @@
 import "server-only";
 
-import { loadAutonomousSourcingReviewMetrics } from "@provena/application";
+import {
+  loadAutonomousSourcingOutcomeMetrics,
+  loadAutonomousSourcingReviewMetrics,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import {
@@ -18,8 +21,10 @@ import { loadAutonomousSourcingHomeData } from "./autonomous-sourcing-data";
 import type {
   AutonomousSourcingMetricsRoleTitlesStatus,
   AutonomousSourcingMetricsState,
+  AutonomousSourcingOutcomeState,
 } from "./autonomous-sourcing-metrics-state";
 import { toAutonomousSourcingMetricsView } from "./autonomous-sourcing-metrics-view-model";
+import { toAutonomousSourcingOutcomeMetricsView } from "./autonomous-sourcing-outcome-metrics-view-model";
 
 const roleIdSchema = z.uuid();
 
@@ -49,12 +54,30 @@ async function readRoleTitles(): Promise<
   });
 }
 
+type ReviewResult = Awaited<
+  ReturnType<typeof loadAutonomousSourcingReviewMetrics>
+>;
+type OutcomeResult = Awaited<
+  ReturnType<typeof loadAutonomousSourcingOutcomeMetrics>
+>;
+
+/** A read that failed is nothing: the other read is not touched by it. */
+async function settle<T>(read: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await read();
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The review quality figures of one Role, or of every Role when `roleId` is null, for a window
- * and a split, as of now. Memoised for the request. A failed read is `unavailable`, never a
- * table of zeros, and a Role that does not exist is `not_found`. Across Roles the Role titles
- * come from the home read, which fails on its own: the figures stay and the per-Role table
- * says its titles are unavailable.
+ * The review quality figures and the cost and outcome figures of one Role, or of every Role when
+ * `roleId` is null, for a window and a split, as of now. Memoised for the request. The two reads
+ * run side by side and each fails on its own: a failed review read is `unavailable` and never a
+ * table of zeros, and a failed outcome read leaves the review figures and is unavailable in its
+ * own sections only. A Role that does not exist is `not_found`. The outcome read is not split.
+ * Across Roles the Role titles come from the home read, which fails on its own: the figures stay
+ * and the per-Role tables say their titles are unavailable.
  */
 export const loadAutonomousSourcingMetricsData = cache(
   async (
@@ -72,45 +95,81 @@ export const loadAutonomousSourcingMetricsData = cache(
     }
 
     let database: Database | undefined;
-    let result: Awaited<ReturnType<typeof loadAutonomousSourcingReviewMetrics>>;
+    let review: ReviewResult | undefined;
+    let outcome: OutcomeResult | undefined;
     try {
       database = createDatabase(loadWebServerConfig().databaseUrl, {
         runtime: "web",
       });
-      result = await loadAutonomousSourcingReviewMetrics(
-        database,
-        { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
-        {
-          asOf: new Date(),
-          roleId: parsedRoleId,
-          split,
-          windowDays: autonomousSourcingReviewMetricsWindowDays(window),
-        },
-      );
+      const member = {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+      };
+      const asOf = new Date();
+      const windowDays = autonomousSourcingReviewMetricsWindowDays(window);
+      const handle = database;
+      [review, outcome] = await Promise.all([
+        settle(() =>
+          loadAutonomousSourcingReviewMetrics(handle, member, {
+            asOf,
+            roleId: parsedRoleId,
+            split,
+            windowDays,
+          }),
+        ),
+        settle(() =>
+          loadAutonomousSourcingOutcomeMetrics(handle, member, {
+            asOf,
+            roleId: parsedRoleId,
+            windowDays,
+          }),
+        ),
+      ]);
     } catch {
-      return Object.freeze({ status: "unavailable" });
+      review = undefined;
+      outcome = undefined;
     } finally {
       await database?.close().catch(() => undefined);
     }
 
-    if (result.outcome === "actor_forbidden") redirect("/not-authorized");
-    if (result.outcome === "role_not_found") {
+    if (
+      review?.outcome === "actor_forbidden" ||
+      outcome?.outcome === "actor_forbidden"
+    ) {
+      redirect("/not-authorized");
+    }
+    if (review?.outcome === "role_not_found") {
       return Object.freeze({ status: "not_found" });
     }
-    if (result.outcome !== "loaded") {
-      return Object.freeze({ status: "unavailable" });
-    }
 
+    const loadedReview = review?.outcome === "loaded" ? review : null;
+    const loadedOutcome = outcome?.outcome === "loaded" ? outcome : null;
     const roleTitles =
-      parsedRoleId === null
+      parsedRoleId === null && (loadedReview !== null || loadedOutcome !== null)
         ? await readRoleTitles()
         : Object.freeze({ status: "not_needed" as const, titles: null });
+    const outcomeState: AutonomousSourcingOutcomeState =
+      loadedOutcome === null
+        ? Object.freeze({ status: "unavailable" })
+        : Object.freeze({
+            roleTitles: roleTitles.status,
+            status: "ready",
+            view: toAutonomousSourcingOutcomeMetricsView(
+              window,
+              loadedOutcome.view,
+              roleTitles.titles,
+            ),
+          });
+    if (loadedReview === null) {
+      return Object.freeze({ outcome: outcomeState, status: "unavailable" });
+    }
     return Object.freeze({
+      outcome: outcomeState,
       roleTitles: roleTitles.status,
       status: "ready",
       view: toAutonomousSourcingMetricsView(
         window,
-        result.view,
+        loadedReview.view,
         roleTitles.titles,
       ),
     });

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadAutonomousSourcingHomeData: vi.fn(),
+  loadAutonomousSourcingOutcomeMetrics: vi.fn(),
   loadAutonomousSourcingReviewMetrics: vi.fn(),
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
@@ -25,6 +26,12 @@ vi.mock("./autonomous-sourcing-data", () => ({
 }));
 
 import { loadAutonomousSourcingMetricsData } from "./autonomous-sourcing-metrics-data";
+import {
+  applicationOutcomeAcrossView,
+  applicationOutcomeRoleView,
+  screenOutcomeAcrossView,
+  screenOutcomeRoleView,
+} from "./autonomous-sourcing-outcome-metrics-test-fixtures";
 import {
   applicationAcrossMetricsView,
   applicationRoleMetricsView,
@@ -53,10 +60,16 @@ describe("loadAutonomousSourcingMetricsData", () => {
     });
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
+      loadAutonomousSourcingOutcomeMetrics:
+        mocks.loadAutonomousSourcingOutcomeMetrics,
       loadAutonomousSourcingReviewMetrics:
         mocks.loadAutonomousSourcingReviewMetrics,
     });
     mocks.close.mockResolvedValue(undefined);
+    mocks.loadAutonomousSourcingOutcomeMetrics.mockResolvedValue({
+      outcome: "loaded",
+      view: applicationOutcomeRoleView,
+    });
     mocks.redirect.mockImplementation((path: string) => {
       throw new Error(`REDIRECT:${path}`);
     });
@@ -75,6 +88,11 @@ describe("loadAutonomousSourcingMetricsData", () => {
     await expect(
       loadAutonomousSourcingMetricsData(metricsRoleId, 90, "none"),
     ).resolves.toEqual({
+      outcome: {
+        roleTitles: "not_needed",
+        status: "ready",
+        view: screenOutcomeRoleView,
+      },
       roleTitles: "not_needed",
       status: "ready",
       view: screenRoleMetricsView,
@@ -87,6 +105,16 @@ describe("loadAutonomousSourcingMetricsData", () => {
         asOf: expect.any(Date),
         roleId: metricsRoleId,
         split: "none",
+        windowDays: 90,
+      },
+    );
+    expect(
+      mocks.loadAutonomousSourcingOutcomeMetrics,
+    ).toHaveBeenCalledExactlyOnceWith(
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      {
+        asOf: mocks.loadAutonomousSourcingReviewMetrics.mock.calls[0]![1].asOf,
+        roleId: metricsRoleId,
         windowDays: 90,
       },
     );
@@ -119,10 +147,19 @@ describe("loadAutonomousSourcingMetricsData", () => {
       outcome: "loaded",
       view: applicationAcrossMetricsView,
     });
+    mocks.loadAutonomousSourcingOutcomeMetrics.mockResolvedValue({
+      outcome: "loaded",
+      view: applicationOutcomeAcrossView,
+    });
 
     await expect(
       loadAutonomousSourcingMetricsData(null, 90, "none"),
     ).resolves.toEqual({
+      outcome: {
+        roleTitles: "ready",
+        status: "ready",
+        view: screenOutcomeAcrossView,
+      },
       roleTitles: "ready",
       status: "ready",
       view: screenAcrossMetricsView,
@@ -233,18 +270,118 @@ describe("loadAutonomousSourcingMetricsData", () => {
 
     await expect(
       loadAutonomousSourcingMetricsData(metricsRoleId, 90, "none"),
-    ).resolves.toEqual({ status: "unavailable" });
+    ).resolves.toEqual({
+      outcome: {
+        roleTitles: "not_needed",
+        status: "ready",
+        view: screenOutcomeRoleView,
+      },
+      status: "unavailable",
+    });
   });
 
   it("reports a thrown read as unavailable, never as zeros, and still closes", async () => {
     mocks.loadAutonomousSourcingReviewMetrics.mockRejectedValue(
       new Error("down"),
     );
+    mocks.loadAutonomousSourcingOutcomeMetrics.mockRejectedValue(
+      new Error("down"),
+    );
     mocks.close.mockRejectedValueOnce(new Error("synthetic close failure"));
 
     await expect(
       loadAutonomousSourcingMetricsData(metricsRoleId, 90, "none"),
-    ).resolves.toEqual({ status: "unavailable" });
+    ).resolves.toEqual({
+      outcome: { status: "unavailable" },
+      status: "unavailable",
+    });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the review figures when only the outcome read fails, and draws only its own sections as unavailable", async () => {
+    mocks.loadAutonomousSourcingReviewMetrics.mockResolvedValue({
+      outcome: "loaded",
+      view: applicationRoleMetricsView,
+    });
+    for (const failure of [
+      () =>
+        mocks.loadAutonomousSourcingOutcomeMetrics.mockRejectedValue(
+          new Error("down"),
+        ),
+      () =>
+        mocks.loadAutonomousSourcingOutcomeMetrics.mockResolvedValue({
+          outcome: "invalid_request",
+        }),
+      () =>
+        mocks.loadAutonomousSourcingOutcomeMetrics.mockResolvedValue({
+          outcome: "role_not_found",
+        }),
+    ]) {
+      failure();
+      await expect(
+        loadAutonomousSourcingMetricsData(metricsRoleId, 90, "none"),
+      ).resolves.toEqual({
+        outcome: { status: "unavailable" },
+        roleTitles: "not_needed",
+        status: "ready",
+        view: screenRoleMetricsView,
+      });
+    }
+  });
+
+  it("leaves the outcome figures when only the review read fails", async () => {
+    mocks.loadAutonomousSourcingReviewMetrics.mockRejectedValue(
+      new Error("down"),
+    );
+
+    await expect(
+      loadAutonomousSourcingMetricsData(metricsRoleId, 90, "none"),
+    ).resolves.toEqual({
+      outcome: {
+        roleTitles: "not_needed",
+        status: "ready",
+        view: screenOutcomeRoleView,
+      },
+      status: "unavailable",
+    });
+  });
+
+  it("starts both reads before either answers, as of the same time", async () => {
+    let releaseReview: (value: unknown) => void = () => undefined;
+    mocks.loadAutonomousSourcingReviewMetrics.mockReturnValue(
+      new Promise((resolve) => {
+        releaseReview = resolve;
+      }),
+    );
+
+    const pending = loadAutonomousSourcingMetricsData(
+      metricsRoleId,
+      90,
+      "none",
+    );
+    await vi.waitFor(() =>
+      expect(mocks.loadAutonomousSourcingOutcomeMetrics).toHaveBeenCalledOnce(),
+    );
+    expect(mocks.loadAutonomousSourcingReviewMetrics).toHaveBeenCalledOnce();
+    expect(
+      mocks.loadAutonomousSourcingOutcomeMetrics.mock.calls[0]![1].asOf,
+    ).toBe(mocks.loadAutonomousSourcingReviewMetrics.mock.calls[0]![1].asOf);
+    releaseReview({ outcome: "loaded", view: applicationRoleMetricsView });
+    await expect(pending).resolves.toMatchObject({ status: "ready" });
+  });
+
+  it("redirects a Member the outcome read refuses, even when the review read answered", async () => {
+    mocks.loadAutonomousSourcingReviewMetrics.mockResolvedValue({
+      outcome: "loaded",
+      view: applicationRoleMetricsView,
+    });
+    mocks.loadAutonomousSourcingOutcomeMetrics.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await expect(
+      loadAutonomousSourcingMetricsData(metricsRoleId, 90, "none"),
+    ).rejects.toThrow("REDIRECT:/not-authorized");
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
@@ -263,7 +400,10 @@ describe("loadAutonomousSourcingMetricsData", () => {
 
       await expect(
         loadAutonomousSourcingMetricsData(metricsRoleId, 90, "none"),
-      ).resolves.toEqual({ status: "unavailable" });
+      ).resolves.toEqual({
+        outcome: { status: "unavailable" },
+        status: "unavailable",
+      });
     },
   );
 

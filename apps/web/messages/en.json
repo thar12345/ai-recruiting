@@ -6309,6 +6309,112 @@
           "sample": "AI-rejected checks are never part of the queue's figures, the verdicts, the groups or the signals.",
           "crossRole": "Roles are mixed here, and each Role has its own brief, so compare rates across Roles with care.",
           "policy": "Each change to the settings makes a new version, and each cycle keeps the version it ran under."
+        },
+        "cost": {
+          "heading": "Cost per approved candidate",
+          "note": "What one approved candidate cost, for autonomous sourcing and for chat-driven sourcing on the same Roles. Each figure divides the cost whose amount is known by the approvals, so it is a floor, not a bill. These figures are not split by prompt or settings version.",
+          "unavailable": {
+            "title": "Cost per approved candidate is unavailable",
+            "description": "The costs could not be read. The page shows nothing instead of a number that might be wrong. The review figures are not affected."
+          },
+          "empty": {
+            "title": "No approvals in this window",
+            "description": "Neither autonomous sourcing nor chat-driven sourcing has an approved candidate to divide a cost by in this window ({window}). Choose a longer window to see earlier approvals."
+          },
+          "engine": {
+            "heading": "Autonomous sourcing",
+            "searchAndJudging": "Search and judging",
+            "includingSetUp": "Including set-up",
+            "setUpNote": "Set-up is the target list builds, the Members' company checks and the learning runs of the window.",
+            "approvals": "{count, plural, =0 {No approvals} one {# approval} other {# approvals}} by Members",
+            "countedAgainstCap": "{amount, number, usdMicro} per approved counted against the monthly cap",
+            "replay": "{count, plural, =0 {No replays in this window} one {# replay} other {# replays}}: {known, number, usdMicro} known and {unknown, plural, =0 {no unknown costs} one {# unknown cost} other {# unknown costs}}. Replay spend is counted on its own and is part of neither figure."
+          },
+          "chat": {
+            "heading": "Chat-driven sourcing",
+            "searchAndJudging": "Search and judging",
+            "includingConversation": "Including conversation",
+            "approvals": "{count, plural, =0 {No approvals} one {# approval} other {# approvals}} on Exa runs",
+            "conversationApprovals": "{count, plural, =0 {No approvals} one {# approval} other {# approvals}} on Roles that chatted on Exa only",
+            "onCrustdata": "{count, plural, one {# approval} other {# approvals}} on Crustdata runs {count, plural, one {is} other {are}} not counted in these figures.",
+            "unattributed": "{count, plural, one {# agent chat turn} other {# agent chat turns}} could not be assigned to a Role and {count, plural, one {is} other {are}} left out of the conversation figure.",
+            "runs": "{exa, plural, =0 {No Exa runs} one {# Exa run} other {# Exa runs}} and {crust, plural, =0 {no Crustdata runs} one {# Crustdata run} other {# Crustdata runs}}"
+          },
+          "figure": {
+            "amount": "{amount, number, usdMicro} per approved",
+            "fewApprovals": "Only {approved, plural, one {# approval} other {# approvals}}, so this may move a lot.",
+            "unknownHeadline": "Unknown",
+            "unknownDetail": "No cost has a known amount.",
+            "unknownCount": "{count, plural, =0 {No unknown costs} one {# cost with an unknown amount} other {# costs with an unknown amount}}",
+            "noApprovals": "—",
+            "noApprovalsLabel": "No approvals in this window, so there is nothing to divide by.",
+            "notComparable": "Not comparable",
+            "notComparableCrustdata": "Every search run in this window used Crustdata, whose spend is credits and not dollars.",
+            "notComparableMixed": "Some runs used Crustdata, whose spend is credits and not dollars. Only the search and judging of the Exa runs is compared.",
+            "noChatRuns": "No chat-driven search in this window"
+          },
+          "roles": {
+            "heading": "Cost per approved by Role",
+            "note": "Each Role with a cycle in the window, the most approved first. Each figure is search and judging.",
+            "label": "Cost per approved candidate of each Role",
+            "role": "Role",
+            "approved": "Approved",
+            "engine": "Autonomous sourcing",
+            "chat": "Chat-driven sourcing",
+            "truncated": "Showing {count, number} Roles. Choose a shorter window to see the rest."
+          },
+          "cautions": {
+            "heading": "How to read the costs",
+            "floor": "A figure is a floor, not a bill: AI cost is recorded from 13 November 2026, a failed AI call is recorded with no amount, and every cost with no known amount is counted beside the figure and never read as zero.",
+            "chatSearch": "The search cost of chat-driven sourcing is the amount stored for each run, which may include list-price estimates for pages the provider reported no cost for.",
+            "fewApprovals": "A cost per approved candidate is shown from one approval, with a note under {minimum, number} approvals."
+          }
+        },
+        "outcomes": {
+          "heading": "After approval",
+          "note": "What became of the candidates approved in the window, for each way they entered the pipeline. These counts are not split by prompt or settings version.",
+          "unavailable": {
+            "title": "Outcomes after approval are unavailable",
+            "description": "The outcomes could not be read. The page shows nothing instead of a number that might be wrong. The review figures are not affected."
+          },
+          "empty": {
+            "title": "No approved candidates in this window",
+            "description": "No candidate was approved and kept in this window ({window}), so there is nothing to follow. Choose a longer window to see earlier approvals."
+          },
+          "origins": {
+            "sourcing": "Chat-driven or imported",
+            "autonomousSourcing": "Autonomously sourced"
+          },
+          "columns": {
+            "approved": "Approved",
+            "contacted": "Contacted",
+            "replied": "Replied",
+            "interested": "Interested"
+          },
+          "table": {
+            "label": "What became of the approved candidates",
+            "origin": "How they entered"
+          },
+          "count": "{count, number}",
+          "rate": "{numerator, number} of {denominator, number} ({percent, number, wholePercent})",
+          "tooFew": "{numerator, number} of {denominator, number}. A rate needs at least {needed, number}.",
+          "basis": {
+            "contacted": "of approved",
+            "replied": "of contacted",
+            "interested": "of contacted"
+          },
+          "labels": {
+            "heading": "Who set the label of the replies",
+            "repliedBy": "Replied: {ai, number} labelled by the classifier, {member, number} labelled by a Member, {unlabelled, number} not labelled.",
+            "interestedBy": "Interested: {ai, number} labelled by the classifier, {member, number} labelled by a Member."
+          },
+          "cautions": {
+            "heading": "How to read what came of approval",
+            "labels": "Labels come from the reply classifier when it is switched on and from Members otherwise, and they are read as they are now, not as of the end of the window.",
+            "newer": "Autonomously sourced candidates are newer, so compare the two only once both have had time to be contacted.",
+            "email": "Contacted means a first email was sent. A candidate reached only on LinkedIn is not counted as contacted.",
+            "smallSample": "A rate needs at least {minimum, number} in its denominator. Below that the page shows only the counts."
+          }
         }
       }
     },
