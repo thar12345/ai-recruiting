@@ -251,7 +251,9 @@ export function readJudgementBrain(
   });
 }
 
-function readRows(value: unknown): readonly AutonomousSourcingJudgementRow[] {
+export function readRows(
+  value: unknown,
+): readonly AutonomousSourcingJudgementRow[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > maximumRows) {
     fail();
   }
@@ -362,7 +364,7 @@ function readBegin(
  * written for throws, which fails the attempt closed, and never reaches the
  * judge. An example has no note and no profile to read.
  */
-function readLearnings(
+export function readLearnings(
   row: Readonly<Record<string, unknown>>,
 ): Pick<
   Extract<

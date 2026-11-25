@@ -95,6 +95,7 @@ import type {
   AutonomousSourcingAdvanceWorkerPort,
   AutonomousSourcingCyclePort,
   AutonomousSourcingCycleWorkerPort,
+  AutonomousJudgeReplayWorkerPort,
   AutonomousSourcingJudgementWorkerPort,
   AutonomousSourcingOutcomeMetricsPort,
   AutonomousSourcingReviewMetricsPort,
@@ -282,6 +283,7 @@ import {
 import { createMarketSignalRepository } from "./market-signal-repository.ts";
 import { createMarketSignalsReadRepository } from "./market-signals-read-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
+import { createAutonomousJudgeReplayWorkerRepository } from "./autonomous-sourcing-judge-replay-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
@@ -551,6 +553,7 @@ export interface Database
     AutonomousSourcingPersonaWorkerPort,
     AutonomousSourcingSearchWorkerPort,
     AutonomousSourcingJudgementWorkerPort,
+    AutonomousJudgeReplayWorkerPort,
     RoleSourcingActivationPort,
     SourcingChatExaAdmission,
     SourcingChatTurnEnvelopeStore,
@@ -1202,6 +1205,11 @@ export function createDatabase(
     );
   const autonomousSourcingJudgementWorker =
     createAutonomousSourcingJudgementWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousJudgeReplayWorker =
+    createAutonomousJudgeReplayWorkerRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -5408,6 +5416,78 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingJudgementWorker.settleAutonomousSourcingJudgementBatch(
+        ...arguments_,
+      );
+    },
+    claimAutonomousJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["claimAutonomousJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.claimAutonomousJudgeReplay(
+        ...arguments_,
+      );
+    },
+    beginAutonomousJudgeReplayBatch: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["beginAutonomousJudgeReplayBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.beginAutonomousJudgeReplayBatch(
+        ...arguments_,
+      );
+    },
+    settleAutonomousJudgeReplayBatch: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["settleAutonomousJudgeReplayBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.settleAutonomousJudgeReplayBatch(
+        ...arguments_,
+      );
+    },
+    releaseAutonomousJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["releaseAutonomousJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.releaseAutonomousJudgeReplay(
+        ...arguments_,
+      );
+    },
+    finalizeAutonomousJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["finalizeAutonomousJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.finalizeAutonomousJudgeReplay(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["deadLetterAutonomousJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.deadLetterAutonomousJudgeReplay(
         ...arguments_,
       );
     },
