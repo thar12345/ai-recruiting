@@ -468,6 +468,11 @@ alter table app.autonomous_sourcing_judge_replays
       and learning_status is not null)),
   add constraint autonomous_sourcing_judge_replays_learning_status_check check (
     learning_status is null or learning_status in ('pending', 'completed', 'stopped', 'abandoned')),
+  add constraint autonomous_sourcing_judge_replays_learning_state_check check (
+    learning_status is null
+    or (status = 'queued' and learning_status = 'pending')
+    or (status = 'judging' and learning_status in ('pending', 'completed', 'stopped'))
+    or (status in ('completed', 'failed') and learning_status in ('completed', 'stopped', 'abandoned'))),
   add constraint autonomous_sourcing_judge_replays_learning_stop_check check (
     (learning_status = 'stopped') = (learning_stop_reason is not null)
     and (learning_stop_reason is null or learning_stop_reason in (
@@ -531,7 +536,7 @@ comment on column app.autonomous_sourcing_judge_replays.training_cycle_id is
 comment on column app.autonomous_sourcing_judge_replays.learning_cutoff_at is
   'PRO-663. The test cycle''s created_at, the instant it pinned its policy, Role Brain and learnings. Every training decision was made before it and every scored decision after it.';
 comment on column app.autonomous_sourcing_judge_replays.learning_status is
-  'PRO-663. The learning step''s own state while the replay is queued or judging: pending until the learnings are written, completed once they are, stopped when the step could not finish, abandoned when the replay ended with the step still pending (lost, retries exhausted). Null for a prompt replay.';
+  'PRO-663. The learning step''s own state: pending until the learnings are written, completed once they are, stopped when the step could not finish, and abandoned only on a replay that has ended while the step was still pending (lost, retries exhausted). A queued replay''s is pending, a judging replay''s is pending, completed or stopped, and an ended replay''s is never pending. Null for a prompt replay.';
 comment on column app.autonomous_sourcing_judge_replays.learning_stop_reason is
   'PRO-663. Why a stopped learning step stopped. Finalize copies it to stop_reason.';
 comment on column app.autonomous_sourcing_judge_replays.learning_attempt_count is

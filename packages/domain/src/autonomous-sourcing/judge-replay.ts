@@ -543,9 +543,10 @@ export function isAutonomousJudgeReplayLimitValid(
 // ---------------------------------------------------------------------------
 
 /**
- * The learning step's own state while the replay is queued or judging. The replay's status stays
- * `queued` or `judging`, so its one-active rule is unchanged. `abandoned` is a step still pending when
- * the replay ended another way (lost, retries exhausted).
+ * The learning step's own state. `pending` until the learnings are written, `completed` once they are,
+ * `stopped` when the step could not finish. `abandoned` is only ever on a replay that has ended: it
+ * ended another way (lost, retries exhausted) while the step was still pending. The replay's status
+ * stays `queued`, `judging`, `completed` or `failed`, so its one-active rule is unchanged.
  */
 export const autonomousLearningReplayStatuses = [
   "pending",
@@ -555,6 +556,26 @@ export const autonomousLearningReplayStatuses = [
 ] as const;
 export type AutonomousLearningReplayStatus =
   (typeof autonomousLearningReplayStatuses)[number];
+
+/**
+ * Which learning states a replay's own status allows: a queued replay's step is pending, a judging
+ * replay's is pending, completed or stopped, and a replay that ended (completed or failed) never leaves
+ * the step pending. The database holds the same table as a check constraint.
+ */
+export function isAutonomousLearningStatePossible(
+  replayStatus: AutonomousJudgeReplayStatus,
+  learningStatus: AutonomousLearningReplayStatus,
+): boolean {
+  switch (replayStatus) {
+    case "queued":
+      return learningStatus === "pending";
+    case "judging":
+      return learningStatus !== "abandoned";
+    case "completed":
+    case "failed":
+      return learningStatus !== "pending";
+  }
+}
 
 /** The AI run capability of every learning attempt of a replay, so spend reports show it on its own line. */
 export const autonomousLearningReplayCapability =

@@ -19,6 +19,7 @@ import {
   autonomousLearningReplayRequestOutcomes,
   autonomousLearningReplayReserveMicroUsd,
   autonomousLearningReplayStatuses,
+  isAutonomousLearningStatePossible,
   autonomousLearningReplayStopReasons,
   estimateAutonomousLearningReplayModelCalls,
   isAutonomousJudgeReplayLimitValid,
@@ -413,6 +414,21 @@ describe("scoring a replay", () => {
 });
 
 describe("the learning replay", () => {
+  it("allows a learning state only where the replay's own status can hold it", () => {
+    const possible = (replay: AutonomousJudgeReplayStatus) =>
+      autonomousLearningReplayStatuses.filter((learning) =>
+        isAutonomousLearningStatePossible(replay, learning),
+      );
+    expect(possible("queued")).toEqual(["pending"]);
+    expect(possible("judging")).toEqual(["pending", "completed", "stopped"]);
+    expect(possible("completed")).toEqual([
+      "completed",
+      "stopped",
+      "abandoned",
+    ]);
+    expect(possible("failed")).toEqual(["completed", "stopped", "abandoned"]);
+  });
+
   it("adds a learning kind, a learning status and its stop reasons without changing the judge's", () => {
     expect([...autonomousJudgeReplayKinds]).toEqual(["prompt", "learning"]);
     expect([...autonomousLearningReplayStatuses]).toEqual([

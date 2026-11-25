@@ -1061,6 +1061,7 @@ export {
   autonomousLearningReplayStopReasons,
   estimateAutonomousLearningReplayModelCalls,
   isAutonomousLearningReplayLimitValid,
+  isAutonomousLearningStatePossible,
   isAutonomousSourcingCycleDecided,
   type AutonomousLearningReplayModelCalls,
   type AutonomousLearningReplayRequestOutcome,

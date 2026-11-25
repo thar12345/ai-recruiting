@@ -11,7 +11,7 @@
 -- for each fixture statement. Every time is relative to the start of the transaction, which is the
 -- request's as-of time.
 begin;
-select plan(265);
+select plan(269);
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
@@ -1478,6 +1478,28 @@ select is(pg_temp.rc('d3', 'status || '':'' || error_code || '':'' || learning_s
   'it ended as run_lost, with its learning step abandoned');
 select is(pg_temp.end_new((pg_temp.kv('d4.request')::jsonb ->> 'replay_id')::uuid) ->> 'outcome', 'finalized',
   'the newest replay is ended so the next one may start');
+
+-- The learning state is tied to the replay's own status by a check, whatever wrote the row.
+select throws_ok(pg_catalog.format('select pg_temp.x(%L)', pg_catalog.format(
+  'update app.autonomous_sourcing_judge_replays set learning_status = ''pending'' where id = %L',
+  pg_temp.kv('d1.replay'))), '23514',
+  'new row for relation "autonomous_sourcing_judge_replays" violates check constraint "autonomous_sourcing_judge_replays_learning_state_check"',
+  'an ended replay is never left with its learning step pending');
+select pg_temp.keep('e.request', pg_temp.live(pg_temp.tid(3101), 9446, 100)::text);
+select throws_ok(pg_catalog.format('select pg_temp.x(%L)', pg_catalog.format(
+  'update app.autonomous_sourcing_judge_replays set learning_status = ''stopped'', learning_stop_reason = ''cost_cap_reached'' where id = %L',
+  pg_temp.kv('e.request')::jsonb ->> 'replay_id')), '23514',
+  'new row for relation "autonomous_sourcing_judge_replays" violates check constraint "autonomous_sourcing_judge_replays_learning_state_check"',
+  'a queued replay''s learning step is only pending');
+select pg_temp.keep('e.claim', pg_temp.claim((pg_temp.kv('e.request')::jsonb ->> 'replay_id')::uuid)::text);
+select throws_ok(pg_catalog.format('select pg_temp.x(%L)', pg_catalog.format(
+  'update app.autonomous_sourcing_judge_replays set learning_status = ''abandoned'' where id = %L',
+  pg_temp.kv('e.request')::jsonb ->> 'replay_id')), '23514',
+  'new row for relation "autonomous_sourcing_judge_replays" violates check constraint "autonomous_sourcing_judge_replays_learning_state_check"',
+  'and a judging replay''s is never abandoned');
+select is(pg_temp.finalize((pg_temp.kv('e.request')::jsonb ->> 'replay_id')::uuid,
+  (pg_temp.kv('e.claim')::jsonb ->> 'claim_token')::uuid, null) ->> 'outcome', 'finalized',
+  'the replay is ended so the next one may start');
 
 -- A lease that lapses with the attempt open: the claim settles it as interrupted and charges the reserve once.
 select pg_temp.go('m', 11, 9416);
