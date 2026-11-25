@@ -1168,7 +1168,7 @@ select is(pg_temp.mm(31) -> 'engine' -> 'outsideCycles' -> 'learningRuns',
   'one learning run in the window with an unknown attempt, and the one from 125 days back left out');
 select is(pg_temp.mm(31) -> 'engine' -> 'replay',
   pg_catalog.jsonb_build_object('count', 0, 'ai', pg_temp.part(0, 0, 0)),
-  'replay is a line of its own and PRO-662''s stub says none');
+  'replay is a line of its own, and a Role with no replay has none');
 select is(pg_temp.mm(33) -> 'engine' -> 'cycles',
   pg_catalog.jsonb_build_object('count', 1, 'approved', 1, 'callsInFlight', 0,
     'exa', pg_temp.part(0, 0, 0), 'ai', pg_temp.part(0, 0, 0)),
@@ -1362,14 +1362,14 @@ select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text
     where not outcome_row.replied and outcome_row.label_source is not null$q$, pg_temp.tid(31), pg_temp.t(0)))::integer, 0,
   'and no label source belongs to a candidacy that has not replied');
 
--- The contract PRO-662 fills: the replay helper answers one row, always, with a count and an AI cost part.
+-- The replay helper answers one row, always, with a count and an AI cost part. Suite 355 holds its figures.
 select is(pg_temp.q(pg_catalog.format($q$select (select pg_catalog.jsonb_build_object('rows', pg_catalog.count(*),
       'count', pg_catalog.max(replay.replay_count), 'charged', pg_catalog.max(replay.ai_charged),
       'known', pg_catalog.max(replay.ai_known), 'unknown', pg_catalog.max(replay.ai_unknown))
     from private.autonomous_sourcing_replay_spend_between(%L, null, %L) as replay)::text$q$,
     pg_temp.tid(31), pg_temp.t(0)))::jsonb,
   '{"rows": 1, "count": 0, "charged": 0, "known": 0, "unknown": 0}'::jsonb,
-  'the replay stub answers one row of zeros');
+  'a Role with no replay gets one row of zeros');
 select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text
     from private.autonomous_sourcing_replay_spend_between(%L, %L, %L) as replay$q$,
     pg_catalog.gen_random_uuid(), pg_temp.t(100), pg_temp.t(0)))::integer,

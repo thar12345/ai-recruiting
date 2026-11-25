@@ -1054,9 +1054,18 @@ describe("schema compatibility", () => {
     // read, so the worker minimum stays. The two Metrics pages call the read beside the review
     // metrics read and decode it by exact keys, so the web minimum moves to the revision that
     // adds it, which is also the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125001916");
+    // The judge replay adds three tables, a check on a job type no deployed build writes, eight
+    // doors and ten helpers, and replaces one helper (the outcome metrics' replay spend, a stub
+    // that answered zeros) with the same signature and result shape, so nothing is dropped,
+    // renamed, re-signed or tightened for a deployed writer and no existing read gains a key:
+    // the ledger floor stays. The two operator doors are run by a script that is not a runtime.
+    // The six worker doors exist only in this revision and only the new replay worker calls
+    // them, so an older database must fail that worker's readiness and not a replay: the worker
+    // minimum moves to this revision, which is also the head. No web build calls anything new,
+    // and the web minimum stays at the outcome metrics revision whose door it decodes.
+    expect(MAX_SCHEMA_REVISION).toBe("20261125070945");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125001916");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125070945");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1116,7 +1125,7 @@ describe("schema compatibility", () => {
       ).toBe(status);
     }
   });
-  it("keeps a worker at the market news minimum compatible with the outcome metrics head", () => {
+  it("keeps a worker at its minimum compatible with the judge replay head", () => {
     expect(
       evaluateSchemaCompatibility(
         {

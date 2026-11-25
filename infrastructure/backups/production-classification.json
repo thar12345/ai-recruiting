@@ -62,6 +62,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_judge_replay_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judge_replay_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judge_replays",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_judgement_batches",
       "disposition": "exported"
     },
