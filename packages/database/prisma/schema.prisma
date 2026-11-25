@@ -612,6 +612,7 @@ model candidacies {
   candidate_evaluations                                                                candidate_evaluations?                 @relation(fields: [latest_evaluation_id, id], references: [id, candidacy_id], onUpdate: NoAction, map: "candidacies_latest_evaluation_id_fkey")
   people                                                                               people                                 @relation(fields: [person_id], references: [id], onUpdate: NoAction)
   roles                                                                                roles                                  @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  candidacy_booking_refs                                                               candidacy_booking_refs?
   candidate_state_events_candidate_state_events_candidacy_id_role_idTocandidacies      candidate_state_events[]               @relation("candidate_state_events_candidacy_id_role_idTocandidacies")
   contact_safety_checks                                                                contact_safety_checks[]
   conversations                                                                        conversations[]
@@ -5434,6 +5435,15 @@ model calcom_bookings {
   @@unique([provider_connection_id, booking_uid], map: "calcom_bookings_uid_key")
   @@index([company_id, start_at], map: "calcom_bookings_ambiguous_idx", where: raw("(match_state = 'ambiguous'::text)"))
   @@index([candidacy_id, start_at(sort: Desc)], map: "calcom_bookings_candidacy_idx", where: raw("(candidacy_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model candidacy_booking_refs {
+  candidacy_id String      @id @db.Uuid
+  ref          String      @unique
+  created_at   DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  candidacies  candidacies @relation(fields: [candidacy_id], references: [id], onUpdate: NoAction, map: "candidacy_booking_refs_candidacy_fkey")
+
   @@schema("app")
 }
 
