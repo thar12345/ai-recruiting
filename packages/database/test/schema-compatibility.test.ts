@@ -1048,8 +1048,14 @@ describe("schema compatibility", () => {
     // and the cross-Role page call the read and decode it by exact keys, so the web minimum
     // moves to the revision that adds it, which is also the head: an older database fails the
     // web build's readiness and not a Member's page.
-    expect(MAX_SCHEMA_REVISION).toBe("20261124163534");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261124163534");
+    // The outcome metrics add one web read and six helpers that no runtime role can run (one of
+    // them a stub PRO-662 fills), and no table, column, constraint or existing function is
+    // touched, so the ledger floor stays and no existing read gains a key. No worker calls the
+    // read, so the worker minimum stays. The two Metrics pages call the read beside the review
+    // metrics read and decode it by exact keys, so the web minimum moves to the revision that
+    // adds it, which is also the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261125001916");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125001916");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
@@ -1075,10 +1081,29 @@ describe("schema compatibility", () => {
   });
   it("refuses a web build against a database that lacks the review metrics door", () => {
     // The Metrics pages call the door the review metrics revision added and decode its document
-    // by exact keys.
+    // by exact keys. The web minimum has moved on since, so the revision they need is named here.
+    const reviewMetricsRevision = "20261124163534";
     for (const [currentRevision, status] of [
       ["20261124072003", "incompatible"],
       ["20261124163534", "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          reviewMetricsRevision,
+        ).status,
+      ).toBe(status);
+    }
+  });
+  it("refuses a web build against a database that lacks the outcome metrics door", () => {
+    // The Metrics pages call the door the outcome metrics revision added and decode its document
+    // by exact keys.
+    for (const [currentRevision, status] of [
+      ["20261124163534", "incompatible"],
+      ["20261125001916", "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
@@ -1091,7 +1116,7 @@ describe("schema compatibility", () => {
       ).toBe(status);
     }
   });
-  it("keeps a worker at the market news minimum compatible with the review metrics head", () => {
+  it("keeps a worker at the market news minimum compatible with the outcome metrics head", () => {
     expect(
       evaluateSchemaCompatibility(
         {
