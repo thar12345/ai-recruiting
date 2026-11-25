@@ -23,6 +23,7 @@ export const slackTaskKinds = Object.freeze([
   "calcom_booking_ambiguous",
   "candidate_meeting_cancelled",
   "calcom_connection_unhealthy",
+  "candidate_not_booked",
 ] as const);
 
 export type SlackTaskKind = (typeof slackTaskKinds)[number];
@@ -51,6 +52,7 @@ export type SlackTaskSentenceInput = Readonly<{
   calcom_booking_ambiguous: Readonly<{ company: string }>;
   candidate_meeting_cancelled: Readonly<{ company: string; candidate: string }>;
   calcom_connection_unhealthy: Readonly<{ company: string }>;
+  candidate_not_booked: Readonly<{ company: string; candidate: string }>;
 }>;
 
 /**
@@ -80,6 +82,8 @@ const taskSentences: Readonly<{
     `${input.candidate} cancelled their call with ${input.company} — decide what's next`,
   calcom_connection_unhealthy: (input) =>
     `A hiring manager's cal.com at ${input.company} stopped syncing — send a new connect link`,
+  candidate_not_booked: (input) =>
+    `${input.candidate} hasn't booked a call with ${input.company} after three business days — follow up`,
 });
 
 export function composeTaskSentence<Kind extends SlackTaskKind>(

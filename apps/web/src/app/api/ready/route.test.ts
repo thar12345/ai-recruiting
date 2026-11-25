@@ -693,6 +693,7 @@ function databaseHandle(
     claimCalcomBookingAlert: vi.fn(),
     settleCalcomBookingAlert: vi.fn(),
     redactDismissedCalcomBookings: vi.fn(),
+    raiseUnbookedCandidateTasks: vi.fn(),
     createCalcomInvitation: vi.fn(),
     loadCalcomConnections: vi.fn(),
     disconnectCalcomConnection: vi.fn(),

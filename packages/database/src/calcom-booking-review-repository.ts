@@ -6,6 +6,7 @@ import type {
   CalcomResolveBookingResult,
   CalcomRetentionStore,
   CalcomRoleBookings,
+  UnbookedCandidateSweepStore,
 } from "@provena/application";
 
 import {
@@ -163,6 +164,12 @@ export function createCalcomBookingReviewRepository(
   };
 }
 
+function sweepCount(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0)
+    fail();
+  return value;
+}
+
 function alertContent(value: unknown): CalcomBookingAlertContent | null {
   if (value === null) return null;
   const row = readRecord(value, [
@@ -190,7 +197,9 @@ function alertContent(value: unknown): CalcomBookingAlertContent | null {
 export function createCalcomBookingAlertRepository(
   execute: TriageQueryExecutor,
   createError: () => Error,
-): CalcomBookingAlertStore & CalcomRetentionStore {
+): CalcomBookingAlertStore &
+  CalcomRetentionStore &
+  UnbookedCandidateSweepStore {
   async function run<T>(operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
@@ -224,6 +233,28 @@ export function createCalcomBookingAlertRepository(
         if (typeof value !== "number" || !Number.isInteger(value) || value < 0)
           fail();
         return value;
+      }),
+    raiseUnbookedCandidateTasks: (input) =>
+      run(async () => {
+        if (
+          !(input.now instanceof Date) ||
+          Number.isNaN(input.now.getTime()) ||
+          !Number.isInteger(input.limit) ||
+          input.limit < 1 ||
+          input.limit > 500
+        )
+          fail();
+        const row = readRecord(
+          document(
+            await execute`select private.raise_unbooked_candidate_tasks(${input.now.toISOString()}::timestamptz, ${input.limit}::integer) as value`,
+          ),
+          ["schemaVersion", "raisedCount", "closedCount"],
+        );
+        if (row.schemaVersion !== 1) fail();
+        return {
+          raisedCount: sweepCount(row.raisedCount),
+          closedCount: sweepCount(row.closedCount),
+        };
       }),
   };
 }
