@@ -15,6 +15,7 @@ import {
   metricsRoleTwoId,
 } from "./autonomous-sourcing-metrics-test-fixtures";
 import {
+  isUnderOneCent,
   toAutonomousSourcingCostPerApprovedView,
   toAutonomousSourcingOutcomeMetricsView,
   toAutonomousSourcingOutcomeRateView,
@@ -34,6 +35,16 @@ describe("toAutonomousSourcingOutcomeRateView", () => {
       kind: "rate",
       numerator: 4,
     });
+  });
+});
+
+describe("isUnderOneCent", () => {
+  it("is an amount above nothing and under one cent", () => {
+    expect(isUnderOneCent(0)).toBe(false);
+    expect(isUnderOneCent(0.000001)).toBe(true);
+    expect(isUnderOneCent(0.0099)).toBe(true);
+    expect(isUnderOneCent(0.01)).toBe(false);
+    expect(isUnderOneCent(2.5)).toBe(false);
   });
 });
 

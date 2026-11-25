@@ -6189,11 +6189,11 @@
         }
       },
       "metrics": {
-        "title": "Review quality across Roles",
-        "description": "How often Members approve what autonomous sourcing shows them, across every Role with a cycle in the window. This is a Beta.",
+        "title": "Review quality, cost and outcomes across Roles",
+        "description": "How often Members approve what autonomous sourcing shows them, what an approved candidate cost, and what came of the approved candidates, across every Role with a cycle in the window. This is a Beta.",
         "back": "Back to autonomous sourcing",
-        "roleTitle": "Review quality",
-        "roleDescription": "How often Members approve what this Role's cycles showed them, and how long they take to decide.",
+        "roleTitle": "Review quality, cost and outcomes",
+        "roleDescription": "How often Members approve what this Role's cycles showed them and how long they take to decide, what an approved candidate cost, and what came of the approved candidates.",
         "loading": "Loading review quality",
         "asOf": "Figures as of {asOf, date, medium}, {asOf, time, short}.",
         "unavailable": {
@@ -6327,7 +6327,8 @@
             "includingSetUp": "Including set-up",
             "setUpNote": "Set-up is the target list builds, the Members' company checks and the learning runs of the window.",
             "approvals": "{count, plural, =0 {No approvals} one {# approval} other {# approvals}} by Members",
-            "countedAgainstCap": "{amount, number, usdMicro} per approved counted against the monthly cap",
+            "countedAgainstCap": "{amount, number, usd} per approved counted against the monthly cap",
+            "countedAgainstCapUnderCent": "Less than {floor, number, usd} per approved counted against the monthly cap",
             "replay": "{count, plural, =0 {No replays in this window} one {# replay} other {# replays}}: {known, number, usdMicro} known and {unknown, plural, =0 {no unknown costs} one {# unknown cost} other {# unknown costs}}. Replay spend is counted on its own and is part of neither figure."
           },
           "chat": {
@@ -6341,7 +6342,8 @@
             "runs": "{exa, plural, =0 {No Exa runs} one {# Exa run} other {# Exa runs}} and {crust, plural, =0 {no Crustdata runs} one {# Crustdata run} other {# Crustdata runs}}"
           },
           "figure": {
-            "amount": "{amount, number, usdMicro} per approved",
+            "amount": "{amount, number, usd} per approved",
+            "lessThanCent": "Less than {floor, number, usd} per approved",
             "fewApprovals": "Only {approved, plural, one {# approval} other {# approvals}}, so this may move a lot.",
             "unknownHeadline": "Unknown",
             "unknownDetail": "No cost has a known amount.",
@@ -6354,7 +6356,7 @@
             "noChatRuns": "No chat-driven search in this window"
           },
           "roles": {
-            "heading": "Each Role's cost per approved",
+            "heading": "Cost per approved by Role",
             "note": "Each Role with a cycle in the window, the most approved first. Each figure is search and judging.",
             "label": "Cost per approved candidate of each Role",
             "role": "Role",
@@ -6395,13 +6397,13 @@
             "origin": "How they entered"
           },
           "count": "{count, number}",
-          "rate": "{numerator, number} of {denominator, number} ({percent, number, wholePercent})",
-          "tooFew": "{numerator, number} of {denominator, number}. A rate needs at least {needed, number}.",
-          "basis": {
-            "contacted": "of approved",
-            "replied": "of contacted",
-            "interested": "of contacted"
-          },
+          "contactedOf": "{numerator, number} of {denominator, number} approved",
+          "contactedRate": "{numerator, number} of {denominator, number} approved ({percent, number, wholePercent})",
+          "repliedOf": "{numerator, number} of {denominator, number} contacted",
+          "repliedRate": "{numerator, number} of {denominator, number} contacted ({percent, number, wholePercent})",
+          "interestedOf": "{numerator, number} of {denominator, number} contacted",
+          "interestedRate": "{numerator, number} of {denominator, number} contacted ({percent, number, wholePercent})",
+          "needed": "A rate needs at least {needed, number}.",
           "labels": {
             "heading": "Who set the label of the replies",
             "repliedBy": "Replied: {ai, number} labelled by the classifier, {member, number} labelled by a Member, {unlabelled, number} not labelled.",

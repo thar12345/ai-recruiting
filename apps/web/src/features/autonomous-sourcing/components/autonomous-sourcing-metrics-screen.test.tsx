@@ -310,7 +310,11 @@ describe("AutonomousSourcingMetricsScreen", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("term")).toBeNull();
     expect(screen.queryByText(/%/u)).toBeNull();
-    expect(screen.queryByRole("link")).toBeNull();
+    // The window is the page's, so its controls and the time stay with the sections that remain.
+    expect(
+      screen.getByRole("link", { name: metrics.controls.windows[30] }),
+    ).toBeVisible();
+    expect(screen.getByText(/^Figures as of Nov 20, 2026/u)).toBeVisible();
   });
 
   it("draws a window with no cycle as empty, keeping the controls", () => {
@@ -589,7 +593,7 @@ describe("the cost and outcome sections of the Metrics screens", () => {
         name: metrics.cost.engine.heading,
       }),
     ).toBeVisible();
-    expect(screen.getAllByText("$0.0425 per approved")).not.toHaveLength(0);
+    expect(screen.getAllByText("$0.04 per approved")).not.toHaveLength(0);
   });
 
   it("shows both sections at the page's own level across Roles, with the Role table", () => {
@@ -627,16 +631,30 @@ describe("the cost and outcome sections of the Metrics screens", () => {
     expect(screen.queryByText(/\$/u)).toBeNull();
   });
 
-  it("draws an unavailable review read and still shows the cost and outcome figures", () => {
+  it("draws an unavailable review read and still shows the cost and outcome figures with the controls and the time", () => {
     showRole({ outcome: outcomeReady, status: "unavailable" });
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       metrics.unavailable.title,
     );
-    expect(screen.getAllByText("$0.0425 per approved")).not.toHaveLength(0);
+    expect(screen.getAllByText("$0.04 per approved")).not.toHaveLength(0);
     expect(
       screen.getByRole("region", { name: metrics.outcomes.heading }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: metrics.controls.windows.all }),
+    ).toHaveAttribute("href", `${rolePath}?split=none&window=all`);
+    expect(screen.getByText(/^Figures as of Nov 20, 2026/u)).toBeVisible();
+  });
+
+  it("keeps the controls, and draws no time, when every section is unavailable", () => {
+    showRole({ outcome: outcomeUnavailable, status: "unavailable" });
+
+    expect(screen.getAllByRole("alert")).toHaveLength(3);
+    expect(
+      screen.getByRole("link", { name: metrics.controls.windows[30] }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Figures as of/u)).toBeNull();
   });
 
   it("shows the sections of a Role that has no cycle in the window", () => {

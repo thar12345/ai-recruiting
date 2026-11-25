@@ -472,9 +472,28 @@ function MetricsBody({
     "Product.AutonomousSourcing.metrics.controls",
   );
 
+  // The window and the time are the page's, not one section's: they are drawn whichever section is shown.
+  const asOf =
+    state.status === "ready"
+      ? state.view.asOf
+      : state.outcome.status === "ready"
+        ? state.outcome.view.asOf
+        : null;
+  const controls = (
+    <div className="flex flex-col gap-2">
+      <AutonomousSourcingMetricsControls choice={choice} path={path} />
+      {asOf === null ? null : (
+        <p className="type-caption text-muted-foreground">
+          {t("asOf", { asOf: new Date(asOf) })}
+        </p>
+      )}
+    </div>
+  );
+
   if (state.status === "unavailable") {
     return (
       <>
+        {controls}
         <Alert variant="destructive">
           <CircleAlertIcon aria-hidden="true" />
           <AlertTitle>{t("unavailable.title")}</AlertTitle>
@@ -489,12 +508,7 @@ function MetricsBody({
 
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <AutonomousSourcingMetricsControls choice={choice} path={path} />
-        <p className="type-caption text-muted-foreground">
-          {t("asOf", { asOf: new Date(view.asOf) })}
-        </p>
-      </div>
+      {controls}
       {view.cyclesIncluded === 0 ? (
         <Empty>
           <EmptyHeader>

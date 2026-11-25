@@ -27,6 +27,11 @@ import type {
 import { autonomousSourcingOutcomeMetricsMinSample } from "@provena/domain";
 
 import {
+  autonomousSourcingOutcomeCentUsd,
+  isUnderOneCent,
+} from "@/features/autonomous-sourcing/autonomous-sourcing-outcome-metrics-view-model";
+
+import {
   AutonomousSourcingMetricsHeading as Heading,
   AutonomousSourcingMetricsStat as Stat,
   type AutonomousSourcingMetricsHeadingLevel as Level,
@@ -82,7 +87,9 @@ export function AutonomousSourcingCostPerApprovedFigure({
       return (
         <>
           <span className="type-card-title font-semibold tabular-nums">
-            {t("amount", { amount: cost.perApprovedUsd })}
+            {isUnderOneCent(cost.perApprovedUsd)
+              ? t("lessThanCent", { floor: autonomousSourcingOutcomeCentUsd })
+              : t("amount", { amount: cost.perApprovedUsd })}
           </span>
           <span className="type-caption text-muted-foreground tabular-nums">
             {t("unknownCount", { count: cost.unknownCount })}
@@ -120,7 +127,13 @@ function EngineSide({
           caption={
             engine.countedAgainstCapUsd === null
               ? undefined
-              : t("countedAgainstCap", { amount: engine.countedAgainstCapUsd })
+              : isUnderOneCent(engine.countedAgainstCapUsd)
+                ? t("countedAgainstCapUnderCent", {
+                    floor: autonomousSourcingOutcomeCentUsd,
+                  })
+                : t("countedAgainstCap", {
+                    amount: engine.countedAgainstCapUsd,
+                  })
           }
           label={t("searchAndJudging")}
         >

@@ -55,13 +55,39 @@ describe("AutonomousSourcingCostPerApprovedFigure", () => {
     });
 
     const figure = screen.getByTestId("figure");
-    expect(within(figure).getByText("$0.0425 per approved")).toBeVisible();
+    expect(within(figure).getByText("$0.04 per approved")).toBeVisible();
     expect(
       within(figure).getByText("6 costs with an unknown amount"),
     ).toBeVisible();
     expect(
       within(figure).getByText("Only 4 approvals, so this may move a lot."),
     ).toBeVisible();
+  });
+
+  it("writes money in whole cents, and an amount under a cent as less than a cent, never as nothing", () => {
+    const amount = (perApprovedUsd: number) => ({
+      approved: 12,
+      fewApprovals: false,
+      kind: "amount" as const,
+      knownUsd: perApprovedUsd * 12,
+      perApprovedUsd,
+      unknownCount: 0,
+    });
+    const { rerender } = showFigure(amount(1.239));
+    expect(screen.getByText("$1.24 per approved")).toBeVisible();
+    for (const [value, text] of [
+      [0.0123, "$0.01 per approved"],
+      [0.0049, "Less than $0.01 per approved"],
+      [0.000001, "Less than $0.01 per approved"],
+      [0, "$0.00 per approved"],
+    ] as const) {
+      rerender(
+        <div data-testid="figure">
+          <AutonomousSourcingCostPerApprovedFigure cost={amount(value)} />
+        </div>,
+      );
+      expect(screen.getByText(text)).toBeVisible();
+    }
   });
 
   it("leaves the few approvals note out from ten approvals and says when nothing is unknown", () => {
@@ -138,11 +164,11 @@ describe("AutonomousSourcingCostPerApproved", () => {
       screen.getByRole("heading", { level: 4, name: cost.chat.heading }),
     ).toBeVisible();
     const engine = screen.getByRole("region", { name: cost.engine.heading });
-    expect(within(engine).getByText("$0.0425 per approved")).toBeVisible();
-    expect(within(engine).getByText("$0.061 per approved")).toBeVisible();
+    expect(within(engine).getByText("$0.04 per approved")).toBeVisible();
+    expect(within(engine).getByText("$0.06 per approved")).toBeVisible();
     expect(
       within(engine).getByText(
-        "$0.05875 per approved counted against the monthly cap",
+        "$0.06 per approved counted against the monthly cap",
       ),
     ).toBeVisible();
     expect(
@@ -155,8 +181,8 @@ describe("AutonomousSourcingCostPerApproved", () => {
       ),
     ).toBeVisible();
     const chat = screen.getByRole("region", { name: cost.chat.heading });
-    expect(within(chat).getByText("$0.065 per approved")).toBeVisible();
-    expect(within(chat).getByText("$0.074 per approved")).toBeVisible();
+    // 6.5 and 7.4 cents are both $0.07 in whole cents.
+    expect(within(chat).getAllByText("$0.07 per approved")).toHaveLength(2);
     expect(within(chat).getByText("2 approvals on Exa runs")).toBeVisible();
     expect(
       within(chat).getByText(
@@ -202,7 +228,25 @@ describe("AutonomousSourcingCostPerApproved", () => {
     expect(within(chat).getAllByText("Not comparable")).toHaveLength(2);
     expect(within(chat).queryByText(/\$/u)).toBeNull();
     const engine = screen.getByRole("region", { name: cost.engine.heading });
-    expect(within(engine).getByText("$0.0425 per approved")).toBeVisible();
+    expect(within(engine).getByText("$0.04 per approved")).toBeVisible();
+  });
+
+  it("writes a cap-counted amount under a cent as less than a cent", () => {
+    show(
+      ready({
+        ...screenOutcomeRoleView,
+        engine: {
+          ...screenOutcomeRoleView.engine,
+          countedAgainstCapUsd: 0.004,
+        },
+      }),
+    );
+
+    expect(
+      screen.getByText(
+        "Less than $0.01 per approved counted against the monthly cap",
+      ),
+    ).toBeVisible();
   });
 
   it("says how many approvals on Crustdata runs are left out", () => {
@@ -254,7 +298,7 @@ describe("AutonomousSourcingCostPerApproved", () => {
       "/beta/autonomous-sourcing/00000000-0000-4000-8000-000000000201/metrics",
     );
     expect(within(rows[0]!).getByText("4")).toBeVisible();
-    expect(within(rows[0]!).getByText("$0.0425 per approved")).toBeVisible();
+    expect(within(rows[0]!).getByText("$0.04 per approved")).toBeVisible();
     expect(within(rows[1]!).getByText("Not comparable")).toBeVisible();
     expect(within(rows[2]!).getByText(roleCopy.notListed)).toBeVisible();
     expect(within(rows[2]!).queryByRole("link")).toBeNull();

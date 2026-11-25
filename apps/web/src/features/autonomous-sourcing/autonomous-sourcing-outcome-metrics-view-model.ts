@@ -28,6 +28,14 @@ function usd(microUsd: number): number {
   return microUsd / microUsdPerUsd;
 }
 
+/** The smallest amount the page writes as money: a cost per approved candidate is shown in whole cents. */
+export const autonomousSourcingOutcomeCentUsd = 0.01;
+
+/** An amount above nothing and under one cent, which whole cents would write as nothing. */
+export function isUnderOneCent(amountUsd: number): boolean {
+  return amountUsd > 0 && amountUsd < autonomousSourcingOutcomeCentUsd;
+}
+
 /**
  * A cost part the headline divides: what is known, with what was counted for it kept at least as large
  * so the domain's check that a known cost is part of a counted one holds.

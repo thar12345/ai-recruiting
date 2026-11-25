@@ -29,37 +29,35 @@ import {
   type AutonomousSourcingMetricsHeadingLevel as Level,
 } from "./autonomous-sourcing-metrics-parts";
 
-/** A count with the share it is of its basis: a percentage from the minimum sample, the counts alone below. */
-function CountWithRate({
-  basis,
-  count,
+/**
+ * One step of the follow-up as a single statement: how many of the step before it, with the share
+ * from the minimum sample and the number a rate needs below it.
+ */
+function StepCell({
   rate,
+  step,
 }: Readonly<{
-  basis: "contacted" | "replied" | "interested";
-  count: number;
   rate: AutonomousSourcingOutcomeRateView;
+  step: "contacted" | "replied" | "interested";
 }>) {
   const t = useTranslations("Product.AutonomousSourcing.metrics.outcomes");
+  const counts = {
+    denominator: rate.denominator,
+    numerator: rate.numerator,
+  };
 
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="font-medium tabular-nums">{t("count", { count })}</span>
-      <span className="type-caption text-muted-foreground tabular-nums">
+      <span className="font-medium tabular-nums">
         {rate.kind === "rate"
-          ? t("rate", {
-              denominator: rate.denominator,
-              numerator: rate.numerator,
-              percent: rate.fraction,
-            })
-          : t("tooFew", {
-              denominator: rate.denominator,
-              needed: rate.needed,
-              numerator: rate.numerator,
-            })}
+          ? t(`${step}Rate`, { ...counts, percent: rate.fraction })
+          : t(`${step}Of`, counts)}
       </span>
-      <span className="type-caption text-muted-foreground">
-        {t(`basis.${basis}`)}
-      </span>
+      {rate.kind === "too_few" ? (
+        <span className="type-caption text-muted-foreground tabular-nums">
+          {t("needed", { needed: rate.needed })}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -145,25 +143,13 @@ export function AutonomousSourcingOutcomeRates({
                       {t("count", { count: origin.counts.approved })}
                     </TableCell>
                     <TableCell className="align-top whitespace-normal">
-                      <CountWithRate
-                        basis="contacted"
-                        count={origin.counts.contacted}
-                        rate={origin.contacted}
-                      />
+                      <StepCell rate={origin.contacted} step="contacted" />
                     </TableCell>
                     <TableCell className="align-top whitespace-normal">
-                      <CountWithRate
-                        basis="replied"
-                        count={origin.counts.replied}
-                        rate={origin.replied}
-                      />
+                      <StepCell rate={origin.replied} step="replied" />
                     </TableCell>
                     <TableCell className="align-top whitespace-normal">
-                      <CountWithRate
-                        basis="interested"
-                        count={origin.counts.interested}
-                        rate={origin.interested}
-                      />
+                      <StepCell rate={origin.interested} step="interested" />
                     </TableCell>
                   </TableRow>
                 ))}

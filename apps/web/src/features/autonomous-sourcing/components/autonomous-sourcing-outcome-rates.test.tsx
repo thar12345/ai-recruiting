@@ -49,25 +49,26 @@ describe("AutonomousSourcingOutcomeRates", () => {
       within(sourcing!).getByText("Chat-driven or imported"),
     ).toBeVisible();
     expect(within(sourcing!).getByText("12")).toBeVisible();
-    expect(within(sourcing!).getByText("10 of 12 (83%)")).toBeVisible();
-    expect(within(sourcing!).getByText("7 of 10 (70%)")).toBeVisible();
-    expect(within(sourcing!).getByText("3 of 10 (30%)")).toBeVisible();
-    expect(within(autonomous!).getByText("Autonomously sourced")).toBeVisible();
     expect(
-      within(autonomous!).getByText("1 of 2. A rate needs at least 10."),
+      within(sourcing!).getByText("10 of 12 approved (83%)"),
     ).toBeVisible();
     expect(
-      within(autonomous!).getAllByText("1 of 1. A rate needs at least 10."),
-    ).toHaveLength(2);
+      within(sourcing!).getByText("7 of 10 contacted (70%)"),
+    ).toBeVisible();
+    expect(
+      within(sourcing!).getByText("3 of 10 contacted (30%)"),
+    ).toBeVisible();
+    expect(within(autonomous!).getByText("Autonomously sourced")).toBeVisible();
+    // Each cell is one statement, and below ten the number a rate needs is under it.
+    expect(within(autonomous!).getByText("1 of 2 approved")).toBeVisible();
+    expect(within(autonomous!).getAllByText("1 of 1 contacted")).toHaveLength(
+      2,
+    );
+    expect(
+      within(autonomous!).getAllByText("A rate needs at least 10."),
+    ).toHaveLength(3);
+    expect(within(sourcing!).queryByText(/A rate needs/u)).toBeNull();
     expect(within(autonomous!).queryByText(/%/u)).toBeNull();
-  });
-
-  it("names the step each rate is a share of", () => {
-    show();
-
-    const [sourcing] = rows();
-    expect(within(sourcing!).getByText("of approved")).toBeVisible();
-    expect(within(sourcing!).getAllByText("of contacted")).toHaveLength(2);
   });
 
   it("says who set the labels of the replies and of the interested", () => {
