@@ -6382,8 +6382,7 @@
             "description": "No candidate was approved and kept in this window ({window}), so there is nothing to follow. Choose a longer window to see earlier approvals."
           },
           "origins": {
-            "sourcing": "Chat-driven or imported",
-            "autonomousSourcing": "Autonomously sourced"
+            "sourcing": "Chat-driven or imported"
           },
           "columns": {
             "approved": "Approved",
