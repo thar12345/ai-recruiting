@@ -62,6 +62,7 @@ All runbooks below are hosted. Each also names its local-safe steps (rehearsals 
 | member-bootstrap                      | `references/member-bootstrap.md`                      | First Member for an environment; local Members; hosted sign-in activation        | yes    |
 | chat-rollout                          | `references/chat-rollout.md`                          | Enroll or withdraw a pilot Member; switch the chat to everyone; row counts       | yes    |
 | autonomous-sourcing-policy            | `references/autonomous-sourcing-policy.md`            | Change a tuning number of the autonomous sourcing engine; read the settings      | yes    |
+| autonomous-judge-replay               | `references/autonomous-judge-replay.md`               | Estimate, request or read a judge prompt replay against past Member decisions    | yes    |
 | triage-enablement                     | `references/triage-enablement.md`                     | Enabling Triage gates, an open Triage task flag, reopening a dismissed reply     | yes    |
 | batched-releases                      | `references/batched-releases.md`                      | Activate, pause or repair automatic staging-to-production batches                | yes    |
 | failed-application-release            | `references/failed-application-release.md`            | A staging or production release run failed or was cancelled                      | yes    |
