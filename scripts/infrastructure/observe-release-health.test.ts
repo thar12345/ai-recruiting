@@ -28,7 +28,7 @@ const functions = [...source.matchAll(/\["([a-z0-9-]+)", ([0-9]+)\]/gu)].map(
     triggers: Array.from({ length: Number(match[2]) }, () => ({})),
   }),
 );
-assert.equal(functions.length, 69);
+assert.equal(functions.length, 70);
 
 const curlStub = [
   "#!" + process.execPath,

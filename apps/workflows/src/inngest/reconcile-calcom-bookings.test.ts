@@ -86,6 +86,7 @@ function rig() {
   const fn = createReconcileCalcomBookings(
     new Inngest({ id: "t", isDev: true }),
     runtime,
+    { redactDismissedCalcomBookings: vi.fn().mockResolvedValue(0) },
   );
   return { store, api, fn };
 }
@@ -117,6 +118,7 @@ describe("reconcile-calcom-bookings-v1", () => {
       available: true,
       connections: 1,
       outcomes: { reconciled: 1 },
+      redacted: 0,
     });
     expect(r.store.applyCalcomBooking).toHaveBeenCalledTimes(3);
     expect(r.store.finishCalcomReconcile).toHaveBeenCalledWith(
@@ -138,6 +140,7 @@ describe("reconcile-calcom-bookings-v1", () => {
         dependencies: null,
         reconcile: null,
       },
+      { redactDismissedCalcomBookings: vi.fn().mockResolvedValue(2) },
     );
     const run = await new InngestTestEngine({ function: fn }).execute({
       events: [
@@ -148,7 +151,7 @@ describe("reconcile-calcom-bookings-v1", () => {
       ],
       transformCtx: mockCtx,
     });
-    expect(run.result).toEqual({ available: false });
+    expect(run.result).toEqual({ available: false, redacted: 2 });
   });
 
   it("the fake refuses an attendee address cal.com cannot deliver to", () => {

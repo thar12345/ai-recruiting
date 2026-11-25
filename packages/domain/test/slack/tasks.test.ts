@@ -20,6 +20,9 @@ describe("task sentences", () => {
       "pending_client_chase",
       "submission_delivery_failed",
       "slack_channel_unhealthy",
+      "calcom_booking_ambiguous",
+      "candidate_meeting_cancelled",
+      "calcom_connection_unhealthy",
     ]);
     expect(Object.isFrozen(slackTaskKinds)).toBe(true);
     for (const kind of slackTaskKinds) expect(isSlackTaskKind(kind)).toBe(true);

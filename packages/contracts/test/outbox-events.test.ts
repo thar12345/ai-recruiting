@@ -5,6 +5,7 @@ import {
   a3CompanyBrainOutboxEventNames,
   genericOutboxEventNames,
   interestedReplyNotifyRequestedEventName,
+  calcomBookingAlertRequestedEventName,
   calcomConnectionSetupRequestedEventName,
   messageDraftGenerateRequestedEventName,
   outboxEventNames,
@@ -40,6 +41,7 @@ function envelope(
 describe("outbox event registry", () => {
   it("registers the events checked slices produce or consume, and Triage's pinned names", () => {
     expect(outboxEventNames).toEqual([
+      "provena/calcom.booking.alert.requested.v1",
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
@@ -411,6 +413,7 @@ describe("outbox event registry", () => {
       "provena/company-brain.generate.requested.v1",
     ]);
     expect(genericOutboxEventNames).toEqual([
+      "provena/calcom.booking.alert.requested.v1",
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
@@ -462,6 +465,7 @@ describe("outbox event registry", () => {
     // `Object.freeze`'s return value, which is not fresh, so both Triage names
     // were registered outside the union and only this shape notices.
     const everyName = {
+      "provena/calcom.booking.alert.requested.v1": true,
       "provena/calcom.connection.setup.requested.v1": true,
       "provena/campaign-copy.draft.requested.v1": true,
       "provena/company-brain.generate.requested.v1": true,
@@ -514,6 +518,23 @@ describe("outbox event registry", () => {
     for (const name of triagePinnedNames) {
       expect(outboxEventNames).toContain(name);
     }
+  });
+
+  describe("provena/calcom.booking.alert.requested.v1", () => {
+    const name = "provena/calcom.booking.alert.requested.v1";
+    it("pins the producer's name and keys and refuses personal data", () => {
+      expect(calcomBookingAlertRequestedEventName).toBe(name);
+      expect(validateOutboxEvent(name, 1, envelope())).toMatchObject({
+        ok: true,
+      });
+      for (const invalid of [
+        envelope({ companyId: null }),
+        { ...envelope(), candidateName: "Ada Synthetic" },
+      ])
+        expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
+          ok: false,
+        });
+    });
   });
 
   describe("provena/calcom.connection.setup.requested.v1", () => {

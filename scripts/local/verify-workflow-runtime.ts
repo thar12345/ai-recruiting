@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 69;
+export const workflowRuntimeFunctionCount = 70;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -128,6 +128,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["join-ready-sending-mailboxes-v1", 1],
     ["launch-campaign-v1", 1],
     ["launch-campaign-v1-failure", 1],
+    ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
     ["post-submission-card-v1", 2],

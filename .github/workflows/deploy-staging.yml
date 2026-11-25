@@ -187,8 +187,9 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
+          SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
@@ -1642,8 +1643,9 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
+          SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
@@ -1695,6 +1697,7 @@ jobs:
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="SLACK_INTERESTED_REPLY_CHANNEL_ID=${SLACK_INTERESTED_REPLY_CHANNEL_ID}" \
+            --env="SLACK_BOOKING_ALERT_CHANNEL_ID=${SLACK_BOOKING_ALERT_CHANNEL_ID}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="EXA_API_KEY=${EXA_API_KEY}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
@@ -1829,7 +1832,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 69 and
+            .function_count == 70 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -2021,7 +2024,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 69 and
+              .function_count == 70 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2160,7 +2163,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 69 and
+                .data.functionCount == 70 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2186,9 +2189,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=69" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=70" && \
               jq --exit-status '
-                (.data | length) == 69 and
+                (.data | length) == 70 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2234,6 +2237,7 @@ jobs:
               "join-ready-sending-mailboxes-v1",
               "launch-campaign-v1",
               "launch-campaign-v1-failure",
+              "notify-calcom-booking-v1",
               "notify-interested-reply-v1",
               "notify-interested-reply-v1-failure",
               "post-submission-card-v1",
@@ -2305,6 +2309,7 @@ jobs:
               ["join-ready-sending-mailboxes-v1", 1],
               ["launch-campaign-v1", 1],
               ["launch-campaign-v1-failure", 1],
+              ["notify-calcom-booking-v1", 2],
               ["notify-interested-reply-v1", 2],
               ["notify-interested-reply-v1-failure", 1],
               ["post-submission-card-v1", 2],
