@@ -1,5 +1,7 @@
 // @vitest-environment node
 
+import { createHash } from "node:crypto";
+
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +25,7 @@ vi.mock("../observability", () => ({
 import type { AutonomousJudgeReplayWorkerPort } from "@provena/application";
 import {
   assertNoPersonalData,
+  FakeAutonomousSourcingLearningAgent,
   FakeAutonomousSourcingProfileJudge,
 } from "@provena/testkit";
 
@@ -34,6 +37,8 @@ const ids = {
   batchToken: "00000000-0000-4000-8000-000000c01003",
   claim: "00000000-0000-4000-8000-000000c01004",
   correlation: "00000000-0000-4000-8000-000000c01005",
+  learningPrompt: "00000000-0000-4000-8000-000000c0100b",
+  learningRun: "00000000-0000-4000-8000-000000c0100c",
   outbox: "00000000-0000-4000-8000-000000c01006",
   prompt: "00000000-0000-4000-8000-000000c01007",
   replay: "00000000-0000-4000-8000-000000c01008",
@@ -43,8 +48,63 @@ const ids = {
 
 type Doors = AutonomousJudgeReplayWorkerPort;
 
+const canaryNote = "Canary note about the wrong stage.";
+const canaryLine = "Canary human line about payments teams.";
+
+/** What the begin door gives a learning step: the prompt, and a context of four decisions. */
+const learningBegin = (
+  attemptNumber = 1,
+): Awaited<ReturnType<Doors["beginAutonomousJudgeReplayLearning"]>> => ({
+  aiRunId: ids.learningRun,
+  attemptNumber,
+  context: {
+    decisions: [1, 2, 3, 4].map((number) => ({
+      decision: number === 4 ? ("approved" as const) : ("rejected" as const),
+      judgeVerdict: "maybe" as const,
+      kind: number === 4 ? ("approval" as const) : ("reject" as const),
+      note: number === 1 ? canaryNote : null,
+      number,
+      quickPicks: [number === 4 ? "great_fit" : "wrong_level"] as const,
+      targetCompany: { group: "mentioned", name: "Quartz Payments" },
+    })),
+    dismissedLines: [],
+    limits: { examples: 10, humanLines: 1, lines: 15 },
+    lines: [{ number: 1, origin: "human" as const, text: canaryLine }],
+    roleBrain: {
+      antiPatterns: [],
+      locationRule: [],
+      mustHaves: ["Payments experience"],
+      niceToHaves: [],
+      seniority: [],
+      targetBackgrounds: [],
+    },
+  },
+  outcome: "admitted",
+  prompt: {
+    jsonSchema: { type: "object" },
+    model: "gpt-6-sol",
+    promptTemplate: "learning template",
+    reasoningEffort: "medium",
+  },
+  promptVersionId: ids.learningPrompt,
+});
+
 function database(overrides: Partial<Doors> = {}): Doors {
   return {
+    beginAutonomousJudgeReplayLearning: vi
+      .fn<Doors["beginAutonomousJudgeReplayLearning"]>()
+      .mockResolvedValue({ outcome: "not_applicable" }),
+    completeAutonomousJudgeReplayLearning: vi
+      .fn<Doors["completeAutonomousJudgeReplayLearning"]>()
+      .mockResolvedValue({
+        agentLinesWritten: 2,
+        examplesWritten: 3,
+        humanLinesKept: 1,
+        outcome: "completed",
+      }),
+    recordAutonomousJudgeReplayLearningAttempt: vi
+      .fn<Doors["recordAutonomousJudgeReplayLearningAttempt"]>()
+      .mockResolvedValue({ outcome: "retry" }),
     beginAutonomousJudgeReplayBatch: vi
       .fn<Doors["beginAutonomousJudgeReplayBatch"]>()
       .mockResolvedValue({
@@ -159,9 +219,15 @@ function workflow(
   db: Doors,
   judge: FakeAutonomousSourcingProfileJudge,
   sleeps?: Sleep[],
+  agent: FakeAutonomousSourcingLearningAgent = new FakeAutonomousSourcingLearningAgent(),
 ) {
   return new InngestTestEngine({
-    function: createReplayAutonomousSourcingJudgement(client(), db, judge),
+    function: createReplayAutonomousSourcingJudgement(
+      client(),
+      db,
+      judge,
+      agent,
+    ),
     // Without a recorder the engine would wait out a real sleep. With one, each sleep the function
     // asks for is recorded with its id and its target time, and completes at once.
     transformCtx: (ctx) => {
@@ -192,6 +258,7 @@ describe("replay autonomous sourcing judgement workflow", () => {
       client(),
       db,
       new FakeAutonomousSourcingProfileJudge(),
+      new FakeAutonomousSourcingLearningAgent(),
     );
     const options = (
       fn as unknown as {
@@ -228,7 +295,7 @@ describe("replay autonomous sourcing judgement workflow", () => {
       stopReason: null,
     });
     expect(judge.requests).toHaveLength(1);
-    expect(db.claimAutonomousJudgeReplay).toHaveBeenCalledTimes(2);
+    expect(db.claimAutonomousJudgeReplay).toHaveBeenCalledTimes(3);
     expect(db.claimAutonomousJudgeReplay).toHaveBeenCalledWith(ids.replay);
     expect(db.beginAutonomousJudgeReplayBatch).toHaveBeenCalledWith({
       batchId: ids.batch,
@@ -245,9 +312,10 @@ describe("replay autonomous sourcing judgement workflow", () => {
       replayId: ids.replay,
       stopReason: null,
     });
-    // One memoized step for the round and one for the end, so a re-run replays the round
-    // and never judges its batch again.
-    expect(Object.keys(result.state)).toHaveLength(2);
+    // One memoized step for the learning step, one for the round and one for the end, so a re-run
+    // replays the round and never judges its batch again. A prompt replay's learning step made no call.
+    expect(Object.keys(result.state)).toHaveLength(3);
+    expect(db.beginAutonomousJudgeReplayLearning).toHaveBeenCalledTimes(1);
   });
 
   it("stops at the cap without a model call and finalizes with that stop reason", async () => {
@@ -328,6 +396,7 @@ describe("replay autonomous sourcing judgement workflow", () => {
       outcome: "provider_failed",
     });
     expect(logged.map((entry) => entry.fields.outcome)).toEqual([
+      "not_applicable",
       "replay_backoff",
       "replay_done",
       "finalized",
@@ -377,8 +446,8 @@ describe("replay autonomous sourcing judgement workflow", () => {
         (_, index) => `judge-replay-backoff-${String(index + 1)}`,
       ),
     );
-    // One claim for each round and one for the end.
-    expect(db.claimAutonomousJudgeReplay).toHaveBeenCalledTimes(61);
+    // One claim for the learning step, one for each round and one for the end.
+    expect(db.claimAutonomousJudgeReplay).toHaveBeenCalledTimes(62);
     expect(db.finalizeAutonomousJudgeReplay).toHaveBeenCalledWith({
       claimToken: ids.claim,
       replayId: ids.replay,
@@ -420,13 +489,15 @@ describe("replay autonomous sourcing judgement workflow", () => {
   });
 
   it("asks for a retry when the final claim finds a live lease", async () => {
+    const claimed = {
+      claimToken: ids.claim,
+      leaseExpiresAt: "2026-11-25T12:11:00.000Z",
+      outcome: "claimed",
+      pending: [],
+    } as const;
     vi.mocked(db.claimAutonomousJudgeReplay)
-      .mockResolvedValueOnce({
-        claimToken: ids.claim,
-        leaseExpiresAt: "2026-11-25T12:11:00.000Z",
-        outcome: "claimed",
-        pending: [],
-      })
+      .mockResolvedValueOnce(claimed)
+      .mockResolvedValueOnce(claimed)
       .mockResolvedValue({
         outcome: "busy",
         retryAt: "2026-11-25T12:12:00.000Z",
@@ -463,9 +534,303 @@ describe("replay autonomous sourcing judgement workflow", () => {
       expect(text).not.toContain(ids.batchToken);
     }
     expect(logged.map((entry) => entry.message)).toEqual([
+      "autonomous_judge_replay_learning_step",
       "autonomous_judge_replay_step",
       "autonomous_judge_replay_finalize_step",
     ]);
+  });
+
+  describe("a learning replay", () => {
+    // The engine keys a memoized step by the SHA-1 of its id, so naming the ids names the steps.
+    const hashed = (ids_: readonly string[]) =>
+      ids_.map((value) => createHash("sha1").update(value).digest("hex"));
+    const stepIds = (state: Record<string, unknown>) => Object.keys(state);
+
+    it("makes no learning call for a prompt replay and runs no second learning step", async () => {
+      const agent = new FakeAutonomousSourcingLearningAgent();
+      const result = await workflow(
+        db,
+        new FakeAutonomousSourcingProfileJudge(),
+        undefined,
+        agent,
+      ).execute({ events: [event()] });
+      expect(agent.requests).toHaveLength(0);
+      expect(db.beginAutonomousJudgeReplayLearning).toHaveBeenCalledTimes(1);
+      expect(
+        db.recordAutonomousJudgeReplayLearningAttempt,
+      ).not.toHaveBeenCalled();
+      expect(db.completeAutonomousJudgeReplayLearning).not.toHaveBeenCalled();
+      expect(stepIds(result.state)).toEqual(
+        hashed([
+          "replay-learning-attempt-1",
+          "replay-judge-batches-0",
+          "finalize-replay",
+        ]),
+      );
+    });
+
+    it("skips a learning step that already wrote its learnings", async () => {
+      vi.mocked(db.beginAutonomousJudgeReplayLearning).mockResolvedValue({
+        outcome: "already_completed",
+      });
+      const agent = new FakeAutonomousSourcingLearningAgent();
+      const result = await workflow(
+        db,
+        new FakeAutonomousSourcingProfileJudge(),
+        undefined,
+        agent,
+      ).execute({ events: [event()] });
+      expect(agent.requests).toHaveLength(0);
+      expect(result.result).toMatchObject({
+        outcome: "finalized",
+        stopReason: null,
+      });
+    });
+
+    it("learns first, then judges, then finalizes with no stop reason", async () => {
+      vi.mocked(db.beginAutonomousJudgeReplayLearning).mockResolvedValue(
+        learningBegin(),
+      );
+      const agent = new FakeAutonomousSourcingLearningAgent();
+      const judge = new FakeAutonomousSourcingProfileJudge();
+      const result = await workflow(db, judge, undefined, agent).execute({
+        events: [event()],
+      });
+      expect(result.error).toBeUndefined();
+      expect(agent.requests).toHaveLength(1);
+      expect(db.completeAutonomousJudgeReplayLearning).toHaveBeenCalledTimes(1);
+      expect(
+        vi.mocked(db.completeAutonomousJudgeReplayLearning).mock.calls[0]![0],
+      ).toMatchObject({
+        aiRunId: ids.learningRun,
+        claimToken: ids.claim,
+        replayId: ids.replay,
+      });
+      expect(
+        db.recordAutonomousJudgeReplayLearningAttempt,
+      ).not.toHaveBeenCalled();
+      expect(judge.requests).toHaveLength(1);
+      expect(stepIds(result.state)).toEqual(
+        hashed([
+          "replay-learning-attempt-1",
+          "replay-judge-batches-0",
+          "finalize-replay",
+        ]),
+      );
+      expect(db.finalizeAutonomousJudgeReplay).toHaveBeenCalledWith({
+        claimToken: ids.claim,
+        replayId: ids.replay,
+        stopReason: null,
+      });
+      const order = [
+        vi.mocked(db.completeAutonomousJudgeReplayLearning).mock
+          .invocationCallOrder[0]!,
+        vi.mocked(db.beginAutonomousJudgeReplayBatch).mock
+          .invocationCallOrder[0]!,
+      ];
+      expect(order[0]).toBeLessThan(order[1]!);
+    });
+
+    it("runs the second learning step only after an invalid first answer", async () => {
+      vi.mocked(db.beginAutonomousJudgeReplayLearning)
+        .mockResolvedValueOnce(learningBegin(1))
+        .mockResolvedValueOnce(learningBegin(2));
+      const agent = new FakeAutonomousSourcingLearningAgent("invalid_once");
+      const result = await workflow(
+        db,
+        new FakeAutonomousSourcingProfileJudge(),
+        undefined,
+        agent,
+      ).execute({ events: [event()] });
+      expect(result.error).toBeUndefined();
+      expect(agent.requests).toHaveLength(2);
+      expect(
+        db.recordAutonomousJudgeReplayLearningAttempt,
+      ).toHaveBeenCalledTimes(1);
+      expect(db.completeAutonomousJudgeReplayLearning).toHaveBeenCalledTimes(1);
+      expect(stepIds(result.state)).toEqual(
+        hashed([
+          "replay-learning-attempt-1",
+          "replay-learning-attempt-2",
+          "replay-judge-batches-0",
+          "finalize-replay",
+        ]),
+      );
+    });
+
+    it("ends with the learning stop reason after two invalid answers and judges nothing", async () => {
+      vi.mocked(db.beginAutonomousJudgeReplayLearning)
+        .mockResolvedValueOnce(learningBegin(1))
+        .mockResolvedValueOnce(learningBegin(2));
+      vi.mocked(db.recordAutonomousJudgeReplayLearningAttempt)
+        .mockResolvedValueOnce({ outcome: "retry" })
+        .mockResolvedValueOnce({
+          outcome: "stopped",
+          stopReason: "learning_output_invalid",
+        });
+      const agent = new FakeAutonomousSourcingLearningAgent("invalid");
+      const judge = new FakeAutonomousSourcingProfileJudge();
+      const result = await workflow(db, judge, undefined, agent).execute({
+        events: [event()],
+      });
+      expect(agent.requests).toHaveLength(2);
+      expect(judge.requests).toHaveLength(0);
+      expect(db.beginAutonomousJudgeReplayBatch).not.toHaveBeenCalled();
+      expect(db.finalizeAutonomousJudgeReplay).toHaveBeenCalledWith({
+        claimToken: ids.claim,
+        replayId: ids.replay,
+        stopReason: "learning_output_invalid",
+      });
+      expect(result.result).toMatchObject({
+        stopReason: "learning_output_invalid",
+      });
+      expect(stepIds(result.state)).toEqual(
+        hashed([
+          "replay-learning-attempt-1",
+          "replay-learning-attempt-2",
+          "finalize-replay",
+        ]),
+      );
+    });
+
+    it.each([
+      "consent_withdrawn",
+      "cost_cap_reached",
+      "learning_prompt_unavailable",
+    ] as const)(
+      "goes straight to the end with %s and judges nothing",
+      async (stopReason) => {
+        vi.mocked(db.beginAutonomousJudgeReplayLearning).mockResolvedValue({
+          outcome: "stopped",
+          stopReason,
+        });
+        const agent = new FakeAutonomousSourcingLearningAgent();
+        const judge = new FakeAutonomousSourcingProfileJudge();
+        const result = await workflow(db, judge, undefined, agent).execute({
+          events: [event()],
+        });
+        expect(agent.requests).toHaveLength(0);
+        expect(judge.requests).toHaveLength(0);
+        expect(db.finalizeAutonomousJudgeReplay).toHaveBeenCalledWith({
+          claimToken: ids.claim,
+          replayId: ids.replay,
+          stopReason,
+        });
+        expect(result.result).toMatchObject({ stopReason });
+        expect(stepIds(result.state)).toEqual(
+          hashed(["replay-learning-attempt-1", "finalize-replay"]),
+        );
+      },
+    );
+
+    it("ends as an invalid answer when a second attempt still asks for a retry, rather than judging without learnings", async () => {
+      vi.mocked(db.beginAutonomousJudgeReplayLearning)
+        .mockResolvedValueOnce(learningBegin(1))
+        .mockResolvedValueOnce(learningBegin(2));
+      vi.mocked(
+        db.recordAutonomousJudgeReplayLearningAttempt,
+      ).mockResolvedValue({
+        outcome: "retry",
+      });
+      const judge = new FakeAutonomousSourcingProfileJudge();
+      const result = await workflow(
+        db,
+        judge,
+        undefined,
+        new FakeAutonomousSourcingLearningAgent("invalid"),
+      ).execute({ events: [event()] });
+      expect(judge.requests).toHaveLength(0);
+      expect(result.result).toMatchObject({
+        stopReason: "learning_output_invalid",
+      });
+    });
+
+    it("returns a stale or missing replay from the learning step without finalizing", async () => {
+      for (const outcome of ["stale", "not_found"] as const) {
+        vi.mocked(db.beginAutonomousJudgeReplayLearning).mockResolvedValue({
+          outcome,
+        });
+        const result = await workflow(
+          db,
+          new FakeAutonomousSourcingProfileJudge(),
+        ).execute({ events: [event()] });
+        expect(result.result).toEqual({
+          outcome: outcome === "stale" ? "stale" : "not_found",
+          replayId: ids.replay,
+          stopReason: null,
+        });
+      }
+      expect(db.finalizeAutonomousJudgeReplay).not.toHaveBeenCalled();
+    });
+
+    it("keeps every line, note and name out of every step output and log", async () => {
+      vi.mocked(db.beginAutonomousJudgeReplayLearning).mockResolvedValue(
+        learningBegin(),
+      );
+      const agent = new FakeAutonomousSourcingLearningAgent();
+      const result = await workflow(
+        db,
+        new FakeAutonomousSourcingProfileJudge(),
+        undefined,
+        agent,
+      ).execute({ events: [event()] });
+      expect(agent.requests[0]!.input.decisions[0]!.note).toBe(canaryNote);
+      const serialised = JSON.stringify({ logged, result: result.result });
+      for (const text of [
+        canaryNote,
+        canaryLine,
+        "Candidates from agencies",
+        "Quartz",
+        "Quillfeather",
+        ids.claim,
+        ids.learningRun,
+      ]) {
+        expect(serialised).not.toContain(text);
+      }
+      assertNoPersonalData("learning replay log records", logged);
+      for (const step of await Promise.all(Object.values(result.state))) {
+        const text = JSON.stringify(step);
+        for (const forbidden of [
+          canaryNote,
+          canaryLine,
+          "Candidates from agencies",
+          "Quartz",
+          ids.claim,
+        ]) {
+          expect(text).not.toContain(forbidden);
+        }
+      }
+      expect(logged.map((entry) => entry.message)).toEqual([
+        "autonomous_judge_replay_learning_step",
+        "autonomous_judge_replay_step",
+        "autonomous_judge_replay_finalize_step",
+      ]);
+      expect(logged[0]!.fields).toMatchObject({
+        agent_called: true,
+        attempt: 1,
+        outcome: "completed",
+        stop_reason: null,
+      });
+    });
+
+    it("asks for a retry when another claim holds the lease during the learning step", async () => {
+      vi.mocked(db.claimAutonomousJudgeReplay).mockResolvedValue({
+        outcome: "busy",
+        retryAt: "2026-11-25T12:11:00.000Z",
+      });
+      const agent = new FakeAutonomousSourcingLearningAgent();
+      const result = await workflow(
+        db,
+        new FakeAutonomousSourcingProfileJudge(),
+        undefined,
+        agent,
+      ).execute({ events: [event()] });
+      expect(JSON.stringify(result.error)).toContain(
+        "autonomous_judge_replay_claim_busy",
+      );
+      expect(agent.requests).toHaveLength(0);
+      expect(db.beginAutonomousJudgeReplayLearning).not.toHaveBeenCalled();
+    });
   });
 
   describe("failure handler", () => {
@@ -482,6 +847,7 @@ describe("replay autonomous sourcing judgement workflow", () => {
         client(),
         store,
         new FakeAutonomousSourcingProfileJudge(),
+        new FakeAutonomousSourcingLearningAgent(),
       );
       const onFailure = (
         fn as unknown as { opts: { onFailure: FailureHandler } }

@@ -119,6 +119,9 @@ vi.mock("@provena/database", () => ({
     beginAutonomousSourcingJudgementBatch: vi.fn(),
     settleAutonomousSourcingJudgementBatch: vi.fn(),
     claimAutonomousJudgeReplay: vi.fn(),
+    beginAutonomousJudgeReplayLearning: vi.fn(),
+    recordAutonomousJudgeReplayLearningAttempt: vi.fn(),
+    completeAutonomousJudgeReplayLearning: vi.fn(),
     beginAutonomousJudgeReplayBatch: vi.fn(),
     settleAutonomousJudgeReplayBatch: vi.fn(),
     releaseAutonomousJudgeReplay: vi.fn(),
@@ -404,6 +407,22 @@ vi.mock(
 );
 
 vi.mock(
+  "../../../inngest/replay-autonomous-sourcing-judgement",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/replay-autonomous-sourcing-judgement")
+      >();
+    return {
+      ...actual,
+      createReplayAutonomousSourcingJudgement: vi.fn(
+        actual.createReplayAutonomousSourcingJudgement,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/update-autonomous-sourcing-learnings",
   async (importOriginal) => {
     const actual =
@@ -468,6 +487,7 @@ import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
+import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
@@ -1000,6 +1020,47 @@ describe("Inngest serve route", () => {
     );
     expect(
       vi.mocked(createUpdateAutonomousSourcingLearnings).mock.lastCall![2],
+    ).not.toBe(unavailableAutonomousSourcingLearningAgent);
+  });
+
+  it("gives the judge replay the learning agent only with the shared key, and the learning doors it calls", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    const [, keylessDatabase, , keylessAgent] = vi.mocked(
+      createReplayAutonomousSourcingJudgement,
+    ).mock.lastCall!;
+    expect(keylessAgent).toBe(unavailableAutonomousSourcingLearningAgent);
+    expect(keylessDatabase).toEqual(
+      expect.objectContaining({
+        beginAutonomousJudgeReplayLearning: expect.anything(),
+        claimAutonomousJudgeReplay: expect.anything(),
+        completeAutonomousJudgeReplayLearning: expect.anything(),
+        recordAutonomousJudgeReplayLearningAttempt: expect.anything(),
+        releaseAutonomousJudgeReplay: expect.anything(),
+      }),
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingLearningAgent).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createReplayAutonomousSourcingJudgement).mock.lastCall![3],
     ).not.toBe(unavailableAutonomousSourcingLearningAgent);
   });
 

@@ -3,15 +3,20 @@ import { eventType, RetryAfterError, type Inngest } from "inngest";
 import {
   deadLetterAutonomousJudgeReplay,
   finalizeAutonomousJudgeReplay,
+  runAutonomousJudgeReplayLearningStep,
   runAutonomousJudgeReplayStep,
   type AutonomousJudgeReplayWorkerPort,
+  type AutonomousSourcingLearningAgentPort,
   type AutonomousSourcingProfileJudgePort,
 } from "@provena/application";
 import {
   autonomousSourcingJudgeReplayRequestedEnvelopeSchema,
   autonomousSourcingJudgeReplayRequestedEventName,
 } from "@provena/contracts";
-import type { AutonomousJudgeReplayStopReason } from "@provena/domain";
+import {
+  autonomousLearningReplayAttemptsMaximum,
+  type AutonomousJudgeReplayStopReason,
+} from "@provena/domain";
 
 import { workflowsLogger } from "../observability";
 import { settleAutonomousSourcingCycleFailure } from "./run-autonomous-sourcing-cycle";
@@ -51,6 +56,15 @@ const maximumRounds = 60;
  * is one replay at a time overall, which the database enforces as well with its one active
  * replay rule.
  *
+ * PRO-663. A learning replay first rebuilds the Role's learnings, in `replay-learning-attempt-1`
+ * and, only when the agent's first answer was invalid, `replay-learning-attempt-2`. A prompt
+ * replay, or a learning replay whose learnings are written, passes both without a call. A
+ * learning step that stops (the prompt was retired, a Company withdrew its consent, the cap has
+ * no room for a judge batch, the answer was refused twice) goes straight to the final step with
+ * its stop reason, and no batch is judged. The learning calls are fenced like the judge's:
+ * the AI run is written before each call, a call a crash leaves behind is charged and never
+ * repeated, and at most two are made.
+ *
  * The claim token never leaves a step. Each round claims, works and releases; the final step
  * claims again and finalizes. A step holds the profiles the batches read, so Inngest never
  * persists them in a step output: step outputs carry counts and codes, and no reason,
@@ -60,6 +74,7 @@ export function createReplayAutonomousSourcingJudgement(
   inngest: Inngest,
   database: AutonomousJudgeReplayWorkerPort,
   profileJudge: AutonomousSourcingProfileJudgePort,
+  learningAgent: AutonomousSourcingLearningAgentPort,
 ) {
   return inngest.createFunction(
     {
@@ -94,7 +109,58 @@ export function createReplayAutonomousSourcingJudgement(
       let stopReason: AutonomousJudgeReplayStopReason | null = null;
       let backoffs = 0;
 
-      for (let round = 0; ; round += 1) {
+      for (
+        let attempt = 1;
+        attempt <= autonomousLearningReplayAttemptsMaximum;
+        attempt += 1
+      ) {
+        const learned = await step.run(
+          `replay-learning-attempt-${String(attempt)}`,
+          async () => {
+            const result = await runAutonomousJudgeReplayLearningStep(
+              { agent: learningAgent, doors: database },
+              { replayId },
+            );
+            if (result.outcome === "busy") {
+              if (result.retryAt === null) {
+                throw new Error("autonomous_judge_replay_claim_busy");
+              }
+              throw new RetryAfterError(
+                "autonomous_judge_replay_claim_busy",
+                afterLease(result.retryAt),
+              );
+            }
+            workflowsLogger.info(
+              {
+                agent_called: result.agentCalled,
+                attempt,
+                counts: result.counts,
+                outcome: result.outcome,
+                replay_id: replayId,
+                stop_reason: result.stopReason,
+              },
+              "autonomous_judge_replay_learning_step",
+            );
+            return result;
+          },
+        );
+        if (learned.outcome === "stale" || learned.outcome === "not_found") {
+          return { outcome: learned.outcome, replayId, stopReason: null };
+        }
+        if (learned.outcome === "stopped") {
+          stopReason = learned.stopReason;
+          break;
+        }
+        if (learned.outcome !== "retry") break;
+        // The record door stops the step on the second invalid answer, so a retry after the last
+        // attempt is a defect, and the replay ends as an invalid answer rather than judging
+        // without its learnings.
+        if (attempt >= autonomousLearningReplayAttemptsMaximum) {
+          stopReason = "learning_output_invalid";
+        }
+      }
+
+      for (let round = 0; stopReason === null; round += 1) {
         const judged = await step.run(
           `replay-judge-batches-${String(round)}`,
           async () => {

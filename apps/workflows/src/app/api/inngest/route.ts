@@ -243,7 +243,8 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableAutonomousTargetCompanyAgent
       : createOpenAIAutonomousTargetCompanyAgent(config.openAiApiKey);
   // Without the key every queued learning run ends configuration_unavailable at no
-  // cost, and the Role is not queued again for six hours.
+  // cost, and the Role is not queued again for six hours. A learning replay uses the
+  // same agent, so without the key its learning step stops as agent unavailable.
   const autonomousSourcingLearningAgent =
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingLearningAgent
@@ -631,6 +632,7 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           autonomousSourcingProfileJudge,
+          autonomousSourcingLearningAgent,
         ),
         createAcceptReply(
           client,
