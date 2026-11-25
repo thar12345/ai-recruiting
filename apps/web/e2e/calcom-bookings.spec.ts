@@ -44,11 +44,10 @@ for (const width of [1440, 320]) {
     );
 
     await page.goto(`/roles/${fixture.designerRoleId}/candidates`);
+    // The stages list renders once per layout and hides the other one.
     await expect(
-      page.getByText(
-        new RegExp(`^${progress.meetingAt.split("{date}")[0]}`, "u"),
-      ),
-    ).toBeVisible();
+      page.locator("[data-calcom-meeting='booked']").filter({ visible: true }),
+    ).toHaveText(new RegExp(`^${progress.meetingAt.split("{date}")[0]}`, "u"));
     await testInfo.attach(`calcom-meeting-${width}`, {
       body: await page.screenshot({ fullPage: true }),
       contentType: "image/png",
