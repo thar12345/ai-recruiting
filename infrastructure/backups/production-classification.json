@@ -126,6 +126,10 @@
       "disposition": "migration-recreated"
     },
     {
+      "name": "app.autonomous_sourcing_replay_training_decisions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_results",
       "disposition": "exported"
     },

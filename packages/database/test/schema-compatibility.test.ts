@@ -1063,9 +1063,20 @@ describe("schema compatibility", () => {
     // them, so an older database must fail that worker's readiness and not a replay: the worker
     // minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125070945");
+    // The learning replay adds one table, new nullable or defaulted columns on the replay row and a widened
+    // kind check and stop reason check, one operator door, three worker doors and six helpers, and
+    // replaces four door bodies and one helper (the replay spend) with the same signatures and result
+    // shapes. Nothing is dropped, renamed, re-signed or tightened for a deployed writer: no deployed
+    // build writes a learning replay, the only new outcomes of a replaced door are reached by that kind,
+    // and only the new operator door creates one. The report door gains one key inside its replay
+    // document, which the operator script decodes and no deployed runtime reads, so the ledger floor
+    // stays. The three worker doors exist only in this revision and only the replay worker that
+    // learns calls them, so an older database must fail that worker's readiness and not a replay: the
+    // worker minimum moves to this revision, which is also the head. No web build calls anything new,
+    // and the web minimum stays at the outcome metrics revision whose door it decodes.
+    expect(MAX_SCHEMA_REVISION).toBe("20261125120319");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125001916");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125070945");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125120319");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {

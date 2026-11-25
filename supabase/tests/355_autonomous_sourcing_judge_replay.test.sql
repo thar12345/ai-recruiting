@@ -1210,8 +1210,8 @@ select is(pg_temp.kv('rep1')::jsonb -> 'replay_json' -> 'counts',
 select is((pg_temp.kv('rep1')::jsonb -> 'replay_json') - 'counts' - 'results' - 'createdAt' - 'completedAt',
   pg_catalog.jsonb_build_object('id', pg_temp.kv('r1'), 'kind', 'prompt', 'status', 'completed', 'stopReason', null,
     'errorCode', null, 'promptVersionId', pg_temp.tid(61), 'roleId', pg_temp.tid(31), 'maxDecisions', 100,
-    'costCapMicroUsd', 2000000, 'costMicroUsd', 90000),
-  'and the replay''s own row, with what it cost');
+    'costCapMicroUsd', 2000000, 'costMicroUsd', 90000, 'learning', null),
+  'and the replay''s own row, with what it cost, and no learning block for a prompt replay');
 select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text from (select pg_catalog.to_jsonb(r)::text as t
       from app.autonomous_sourcing_judge_replay_results as r where r.replay_id = %L
     union all select pg_catalog.to_jsonb(b)::text from app.autonomous_sourcing_judge_replay_batches as b where b.replay_id = %L
