@@ -14,6 +14,13 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * charge. Every block is proven with pg_blocking_pids, never with a sleep. The replays the lane makes
  * run only against fixtures of its own, never replace or activate a prompt row (the active judge
  * prompt is replayed), call no provider and are all ended before the lane returns.
+ *
+ * PRO-663 adds the learning kind. The same learning request sent twice waits on the idempotency
+ * record and replays the first answer, with one replay and one event. A learning completion and a dead
+ * letter meet on the replay row after the lease lapsed, in both orders, and leave one terminal state and one
+ * charge. A Member's learnings edit made while the learning begin door, and then while the learning
+ * complete door, is open is never blocked and never changes what the running replay uses: the replay takes
+ * no lock on the Role's learnings pointer.
  */
 
 export function parseAutonomousSourcingJudgeReplayConcurrencyArguments(
@@ -49,7 +56,11 @@ async function blocked(owner: Client, pid: number) {
   throw new Error("The contender did not block.");
 }
 
-type Role = "provena_migrator" | "provena_release_operator" | "provena_worker";
+type Role =
+  | "provena_migrator"
+  | "provena_release_operator"
+  | "provena_web"
+  | "provena_worker";
 
 /** One statement in its own short transaction as the given role. */
 async function as<Row extends QueryResultRow = QueryResultRow>(
@@ -403,6 +414,425 @@ async function replayState(owner: Client, replayId: string) {
   return state.rows[0]?.state;
 }
 
+// ---------------------------------------------------------------------------
+// PRO-663. The learning kind
+// ---------------------------------------------------------------------------
+
+const learningPromptId = "a9000000-0000-4000-8000-000000000001";
+
+type LearningWorld = Readonly<{
+  auth: string;
+  baseVersion: string;
+  humanLines: readonly { id: string; text: string }[];
+  member: string;
+  role: string;
+}>;
+
+const zeroCounts = JSON.stringify({
+  droppedDismissed: 0,
+  droppedDuplicate: 0,
+  droppedMixedOutcome: 0,
+  droppedOverLimit: 0,
+  droppedPersonalData: 0,
+  droppedProtected: 0,
+  droppedUncited: 0,
+  examplesFilled: 0,
+  humanLinesScreenedOut: 0,
+});
+
+/**
+ * A Company that allowed training use, a Role with an approved Role Brain and a learnings version of two
+ * human lines, a training cycle with four decided results and a test cycle, created later, that pinned
+ * those learnings and has two results decided after it began. Built as the table owner, with random
+ * identifiers.
+ */
+async function createLearningWorld(owner: Client): Promise<LearningWorld> {
+  const auth = randomUUID();
+  const member = randomUUID();
+  const company = randomUUID();
+  const role = randomUUID();
+  const brain = randomUUID();
+  const version = randomUUID();
+  const baseVersion = randomUUID();
+  const target = randomUUID();
+  const persona = randomUUID();
+  const humanLines = [
+    { id: randomUUID(), text: "Prefer people who have run payments" },
+    { id: randomUUID(), text: "Staff level beats years of experience" },
+  ] as const;
+  await owner.query("begin");
+  try {
+    await owner.query("insert into auth.users(id) values($1::uuid)", [auth]);
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "insert into app.members(id,auth_user_id,email,status) values($1::uuid,$2::uuid,$3,'active')",
+      [member, auth, `learning-replay-${member}@example.test`],
+    );
+    await owner.query(
+      "insert into app.companies(id,name,slug,time_zone,created_by_member_id) values($1::uuid,'Synthetic learning replay company',$2,'UTC',$3::uuid)",
+      [company, `learning-replay-${company}`, member],
+    );
+    await owner.query(
+      `insert into app.company_data_use_policies(company_id,training_use,basis_code,effective_from,recorded_by_member_id,recorded_at)
+       values($1::uuid,'allowed','onboarding_clause',pg_catalog.now() - interval '60 days',$2::uuid,pg_catalog.now() - interval '60 days')`,
+      [company, member],
+    );
+    await owner.query(
+      `insert into app.roles(id,company_id,title,status,time_zone,activated_at,created_by_member_id)
+       values($1::uuid,$2::uuid,'Synthetic learning replay role','active','UTC',pg_catalog.now(),$3::uuid)`,
+      [role, company, member],
+    );
+    await owner.query(
+      "insert into app.role_brains(id,role_id) values($1::uuid,$2::uuid)",
+      [brain, role],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+       values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+      [version, brain, `learning-lane-${version}`, member],
+    );
+    await owner.query(
+      `insert into app.role_brain_items(role_brain_version_id,stable_key,section,display_text,ordinal,origin_kind,created_by_member_id)
+       values($1::uuid,'must_have:1','must_have','Runs payment systems',0,'human_authored',$2::uuid),
+         ($1::uuid,'must_have:2','must_have','Has led engineers',1,'human_authored',$2::uuid)`,
+      [version, member],
+    );
+    await owner.query(
+      `update app.role_brains set current_version_id=$1::uuid, latest_approved_version_id=$1::uuid where id=$2::uuid`,
+      [version, brain],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_learning_versions(id,role_id,version_number,source,policy_version_id,created_by_member_id,line_count,created_at)
+       values($1::uuid,$2::uuid,1,'human_edit',$3::uuid,$4::uuid,2,pg_catalog.now() - interval '30 days')`,
+      [baseVersion, role, policyVersionId, member],
+    );
+    for (const [ordinal, line] of humanLines.entries()) {
+      await owner.query(
+        `insert into app.autonomous_sourcing_learning_lines(id,role_id,learnings_version_id,ordinal,stable_key,display_text,origin_kind,created_by_member_id)
+         values($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,'human',$7::uuid)`,
+        [
+          line.id,
+          role,
+          baseVersion,
+          ordinal,
+          `human:${String(ordinal)}`,
+          line.text,
+          member,
+        ],
+      );
+    }
+    await owner.query(
+      "insert into app.autonomous_sourcing_learnings(role_id,current_version_id,lock_version) values($1::uuid,$2::uuid,1)",
+      [role, baseVersion],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_target_companies(id,role_id,provider,provider_company_id,name,domain,source_group,status,rank,source_text,source_key,mentioned_in_role_brain_version_id)
+       values($1::uuid,$2::uuid,'exa',$3,'Synthetic Target',$4,'mentioned','queued',1,'Synthetic Target',repeat('b',64),$5::uuid)`,
+      [target, role, `exa-${target}`, `${target}.example.test`, version],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_persona_versions(id,role_id,target_company_id,version_number,origin,schema_version,persona_json,rationale,created_by_member_id,role_brain_version_id)
+       values($1::uuid,$2::uuid,$3::uuid,1,'human_edit',1,
+         jsonb_build_object('schemaVersion',1,'company',jsonb_build_object('targetCompanyId',$3::text,'providerCompanyId',$4::text),
+           'employment','current','titles',jsonb_build_array('Staff Engineer'),'locations',jsonb_build_array('London'),
+           'experienceYears',jsonb_build_object('min',5,'max',12),'minTenureMonths',12,'education',null,
+           'sourceGroup','mentioned','rationale','Senior engineers.'),
+         'Senior engineers.',$5::uuid,$6::uuid)`,
+      [persona, role, target, `exa-${target}`, member, version],
+    );
+    const cycles = [
+      { age: 20, learnings: null, number: 1, results: 4 },
+      { age: 10, learnings: baseVersion, number: 2, results: 2 },
+    ] as const;
+    for (const cycle of cycles) {
+      const cycleId = randomUUID();
+      const job = randomUUID();
+      const search = randomUUID();
+      await owner.query(
+        `insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,idempotency_key,input_json,correlation_id,completed_at)
+         values($1::uuid,'fixture-cycle-job','bulk','autonomous_sourcing_cycle',$2::uuid,'succeeded',1,$3,'{}'::jsonb,$4::uuid,pg_catalog.now() - make_interval(days => $5::integer))`,
+        [job, cycleId, `learning-lane-${cycleId}`, randomUUID(), cycle.age],
+      );
+      await owner.query(
+        `insert into app.autonomous_sourcing_cycles(id,role_id,cycle_number,status,trigger,policy_version_id,role_brain_version_id,learnings_version_id,job_run_id,judgement_prompt_version_id,queued_count,judged_count,created_at,started_at,completed_at,reject_sample_drawn_at)
+         values($1::uuid,$2::uuid,$3,'completed','manual',$4::uuid,$5::uuid,$6::uuid,$7::uuid,$8::uuid,$9,$9,
+           pg_catalog.now() - make_interval(days => $10::integer),pg_catalog.now() - make_interval(days => $10::integer),
+           pg_catalog.now() - make_interval(days => $10::integer),pg_catalog.now() - make_interval(days => $10::integer))`,
+        [
+          cycleId,
+          role,
+          cycle.number,
+          policyVersionId,
+          version,
+          cycle.learnings,
+          job,
+          judgePromptId,
+          cycle.results,
+          cycle.age,
+        ],
+      );
+      await owner.query(
+        `insert into app.autonomous_sourcing_searches(id,role_id,cycle_id,target_company_id,persona_version_id)
+         values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid)`,
+        [search, role, cycleId, target, persona],
+      );
+      for (let index = 0; index < cycle.results; index += 1) {
+        const result = randomUUID();
+        const person = randomUUID();
+        const snapshot = randomUUID();
+        const batch = randomUUID();
+        const judgement = randomUUID();
+        const decision = randomUUID();
+        // Training decisions are made soon after the training cycle, test decisions long after the test
+        // cycle began: every one of the second kind is after the cut-off, every one of the first before it.
+        const decidedDaysAgo = cycle.number === 1 ? 19 : 5;
+        const outcome = index % 2 === 0 ? "approved" : "rejected";
+        await owner.query(
+          "insert into app.people(id,full_name) values($1::uuid,$2)",
+          [person, `Synthetic Person ${String(index)}`],
+        );
+        await owner.query(
+          `insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,profile_json,content_checksum,observed_at)
+           values($1::uuid,$2::uuid,5,$3,jsonb_build_object('schemaVersion',5,'profileText','Led card payment systems.'),$4,pg_catalog.now() - make_interval(days => $5::integer))`,
+          [
+            snapshot,
+            person,
+            `Synthetic Person ${String(index)}`,
+            `lane-${snapshot}`,
+            cycle.age - 1,
+          ],
+        );
+        await owner.query(
+          `insert into app.autonomous_sourcing_results(id,role_id,person_id,profile_snapshot_id,first_cycle_id,search_id,target_company_id,status,created_at,updated_at)
+           values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,'queued',pg_catalog.now() - make_interval(days => $8::integer),pg_catalog.now() - make_interval(days => $8::integer))`,
+          [
+            result,
+            role,
+            person,
+            snapshot,
+            cycleId,
+            search,
+            target,
+            cycle.age - 1,
+          ],
+        );
+        await owner.query(
+          `insert into app.autonomous_sourcing_judgement_batches(id,role_id,cycle_id,batch_index,status,result_ids,attempt_count,settled_at)
+           values($1::uuid,$2::uuid,$3::uuid,$4,'persisted',array[$5::uuid],1,pg_catalog.now() - make_interval(days => $6::integer))`,
+          [batch, role, cycleId, index, result, cycle.age - 1],
+        );
+        await owner.query(
+          `insert into app.autonomous_sourcing_judgements(id,role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,learnings_version_id,profile_snapshot_id,projection_version,created_at)
+           values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,1,'judged','strong','strong',
+             jsonb_build_array(
+               jsonb_build_object('stableKey','must_have:1','modelReading','met','reading','met','evidence','Led card payment systems.'),
+               jsonb_build_object('stableKey','must_have:2','modelReading','met','reading','met','evidence','Led card payment systems.')),
+             '[]'::jsonb,'Synthetic reason.',$6::uuid,$7::uuid,$8::uuid,$9::uuid,1,pg_catalog.now() - make_interval(days => $10::integer))`,
+          [
+            judgement,
+            role,
+            result,
+            cycleId,
+            batch,
+            judgePromptId,
+            version,
+            cycle.learnings,
+            snapshot,
+            cycle.age - 1,
+          ],
+        );
+        const opened =
+          outcome === "approved"
+            ? await owner.query<{ candidacy_id: string }>(
+                `select opened.candidacy_id from private.open_candidacy($1::uuid,$2::uuid,'system',null,null,null,null,'learning-replay-lane',null,pg_catalog.now() - make_interval(days => $3::integer),null,null) as opened`,
+                [role, person, decidedDaysAgo],
+              )
+            : null;
+        await owner.query(
+          `insert into app.autonomous_sourcing_review_decisions(id,role_id,result_id,person_id,cycle_id,decision,quick_picks,note,judge_verdict,reject_sample,candidacy_id,decided_by_member_id,decided_at,judgement_id)
+           values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7::text[],'Synthetic note','strong',false,$8::uuid,$9::uuid,pg_catalog.now() - make_interval(days => $10::integer),$11::uuid)`,
+          [
+            decision,
+            role,
+            result,
+            person,
+            cycleId,
+            outcome,
+            outcome === "approved" ? ["great_fit"] : ["wrong_level"],
+            opened?.rows[0]?.candidacy_id ?? null,
+            member,
+            decidedDaysAgo,
+            judgement,
+          ],
+        );
+        await owner.query(
+          "update app.autonomous_sourcing_results set status=$2 where id=$1::uuid",
+          [result, outcome],
+        );
+      }
+    }
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
+  return { auth, baseVersion, humanLines, member, role };
+}
+
+const learningRequestSql = `select outcome, replay_id as "replayId", was_replayed as "wasReplayed",
+    max_model_calls as "maxModelCalls"
+  from private.request_autonomous_sourcing_learning_replay(
+    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::integer, $6::integer, $7::bigint, $8::integer,
+    $9::uuid, $10::uuid, $11::boolean)`;
+
+type LearningRequested = Readonly<{
+  maxModelCalls: number | null;
+  outcome: string;
+  replayId: string | null;
+  wasReplayed: boolean;
+}>;
+
+function learningRequestValues(world: LearningWorld, key: string) {
+  return [
+    world.member,
+    world.auth,
+    learningPromptId,
+    world.role,
+    null,
+    100,
+    5_000_000,
+    100,
+    key,
+    randomUUID(),
+    false,
+  ];
+}
+
+/** A learning replay requested, claimed and begun: its learning attempt is open. */
+async function startedLearning(owner: Client, world: LearningWorld) {
+  const asked = await as<LearningRequested>(
+    owner,
+    "provena_release_operator",
+    learningRequestSql,
+    learningRequestValues(world, randomUUID()),
+  );
+  assert.equal(asked.rows[0]?.outcome, "requested");
+  const replayId = asked.rows[0]?.replayId as string;
+  const claimed = await as<{ outcome: string; token: string }>(
+    owner,
+    "provena_worker",
+    "select outcome, claim_token as token from private.claim_autonomous_sourcing_judge_replay($1::uuid)",
+    [replayId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const claimToken = claimed.rows[0]?.token as string;
+  const begun = await as<{ outcome: string; runId: string }>(
+    owner,
+    "provena_worker",
+    `select outcome, ai_run_id as "runId"
+     from private.begin_autonomous_sourcing_judge_replay_learning($1::uuid, $2::uuid)`,
+    [replayId, claimToken],
+  );
+  assert.equal(begun.rows[0]?.outcome, "admitted");
+  return { claimToken, replayId, runId: begun.rows[0]?.runId as string };
+}
+
+const beginLearningSql = `select outcome from private.begin_autonomous_sourcing_judge_replay_learning($1::uuid, $2::uuid)`;
+const completeLearningSql = `select outcome from private.complete_autonomous_sourcing_judge_replay_learning(
+  $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::jsonb, 9000, 1500, 30000, 'calculated')`;
+
+/** The examples that cover each kind the replay's snapshot holds: one reference for each. */
+async function coveringExamples(owner: Client, replayId: string) {
+  const picked = await as<{ ref: number }>(
+    owner,
+    "provena_migrator",
+    `select min(ref_number)::integer as ref from app.autonomous_sourcing_replay_training_decisions
+     where replay_id = $1::uuid group by kind order by min(ref_number)`,
+    [replayId],
+  );
+  return picked.rows.map((row) => row.ref);
+}
+
+function validAnswer(examples: readonly number[]) {
+  return JSON.stringify({ examples, lines: [] });
+}
+
+/** Ends a learning replay under the claim that began it. */
+async function finalizeWith(
+  owner: Client,
+  replayId: string,
+  claimToken: string,
+) {
+  const finalized = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    "select outcome from private.finalize_autonomous_sourcing_judge_replay($1::uuid, $2::uuid, null)",
+    [replayId, claimToken],
+  );
+  assert.equal(finalized.rows[0]?.outcome, "finalized");
+}
+
+async function completesWithin<T>(work: Promise<T>, milliseconds: number) {
+  const timer = new Promise<never>((_resolve, reject) =>
+    setTimeout(() => reject(new Error("The edit was blocked.")), milliseconds),
+  );
+  return Promise.race([work, timer]);
+}
+
+const editSql = `select outcome, version_id as "versionId", lock_version::text as "lockVersion"
+  from private.edit_autonomous_sourcing_learnings(
+    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::int8, $6::jsonb, $7::uuid, $8::uuid)`;
+
+/** A Member's edit of the Role's learnings through the real door, adding one line to the current ones. */
+async function memberEdit(
+  connection: Client,
+  world: LearningWorld,
+  current: Readonly<{
+    lines: readonly { id: string; text: string }[];
+    lock: number;
+    version: string;
+  }>,
+  addedText: string,
+) {
+  const lines = [
+    ...current.lines.map((line) => ({
+      sourceLineId: line.id,
+      text: line.text,
+    })),
+    { sourceLineId: null, text: addedText },
+  ];
+  const edited = await as<{
+    lockVersion: string;
+    outcome: string;
+    versionId: string;
+  }>(connection, "provena_web", editSql, [
+    world.member,
+    world.auth,
+    world.role,
+    current.version,
+    current.lock,
+    JSON.stringify(lines),
+    randomUUID(),
+    randomUUID(),
+  ]);
+  assert.equal(edited.rows[0]?.outcome, "edited");
+  return edited.rows[0]!;
+}
+
+async function currentLines(owner: Client, role: string) {
+  const state = await as<{ id: string; text: string }>(
+    owner,
+    "provena_migrator",
+    `select line_row.id::text as id, line_row.display_text as text
+     from app.autonomous_sourcing_learnings as pointer_row
+     join app.autonomous_sourcing_learning_lines as line_row
+       on line_row.learnings_version_id = pointer_row.current_version_id and line_row.role_id = pointer_row.role_id
+     where pointer_row.role_id = $1::uuid order by line_row.ordinal`,
+    [role],
+  );
+  return state.rows;
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingJudgeReplayConcurrencyArguments(
@@ -417,7 +847,7 @@ async function main() {
   await Promise.all([owner.connect(), first.connect(), second.connect()]);
   try {
     await owner.query(
-      "grant provena_release_operator, provena_worker to postgres with inherit false, set true",
+      "grant provena_release_operator, provena_web, provena_worker to postgres with inherit false, set true",
     );
     const world = await createWorld(owner);
     const [baselineReplays, baselineEvents] = [
@@ -623,6 +1053,250 @@ async function main() {
       "failed:workflow_retries_exhausted:200000:dead_lettered",
       "one terminal state, and the interrupted call is charged one reserve and never settled again",
     );
+    // PRO-663. The learning kind.
+    const learning = await createLearningWorld(owner);
+    const baselineLearningReplays = await count(owner, replayCount);
+    const baselineLearningEvents = await count(owner, eventCount);
+
+    // The same learning request, sent twice, meets on the idempotency record.
+    const learningKey = randomUUID();
+    await first.query("begin");
+    await first.query("set local role provena_release_operator");
+    const learningWinner = await first.query<LearningRequested>(
+      learningRequestSql,
+      learningRequestValues(learning, learningKey),
+    );
+    assert.equal(learningWinner.rows[0]?.outcome, "requested");
+    const learningReplayId = learningWinner.rows[0]?.replayId as string;
+    await second.query("begin");
+    await second.query("set local role provena_release_operator");
+    const learningDuplicatePid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const learningDuplicate = second.query<LearningRequested>(
+      learningRequestSql,
+      learningRequestValues(learning, learningKey),
+    );
+    await blocked(owner, learningDuplicatePid.rows[0]?.pid as number);
+    await first.query("commit");
+    const learningReplayed = await learningDuplicate;
+    await second.query("commit");
+    assert.equal(learningReplayed.rows[0]?.outcome, "replayed");
+    assert.equal(learningReplayed.rows[0]?.replayId, learningReplayId);
+    assert.equal(learningReplayed.rows[0]?.wasReplayed, true);
+    assert.equal(
+      await count(owner, replayCount),
+      baselineLearningReplays + 1,
+      "one learning replay",
+    );
+    assert.equal(
+      await count(owner, eventCount),
+      baselineLearningEvents + 1,
+      "and one event",
+    );
+    await endReplay(owner, learningReplayId);
+
+    // A learning completion that gets the replay first, then the dead letter after the lease lapsed:
+    // one terminal state and one charge.
+    const completeFirst = await startedLearning(owner, learning);
+    await lapse(owner, completeFirst.replayId);
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const completion = await first.query<{ outcome: string }>(
+      completeLearningSql,
+      [
+        completeFirst.replayId,
+        completeFirst.claimToken,
+        completeFirst.runId,
+        validAnswer(await coveringExamples(owner, completeFirst.replayId)),
+        zeroCounts,
+      ],
+    );
+    assert.equal(
+      completion.rows[0]?.outcome,
+      "stale",
+      "a completion after the lease lapsed keeps nothing",
+    );
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const lateLearningDeadLetterPid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const lateLearningDeadLetter = second.query<{ outcome: string }>(
+      deadLetterSql,
+      [completeFirst.replayId],
+    );
+    await blocked(owner, lateLearningDeadLetterPid.rows[0]?.pid as number);
+    await first.query("commit");
+    assert.equal(
+      (await lateLearningDeadLetter).rows[0]?.outcome,
+      "dead_lettered",
+    );
+    await second.query("commit");
+    assert.equal(
+      await replayState(owner, completeFirst.replayId),
+      "failed:workflow_retries_exhausted:30000:dead_lettered",
+      "one terminal state, and the paid call is charged once, at its cost",
+    );
+
+    // A dead letter that gets the replay first, then the completion of the attempt it interrupted: one charge.
+    const deadFirstLearning = await startedLearning(owner, learning);
+    await lapse(owner, deadFirstLearning.replayId);
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const learningDead = await first.query<{ outcome: string }>(deadLetterSql, [
+      deadFirstLearning.replayId,
+    ]);
+    assert.equal(learningDead.rows[0]?.outcome, "dead_lettered");
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const lateCompletionPid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const lateCompletion = second.query<{ outcome: string }>(
+      completeLearningSql,
+      [
+        deadFirstLearning.replayId,
+        deadFirstLearning.claimToken,
+        deadFirstLearning.runId,
+        validAnswer(await coveringExamples(owner, deadFirstLearning.replayId)),
+        zeroCounts,
+      ],
+    );
+    await blocked(owner, lateCompletionPid.rows[0]?.pid as number);
+    await first.query("commit");
+    assert.equal((await lateCompletion).rows[0]?.outcome, "replayed");
+    await second.query("commit");
+    assert.equal(
+      await replayState(owner, deadFirstLearning.replayId),
+      "failed:workflow_retries_exhausted:250000:dead_lettered",
+      "one terminal state, and the interrupted call is charged one learning reserve and never settled again",
+    );
+
+    // A Member's learnings edit during the learning begin door, and then during the learning complete door,
+    // is never blocked, and the running replay keeps the version it began from.
+    const asked = await as<LearningRequested>(
+      owner,
+      "provena_release_operator",
+      learningRequestSql,
+      learningRequestValues(learning, randomUUID()),
+    );
+    assert.equal(asked.rows[0]?.outcome, "requested");
+    const editedReplay = asked.rows[0]?.replayId as string;
+    const editClaim = await as<{ token: string }>(
+      owner,
+      "provena_worker",
+      "select claim_token as token from private.claim_autonomous_sourcing_judge_replay($1::uuid)",
+      [editedReplay],
+    );
+    const editToken = editClaim.rows[0]?.token as string;
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const firstPid = await first.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const begun = await first.query<{ outcome: string }>(beginLearningSql, [
+      editedReplay,
+      editToken,
+    ]);
+    assert.equal(begun.rows[0]?.outcome, "admitted");
+    const firstEdit = await completesWithin(
+      memberEdit(
+        second,
+        learning,
+        {
+          lines: await currentLines(owner, learning.role),
+          lock: 1,
+          version: learning.baseVersion,
+        },
+        "A line a Member added while the learning step began",
+      ),
+      5_000,
+    );
+    assert.equal(
+      (
+        await owner.query<{ blockers: number }>(
+          "select cardinality(pg_blocking_pids($1::integer))::integer as blockers",
+          [firstPid.rows[0]?.pid],
+        )
+      ).rows[0]?.blockers,
+      0,
+      "nothing blocks the begin door's transaction",
+    );
+    await first.query("commit");
+    const begunRun = await as<{ runId: string }>(
+      owner,
+      "provena_migrator",
+      `select learning_current_ai_run_id as "runId" from app.autonomous_sourcing_judge_replays where id = $1::uuid`,
+      [editedReplay],
+    );
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const firstCompletePid = await first.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const completed = await first.query<{ outcome: string }>(
+      completeLearningSql,
+      [
+        editedReplay,
+        editToken,
+        begunRun.rows[0]?.runId,
+        validAnswer(await coveringExamples(owner, editedReplay)),
+        zeroCounts,
+      ],
+    );
+    assert.equal(completed.rows[0]?.outcome, "completed");
+    const secondEdit = await completesWithin(
+      memberEdit(
+        second,
+        learning,
+        {
+          lines: await currentLines(owner, learning.role),
+          lock: 2,
+          version: firstEdit.versionId,
+        },
+        "A line a Member added while the learning step completed",
+      ),
+      5_000,
+    );
+    assert.equal(
+      (
+        await owner.query<{ blockers: number }>(
+          "select cardinality(pg_blocking_pids($1::integer))::integer as blockers",
+          [firstCompletePid.rows[0]?.pid],
+        )
+      ).rows[0]?.blockers,
+      0,
+      "nothing blocks the complete door's transaction",
+    );
+    await first.query("commit");
+    const kept = await as<{ state: string }>(
+      owner,
+      "provena_migrator",
+      `select (learnings_version_id = $2::uuid)::text || ':' || learning_status || ':'
+         || (learnings_json -> 0 ->> 'text') || ':' || (learnings_json -> 1 ->> 'text') || ':'
+         || jsonb_array_length(learnings_json)::text as state
+       from app.autonomous_sourcing_judge_replays where id = $1::uuid`,
+      [editedReplay, learning.baseVersion],
+    );
+    assert.equal(
+      kept.rows[0]?.state,
+      `true:completed:${learning.humanLines[0]!.text}:${learning.humanLines[1]!.text}:2`,
+      "the replay's learnings are the version it began from, not either edit",
+    );
+    const pointer = await as<{ state: string }>(
+      owner,
+      "provena_migrator",
+      `select current_version_id::text || ':' || lock_version::text as state
+       from app.autonomous_sourcing_learnings where role_id = $1::uuid`,
+      [learning.role],
+    );
+    assert.equal(
+      pointer.rows[0]?.state,
+      `${secondEdit.versionId}:3`,
+      "and the Role's pointer holds both Member edits, untouched by the replay",
+    );
+    await finalizeWith(owner, editedReplay, editToken);
     assert.equal(
       await count(owner, activeCount),
       0,

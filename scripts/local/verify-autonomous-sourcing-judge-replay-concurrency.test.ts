@@ -49,7 +49,29 @@ test("the judge replay lane never writes a prompt row, calls a provider or leave
   // Every contended step is proven with pg_blocking_pids.
   assert.equal(
     (source.match(/await blocked\(owner,/gu) ?? []).length,
-    5,
-    "five contenders are each proven blocked",
+    8,
+    "eight contenders are each proven blocked",
   );
+  // PRO-663. The learning kind: the same fixed learning prompt row is only read, no lock is taken on the
+  // Role's learnings pointer by the replay (a Member's edit completes within five seconds beside the
+  // open begin and complete doors), and nothing of a learning's text is read.
+  assert.match(
+    source,
+    /const learningPromptId = "a9000000-0000-4000-8000-000000000001";/u,
+  );
+  assert.equal(
+    (source.match(/await completesWithin\(/gu) ?? []).length,
+    2,
+    "a Member's edit is proven unblocked beside the begin door and the complete door",
+  );
+  assert.equal(
+    (
+      source.match(
+        /nothing blocks the (begin|complete) door's transaction/gu,
+      ) ?? []
+    ).length,
+    2,
+  );
+  assert.doesNotMatch(source, /learnings_json\s*(::text)?\s*like/iu);
+  assert.doesNotMatch(source, /for update.*autonomous_sourcing_learnings\b/isu);
 });
