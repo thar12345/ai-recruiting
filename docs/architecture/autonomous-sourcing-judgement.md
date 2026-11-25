@@ -67,6 +67,8 @@ malformed payload. The begin door is `private.begin_autonomous_sourcing_judgemen
 which wraps the first door and records `learningsVersionId` in the AI run manifest.
 The settle door writes it to each judgement's `learnings_version_id`, null when the
 Role had no version. See [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
+A replay judges a stored result again with the same request builder and answer
+resolver, see [autonomous-sourcing-judge-replay.md](autonomous-sourcing-judge-replay.md).
 Everything travels under one
 `untrustedRequest` key and the prompt says it is quoted data.
 

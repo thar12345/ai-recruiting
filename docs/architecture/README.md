@@ -33,6 +33,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md)                           | Judge per profile, verdict rules, input, batch fence, reserve, not judged.                            |
 | [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md)                           | Role learnings, versions, Member edit door, limits, protected-attribute screen.                       |
 | [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md)                 | Learning agent, due rules, run fence, code and database checks, cycle pin, judge input.               |
+| [autonomous-sourcing-judge-replay.md](autonomous-sourcing-judge-replay.md)                     | Judge prompt replay against past decisions: request, consent, worker, counts-only report, spend.      |
 | [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md) | Role Brain suggestions: detection rule, evidence, sweep door, resolve door, out of date.              |
 | [autonomous-sourcing-review.md](autonomous-sourcing-review.md)                                 | Review queue, approve into the Ready pool, reject, never-edited decisions, publish.                   |
 | [market-signals.md](market-signals.md)                                                         | Market companies, the one "a Role points at it" rule, dormancy pass, daily spend ledger.              |

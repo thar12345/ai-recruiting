@@ -483,7 +483,12 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   lookup, persona or search is paid for. A missing key selects the twin that
   fails closed with `configuration_unavailable`.
   The answer is validated and bounded in code, and its stored quotes are personal
-  data classified with the profile snapshot.
+  data classified with the profile snapshot. A replay can judge again with a row that is
+  inactive and not retired, so a candidate row is tried before it is activated, and it
+  never pins, activates or retires a row. Its AI runs carry the capability
+  `autonomous_sourcing_judgement_replay` and the idempotency key prefix
+  `autonomous-sourcing-judge-replay:`, so its spend is a line of its own. See
+  [autonomous-sourcing-judge-replay.md](autonomous-sourcing-judge-replay.md).
 - `autonomous_sourcing_target_companies` has two versions, both on `gpt-6-sol` at
   medium effort. Version 1 was seeded inactive by a data-only migration that computes both
   digests in SQL and activated by a later migration that re-checks the model,

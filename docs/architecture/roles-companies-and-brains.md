@@ -74,7 +74,8 @@
 - A Company with no policy row is `unknown`, and `unknown` is not allowed.
   `private.company_training_use_allowed_at(company_id, at)` returns true only
   when the policy in force at `at` is `allowed`. It never returns null and has
-  no runtime grant, so only security definer doors call it.
+  no runtime grant, so only security definer doors call it. The training dataset reader
+  and the judge replay read it, see [autonomous-sourcing-judge-replay.md](autonomous-sourcing-judge-replay.md).
 - A new Company records its required opt-in, `allowed` or `denied` with basis
   `onboarding_clause`, in the creation transaction. An existing Company that
   predates the policy history starts `unknown`.
