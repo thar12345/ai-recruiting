@@ -274,7 +274,10 @@ one batch can overshoot a cap. See
 capability and model for at most 93 days, for `provena_release_operator` only.
 The Member is the one who requested an agent turn, sourcing chat turn, campaign
 copy draft, message draft job or reply classification job; every other
-capability reports under a null Member.
+capability reports under a null Member. Spend by Role is read apart, for the
+Metrics pages: `private.load_autonomous_sourcing_outcome_metrics` attributes the
+engine's, the chat search runs' and the conversations' AI and provider cost to a
+Role, see [autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md).
 
 Local caps are in
 `scripts/local/sourcing-chat-eval-core.ts`, `agent-chat-eval-core.ts`,
