@@ -33,6 +33,7 @@ describe("web authorization inventory", () => {
     const publicOrTransitionPages = new Set([
       "(auth)/login/page.tsx",
       "(auth)/not-authorized/page.tsx",
+      "connect/calcom/[token]/page.tsx",
       "connect/email/[token]/page.tsx",
       "connect/email/admin/[token]/page.tsx",
     ]);
@@ -81,6 +82,7 @@ describe("web authorization inventory", () => {
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
       "auth/callback/route.ts",
+      "connect/calcom/callback/route.ts",
       "landing-assets/[...asset]/route.ts",
       "route.ts",
     ]);
@@ -428,6 +430,8 @@ describe("web authorization inventory", () => {
     });
 
     expect(actionModules).toEqual([
+      "features/calcom/calcom-actions.ts",
+      "features/calcom/public-calcom-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/pack-decision-actions.ts",
@@ -481,6 +485,7 @@ describe("web authorization inventory", () => {
   // trusting the page that rendered the form.
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
+      "features/calcom/calcom-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/proposal-actions.ts",
@@ -557,6 +562,37 @@ describe("web authorization inventory", () => {
       );
       expect(text).toContain('referrer: "no-referrer"');
     }
+  });
+
+  it("keeps public cal.com capabilities separate from Member actions", () => {
+    const source = readFileSync(
+      path.join(sourceDirectory, "features/calcom/public-calcom-actions.ts"),
+      "utf8",
+    );
+    expect(source).toContain("calcomTokenSchema");
+    expect(source).toContain("hashCalcomToken(token.data)");
+    expect(source).not.toContain("requireActiveMember");
+    expect(source).not.toContain("createCalcomInvitation");
+    expect(source).not.toContain("disconnectCalcomConnection(");
+    const page = readFileSync(
+      path.join(appDirectory, "connect/calcom/[token]/page.tsx"),
+      "utf8",
+    );
+    expect(page).toContain("loadPublicCalcomInvitationData(token)");
+    expect(page).toContain('referrer: "no-referrer"');
+    expect(
+      readFileSync(
+        path.join(appDirectory, "connect/calcom/callback/route.ts"),
+        "utf8",
+      ),
+    ).toContain("createHandleCalcomCallback()");
+    const callback = readFileSync(
+      path.join(sourceDirectory, "features/calcom/calcom-callback.server.ts"),
+      "utf8",
+    );
+    expect(callback).toContain("calcomOAuthCallbackSchema");
+    expect(callback).toContain("completeCalcomOAuth(");
+    expect(callback).not.toContain("requireActiveMember");
   });
 
   // getUser costs an Auth round trip on every request. Local verification must
