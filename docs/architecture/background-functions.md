@@ -75,6 +75,14 @@ Schedules are in each function definition.
 | `sync-slack-threads-v1`            | cron                                         | Catch up Slack thread replies.                            |
 | `raise-pending-client-chases-v1`   | cron                                         | Raise client chase tasks past the business-day threshold. |
 
+## Booking sync
+
+See [booking-sync.md](booking-sync.md).
+
+| Id                           | Trigger                                      | Purpose                                                    |
+| ---------------------------- | -------------------------------------------- | ---------------------------------------------------------- |
+| `setup-calcom-connection-v1` | `calcom.connection.setup.requested.v1`, cron | Validate a cal.com credential, create or remove a webhook. |
+
 ## Agent chat
 
 | Id                            | Trigger | Purpose                                                                                      |
