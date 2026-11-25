@@ -196,3 +196,25 @@ meeting; the hourly reconcile run then clears it
 (`private.redact_dismissed_calcom_bookings`). The Role's Candidates tab shows
 each candidacy's latest kept meeting, or that it was cancelled
 (`private.load_role_calcom_bookings`).
+
+## Candidates who have not booked
+
+`raise-unbooked-candidate-tasks-v1` runs hourly and calls
+`private.raise_unbooked_candidate_tasks` with the current time and a batch of
+100, taking at most five batches per run. One `candidate_not_booked` task is
+opened per candidacy (key `candidate_not_booked:<candidacy id>`) when all of
+these hold:
+
+- the candidacy is `introduced`, and three or more business days (Monday to
+  Friday, counted after the introduction day in the Role's time zone, or the
+  Company's when the Role has none) have passed since it got there;
+- it has no kept booking: none matched or linked that is still accepted or
+  pending;
+- the Role's hiring manager has a `connected` cal.com connection at the Company.
+  Without one, Provena cannot know whether the candidate booked, so no task is
+  raised.
+
+A kept booking or a move out of `introduced` closes the task at once (triggers
+`calcom_bookings_close_unbooked_task` and `candidacies_close_unbooked_task`).
+Each sweep also closes any open task whose cause is gone. The task opens the
+Role's Candidates tab. Provena never contacts the candidate on its own.
