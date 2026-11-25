@@ -382,7 +382,7 @@ function withoutProtectedText<T extends Readonly<{ text: string }>>(
   return items.filter((item) => !textMentionsProtectedAttribute(item.text));
 }
 
-type JudgeMapping = Readonly<{
+export type AutonomousJudgeMapping = Readonly<{
   /** The stable key each short id stands for. */
   mustHaveKeys: ReadonlyMap<string, string>;
   antiPatternKeys: ReadonlyMap<string, string>;
@@ -397,6 +397,26 @@ type JudgeMapping = Readonly<{
 }>;
 
 /**
+ * What a judge request is built from: the stored prompt and the pinned inputs of one
+ * batch. A cycle's begin door and a replay's begin door both return these fields, so
+ * both build the request, and read the answer, with the same code.
+ */
+export type AutonomousJudgeRequestSource = Pick<
+  Extract<
+    BeginAutonomousSourcingJudgementBatchPortResult,
+    { outcome: "admitted" }
+  >,
+  | "examples"
+  | "jsonSchema"
+  | "learnings"
+  | "model"
+  | "promptTemplate"
+  | "reasoningEffort"
+  | "roleBrain"
+  | "rows"
+>;
+
+/**
  * The request for one attempt and the map back from its short ids. At most twenty
  * items of each list are sent (the door already cuts them), a must-have or
  * anti-pattern that mentions age or gender is left out and so reads `cant_tell`
@@ -406,13 +426,10 @@ type JudgeMapping = Readonly<{
  * stored before a screen widened.
  */
 export function buildAutonomousJudgeRequest(
-  begun: Extract<
-    BeginAutonomousSourcingJudgementBatchPortResult,
-    { outcome: "admitted" }
-  >,
+  begun: AutonomousJudgeRequestSource,
 ): Readonly<{
   request: AutonomousSourcingProfileJudgeRequest;
-  mapping: JudgeMapping;
+  mapping: AutonomousJudgeMapping;
 }> {
   const brain = begun.roleBrain;
   const mustHaveKeys = new Map<string, string>();
@@ -505,7 +522,7 @@ export function buildAutonomousJudgeRequest(
 // ---------------------------------------------------------------------------
 
 function invalidRows(
-  mapping: JudgeMapping,
+  mapping: AutonomousJudgeMapping,
   reason: AutonomousSourcingJudgementInvalidReason,
 ): readonly AutonomousSourcingJudgementSettleRow[] {
   return Object.freeze(
@@ -526,7 +543,7 @@ function invalidRows(
  */
 export function resolveAutonomousJudgeAnswer(
   output: unknown,
-  mapping: JudgeMapping,
+  mapping: AutonomousJudgeMapping,
 ): readonly AutonomousSourcingJudgementSettleRow[] {
   const parsed = autonomousSourcingJudgeOutputSchema.safeParse(output);
   if (!parsed.success) return invalidRows(mapping, "output_invalid");
@@ -718,6 +735,13 @@ const judgeUnavailableCodes: ReadonlySet<AutonomousSourcingJudgementFailureCode>
     "provider_permission_denied",
   ]);
 
+/** True for a code that says the judge itself cannot be asked, so no later batch can succeed. */
+export function isAutonomousJudgeUnavailableCode(
+  code: AutonomousSourcingJudgementFailureCode,
+): boolean {
+  return judgeUnavailableCodes.has(code);
+}
+
 type Begun = Extract<
   BeginAutonomousSourcingJudgementBatchPortResult,
   { outcome: "admitted" }
@@ -733,7 +757,7 @@ type ResolvedAttempt = Readonly<{
 function resolveAttempt(
   begun: Begun,
   batchId: string,
-  mapping: JudgeMapping,
+  mapping: AutonomousJudgeMapping,
   judged: AutonomousSourcingProfileJudgeOutcome,
   clock: AiRunClock,
 ): ResolvedAttempt {
