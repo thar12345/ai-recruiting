@@ -140,6 +140,9 @@ jobs:
       - name: Verify autonomous sourcing advance concurrency
         run: pnpm test:autonomous-sourcing-advance-concurrency
 
+      - name: Verify autonomous sourcing judge replay concurrency
+        run: pnpm test:autonomous-sourcing-judge-replay-concurrency
+
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup
 
