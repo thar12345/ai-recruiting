@@ -94,6 +94,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.candidacy_booking_refs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.candidate_evaluations",
       "disposition": "exported"
     },

@@ -31,6 +31,7 @@ values
   ('campaign_versions'),
   ('campaigns'),
   ('candidacies'),
+  ('candidacy_booking_refs'),
   ('candidate_evaluations'),
   ('candidate_state_events'),
   ('chat_pilot_members'),
