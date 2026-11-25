@@ -29,6 +29,7 @@ import {
   scoreAutonomousJudgeReplay,
   type AutonomousJudgeReplayCubeCell,
   type AutonomousJudgeReplayReport,
+  type AutonomousJudgeReplayStatus,
 } from "../src/index.js";
 
 const cell = (
