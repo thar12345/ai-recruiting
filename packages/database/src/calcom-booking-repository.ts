@@ -4,10 +4,10 @@ import type {
   CalcomInboxStore,
   CalcomReconcileClaim,
   CalcomReconcileResult,
+  CalcomBookingProjection,
   CalcomReconcileStore,
   CalcomWebhookProcessResult,
 } from "@provena/application";
-import type { CalcomBookingProjection } from "@provena/contracts";
 
 import {
   fail,

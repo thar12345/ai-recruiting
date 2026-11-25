@@ -3152,3 +3152,4 @@ export {
   type CalcomWebhookProcessResult,
 } from "./calcom-bookings.ts";
 export type { CalcomBookingPage } from "./calcom-connection.ts";
+export type { CalcomBookingProjection } from "@provena/contracts";
