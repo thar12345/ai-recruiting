@@ -747,6 +747,8 @@ model companies {
   current_data_use_policy_id                                                                String?                          @db.Uuid
   agent_conversations                                                                       agent_conversations[]
   agent_proposed_actions                                                                    agent_proposed_actions[]
+  calcom_accounts                                                                           calcom_accounts[]
+  calcom_connect_invitations                                                                calcom_connect_invitations[]
   client_mailbox_invitations                                                                client_mailbox_invitations[]
   members                                                                                   members                          @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?       @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
@@ -1948,6 +1950,7 @@ model members {
   agent_sourcing_briefs                                                         agent_sourcing_briefs[]
   agent_turns                                                                   agent_turns[]
   audit_events                                                                  audit_events[]
+  calcom_connect_invitations                                                    calcom_connect_invitations[]
   campaign_batch_dismissals                                                     campaign_batch_dismissals[]
   campaign_bounce_acknowledgements                                              campaign_bounce_acknowledgements[]
   campaign_copy_drafts                                                          campaign_copy_drafts[]
@@ -2241,16 +2244,18 @@ model messages {
 }
 
 model oauth_states {
-  id                                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                                     String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   provider                               String
-  state_hash                             String    @unique
+  state_hash                             String                      @unique
   pkce_verifier_ciphertext_or_secret_ref String?
-  initiated_by_member_id                 String    @db.Uuid
+  initiated_by_member_id                 String                      @db.Uuid
   return_path                            String
-  created_at                             DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  expires_at                             DateTime  @db.Timestamptz(6)
-  consumed_at                            DateTime? @db.Timestamptz(6)
-  members                                members   @relation(fields: [initiated_by_member_id], references: [id], onUpdate: NoAction)
+  created_at                             DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  expires_at                             DateTime                    @db.Timestamptz(6)
+  consumed_at                            DateTime?                   @db.Timestamptz(6)
+  calcom_invitation_id                   String?                     @db.Uuid
+  calcom_connect_invitations             calcom_connect_invitations? @relation(fields: [calcom_invitation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "oauth_states_calcom_invitation_fkey")
+  members                                members                     @relation(fields: [initiated_by_member_id], references: [id], onUpdate: NoAction)
 
   @@index([expires_at])
   @@schema("app")
@@ -2465,6 +2470,8 @@ model provider_connections {
   revoked_at                                                                                DateTime?                                    @db.Timestamptz(6)
   public_id                                                                                 String                                       @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   audit_events                                                                              audit_events[]
+  calcom_accounts                                                                           calcom_accounts?
+  calcom_connect_invitations                                                                calcom_connect_invitations[]
   candidate_state_events                                                                    candidate_state_events[]
   client_mailbox_oauth_sessions                                                             client_mailbox_oauth_sessions[]
   company_suppressions                                                                      company_suppressions[]
@@ -5336,6 +5343,60 @@ model scoped_sending_daily_allowance_amendments {
   mailbox_send_ledger   mailbox_send_ledger   @relation(fields: [ledger_id], references: [id], onUpdate: NoAction)
 
   @@id([grant_id, policy_day])
+  @@schema("app")
+}
+
+model calcom_accounts {
+  provider_connection_id      String               @id @db.Uuid
+  company_id                  String               @db.Uuid
+  hiring_manager_email        String
+  auth_kind                   String
+  work_operation              String?
+  work_status                 String               @default("idle")
+  claim_token                 String?              @db.Uuid
+  claimed_at                  DateTime?            @db.Timestamptz(6)
+  attempt_count               Int                  @default(0)
+  next_attempt_at             DateTime?            @db.Timestamptz(6)
+  last_error_code             String?
+  setup_generation            Int                  @default(1)
+  pending_credential_envelope String?
+  pending_verifier_envelope   String?
+  access_token_envelope       String?
+  refresh_token_envelope      String?
+  access_token_expires_at     DateTime?            @db.Timestamptz(6)
+  calcom_user_id              BigInt?
+  calcom_email                String?
+  webhook_id                  String?
+  webhook_secret_envelope     String?
+  created_at                  DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                  DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  companies                   companies            @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "calcom_accounts_company_fkey")
+  provider_connections        provider_connections @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "calcom_accounts_connection_fkey")
+
+  @@unique([company_id, hiring_manager_email], map: "calcom_accounts_company_email_key")
+  @@index([next_attempt_at], map: "calcom_accounts_due_idx", where: raw("(work_status = 'pending'::text)"))
+  @@schema("app")
+}
+
+model calcom_connect_invitations {
+  id                     String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id             String                @db.Uuid
+  email                  String
+  token_hash             String                @unique(map: "calcom_connect_invitations_token_key")
+  status                 String                @default("pending")
+  provider_connection_id String?               @db.Uuid
+  created_by_member_id   String                @db.Uuid
+  created_at             DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  expires_at             DateTime              @default(dbgenerated("(transaction_timestamp() + '7 days'::interval)")) @db.Timestamptz(6)
+  revoked_at             DateTime?             @db.Timestamptz(6)
+  correlation_id         String                @db.Uuid
+  companies              companies             @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "calcom_connect_invitations_company_fkey")
+  provider_connections   provider_connections? @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "calcom_connect_invitations_connection_fkey")
+  members                members               @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "calcom_connect_invitations_member_fkey")
+  oauth_states           oauth_states[]
+
+  @@index([company_id, email, created_at(sort: Desc)], map: "calcom_connect_invitations_company_idx")
+  @@index([provider_connection_id], map: "calcom_connect_invitations_connection_idx", where: raw("(provider_connection_id IS NOT NULL)"))
   @@schema("app")
 }
 
