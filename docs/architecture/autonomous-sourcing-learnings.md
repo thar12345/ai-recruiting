@@ -235,6 +235,12 @@ build reads the learnings version in force and sends its lines to the agent. The
 build does not pin a version, and it does not write one. See
 [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
 
+A learning replay reads a version's human lines and the dismissals up to that version, and
+keeps what it learns on its own row. It writes no version, line, citation, example or
+dismissal and never takes the pointer's lock, so a Member's save is never blocked by it and
+never changes a replay that is running. See
+[autonomous-sourcing-learning-replay.md](autonomous-sourcing-learning-replay.md).
+
 ## Known gaps
 
 - The persona, Role Brain item and judge reason screens use the age and gender check

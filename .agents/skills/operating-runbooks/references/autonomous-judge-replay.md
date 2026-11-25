@@ -1,5 +1,7 @@
 # Runbook: Autonomous judge replay
 
+Covers both kinds of replay: a judge prompt row, and a learning prompt row on a time split (the section "Learning replay" below).
+
 Mixed. Local steps are local-disposable. `staging` is hosted: read `guardrails.md` first and stop for approval. `production` runs only through `autonomous-judge-replay-production.yml`; a local shell cannot satisfy its guard. A `request` queues a worker that makes paid model calls with the worker's provider key, so it spends money. `estimate` and `report` spend nothing.
 
 Contents: trigger, commands, request file, outcomes, local steps, hosted steps, reading the report, verification, rollback, evidence, drift.
@@ -20,6 +22,31 @@ A replay never activates, retires or changes a prompt row, and it changes no ver
 | `.github/workflows/autonomous-judge-replay-production.yml`                                                | `.github/workflows/`                           | The only production path (below).                                                                                                                                                                                           |
 
 The command runs as `provena_release_operator` and reads no provider key. Output is one line of JSON with identifiers, counts and closed codes.
+
+## Learning replay
+
+An owner wants to know how a candidate `autonomous_sourcing_learning` prompt row would have rebuilt one Role's learnings from the decisions made before a cut-off, and how the Members' decisions made after it compare with a judge that read those learnings. The design is in `docs/architecture/autonomous-sourcing-learning-replay.md`. The row is read by id, may be inactive and never retired, and needs version 1's output schema. A learning replay writes nothing to the Role's learnings and never changes a prompt row.
+
+The request file has the exact keys `kind` (`learning`), `actorMemberId`, `actorAuthUserId`, `learningPromptVersionId`, `roleId` (one Role, never null), `testCycleNumber` (a whole number, or null for the newest decided cycle), `maxDecisions`, `costCapMicroUsd` (450000 to 50000000: room for one learning call and one judge batch), `acceptedMaxModelCalls`, `idempotencyKey` and `correlationId`. `report` takes `replayId` alone, as before.
+
+1. Run `estimate` first. It prints the test and training cycle numbers, the cut-off, the training and scored counts, the expected and most model calls and the most cost, and writes nothing. It ignores `acceptedMaxModelCalls`, which may be null.
+2. Send `request` only with `acceptedMaxModelCalls` at least the printed most model calls. A lower number answers `estimate_exceeded` with the fresh figures and writes nothing; a request without one is refused before any database call. Use a new `idempotencyKey` for each request.
+3. Read `report`. The `learning` block holds the cycle numbers, the cut-off, version numbers, attempts, cost, the training and scored counts, the lines kept and screened out, the lines and examples written and the drop counts. It never holds a line, an example or a note.
+
+| Outcome                                                                                                             | Meaning                                                                                            | Exit |
+| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---- |
+| `estimated`, `requested`, `replayed`                                                                                | The estimate was read, the replay was queued, or the key was already used for it.                  | 0    |
+| `estimate_exceeded`                                                                                                 | The accepted maximum is below the most model calls. Nothing was written.                           | 1    |
+| `too_few_decided_cycles`                                                                                            | The Role has no decided cycle before its newest decided cycle. Decided is the policy's percent.    | 1    |
+| `test_cycle_not_found`, `test_cycle_not_decided`                                                                    | The named cycle does not exist, or its Members decided too little of what it showed.               | 1    |
+| `learning_prompt_not_found`, `_retired`, `_schema_unsupported`                                                      | The row is not a learning row, is retired, or has another output schema than version 1's.          | 1    |
+| `judge_prompt_retired`                                                                                              | The judge prompt the test cycle pinned is retired.                                                 | 1    |
+| `no_training_decisions`, `nothing_to_replay`                                                                        | No training decision or no scored decision is left after consent. Read the counts of the estimate. | 1    |
+| `cost_cap_too_low`, `invalid_request`, `role_not_found`, `actor_forbidden`, `replay_active`, `idempotency_conflict` | As for a judge replay.                                                                             | 1    |
+
+The learning step stops the replay, with no batch judged, as `learning_prompt_unavailable`, `learning_output_invalid`, `learning_agent_unavailable`, `learning_provider_failed`, `learning_completion_refused`, `consent_withdrawn` or `cost_cap_reached`; the replay then ends `completed` with that stop reason.
+
+The learning call and the judge are samples. To read the effect of a candidate prompt, replay the active learning row on the same Role and the same test cycle too, and read the difference between the two agreement differences. Local steps are the same as below with `--environment local`; do not request locally unless a paid local run is intended.
 
 ## Request file
 

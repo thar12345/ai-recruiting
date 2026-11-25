@@ -515,6 +515,12 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   ends. The answer is resolved by `resolveAutonomousSourcingLearningAnswer`, and the
   complete door checks it again. The agent is in
   [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
+  A learning replay can ask the agent again with a row that is inactive and not retired
+  and has version 1's output schema, so a candidate row is tried before it is activated,
+  and it never pins, activates or retires a row. Its AI runs carry the capability
+  `autonomous_sourcing_learning_replay` and the idempotency key prefix
+  `autonomous-sourcing-learning-replay:`, so they never count towards a Role's month spend.
+  See [autonomous-sourcing-learning-replay.md](autonomous-sourcing-learning-replay.md).
 - `market_news_research` has one version, on `gpt-6-sol` at medium effort, seeded
   inactive by a data-only migration that computes both digests in SQL, and activated
   by a later migration that re-checks the model, effort and both digests first. The

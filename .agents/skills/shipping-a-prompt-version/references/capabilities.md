@@ -38,11 +38,15 @@ adapters and the tests named in it. Contents:
 - Inactive means `activated_at` is null. The adapters and claim functions read
   only the single active row per capability, so an inactive row changes
   nothing until it is activated.
-  The judge is the one exception: a replay reads an inactive, unretired
-  `autonomous_sourcing_judgement` row by id and judges past Member decisions with it,
-  without activating it. Seed v2 inactive, replay it
-  (`operating-runbooks/references/autonomous-judge-replay.md`), then retire v1 and
-  activate v2 in a later migration.
+  The judge and the learning agent are the exceptions: a replay reads an inactive,
+  unretired `autonomous_sourcing_judgement` row by id and judges past Member decisions
+  with it, without activating it. A learning replay does the same with an inactive,
+  unretired `autonomous_sourcing_learning` row whose output schema is version 1's: it
+  rebuilds one Role's learnings from the decisions made before a cut-off and judges the
+  decisions made after it, without activating the row. For either, seed v2 inactive,
+  replay it (`operating-runbooks/references/autonomous-judge-replay.md`), replay the active
+  row on the same Role and test cycle as the baseline of a learning prompt, then retire v1
+  and activate v2 in a later migration.
 - Local activation only covers the nine pins in `reviewedLocalPrompts` in
   `scripts/local/ai-prompts.ts`: `company_brain_generation`,
   `campaign_copy_generation`, `agent_chat_turn`, `triage_reply_draft`,
