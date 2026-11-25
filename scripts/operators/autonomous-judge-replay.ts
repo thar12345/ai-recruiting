@@ -9,14 +9,20 @@ import {
   autonomousJudgeReplayErrorCodes,
   autonomousJudgeReplayKinds,
   autonomousJudgeReplayMaxDecisions,
+  autonomousJudgeReplayRecordedStopReasons,
   autonomousJudgeReplayReserveMicroUsd,
   autonomousJudgeReplayStatuses,
-  autonomousJudgeReplayStopReasons,
+  autonomousLearningReplayAttemptsMaximum,
+  autonomousLearningReplayRequestOutcomes,
+  autonomousLearningReplayStatuses,
   autonomousSourcingVerdicts,
+  estimateAutonomousLearningReplayModelCalls,
   isAutonomousJudgeReplayLimitValid,
+  isAutonomousLearningReplayLimitValid,
   scoreAutonomousJudgeReplay,
   type AutonomousJudgeReplayCubeCell,
   type AutonomousJudgeReplayReadingCell,
+  type AutonomousLearningReplayRequestOutcome,
 } from "@provena/domain";
 
 import {
@@ -27,12 +33,13 @@ import {
 } from "../members/bootstrap.js";
 
 /*
- * Asks for a replay of a judge prompt against the decisions Members already made, asks what a request
- * would select and cost, and reads a replay's report. The request is a file of identifiers and numbers
+ * Asks for a replay of a judge prompt against the decisions Members already made, or of a learning prompt
+ * on a time split (PRO-663), asks what a request would select and cost, and reads a replay's report. The request is a file of identifiers and numbers
  * (at most 4,096 bytes) so that nothing travels in a command line, which pnpm prints unless it is run with
  * --silent. Nothing here reads a provider key, calls a provider or writes a prompt row: a request only
  * queues a replay, and the worker that runs it holds the provider key. An estimate runs in a read only
- * transaction that is rolled back. Output is identifiers, counts and closed codes.
+ * transaction that is rolled back. Output is identifiers, counts and closed codes: a learning replay's
+ * lines, notes and names are never read here, because no door returns them.
  */
 
 const failureMessage = "Autonomous judge replay command failed.";
@@ -41,7 +48,9 @@ export const autonomousJudgeReplayUsageMessage = [
   "  pnpm --silent ai:judge-replay estimate --environment <local|staging|production> --request-file <path>",
   "  pnpm --silent ai:judge-replay request --environment <local|staging|production> --request-file <path>",
   "  pnpm --silent ai:judge-replay report --environment <local|staging|production> --request-file <path>",
-  "A request file holds the exact keys actorMemberId, actorAuthUserId, promptVersionId, roleId (null for every Role), maxDecisions, costCapMicroUsd, idempotencyKey and correlationId; a report file holds replayId alone.",
+  "A request file holds the exact keys actorMemberId, actorAuthUserId, promptVersionId, roleId (null for every Role), maxDecisions, costCapMicroUsd, idempotencyKey and correlationId, with an optional kind of prompt;",
+  "a learning request file holds the exact keys kind (learning), actorMemberId, actorAuthUserId, learningPromptVersionId, roleId, testCycleNumber (a whole number or null), maxDecisions, costCapMicroUsd, acceptedMaxModelCalls (a whole number, required by request and null or a number for estimate), idempotencyKey and correlationId;",
+  "a report file holds replayId alone.",
 ].join("\n");
 const requestFileBytes = 4_096;
 const uuidPattern =
@@ -186,7 +195,14 @@ export function parseAutonomousJudgeReplayArguments(
 export function parseAutonomousJudgeReplayRequest(
   value: unknown,
 ): AutonomousJudgeReplayRequest | null {
-  if (!isRecord(value) || !hasExactKeys(value, requestKeys)) return null;
+  if (!isRecord(value)) return null;
+  // A request names its kind or leaves it out; a prompt request is the same keys either way.
+  if (Object.hasOwn(value, "kind")) {
+    if (value.kind !== "prompt") return null;
+    const { kind: _kind, ...rest } = value;
+    return parseAutonomousJudgeReplayRequest(rest);
+  }
+  if (!hasExactKeys(value, requestKeys)) return null;
   if (
     !isUuid(value.actorAuthUserId) ||
     !isUuid(value.actorMemberId) ||
@@ -406,6 +422,398 @@ export function readAutonomousJudgeReplayReceipt(
   return Object.freeze(receipt);
 }
 
+// ---------------------------------------------------------------------------
+// PRO-663. A learning replay's request and estimate
+// ---------------------------------------------------------------------------
+
+export type AutonomousLearningReplayRequest = Readonly<{
+  acceptedMaxModelCalls: number | null;
+  actorAuthUserId: string;
+  actorMemberId: string;
+  correlationId: string;
+  costCapMicroUsd: number;
+  idempotencyKey: string;
+  learningPromptVersionId: string;
+  maxDecisions: number;
+  roleId: string;
+  testCycleNumber: number | null;
+}>;
+
+const learningRequestKeys = [
+  "acceptedMaxModelCalls",
+  "actorAuthUserId",
+  "actorMemberId",
+  "correlationId",
+  "costCapMicroUsd",
+  "idempotencyKey",
+  "kind",
+  "learningPromptVersionId",
+  "maxDecisions",
+  "roleId",
+  "testCycleNumber",
+] as const;
+
+function isWholeNumber(value: unknown, minimum: number, maximum: number) {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= minimum &&
+    value <= maximum
+  );
+}
+
+/**
+ * A learning request file: exact keys, identifiers that are UUIDs, one Role, a test cycle number or null,
+ * limits inside the ceilings with room for the learning call and one judge batch, and an accepted maximum
+ * of model calls that is a whole number or null. `request` refuses a null one, which is the action's to
+ * check.
+ */
+export function parseAutonomousLearningReplayRequest(
+  value: unknown,
+): AutonomousLearningReplayRequest | null {
+  if (
+    !isRecord(value) ||
+    value.kind !== "learning" ||
+    !hasExactKeys(value, learningRequestKeys)
+  ) {
+    return null;
+  }
+  if (
+    !isUuid(value.actorAuthUserId) ||
+    !isUuid(value.actorMemberId) ||
+    !isUuid(value.correlationId) ||
+    !isUuid(value.idempotencyKey) ||
+    !isUuid(value.learningPromptVersionId) ||
+    !isUuid(value.roleId) ||
+    (value.testCycleNumber !== null &&
+      !isWholeNumber(value.testCycleNumber, 1, 2_147_483_647)) ||
+    (value.acceptedMaxModelCalls !== null &&
+      !isWholeNumber(value.acceptedMaxModelCalls, 1, 2_147_483_647)) ||
+    typeof value.maxDecisions !== "number" ||
+    typeof value.costCapMicroUsd !== "number" ||
+    !isAutonomousLearningReplayLimitValid(
+      value.maxDecisions,
+      value.costCapMicroUsd,
+    )
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    acceptedMaxModelCalls: value.acceptedMaxModelCalls as number | null,
+    actorAuthUserId: value.actorAuthUserId,
+    actorMemberId: value.actorMemberId,
+    correlationId: value.correlationId,
+    costCapMicroUsd: value.costCapMicroUsd,
+    idempotencyKey: value.idempotencyKey,
+    learningPromptVersionId: value.learningPromptVersionId,
+    maxDecisions: value.maxDecisions,
+    roleId: value.roleId,
+    testCycleNumber: value.testCycleNumber as number | null,
+  });
+}
+
+/** What a learning request or estimate answered: identifiers, cycle numbers, counts and the call estimate. */
+export interface AutonomousLearningReplayReceipt {
+  readonly cutoffAt: string | null;
+  readonly estimatedBatchCount: number | null;
+  readonly estimatedMaxCostMicroUsd: number | null;
+  readonly estimatedModelCalls: number | null;
+  readonly excludedConsentCount: number | null;
+  readonly maxModelCalls: number | null;
+  readonly outboxEventId: string | null;
+  readonly outcome: AutonomousLearningReplayRequestOutcome;
+  readonly replayId: string | null;
+  readonly scopeCount: number | null;
+  readonly selectedCount: number | null;
+  readonly skippedBeforeCutoffCount: number | null;
+  readonly skippedProjectionCount: number | null;
+  readonly skippedRedactedCount: number | null;
+  readonly skippedSuppressedCount: number | null;
+  readonly testCycleNumber: number | null;
+  readonly trainingCycleNumber: number | null;
+  readonly trainingDecisionCount: number | null;
+  readonly trainingExcludedConsentCount: number | null;
+  readonly wasReplayed: boolean;
+}
+
+const learningReceiptKeys = [
+  "cutoffAt",
+  "estimatedBatchCount",
+  "estimatedMaxCostMicroUsd",
+  "estimatedModelCalls",
+  "excludedConsentCount",
+  "maxModelCalls",
+  "outboxEventId",
+  "outcome",
+  "replayId",
+  "scopeCount",
+  "selectedCount",
+  "skippedBeforeCutoffCount",
+  "skippedProjectionCount",
+  "skippedRedactedCount",
+  "skippedSuppressedCount",
+  "testCycleNumber",
+  "trainingCycleNumber",
+  "trainingDecisionCount",
+  "trainingExcludedConsentCount",
+  "wasReplayed",
+] as const;
+
+/**
+ * The learning door's answer, held to what the request could produce: exact keys, a closed outcome,
+ * identifiers exactly when a replay exists, counts that add up, and an estimate that is the domain's
+ * arithmetic over the batch count. A request that was accepted at fewer calls than the most is never a
+ * receipt of a written replay.
+ */
+export function readAutonomousLearningReplayReceipt(
+  row: unknown,
+  request: AutonomousLearningReplayRequest,
+): AutonomousLearningReplayReceipt {
+  if (!isRecord(row) || !hasExactKeys(row, learningReceiptKeys)) {
+    throw new Error(failureMessage);
+  }
+  const outcome = autonomousLearningReplayRequestOutcomes.find(
+    (candidate) => candidate === row.outcome,
+  );
+  if (outcome === undefined || typeof row.wasReplayed !== "boolean") {
+    throw new Error(failureMessage);
+  }
+  const receipt: AutonomousLearningReplayReceipt = {
+    cutoffAt: timestamp(row.cutoffAt),
+    estimatedBatchCount: nullableCount(
+      row.estimatedBatchCount,
+      autonomousJudgeReplayMaxDecisions,
+    ),
+    estimatedMaxCostMicroUsd: decimalText(row.estimatedMaxCostMicroUsd),
+    estimatedModelCalls: nullableCount(
+      row.estimatedModelCalls,
+      2 * autonomousJudgeReplayMaxDecisions + 2,
+    ),
+    excludedConsentCount: nullableCount(row.excludedConsentCount, 2_000_000),
+    maxModelCalls: nullableCount(
+      row.maxModelCalls,
+      2 * autonomousJudgeReplayMaxDecisions + 2,
+    ),
+    outboxEventId:
+      row.outboxEventId === null ? null : String(row.outboxEventId),
+    outcome,
+    replayId: row.replayId === null ? null : String(row.replayId),
+    scopeCount: nullableCount(row.scopeCount, 2_000_000),
+    selectedCount: nullableCount(
+      row.selectedCount,
+      autonomousJudgeReplayMaxDecisions,
+    ),
+    skippedBeforeCutoffCount: nullableCount(
+      row.skippedBeforeCutoffCount,
+      2_000_000,
+    ),
+    skippedProjectionCount: nullableCount(
+      row.skippedProjectionCount,
+      2_000_000,
+    ),
+    skippedRedactedCount: nullableCount(row.skippedRedactedCount, 2_000_000),
+    skippedSuppressedCount: nullableCount(
+      row.skippedSuppressedCount,
+      2_000_000,
+    ),
+    testCycleNumber: nullableCount(row.testCycleNumber, 2_147_483_647),
+    trainingCycleNumber: nullableCount(row.trainingCycleNumber, 2_147_483_647),
+    trainingDecisionCount: nullableCount(row.trainingDecisionCount, 500),
+    trainingExcludedConsentCount: nullableCount(
+      row.trainingExcludedConsentCount,
+      2_000_000,
+    ),
+    wasReplayed: row.wasReplayed,
+  };
+  const scored = [
+    receipt.scopeCount,
+    receipt.selectedCount,
+    receipt.excludedConsentCount,
+    receipt.skippedRedactedCount,
+    receipt.skippedProjectionCount,
+    receipt.skippedSuppressedCount,
+  ];
+  const hasScored = scored.every((entry) => entry !== null);
+  if (!hasScored && scored.some((entry) => entry !== null)) {
+    throw new Error(failureMessage);
+  }
+  if (hasScored) {
+    const [scope, selected, consent, redacted, projection, suppressed] =
+      scored as number[];
+    if (
+      selected! > request.maxDecisions ||
+      selected! + consent! + redacted! + projection! + suppressed! > scope!
+    ) {
+      throw new Error(failureMessage);
+    }
+  }
+  const cycles = [receipt.testCycleNumber, receipt.trainingCycleNumber];
+  const hasCycles = cycles.every((entry) => entry !== null);
+  if (!hasCycles && cycles.some((entry) => entry !== null)) {
+    throw new Error(failureMessage);
+  }
+  if (hasCycles) {
+    if (
+      receipt.trainingCycleNumber! < 1 ||
+      receipt.trainingCycleNumber! >= receipt.testCycleNumber!
+    ) {
+      throw new Error(failureMessage);
+    }
+    if (
+      request.testCycleNumber !== null &&
+      receipt.testCycleNumber !== request.testCycleNumber
+    ) {
+      throw new Error(failureMessage);
+    }
+  }
+  const hasIds = receipt.replayId !== null || receipt.outboxEventId !== null;
+  if (hasIds && (!isUuid(receipt.replayId) || !isUuid(receipt.outboxEventId))) {
+    throw new Error(failureMessage);
+  }
+  const estimates = [
+    receipt.estimatedBatchCount,
+    receipt.estimatedModelCalls,
+    receipt.maxModelCalls,
+    receipt.estimatedMaxCostMicroUsd,
+  ];
+  const hasEstimate = estimates.every((entry) => entry !== null);
+  if (!hasEstimate && estimates.some((entry) => entry !== null)) {
+    throw new Error(failureMessage);
+  }
+  if (hasEstimate) {
+    const batches = receipt.estimatedBatchCount!;
+    if (batches < 1 || receipt.selectedCount === null || !hasCycles) {
+      throw new Error(failureMessage);
+    }
+    if (batches > receipt.selectedCount) throw new Error(failureMessage);
+    const expected = estimateAutonomousLearningReplayModelCalls(batches);
+    if (
+      receipt.estimatedModelCalls !== expected.expected ||
+      receipt.maxModelCalls !== expected.maximum ||
+      receipt.estimatedMaxCostMicroUsd !== expected.maximumCostMicroUsd
+    ) {
+      throw new Error(failureMessage);
+    }
+    const training = receipt.trainingDecisionCount;
+    if (training === null || training < 1 || receipt.cutoffAt === null) {
+      throw new Error(failureMessage);
+    }
+  }
+  const richer = outcome === "estimated" || outcome === "requested";
+  if (richer) {
+    if (!hasEstimate || !hasScored || receipt.wasReplayed) {
+      throw new Error(failureMessage);
+    }
+    if (outcome === "estimated" && hasIds) throw new Error(failureMessage);
+    if (outcome === "requested" && !hasIds) throw new Error(failureMessage);
+  } else if (outcome === "replayed") {
+    if (!hasIds || hasEstimate || !hasScored || !receipt.wasReplayed) {
+      throw new Error(failureMessage);
+    }
+  } else if (outcome === "estimate_exceeded") {
+    if (
+      hasIds ||
+      !hasEstimate ||
+      receipt.wasReplayed ||
+      request.acceptedMaxModelCalls === null ||
+      request.acceptedMaxModelCalls >= receipt.maxModelCalls!
+    ) {
+      throw new Error(failureMessage);
+    }
+  } else if (hasIds || hasEstimate || receipt.wasReplayed) {
+    throw new Error(failureMessage);
+  }
+  return Object.freeze(receipt);
+}
+
+/**
+ * Runs the learning request door as the release operator. An estimate is a dry run in a read only
+ * transaction that is rolled back, so it writes nothing; a request commits. A request without an accepted
+ * maximum of model calls is never sent.
+ */
+export async function requestAutonomousLearningReplay(
+  config: MemberBootstrapConfig,
+  action: "estimate" | "request",
+  request: AutonomousLearningReplayRequest,
+  createClient: (
+    connectionString: string,
+  ) => JudgeReplayDatabaseClient = realClient,
+): Promise<AutonomousLearningReplayReceipt> {
+  const dryRun = action === "estimate";
+  if (!dryRun && request.acceptedMaxModelCalls === null) {
+    throw new Error(failureMessage);
+  }
+  const client = createClient(config.directUrl);
+  let connected = false;
+  let transactionStarted = false;
+  try {
+    await client.connect();
+    connected = true;
+    await client.query(dryRun ? "begin read only" : "begin");
+    transactionStarted = true;
+    await client.query("set local statement_timeout = '20s'");
+    await client.query("set local lock_timeout = '5s'");
+    await client.query("set local role provena_release_operator");
+    const result = await client.query(
+      `select door.outcome, door.replay_id::text as "replayId",
+         door.outbox_event_id::text as "outboxEventId",
+         door.test_cycle_number as "testCycleNumber",
+         door.training_cycle_number as "trainingCycleNumber",
+         to_char(door.cutoff_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cutoffAt",
+         door.training_decision_count as "trainingDecisionCount",
+         door.training_excluded_consent_count as "trainingExcludedConsentCount",
+         door.scope_count as "scopeCount", door.selected_count as "selectedCount",
+         door.excluded_consent_count as "excludedConsentCount",
+         door.skipped_redacted_count as "skippedRedactedCount",
+         door.skipped_projection_count as "skippedProjectionCount",
+         door.skipped_suppressed_count as "skippedSuppressedCount",
+         door.skipped_before_cutoff_count as "skippedBeforeCutoffCount",
+         door.estimated_batch_count as "estimatedBatchCount",
+         door.estimated_model_calls as "estimatedModelCalls",
+         door.max_model_calls as "maxModelCalls",
+         door.estimated_max_cost_micro_usd::text as "estimatedMaxCostMicroUsd",
+         door.was_replayed as "wasReplayed"
+       from private.request_autonomous_sourcing_learning_replay(
+         $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::integer, $6::integer, $7::bigint,
+         $8::integer, $9::uuid, $10::uuid, $11::boolean) as door`,
+      [
+        request.actorMemberId,
+        request.actorAuthUserId,
+        request.learningPromptVersionId,
+        request.roleId,
+        request.testCycleNumber,
+        request.maxDecisions,
+        request.costCapMicroUsd,
+        request.acceptedMaxModelCalls,
+        request.idempotencyKey,
+        request.correlationId,
+        dryRun,
+      ],
+    );
+    if (result.rows.length !== 1) throw new Error(failureMessage);
+    const receipt = readAutonomousLearningReplayReceipt(
+      result.rows[0],
+      request,
+    );
+    // A dry run answers estimated or a refusal, and never a replay; a request never answers estimated.
+    if (
+      (dryRun &&
+        (receipt.outcome === "requested" || receipt.outcome === "replayed")) ||
+      (!dryRun && receipt.outcome === "estimated")
+    ) {
+      throw new Error(failureMessage);
+    }
+    await client.query(dryRun ? "rollback" : "commit");
+    transactionStarted = false;
+    return receipt;
+  } catch (error) {
+    if (transactionStarted) await client.query("rollback");
+    throw error;
+  } finally {
+    if (connected) await client.end();
+  }
+}
+
 /**
  * Runs the request door as the release operator. An estimate is a dry run in a read only transaction
  * that is rolled back, so it writes nothing; a request commits.
@@ -492,6 +900,7 @@ const replayKeys = [
   "errorCode",
   "id",
   "kind",
+  "learning",
   "maxDecisions",
   "promptVersionId",
   "results",
@@ -564,6 +973,98 @@ function timestamp(value: unknown): string | null {
   return value;
 }
 
+const learningBlockKeys = [
+  "attempts",
+  "baseLearningsVersionNumber",
+  "costMicroUsd",
+  "counts",
+  "cutoffAt",
+  "dropped",
+  "learningPromptVersionId",
+  "originalLearningsVersionNumber",
+  "status",
+  "stopReason",
+  "testCycleNumber",
+  "trainingCycleNumber",
+] as const;
+const learningCountKeys = [
+  "agentLinesWritten",
+  "examplesFilled",
+  "examplesWritten",
+  "humanLinesKept",
+  "humanLinesScreenedOut",
+  "skippedBeforeCutoff",
+  "trainingDecisions",
+  "trainingExcludedConsent",
+] as const;
+const learningDroppedKeys = [
+  "dismissed",
+  "duplicate",
+  "mixedOutcome",
+  "overLimit",
+  "personalData",
+  "protected",
+  "uncited",
+] as const;
+
+/**
+ * A learning replay's block of the report: cycle numbers, the cut-off, version numbers, counts and cost.
+ * It has no place for a line, an example, a note or a name, and a key it does not know is refused.
+ */
+function readLearningBlock(
+  value: unknown,
+  replay: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> | null {
+  if (replay.kind === "prompt") {
+    if (value !== null) throw new Error(failureMessage);
+    return null;
+  }
+  if (!isRecord(value) || !hasExactKeys(value, learningBlockKeys)) {
+    throw new Error(failureMessage);
+  }
+  const status = closed(value.status, autonomousLearningReplayStatuses);
+  const stopReason = nullableClosed(value.stopReason, [
+    ...autonomousJudgeReplayRecordedStopReasons,
+  ]);
+  const testCycleNumber = count(value.testCycleNumber, 2_147_483_647);
+  const trainingCycleNumber = count(value.trainingCycleNumber, 2_147_483_647);
+  const costMicroUsd = count(value.costMicroUsd, 1_000_000_000);
+  const attempts = count(
+    value.attempts,
+    autonomousLearningReplayAttemptsMaximum,
+  );
+  if (
+    !isUuid(value.learningPromptVersionId) ||
+    trainingCycleNumber < 1 ||
+    trainingCycleNumber >= testCycleNumber ||
+    (status === "stopped") !== (stopReason !== null) ||
+    costMicroUsd > (replay.costMicroUsd as number) ||
+    (status === "completed" && attempts < 1)
+  ) {
+    throw new Error(failureMessage);
+  }
+  return Object.freeze({
+    attempts,
+    baseLearningsVersionNumber: nullableCount(
+      value.baseLearningsVersionNumber,
+      2_147_483_647,
+    ),
+    costMicroUsd,
+    counts: countsObject(value.counts, learningCountKeys),
+    cutoffAt: timestamp(value.cutoffAt),
+    dropped: countsObject(value.dropped, learningDroppedKeys),
+    learningPromptVersionId: value.learningPromptVersionId,
+    originalLearningsVersionNumber: nullableCount(
+      value.originalLearningsVersionNumber,
+      2_147_483_647,
+    ),
+    status,
+    stopReason,
+    testCycleNumber,
+    trainingCycleNumber,
+  });
+}
+
 export interface AutonomousJudgeReplayReportView {
   readonly replay: Readonly<Record<string, unknown>>;
   readonly score: ReturnType<typeof scoreAutonomousJudgeReplay>;
@@ -595,13 +1096,14 @@ export function readAutonomousJudgeReplayReport(
   if (replay.roleId !== null && !isUuid(replay.roleId)) {
     throw new Error(failureMessage);
   }
+  const costMicroUsd = count(replay.costMicroUsd, 1_000_000_000);
   const view = Object.freeze({
     completedAt: timestamp(replay.completedAt),
     costCapMicroUsd: count(
       replay.costCapMicroUsd,
       autonomousJudgeReplayCostCapCeilingMicroUsd,
     ),
-    costMicroUsd: count(replay.costMicroUsd, 1_000_000_000),
+    costMicroUsd,
     counts: countsObject(replay.counts, countKeys),
     createdAt: timestamp(replay.createdAt),
     errorCode: nullableClosed(
@@ -610,15 +1112,18 @@ export function readAutonomousJudgeReplayReport(
     ),
     id: replay.id,
     kind: closed(replay.kind, autonomousJudgeReplayKinds),
+    learning: readLearningBlock(replay.learning, {
+      costMicroUsd,
+      kind: closed(replay.kind, autonomousJudgeReplayKinds),
+    }),
     maxDecisions: count(replay.maxDecisions, autonomousJudgeReplayMaxDecisions),
     promptVersionId: replay.promptVersionId,
     results: countsObject(replay.results, resultKeys),
     roleId: replay.roleId,
     status: closed(replay.status, autonomousJudgeReplayStatuses),
-    stopReason: nullableClosed(
-      replay.stopReason,
-      autonomousJudgeReplayStopReasons,
-    ),
+    stopReason: nullableClosed(replay.stopReason, [
+      ...autonomousJudgeReplayRecordedStopReasons,
+    ]),
   });
   const cube: AutonomousJudgeReplayCubeCell[] = row.cubeJson.map((entry) => {
     if (!isRecord(entry) || !hasExactKeys(entry, cellKeys)) {
@@ -711,6 +1216,11 @@ interface JudgeReplayDependencies {
     action: "estimate" | "request",
     request: AutonomousJudgeReplayRequest,
   ) => Promise<AutonomousJudgeReplayReceipt>;
+  readonly requestLearning: (
+    config: MemberBootstrapConfig,
+    action: "estimate" | "request",
+    request: AutonomousLearningReplayRequest,
+  ) => Promise<AutonomousLearningReplayReceipt>;
   readonly stderr: (message: string) => void;
   readonly stdout: (message: string) => void;
 }
@@ -744,6 +1254,29 @@ export async function runAutonomousJudgeReplayCli(
       );
       dependencies.stdout(JSON.stringify(view));
       return 0;
+    }
+    if (isRecord(value) && value.kind === "learning") {
+      const learning = parseAutonomousLearningReplayRequest(value);
+      // A request is sent only with the accepted maximum of model calls, so a missing one is a usage error
+      // and never a call to the door.
+      if (
+        learning === null ||
+        (parsed.action === "request" && learning.acceptedMaxModelCalls === null)
+      ) {
+        dependencies.stderr(autonomousJudgeReplayUsageMessage);
+        return 2;
+      }
+      const learned = await dependencies.requestLearning(
+        dependencies.loadConfig(parsed.environment),
+        parsed.action,
+        learning,
+      );
+      dependencies.stdout(JSON.stringify(learned));
+      return learned.outcome === "estimated" ||
+        learned.outcome === "requested" ||
+        learned.outcome === "replayed"
+        ? 0
+        : 1;
     }
     const request = parseAutonomousJudgeReplayRequest(value);
     if (request === null) {
@@ -788,6 +1321,8 @@ if (
     readTextFile: readBoundedFile,
     request: (config, action, request) =>
       requestAutonomousJudgeReplay(config, action, request),
+    requestLearning: (config, action, request) =>
+      requestAutonomousLearningReplay(config, action, request),
     stderr: (message) => console.error(message),
     stdout: (message) => console.log(message),
   }).then((exitCode) => {

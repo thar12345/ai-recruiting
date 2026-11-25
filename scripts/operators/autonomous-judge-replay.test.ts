@@ -7,13 +7,18 @@ import {
   parseAutonomousJudgeReplayArguments,
   parseAutonomousJudgeReplayReportRequest,
   parseAutonomousJudgeReplayRequest,
+  parseAutonomousLearningReplayRequest,
   readAutonomousJudgeReplayReceipt,
   readAutonomousJudgeReplayReport,
   readAutonomousJudgeReplayReportFromDatabase,
+  readAutonomousLearningReplayReceipt,
   requestAutonomousJudgeReplay,
+  requestAutonomousLearningReplay,
   runAutonomousJudgeReplayCli,
   type AutonomousJudgeReplayReceipt,
   type AutonomousJudgeReplayRequest,
+  type AutonomousLearningReplayReceipt,
+  type AutonomousLearningReplayRequest,
 } from "./autonomous-judge-replay.js";
 
 const id = (n: number) =>
@@ -32,6 +37,77 @@ const config = {
   directUrl: "postgresql://unused",
   environment: "local",
 } as const;
+
+const learningRequest: AutonomousLearningReplayRequest = {
+  acceptedMaxModelCalls: 6,
+  actorAuthUserId: id(2),
+  actorMemberId: id(1),
+  correlationId: id(6),
+  costCapMicroUsd: 2_000_000,
+  idempotencyKey: id(5),
+  learningPromptVersionId: id(13),
+  maxDecisions: 100,
+  roleId: id(4),
+  testCycleNumber: null,
+};
+// Two batches: 3 expected and 6 most calls, and 2 learning reserves and 4 judge reserves.
+const learningEstimatedRow = {
+  cutoffAt: "2026-11-20T10:00:00.000000Z",
+  estimatedBatchCount: 2,
+  estimatedMaxCostMicroUsd: "1300000",
+  estimatedModelCalls: 3,
+  excludedConsentCount: 0,
+  maxModelCalls: 6,
+  outboxEventId: null,
+  outcome: "estimated",
+  replayId: null,
+  scopeCount: 9,
+  selectedCount: 9,
+  skippedBeforeCutoffCount: 1,
+  skippedProjectionCount: 0,
+  skippedRedactedCount: 0,
+  skippedSuppressedCount: 0,
+  testCycleNumber: 3,
+  trainingCycleNumber: 1,
+  trainingDecisionCount: 6,
+  trainingExcludedConsentCount: 0,
+  wasReplayed: false,
+};
+const learningRequestedRow = {
+  ...learningEstimatedRow,
+  outboxEventId: id(8),
+  outcome: "requested",
+  replayId: id(7),
+};
+const learningReplayedRow = {
+  ...learningRequestedRow,
+  estimatedBatchCount: null,
+  estimatedMaxCostMicroUsd: null,
+  estimatedModelCalls: null,
+  maxModelCalls: null,
+  outcome: "replayed",
+  wasReplayed: true,
+};
+const learningRefusalRow = (outcome: string) => ({
+  ...learningEstimatedRow,
+  cutoffAt: null,
+  estimatedBatchCount: null,
+  estimatedMaxCostMicroUsd: null,
+  estimatedModelCalls: null,
+  excludedConsentCount: null,
+  maxModelCalls: null,
+  outcome,
+  scopeCount: null,
+  selectedCount: null,
+  skippedBeforeCutoffCount: null,
+  skippedProjectionCount: null,
+  skippedRedactedCount: null,
+  skippedSuppressedCount: null,
+  testCycleNumber: null,
+  trainingCycleNumber: null,
+  trainingDecisionCount: null,
+  trainingExcludedConsentCount: null,
+});
 
 const estimatedRow = {
   estimatedBatchCount: 2,
@@ -394,6 +470,7 @@ test("the arguments are an action, an environment and a request file, each once"
 function cli(options: {
   config?: () => never;
   file?: string | (() => never);
+  learningReceipt?: AutonomousLearningReplayReceipt | Error;
   receipt?: AutonomousJudgeReplayReceipt | Error;
   report?: unknown;
 }) {
@@ -425,6 +502,19 @@ function cli(options: {
           return (
             options.receipt ??
             readAutonomousJudgeReplayReceipt(estimatedRow, request)
+          );
+        },
+        requestLearning: async (_config, action, parsed) => {
+          calls.push(["requestLearning", action, parsed]);
+          if (options.learningReceipt instanceof Error) {
+            throw options.learningReceipt;
+          }
+          return (
+            options.learningReceipt ??
+            readAutonomousLearningReplayReceipt(
+              learningEstimatedRow,
+              learningRequest,
+            )
           );
         },
         stderr: (message) => err.push(message),
@@ -591,6 +681,7 @@ const reportRow = {
     errorCode: null,
     id: id(7),
     kind: "prompt",
+    learning: null,
     maxDecisions: 100,
     promptVersionId: id(3),
     results: {
@@ -699,5 +790,614 @@ test("the command reads no provider key and calls no provider", () => {
     "update app.ai_prompt_versions",
   ]) {
     assert.ok(!source.includes(forbidden), `${forbidden} is not used`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// PRO-663. A learning replay
+// ---------------------------------------------------------------------------
+
+const learningFile = { ...learningRequest, kind: "learning" };
+
+test("a learning request file has the exact keys, one Role, a cycle number or null and room for a batch", () => {
+  assert.deepEqual(
+    parseAutonomousLearningReplayRequest(learningFile),
+    learningRequest,
+  );
+  assert.deepEqual(
+    parseAutonomousLearningReplayRequest({
+      ...learningFile,
+      acceptedMaxModelCalls: null,
+      testCycleNumber: 4,
+    }),
+    { ...learningRequest, acceptedMaxModelCalls: null, testCycleNumber: 4 },
+  );
+  const bad = (change: Record<string, unknown>) =>
+    assert.equal(
+      parseAutonomousLearningReplayRequest({ ...learningFile, ...change }),
+      null,
+      JSON.stringify(change),
+    );
+  bad({ kind: "prompt" });
+  bad({ kind: undefined });
+  bad({ extra: 1 });
+  bad({ roleId: null });
+  bad({ roleId: "x" });
+  bad({ learningPromptVersionId: "x" });
+  bad({ testCycleNumber: 0 });
+  bad({ testCycleNumber: 1.5 });
+  bad({ testCycleNumber: "3" });
+  bad({ acceptedMaxModelCalls: 0 });
+  bad({ acceptedMaxModelCalls: "6" });
+  bad({ maxDecisions: 0 });
+  bad({ maxDecisions: 1_001 });
+  bad({ costCapMicroUsd: 449_999 });
+  bad({ costCapMicroUsd: 50_000_001 });
+  bad({ idempotencyKey: "x" });
+  for (const key of Object.keys(learningFile)) {
+    const missing: Record<string, unknown> = { ...learningFile };
+    delete missing[key];
+    assert.equal(parseAutonomousLearningReplayRequest(missing), null, key);
+  }
+  assert.equal(parseAutonomousLearningReplayRequest(null), null);
+  assert.equal(parseAutonomousLearningReplayRequest([]), null);
+  assert.equal(
+    parseAutonomousLearningReplayRequest({
+      ...learningFile,
+      costCapMicroUsd: 450_000,
+    })?.costCapMicroUsd,
+    450_000,
+  );
+});
+
+test("a prompt request may name its kind, and keeps the exact keys it had", () => {
+  assert.deepEqual(
+    parseAutonomousJudgeReplayRequest({ ...request, kind: "prompt" }),
+    request,
+  );
+  assert.equal(
+    parseAutonomousJudgeReplayRequest({ ...request, kind: "learning" }),
+    null,
+  );
+  assert.equal(
+    parseAutonomousJudgeReplayRequest({ ...request, kind: "prompt", extra: 1 }),
+    null,
+  );
+  assert.equal(parseAutonomousJudgeReplayRequest(learningFile), null);
+});
+
+test("a learning estimate runs the dry run in a read only transaction, rolls it back and shows the call estimate", async () => {
+  const run = fixture(learningEstimatedRow);
+  const receipt = await requestAutonomousLearningReplay(
+    config,
+    "estimate",
+    { ...learningRequest, acceptedMaxModelCalls: null },
+    () => run.client,
+  );
+  assert.equal(receipt.outcome, "estimated");
+  assert.equal(receipt.estimatedModelCalls, 3);
+  assert.equal(receipt.maxModelCalls, 6);
+  assert.equal(receipt.estimatedMaxCostMicroUsd, 1_300_000);
+  assert.equal(receipt.testCycleNumber, 3);
+  assert.equal(receipt.trainingCycleNumber, 1);
+  assert.equal(receipt.trainingDecisionCount, 6);
+  assert.equal(receipt.skippedBeforeCutoffCount, 1);
+  assert.equal(receipt.cutoffAt, "2026-11-20T10:00:00.000000Z");
+  assert.equal(run.statements[0], "connect");
+  assert.equal(run.statements[1], "begin read only");
+  assert.ok(run.statements.includes("set local role provena_release_operator"));
+  assert.equal(run.statements.at(-2), "rollback");
+  assert.equal(run.statements.at(-1), "end");
+  assert.ok(!run.statements.includes("commit"));
+  assert.ok(
+    run.statements.some((sql) =>
+      sql.includes("private.request_autonomous_sourcing_learning_replay("),
+    ),
+  );
+  assert.deepEqual(run.parameters[0], [
+    learningRequest.actorMemberId,
+    learningRequest.actorAuthUserId,
+    learningRequest.learningPromptVersionId,
+    learningRequest.roleId,
+    null,
+    100,
+    2_000_000,
+    null,
+    learningRequest.idempotencyKey,
+    learningRequest.correlationId,
+    true,
+  ]);
+});
+
+test("a learning request commits with the accepted maximum and returns the replay and event ids", async () => {
+  const run = fixture(learningRequestedRow);
+  const receipt = await requestAutonomousLearningReplay(
+    config,
+    "request",
+    learningRequest,
+    () => run.client,
+  );
+  assert.equal(receipt.outcome, "requested");
+  assert.equal(receipt.replayId, id(7));
+  assert.equal(receipt.outboxEventId, id(8));
+  assert.equal(run.statements.at(-2), "commit");
+  assert.ok(!run.statements.includes("rollback"));
+  assert.equal(run.parameters[0]![7], 6);
+  assert.equal(run.parameters[0]!.at(-1), false);
+});
+
+test("a learning request without an accepted maximum never reaches the database", async () => {
+  const run = fixture(learningRequestedRow);
+  await assert.rejects(
+    requestAutonomousLearningReplay(
+      config,
+      "request",
+      { ...learningRequest, acceptedMaxModelCalls: null },
+      () => run.client,
+    ),
+  );
+  assert.deepEqual(run.statements, []);
+});
+
+test("an estimate that answers a replay, and a request that answers an estimate, are refused and rolled back", async () => {
+  const dry = fixture(learningRequestedRow);
+  await assert.rejects(
+    requestAutonomousLearningReplay(
+      config,
+      "estimate",
+      learningRequest,
+      () => dry.client,
+    ),
+  );
+  assert.equal(dry.statements.at(-2), "rollback");
+  assert.equal(dry.statements.at(-1), "end");
+  const live = fixture(learningEstimatedRow);
+  await assert.rejects(
+    requestAutonomousLearningReplay(
+      config,
+      "request",
+      learningRequest,
+      () => live.client,
+    ),
+  );
+  assert.ok(!live.statements.includes("commit"));
+  assert.equal(live.statements.at(-2), "rollback");
+});
+
+test("a learning door that throws rolls back and closes the client", async () => {
+  const run = fixture(learningEstimatedRow, true);
+  await assert.rejects(
+    requestAutonomousLearningReplay(
+      config,
+      "estimate",
+      learningRequest,
+      () => run.client,
+    ),
+    /secret detail/u,
+  );
+  assert.equal(run.statements.at(-2), "rollback");
+  assert.equal(run.statements.at(-1), "end");
+});
+
+test("a request accepted below the most calls is a receipt with the fresh figures and no replay", () => {
+  const exceeded = {
+    ...learningEstimatedRow,
+    outcome: "estimate_exceeded",
+  };
+  const receipt = readAutonomousLearningReplayReceipt(exceeded, {
+    ...learningRequest,
+    acceptedMaxModelCalls: 5,
+  });
+  assert.equal(receipt.outcome, "estimate_exceeded");
+  assert.equal(receipt.maxModelCalls, 6);
+  assert.equal(receipt.replayId, null);
+  assert.throws(() =>
+    readAutonomousLearningReplayReceipt(exceeded, {
+      ...learningRequest,
+      acceptedMaxModelCalls: 6,
+    }),
+  );
+  assert.throws(() =>
+    readAutonomousLearningReplayReceipt(exceeded, {
+      ...learningRequest,
+      acceptedMaxModelCalls: null,
+    }),
+  );
+  assert.throws(() =>
+    readAutonomousLearningReplayReceipt(
+      { ...exceeded, replayId: id(7), outboxEventId: id(8) },
+      { ...learningRequest, acceptedMaxModelCalls: 5 },
+    ),
+  );
+});
+
+test("every refusal of the learning door is a receipt with no ids and no estimate", () => {
+  for (const outcome of [
+    "actor_forbidden",
+    "invalid_request",
+    "learning_prompt_not_found",
+    "learning_prompt_retired",
+    "learning_prompt_schema_unsupported",
+    "role_not_found",
+    "test_cycle_not_found",
+    "test_cycle_not_decided",
+    "too_few_decided_cycles",
+    "judge_prompt_retired",
+    "no_training_decisions",
+    "nothing_to_replay",
+    "cost_cap_too_low",
+    "replay_active",
+    "idempotency_conflict",
+  ]) {
+    const receipt = readAutonomousLearningReplayReceipt(
+      learningRefusalRow(outcome),
+      learningRequest,
+    );
+    assert.equal(receipt.outcome, outcome);
+    assert.equal(receipt.replayId, null);
+    assert.equal(receipt.estimatedBatchCount, null);
+  }
+  // A refusal after the split carries the cycles and the counts it computed.
+  const late = readAutonomousLearningReplayReceipt(
+    {
+      ...learningRefusalRow("nothing_to_replay"),
+      excludedConsentCount: 1,
+      scopeCount: 1,
+      selectedCount: 0,
+      skippedBeforeCutoffCount: 0,
+      skippedProjectionCount: 0,
+      skippedRedactedCount: 0,
+      skippedSuppressedCount: 0,
+      testCycleNumber: 2,
+      trainingCycleNumber: 1,
+    },
+    learningRequest,
+  );
+  assert.equal(late.testCycleNumber, 2);
+});
+
+test("a learning receipt that is not what the door could produce is refused", () => {
+  const bad = (row: unknown, requestOverride = learningRequest) =>
+    assert.throws(() =>
+      readAutonomousLearningReplayReceipt(row, requestOverride),
+    );
+  readAutonomousLearningReplayReceipt(learningEstimatedRow, learningRequest);
+  readAutonomousLearningReplayReceipt(learningRequestedRow, learningRequest);
+  readAutonomousLearningReplayReceipt(learningReplayedRow, learningRequest);
+  bad(null);
+  bad([]);
+  bad({ ...learningEstimatedRow, extra: 1 });
+  for (const key of Object.keys(learningEstimatedRow)) {
+    const missing: Record<string, unknown> = { ...learningEstimatedRow };
+    delete missing[key];
+    bad(missing);
+  }
+  bad({ ...learningEstimatedRow, outcome: "fine" });
+  bad({ ...learningEstimatedRow, wasReplayed: "no" });
+  bad({ ...learningEstimatedRow, estimatedModelCalls: 4 });
+  bad({ ...learningEstimatedRow, maxModelCalls: 7 });
+  bad({ ...learningEstimatedRow, estimatedMaxCostMicroUsd: "1300001" });
+  bad({ ...learningEstimatedRow, estimatedMaxCostMicroUsd: "1.3e6" });
+  bad({ ...learningEstimatedRow, estimatedBatchCount: 0 });
+  bad({ ...learningEstimatedRow, estimatedBatchCount: 10 });
+  bad({ ...learningEstimatedRow, estimatedBatchCount: null });
+  bad({ ...learningEstimatedRow, selectedCount: 101 });
+  bad({ ...learningEstimatedRow, scopeCount: 8 });
+  bad({ ...learningEstimatedRow, scopeCount: null });
+  bad({ ...learningEstimatedRow, trainingCycleNumber: 3 });
+  bad({ ...learningEstimatedRow, trainingCycleNumber: 0 });
+  bad({ ...learningEstimatedRow, trainingCycleNumber: null });
+  bad({ ...learningEstimatedRow, testCycleNumber: "3" });
+  bad({ ...learningEstimatedRow, trainingDecisionCount: 0 });
+  bad({ ...learningEstimatedRow, trainingDecisionCount: 501 });
+  bad({ ...learningEstimatedRow, cutoffAt: null });
+  bad({ ...learningEstimatedRow, cutoffAt: "yesterday" });
+  bad({ ...learningEstimatedRow, replayId: id(7), outboxEventId: id(8) });
+  bad({ ...learningEstimatedRow, wasReplayed: true });
+  bad(learningEstimatedRow, { ...learningRequest, testCycleNumber: 4 });
+  bad({ ...learningRequestedRow, outboxEventId: null });
+  bad({ ...learningRequestedRow, replayId: "x" });
+  bad({ ...learningRequestedRow, wasReplayed: true });
+  bad({ ...learningReplayedRow, wasReplayed: false });
+  bad({ ...learningReplayedRow, estimatedBatchCount: 2 });
+  bad({ ...learningReplayedRow, replayId: null });
+  bad({
+    ...learningRefusalRow("replay_active"),
+    replayId: id(7),
+    outboxEventId: id(8),
+  });
+  bad({ ...learningRefusalRow("replay_active"), wasReplayed: true });
+  bad({ ...learningRefusalRow("replay_active"), estimatedBatchCount: 2 });
+  bad({ ...learningRefusalRow("replay_active"), scopeCount: 5 });
+});
+
+test("the command prints a learning receipt as JSON and exits 0 only for a successful outcome", async () => {
+  const estimate = cli({});
+  assert.equal(
+    await estimate.run([
+      "estimate",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    0,
+  );
+  const learning = cli({ file: JSON.stringify(learningFile) });
+  assert.equal(
+    await learning.run([
+      "estimate",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    0,
+  );
+  assert.equal(JSON.parse(learning.out[0]!).outcome, "estimated");
+  assert.equal(JSON.parse(learning.out[0]!).maxModelCalls, 6);
+  assert.deepEqual(learning.calls[0], ["config", "local"]);
+  assert.equal((learning.calls[1] as unknown[])[0], "requestLearning");
+  assert.equal(learning.calls.length, 2);
+  for (const [name, row, exitCode] of [
+    ["requested", learningRequestedRow, 0],
+    ["replayed", learningReplayedRow, 0],
+    ["role_not_found", learningRefusalRow("role_not_found"), 1],
+  ] as const) {
+    const done = cli({
+      file: JSON.stringify(learningFile),
+      learningReceipt: readAutonomousLearningReplayReceipt(
+        row,
+        learningRequest,
+      ),
+    });
+    assert.equal(
+      await done.run([
+        "request",
+        "--environment",
+        "local",
+        "--request-file",
+        "a",
+      ]),
+      exitCode,
+      name,
+    );
+    assert.equal(JSON.parse(done.out[0]!).outcome, name);
+  }
+  const exceeded = cli({
+    file: JSON.stringify({ ...learningFile, acceptedMaxModelCalls: 5 }),
+    learningReceipt: readAutonomousLearningReplayReceipt(
+      { ...learningEstimatedRow, outcome: "estimate_exceeded" },
+      { ...learningRequest, acceptedMaxModelCalls: 5 },
+    ),
+  });
+  assert.equal(
+    await exceeded.run([
+      "request",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    1,
+  );
+  assert.equal(JSON.parse(exceeded.out[0]!).outcome, "estimate_exceeded");
+  assert.equal(JSON.parse(exceeded.out[0]!).replayId, null);
+});
+
+test("the command refuses a learning request without an accepted maximum before any database call", async () => {
+  const none = cli({
+    file: JSON.stringify({ ...learningFile, acceptedMaxModelCalls: null }),
+  });
+  assert.equal(
+    await none.run([
+      "request",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    2,
+  );
+  assert.deepEqual(none.err, [autonomousJudgeReplayUsageMessage]);
+  assert.deepEqual(none.calls, []);
+  // An estimate needs none.
+  const estimate = cli({
+    file: JSON.stringify({ ...learningFile, acceptedMaxModelCalls: null }),
+  });
+  assert.equal(
+    await estimate.run([
+      "estimate",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    0,
+  );
+  for (const bad of [
+    { ...learningFile, roleId: null },
+    { ...learningFile, extra: 1 },
+    { ...learningFile, costCapMicroUsd: 1 },
+  ]) {
+    const refused = cli({ file: JSON.stringify(bad) });
+    assert.equal(
+      await refused.run([
+        "estimate",
+        "--environment",
+        "local",
+        "--request-file",
+        "a",
+      ]),
+      2,
+    );
+    assert.deepEqual(refused.calls, []);
+  }
+});
+
+test("a learning failure prints one generic line and nothing the database said", async () => {
+  const failing = cli({
+    file: JSON.stringify(learningFile),
+    learningReceipt: new Error("password=hunter2 at host"),
+  });
+  assert.equal(
+    await failing.run([
+      "request",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    1,
+  );
+  assert.deepEqual(failing.err, ["Autonomous judge replay command failed."]);
+});
+
+const learningBlock = {
+  attempts: 2,
+  baseLearningsVersionNumber: 2,
+  costMicroUsd: 280_000,
+  counts: {
+    agentLinesWritten: 2,
+    examplesFilled: 1,
+    examplesWritten: 3,
+    humanLinesKept: 2,
+    humanLinesScreenedOut: 0,
+    skippedBeforeCutoff: 0,
+    trainingDecisions: 6,
+    trainingExcludedConsent: 0,
+  },
+  cutoffAt: "2026-11-20T10:00:00.000Z",
+  dropped: {
+    dismissed: 6,
+    duplicate: 5,
+    mixedOutcome: 1,
+    overLimit: 7,
+    personalData: 4,
+    protected: 3,
+    uncited: 2,
+  },
+  learningPromptVersionId: id(13),
+  originalLearningsVersionNumber: 2,
+  status: "completed",
+  stopReason: null,
+  testCycleNumber: 3,
+  trainingCycleNumber: 1,
+};
+const learningReport = {
+  ...reportRow,
+  replayJson: {
+    ...reportRow.replayJson,
+    costMicroUsd: 330_000,
+    kind: "learning",
+    learning: learningBlock,
+    roleId: id(4),
+  },
+};
+
+test("a learning report adds the learning block's numbers, counts and cost to the scores", () => {
+  const view = readAutonomousJudgeReplayReport(learningReport, id(7));
+  assert.equal(view.replay.kind, "learning");
+  assert.deepEqual(view.replay.learning, learningBlock);
+  assert.equal(view.score.all.all.judged, 14);
+  const prompt = readAutonomousJudgeReplayReport(reportRow, id(7));
+  assert.equal(prompt.replay.learning, null);
+  const stopped = readAutonomousJudgeReplayReport(
+    {
+      ...learningReport,
+      replayJson: {
+        ...learningReport.replayJson,
+        learning: {
+          ...learningBlock,
+          attempts: 2,
+          status: "stopped",
+          stopReason: "learning_output_invalid",
+        },
+        stopReason: "learning_output_invalid",
+      },
+    },
+    id(7),
+  );
+  assert.equal(
+    (stopped.replay.learning as { stopReason: string }).stopReason,
+    "learning_output_invalid",
+  );
+});
+
+test("a learning report that is not what the door could produce is refused", () => {
+  const bad = (learning: unknown, change: Record<string, unknown> = {}) =>
+    assert.throws(() =>
+      readAutonomousJudgeReplayReport(
+        {
+          ...learningReport,
+          replayJson: { ...learningReport.replayJson, ...change, learning },
+        },
+        id(7),
+      ),
+    );
+  bad(null);
+  bad("lines");
+  bad({ ...learningBlock, extra: 1 });
+  bad({ ...learningBlock, lines: ["a line"] });
+  for (const key of Object.keys(learningBlock)) {
+    const missing: Record<string, unknown> = { ...learningBlock };
+    delete missing[key];
+    bad(missing);
+  }
+  bad({ ...learningBlock, status: "done" });
+  bad({ ...learningBlock, stopReason: "tired" });
+  bad({ ...learningBlock, status: "stopped", stopReason: null });
+  bad({
+    ...learningBlock,
+    status: "completed",
+    stopReason: "consent_withdrawn",
+  });
+  bad({ ...learningBlock, status: "completed", attempts: 0 });
+  bad({ ...learningBlock, attempts: 3 });
+  bad({ ...learningBlock, costMicroUsd: 330_001 });
+  bad({ ...learningBlock, trainingCycleNumber: 3 });
+  bad({ ...learningBlock, testCycleNumber: "3" });
+  bad({ ...learningBlock, learningPromptVersionId: "x" });
+  bad({ ...learningBlock, cutoffAt: "yesterday" });
+  bad({ ...learningBlock, counts: { ...learningBlock.counts, extra: 1 } });
+  bad({ ...learningBlock, counts: { trainingDecisions: 1 } });
+  bad({ ...learningBlock, dropped: { ...learningBlock.dropped, uncited: -1 } });
+  bad({ ...learningBlock, baseLearningsVersionNumber: "2" });
+  assert.throws(() =>
+    readAutonomousJudgeReplayReport(
+      {
+        ...reportRow,
+        replayJson: { ...reportRow.replayJson, learning: learningBlock },
+      },
+      id(7),
+    ),
+  );
+  assert.throws(() =>
+    readAutonomousJudgeReplayReport(
+      {
+        ...reportRow,
+        replayJson: Object.fromEntries(
+          Object.entries(reportRow.replayJson).filter(
+            ([key]) => key !== "learning",
+          ),
+        ),
+      },
+      id(7),
+    ),
+  );
+});
+
+test("a report prints no line, example or note of a learning replay", () => {
+  const printed = JSON.stringify(
+    readAutonomousJudgeReplayReport(learningReport, id(7)),
+  );
+  for (const forbidden of [
+    "lines",
+    'examples"',
+    "note",
+    "text",
+    "learningsJson",
+  ]) {
+    assert.ok(!printed.includes(forbidden), forbidden);
   }
 });
