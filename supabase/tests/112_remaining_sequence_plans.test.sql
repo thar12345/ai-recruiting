@@ -517,11 +517,17 @@ select is(private.release_sequence_future_obligations(pg_temp.s112(120),
   (select (result->>'transitionId')::uuid from future_stop),null),0,'confirmed Stop replay cannot release twice');
 -- Model a retained pre-upgrade estimate beside already confirmed Stop evidence.
 -- Replaying that exact receipt repairs accounting without another provider call.
+-- The estimate sits on a day after every reservation the step already holds:
+-- the plan is built from the clock, so a fixed date eventually collides with
+-- the step's released reservation for that day.
 insert into app.send_execution_reservations(sequence_step_execution_id,sequence_enrollment_id,
   company_id,sending_inbox_id,ledger_day,planned_send_at)
 select ps.sequence_step_execution_id,pg_temp.s112(120),pg_temp.s112(21),pg_temp.s112(61),
-  date '2026-12-01',timestamptz '2026-12-01T09:00:00Z'
-from private.sequence_current_plan_steps(pg_temp.s112(120)) ps where ps.provider_position=2;
+  estimate.ledger_day,(estimate.ledger_day+time '09:00') at time zone 'UTC'
+from private.sequence_current_plan_steps(pg_temp.s112(120)) ps
+cross join lateral (select max(reservation.ledger_day)+30 as ledger_day from app.send_execution_reservations reservation
+  where reservation.sequence_step_execution_id=ps.sequence_step_execution_id) estimate
+where ps.provider_position=2;
 select is((select outcome from private.record_enrollment_stopped(
   (select (result->>'transitionId')::uuid from future_stop),pg_temp.s112(950),
   (select control_generation from future_stop_claim),jsonb_build_object('providerCampaignId',pg_temp.s112(81),
