@@ -19,8 +19,10 @@ select ok(exists(select 1 from app.schema_revisions where revision = '2026112509
   and minimum_runtime_revision = '20261117030958'), 'the alerts revision keeps the runtime floor');
 select ok(pg_catalog.has_function_privilege('provena_web', 'private.resolve_calcom_booking(uuid,uuid,uuid,text,uuid,uuid)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker', 'private.resolve_calcom_booking(uuid,uuid,uuid,text,uuid,uuid)', 'EXECUTE')
-  and pg_catalog.has_function_privilege('provena_worker', 'private.claim_calcom_booking_alert(uuid,uuid)', 'EXECUTE')
-  and not pg_catalog.has_function_privilege('provena_web', 'private.claim_calcom_booking_alert(uuid,uuid)', 'EXECUTE')
+  and pg_catalog.has_function_privilege('provena_worker', 'private.claim_calcom_booking_alert(uuid,uuid,text)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_web', 'private.claim_calcom_booking_alert(uuid,uuid,text)', 'EXECUTE')
+  and pg_catalog.has_function_privilege('provena_web', 'private.load_operator_task_page(uuid,uuid,integer)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker', 'private.load_operator_task_page(uuid,uuid,integer)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_web', 'private.raise_calcom_task(text,text,uuid,uuid,uuid)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker', 'private.raise_calcom_task(text,text,uuid,uuid,uuid)', 'EXECUTE'),
   'Member doors are web only, alert doors worker only, helpers ungranted');
@@ -93,16 +95,16 @@ create temporary table alert_ids on commit drop as select id, kind from app.calc
 grant select on alert_ids to provena_worker;
 set local role provena_worker;
 create temporary table claimed on commit drop as
-  select private.claim_calcom_booking_alert((select id from alert_ids where kind = 'booked'), pg_temp.a(71)) as value;
+  select private.claim_calcom_booking_alert((select id from alert_ids where kind = 'booked'), pg_temp.a(71), 'C0INTERNAL') as value;
 select is((select value - 'alertId' - 'startAt' from claimed),
-  pg_catalog.jsonb_build_object('kind', 'booked', 'candidateName', 'Ada Synthetic', 'roleTitle', 'Engineer',
+  pg_catalog.jsonb_build_object('outcome', 'claimed', 'kind', 'booked', 'candidateName', 'Ada Synthetic', 'roleTitle', 'Engineer',
     'companyName', 'Alerts Co', 'timeZone', 'America/New_York', 'roleId', pg_temp.a(31)),
   'the claim reads the alert content');
 select is(private.settle_calcom_booking_alert(((select value from claimed)->>'alertId')::uuid, pg_temp.a(72),
   '{"outcome":"posted","messageTs":"1700000000.000001"}'), 'claim_lost', 'a wrong claim settles nothing');
 select is(private.settle_calcom_booking_alert(((select value from claimed)->>'alertId')::uuid, pg_temp.a(71),
   '{"outcome":"posted","messageTs":"1700000000.000001"}'), 'settled', 'the worker settles posted');
-select is((select (private.claim_calcom_booking_alert(null, pg_temp.a(73)))->>'kind'), 'cancelled',
+select is((select (private.claim_calcom_booking_alert(null, pg_temp.a(73), 'C0INTERNAL'))->>'kind'), 'cancelled',
   'the only due alert left is the cancellation');
 
 -- Members see bookings and resolve the ambiguous one.
@@ -164,13 +166,13 @@ select is((select attendee_email from app.calcom_bookings where booking_uid = 'o
 set local role provena_worker;
 select is(private.settle_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(73),
   '{"outcome":"retry","errorCode":"ratelimited","retryAfterSeconds":5}'), 'settled', 'the worker settles a retry');
-select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(74)), null,
+select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(74), 'C0INTERNAL'), null,
   'a retried alert waits at least 30 seconds');
 set local role provena_migrator;
 update app.calcom_booking_alerts set next_attempt_at = now() - interval '1 second', status = 'claimed',
   claim_token = pg_temp.a(75), claimed_at = now() - interval '3 minutes' where kind = 'cancelled';
 set local role provena_worker;
-select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(76))->>'kind', 'cancelled',
+select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(76), 'C0INTERNAL')->>'kind', 'cancelled',
   'an alert whose two-minute lease expired is claimed again');
 select is(private.settle_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(75),
   '{"outcome":"posted","messageTs":"1700000000.000002"}'), 'claim_lost', 'the expired claim can no longer settle');
@@ -178,7 +180,7 @@ set local role provena_migrator;
 update app.calcom_booking_alerts set status = 'pending', claim_token = null, claimed_at = null, attempt_count = 10
   where kind = 'cancelled';
 set local role provena_worker;
-select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(77)), null,
+select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(77), 'C0INTERNAL'), null,
   'an alert out of attempts is not claimed');
 set local role provena_migrator;
 select is((select status || ':' || last_error_code from app.calcom_booking_alerts where kind = 'cancelled'),
@@ -217,6 +219,107 @@ select is(private.apply_calcom_booking(pg_temp.a(41),
 set local role provena_migrator;
 select is((select match_state from app.calcom_bookings where id = (select id from second_ambiguous)), 'dismissed',
   'and leaves it dismissed');
+
+-- A confirmed pending booking raises its booked alert; the claim refuses a
+-- missing or client channel before reading anything.
+set local role provena_migrator;
+insert into app.people(id, full_name) values (pg_temp.a(53), 'Eve Synthetic'), (pg_temp.a(54), 'Fay Synthetic'),
+  (pg_temp.a(55), 'Gus Synthetic');
+insert into app.contact_methods(person_id, classification, value, normalized_value, first_seen_at, last_seen_at) values
+  (pg_temp.a(53), 'personal', 'eve@example.test', 'eve@example.test', now(), now()),
+  (pg_temp.a(54), 'personal', 'fay@example.test', 'fay@example.test', now(), now()),
+  (pg_temp.a(55), 'personal', 'gus@example.test', 'gus@example.test', now(), now());
+insert into fixture
+  select v.name, (private.open_candidacy(pg_temp.a(31), v.person_id, 'system', null, null, null, null, 'alerts_fixture',
+    null, now(), null, null)).candidacy_id
+  from (values ('eve', pg_temp.a(53)), ('fay', pg_temp.a(54)), ('gus', pg_temp.a(55))) v(name, person_id);
+update app.candidacies c set current_pipeline_state = 'introduced' from fixture f
+  where f.candidacy_id = c.id and f.name in ('eve', 'fay', 'gus');
+insert into app.provider_connections(id, provider, scope_type, scope_key, display_name, status, connected_at,
+  config_json, capabilities_json, company_id, created_by_member_id)
+values (pg_temp.a(42), 'slack', 'global', 'global', 'Synthetic Slack', 'connected', now(), '{}', '{}', null, pg_temp.a(11));
+insert into app.slack_installations(id, provider_connection_id, provider, installation_type, app_id, team_id,
+  bot_user_id, granted_scopes_json, status, installed_at)
+values (pg_temp.a(43), pg_temp.a(42), 'slack', 'provena_workspace', 'A0SYNTHETIC', 'T0SYNTHETIC', 'U0SYNTHBOT', '[]',
+  'connected', now());
+insert into app.slack_channels(id, company_id, slack_installation_id, channel_id, remote_team_ids_json, status)
+values (pg_temp.a(44), pg_temp.a(21), pg_temp.a(43), 'C0CLIENT01', '[]', 'connected');
+set local role provena_worker;
+select is(private.apply_calcom_booking(pg_temp.a(41), pg_temp.booking('eve1', array['eve@example.test'], 'pending'),
+  pg_temp.a(67))->>'outcome', 'matched', 'Eve''s booking waits for confirmation');
+set local role provena_migrator;
+create temporary table eve_booking on commit drop as select id from app.calcom_bookings where booking_uid = 'eve1';
+grant select on eve_booking to provena_worker;
+select is((select pg_catalog.count(*)::integer from app.calcom_booking_alerts a join eve_booking b on b.id = a.booking_id),
+  0, 'a pending booking raises no alert');
+set local role provena_worker;
+select is(private.apply_calcom_booking(pg_temp.a(41),
+  pg_temp.booking('eve1', array['eve@example.test'], 'accepted', '2026-11-25T14:00:00Z'), pg_temp.a(68))->>'outcome',
+  'updated', 'the host confirms Eve''s booking');
+set local role provena_migrator;
+create temporary table eve_alert on commit drop as
+  select a.id from app.calcom_booking_alerts a join eve_booking b on b.id = a.booking_id where a.kind = 'booked';
+grant select on eve_alert to provena_worker;
+set local role provena_worker;
+select is(private.claim_calcom_booking_alert((select id from eve_alert), pg_temp.a(78), null),
+  pg_catalog.jsonb_build_object('outcome', 'refused', 'errorCode', 'channel_not_configured',
+    'alertId', (select id from eve_alert)),
+  'the confirmation raised the booked alert, and without a channel the claim refuses it unread');
+select is(private.apply_calcom_booking(pg_temp.a(41),
+  pg_temp.booking('eve1', array['eve@example.test'], 'cancelled', '2026-11-25T15:00:00Z'), pg_temp.a(69))->>'outcome',
+  'updated', 'Eve cancels');
+set local role provena_migrator;
+create temporary table eve_cancelled on commit drop as
+  select a.id from app.calcom_booking_alerts a join eve_booking b on b.id = a.booking_id where a.kind = 'cancelled';
+grant select on eve_cancelled to provena_worker;
+set local role provena_worker;
+select is(private.claim_calcom_booking_alert((select id from eve_cancelled), pg_temp.a(79), 'C0CLIENT01') - 'alertId',
+  '{"outcome":"refused","errorCode":"client_channel_refused"}'::jsonb,
+  'a client''s channel is refused and nothing about the candidate is returned');
+set local role provena_migrator;
+select is((select pg_catalog.array_agg(a.status || ':' || a.last_error_code order by a.kind)
+  from app.calcom_booking_alerts a join eve_booking b on b.id = a.booking_id),
+  array['skipped:channel_not_configured', 'skipped:client_channel_refused'], 'both refusals are recorded as skipped');
+
+-- A booking with two candidate attendees offers both.
+set local role provena_worker;
+select is(private.apply_calcom_booking(pg_temp.a(41),
+  pg_temp.booking('fg1', array['fay@example.test', 'gus@example.test']), pg_temp.a(85))->>'outcome',
+  'ambiguous', 'Fay and Gus share a booking');
+set local role provena_web;
+select is((select pg_catalog.array_agg(o->>'candidateName' order by o->>'candidateName')
+  from pg_catalog.jsonb_array_elements(private.load_calcom_ambiguous_bookings(pg_temp.a(11), pg_temp.a(1), pg_temp.a(21))
+    ->'bookings') b, pg_catalog.jsonb_array_elements(b->'options') o),
+  array['Fay Synthetic', 'Gus Synthetic'], 'both attendees are offered');
+
+-- The Candidates tab prefers a kept booking over a later cancellation.
+set local role provena_worker;
+select is(private.apply_calcom_booking(pg_temp.a(41),
+  pg_temp.booking('ada0', array['ada@example.test'], 'cancelled', '2026-11-25T16:00:00Z'), pg_temp.a(86))->>'outcome',
+  'matched', 'an older booking of Ada''s arrives cancelled');
+set local role provena_web;
+select is((select b->>'status' from pg_catalog.jsonb_array_elements(
+    private.load_role_calcom_bookings(pg_temp.a(11), pg_temp.a(1), pg_temp.a(31))->'bookings') b
+  where (b->>'candidacyId')::uuid = (select candidacy_id from fixture where name = 'ada')),
+  'accepted', 'Ada''s kept booking still shows');
+
+-- A restored booking task knows whether its cause is gone.
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_object_agg(coalesce(b.booking_uid, 'connection'), private.slack_task_work_is_done(t.id))
+  from app.operator_tasks t left join app.calcom_bookings b on t.dedupe_key = 'calcom_booking_ambiguous:' || b.id::text
+  where t.type in ('calcom_connection_unhealthy', 'calcom_booking_ambiguous')),
+  '{"cy1": true, "cy2": true, "fg1": false, "connection": true}'::jsonb,
+  'linked, dismissed and reconnected causes are gone; an open ambiguous booking is not');
+
+-- Older web builds read only the task kinds they know; the new door reads all.
+set local role provena_web;
+select ok((select bool_and(r->>'type' in ('post_approval_intro', 'pending_client_chase', 'client_passed',
+    'submission_delivery_failed', 'slack_channel_unhealthy'))
+  from pg_catalog.jsonb_array_elements(private.load_operator_tasks(pg_temp.a(11), pg_temp.a(1), 100)->'rows') r)
+  is not false, 'the old Tasks door leaves booking-sync tasks out');
+select ok(exists(select 1 from pg_catalog.jsonb_array_elements(
+    private.load_operator_task_page(pg_temp.a(11), pg_temp.a(1), 100)->'rows') r
+  where r->>'type' = 'calcom_booking_ambiguous'), 'the Tasks page door includes them');
 
 select * from finish();
 rollback;

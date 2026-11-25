@@ -13,6 +13,7 @@ alter table app.operator_tasks
     'calcom_booking_ambiguous', 'candidate_meeting_cancelled', 'calcom_connection_unhealthy'));
 
 alter table app.calcom_bookings
+  add column attendee_emails text[],
   add column dismissed_at timestamptz,
   add column dismissed_by_member_id uuid,
   add column linked_by_member_id uuid,
@@ -24,6 +25,8 @@ alter table app.calcom_bookings
     (match_state = 'dismissed') = (dismissed_at is not null and dismissed_by_member_id is not null)),
   add constraint calcom_bookings_link_check check (
     (match_state = 'linked') = (linked_by_member_id is not null));
+comment on column app.calcom_bookings.attendee_emails is
+  'Every attendee email that matched a candidate, kept only for an ambiguous booking so a Member can choose among them.';
 comment on column app.calcom_bookings.dismissed_at is
   'A Member dismissed an ambiguous booking. Its attendee email is cleared 90 days after the meeting.';
 
@@ -132,7 +135,7 @@ begin
     perform private.complete_calcom_task('calcom_booking_ambiguous:' || new.id::text);
   end if;
   if new.candidacy_id is not null and new.status = 'accepted'
-    and (tg_op = 'INSERT' or old.candidacy_id is null) then
+    and (tg_op = 'INSERT' or old.candidacy_id is null or old.status <> 'accepted') then
     perform private.request_calcom_booking_alert(new.id, 'booked', new.correlation_id);
   end if;
   if new.candidacy_id is not null and new.status = 'cancelled'
@@ -170,6 +173,155 @@ comment on function private.calcom_connection_health_follow_up() is
 create trigger provider_connections_calcom_health after update of status on app.provider_connections
   for each row execute function private.calcom_connection_health_follow_up();
 
+CREATE OR REPLACE FUNCTION private.apply_calcom_booking(p_connection_id uuid, p_booking jsonb, p_correlation_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  account app.calcom_accounts%rowtype;
+  existing app.calcom_bookings%rowtype;
+  uid_value text := p_booking->>'uid';
+  previous_value text := nullif(p_booking->>'previousUid', '');
+  status_value text := p_booking->>'status';
+  start_value timestamptz;
+  end_value timestamptz;
+  updated_value timestamptz;
+  event_type_value bigint;
+  emails text[];
+  matched_emails text[];
+  match_count integer;
+  ref_value text := nullif(p_booking->>'provenaRef', '');
+  match_method_value text := 'email';
+  transition record;
+  transitioned boolean := false;
+  matched_candidacy uuid;
+  matched_email text;
+  booking_id uuid;
+  now_value timestamptz := pg_catalog.transaction_timestamp();
+begin
+  if p_connection_id is null or p_correlation_id is null or pg_catalog.jsonb_typeof(p_booking) <> 'object'
+    or uid_value is null or uid_value !~ '^[A-Za-z0-9_-]{1,128}$'
+    or (previous_value is not null and previous_value !~ '^[A-Za-z0-9_-]{1,128}$')
+    or status_value is null or status_value not in ('accepted', 'pending', 'cancelled', 'rejected')
+    or pg_catalog.jsonb_typeof(p_booking->'attendeeEmails') is distinct from 'array'
+    or pg_catalog.jsonb_array_length(p_booking->'attendeeEmails') > 50 then
+    return pg_catalog.jsonb_build_object('outcome', 'invalid');
+  end if;
+  begin
+    start_value := (p_booking->>'startAt')::timestamptz;
+    end_value := (p_booking->>'endAt')::timestamptz;
+    updated_value := (p_booking->>'providerUpdatedAt')::timestamptz;
+    event_type_value := (p_booking->>'eventTypeId')::bigint;
+  exception when others then
+    return pg_catalog.jsonb_build_object('outcome', 'invalid');
+  end;
+  if start_value is null or end_value is null or end_value < start_value then
+    return pg_catalog.jsonb_build_object('outcome', 'invalid');
+  end if;
+  select * into account from app.calcom_accounts where provider_connection_id = p_connection_id for update;
+  if account.provider_connection_id is null or not exists (select 1 from app.provider_connections
+    where id = p_connection_id and provider = 'calcom' and status in ('connected', 'degraded')) then
+    return pg_catalog.jsonb_build_object('outcome', 'connection_unavailable');
+  end if;
+  select pg_catalog.array_agg(distinct pg_catalog.lower(pg_catalog.btrim(value)))
+  into emails from pg_catalog.jsonb_array_elements_text(p_booking->'attendeeEmails') as value
+  where pg_catalog.length(value) between 3 and 254;
+
+  -- The original of a rescheduled booking reports itself cancelled; the row
+  -- already follows the new uid, so that report is stale.
+  select * into existing from app.calcom_bookings
+  where provider_connection_id = p_connection_id and previous_uid = uid_value and booking_uid <> uid_value
+  limit 1;
+  if existing.id is not null then
+    return pg_catalog.jsonb_build_object('outcome', 'stale', 'bookingId', existing.id);
+  end if;
+  select * into existing from app.calcom_bookings
+  where provider_connection_id = p_connection_id
+    and (booking_uid = uid_value or (previous_value is not null and booking_uid = previous_value))
+  order by (booking_uid = uid_value) desc limit 1 for update;
+  if existing.id is not null then
+    if existing.provider_updated_at is not null and updated_value is not null
+      and updated_value < existing.provider_updated_at then
+      return pg_catalog.jsonb_build_object('outcome', 'stale', 'bookingId', existing.id);
+    end if;
+    update app.calcom_bookings set
+      booking_uid = uid_value,
+      previous_uid = case when booking_uid <> uid_value then booking_uid else previous_uid end,
+      event_type_id = coalesce(event_type_value, event_type_id),
+      status = status_value, start_at = start_value, end_at = end_value,
+      cancelled_at = case when status_value = 'cancelled' then coalesce(cancelled_at, now_value) else null end,
+      provider_updated_at = coalesce(updated_value, provider_updated_at),
+      updated_at = now_value
+    where id = existing.id;
+    return pg_catalog.jsonb_build_object('outcome', 'updated', 'bookingId', existing.id,
+      'candidacyId', existing.candidacy_id, 'matchState', existing.match_state);
+  end if;
+
+  -- A reference resolves only to a candidacy on a Role of this connection's
+  -- own Company; a reference from anywhere else matches nothing and the
+  -- attendee email is tried instead.
+  if ref_value is not null and ref_value ~ '^[A-Za-z0-9_-]{22}$' then
+    select c.id into matched_candidacy
+    from app.candidacy_booking_refs ref_row
+    join app.candidacies c on c.id = ref_row.candidacy_id
+    join app.roles r on r.id = c.role_id and r.company_id = account.company_id
+    where ref_row.ref = ref_value
+      and c.current_pipeline_state in ('client_approved', 'introduced', 'scheduled', 'interviewing', 'offer');
+    if matched_candidacy is not null then
+      match_count := 1;
+      match_method_value := 'ref';
+      select pg_catalog.lower(m.normalized_value::text) into matched_email
+      from app.candidacies c join app.contact_methods m on m.person_id = c.person_id and m.kind = 'email'
+      where c.id = matched_candidacy and pg_catalog.lower(m.normalized_value::text) = any (coalesce(emails, array[]::text[]))
+      limit 1;
+    end if;
+  end if;
+
+  if match_method_value = 'email' then
+  -- Candidates introduced (or later) on this Company's Roles whose email is an
+  -- attendee. A Role of another Company never matches.
+  select pg_catalog.count(distinct c.id), (pg_catalog.array_agg(distinct c.id))[1],
+    (pg_catalog.array_agg(distinct pg_catalog.lower(m.normalized_value::text)))[1],
+    pg_catalog.array_agg(distinct pg_catalog.lower(m.normalized_value::text))
+  into match_count, matched_candidacy, matched_email, matched_emails
+  from app.candidacies c
+  join app.roles r on r.id = c.role_id and r.company_id = account.company_id
+  join app.contact_methods m on m.person_id = c.person_id and m.kind = 'email' and m.invalidated_at is null
+  where c.current_pipeline_state in ('introduced', 'scheduled', 'interviewing', 'offer')
+    and pg_catalog.lower(m.normalized_value::text) = any (coalesce(emails, array[]::text[]));
+  end if;
+  if match_count = 0 then
+    return pg_catalog.jsonb_build_object('outcome', 'dropped');
+  end if;
+  insert into app.calcom_bookings (
+    provider_connection_id, company_id, booking_uid, previous_uid, event_type_id, status,
+    start_at, end_at, attendee_email, attendee_emails, candidacy_id, match_method, match_state,
+    provider_updated_at, cancelled_at, correlation_id)
+  values (p_connection_id, account.company_id, uid_value, previous_value, event_type_value, status_value,
+    start_value, end_value, matched_email, case when match_count > 1 then matched_emails else null end,
+    case when match_count = 1 then matched_candidacy else null end, match_method_value,
+    case when match_count = 1 then 'matched' else 'ambiguous' end,
+    updated_value, case when status_value = 'cancelled' then now_value else null end, p_correlation_id)
+  returning id into booking_id;
+  -- The first provider-driven stage move: an accepted booking moves only an
+  -- introduced candidacy, and only to scheduled. Any later stage is recorded
+  -- on the booking and left alone.
+  if match_count = 1 and status_value = 'accepted' and exists (
+    select 1 from app.candidacies where id = matched_candidacy and current_pipeline_state = 'introduced') then
+    select * into transition from private.transition_candidate(matched_candidacy, 'scheduled', 'provider',
+      null, null, null, p_connection_id, 'calcom_booking', booking_id, null, null, now_value,
+      p_correlation_id, null, pg_catalog.jsonb_build_object('matchMethod', match_method_value));
+    transitioned := transition.outcome in ('transitioned', 'already_applied');
+  end if;
+  return pg_catalog.jsonb_build_object('outcome', case when match_count = 1 then 'matched' else 'ambiguous' end,
+    'bookingId', booking_id, 'candidacyId', case when match_count = 1 then matched_candidacy else null end,
+    'matchState', case when match_count = 1 then 'matched' else 'ambiguous' end,
+    'transitioned', transitioned);
+end
+$function$;
+
 create function private.load_role_calcom_bookings(p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $function$
 begin
@@ -189,12 +341,12 @@ begin
         select distinct on (b.candidacy_id) b.candidacy_id, b.start_at, b.end_at, b.status
         from app.calcom_bookings b join app.candidacies c on c.id = b.candidacy_id
         where c.role_id = p_role_id and b.match_state in ('matched', 'linked')
-        order by b.candidacy_id, b.updated_at desc, b.id desc
+        order by b.candidacy_id, (b.status in ('accepted', 'pending')) desc, b.updated_at desc, b.id desc
       ) latest), '[]'::jsonb));
 end
 $function$;
 comment on function private.load_role_calcom_bookings(uuid, uuid, uuid) is
-  'Active-Member read of each candidacy''s latest kept cal.com booking on a Role: time and status only. Web only.';
+  'Active-Member read of each candidacy''s cal.com booking on a Role, preferring the latest accepted or pending one over a cancellation: time and status only. Web only.';
 
 create function private.calcom_booking_candidates(p_booking_id uuid)
 returns table (candidacy_id uuid, candidate_name text, role_title text, pipeline_state text)
@@ -206,11 +358,11 @@ language sql stable security definer set search_path = '' as $function$
     and c.current_pipeline_state in ('client_approved', 'introduced', 'scheduled', 'interviewing', 'offer')
   join app.people p on p.id = c.person_id
   join app.contact_methods m on m.person_id = c.person_id and m.kind = 'email' and m.invalidated_at is null
-  where b.id = p_booking_id and b.attendee_email is not null
-    and pg_catalog.lower(m.normalized_value::text) = b.attendee_email
+  where b.id = p_booking_id
+    and pg_catalog.lower(m.normalized_value::text) = any (coalesce(b.attendee_emails, array[b.attendee_email]))
 $function$;
 comment on function private.calcom_booking_candidates(uuid) is
-  'Internal. The candidacies at the booking''s Company whose email is its attendee email: the only choices a Member may link an ambiguous booking to.';
+  'Internal. The candidacies at the booking''s Company whose email is one of its matched attendee emails: the only choices a Member may link an ambiguous booking to.';
 
 create function private.load_calcom_ambiguous_bookings(p_actor_member_id uuid, p_actor_auth_user_id uuid, p_company_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $function$
@@ -283,7 +435,7 @@ $function$;
 comment on function private.resolve_calcom_booking(uuid, uuid, uuid, text, uuid, uuid) is
   'Active-Member door. Links an ambiguous booking to one of the candidacies its attendee email matches (moving an introduced one to scheduled as the Member) or dismisses it. Outcomes: accepted, actor_forbidden, invalid_request, not_found, state_conflict. Web only.';
 
-create function private.claim_calcom_booking_alert(p_alert_id uuid, p_claim_token uuid)
+create function private.claim_calcom_booking_alert(p_alert_id uuid, p_claim_token uuid, p_channel_id text)
 returns jsonb language plpgsql security definer set search_path = '' as $function$
 declare alert app.calcom_booking_alerts%rowtype;
 begin
@@ -300,10 +452,19 @@ begin
     where id = alert.id;
     return null;
   end if;
+  -- Refused before any name is read: the alert goes only to an internal
+  -- channel, never to one Provena shares with a client.
+  if p_channel_id is null or exists (select 1 from app.slack_channels ch where ch.channel_id = p_channel_id) then
+    update app.calcom_booking_alerts set status = 'skipped',
+      last_error_code = case when p_channel_id is null then 'channel_not_configured' else 'client_channel_refused' end
+    where id = alert.id;
+    return pg_catalog.jsonb_build_object('outcome', 'refused', 'alertId', alert.id,
+      'errorCode', case when p_channel_id is null then 'channel_not_configured' else 'client_channel_refused' end);
+  end if;
   update app.calcom_booking_alerts set status = 'claimed', claim_token = p_claim_token,
     claimed_at = pg_catalog.transaction_timestamp(), attempt_count = attempt_count + 1
   where id = alert.id;
-  return (select pg_catalog.jsonb_build_object('alertId', alert.id, 'kind', alert.kind,
+  return (select pg_catalog.jsonb_build_object('outcome', 'claimed', 'alertId', alert.id, 'kind', alert.kind,
       'candidateName', p.full_name, 'roleTitle', r.title, 'companyName', co.name,
       'startAt', b.start_at, 'timeZone', coalesce(r.time_zone, co.time_zone), 'roleId', r.id)
     from app.calcom_bookings b join app.candidacies c on c.id = b.candidacy_id
@@ -312,8 +473,8 @@ begin
     where b.id = alert.booking_id);
 end
 $function$;
-comment on function private.claim_calcom_booking_alert(uuid, uuid) is
-  'Worker claim of one due booking alert, optionally a named one. Returns the candidate''s name, Role, Company and meeting time for use inside the posting step only; ten attempts at most.';
+comment on function private.claim_calcom_booking_alert(uuid, uuid, text) is
+  'Worker claim of one due booking alert, optionally a named one. A missing channel or one Provena shares with a client is refused and the alert skipped before anything is read; otherwise returns the candidate''s name, Role, Company and meeting time for use inside the posting step only; ten attempts at most.';
 
 create function private.settle_calcom_booking_alert(p_alert_id uuid, p_claim_token uuid, p_result jsonb)
 returns text language plpgsql security definer set search_path = '' as $function$
@@ -348,8 +509,9 @@ create function private.redact_dismissed_calcom_bookings()
 returns integer language plpgsql security definer set search_path = '' as $function$
 declare affected integer;
 begin
-  update app.calcom_bookings set attendee_email = null, updated_at = pg_catalog.transaction_timestamp()
-  where match_state = 'dismissed' and attendee_email is not null
+  update app.calcom_bookings set attendee_email = null, attendee_emails = null,
+    updated_at = pg_catalog.transaction_timestamp()
+  where match_state = 'dismissed' and (attendee_email is not null or attendee_emails is not null)
     and end_at < pg_catalog.transaction_timestamp() - interval '90 days';
   get diagnostics affected = row_count;
   return affected;
@@ -373,6 +535,78 @@ AS $function$
     and (t.role_id is null or r.assigned_member_id is null or r.assigned_member_id=p_member_id))
 $function$;
 
+CREATE OR REPLACE FUNCTION private.slack_task_work_is_done(p_task_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select case t.type
+    when 'pending_client_chase' then s.status<>'pending'
+    when 'submission_delivery_failed' then s.slack_message_external_id is not null
+    when 'post_approval_intro' then c.current_pipeline_state in ('introduced','scheduled','interviewing','offer')
+    when 'slack_channel_unhealthy' then exists(select 1 from app.slack_channels ch where ch.company_id=t.company_id
+      and ch.retired_at is null and ch.status='connected')
+    when 'calcom_booking_ambiguous' then not exists(select 1 from app.calcom_bookings b
+      where b.id::text=pg_catalog.split_part(t.dedupe_key,':',2) and b.match_state='ambiguous')
+    when 'candidate_meeting_cancelled' then not exists(select 1 from app.calcom_bookings b
+      where b.id::text=pg_catalog.split_part(t.dedupe_key,':',2) and b.status='cancelled')
+    when 'calcom_connection_unhealthy' then not exists(select 1 from app.provider_connections pc
+      where pc.id::text=pg_catalog.split_part(t.dedupe_key,':',2) and pc.status in ('revoked','degraded'))
+    else false end
+  from app.operator_tasks t left join app.submissions s on s.id=t.submission_id
+    left join app.candidacies c on c.id=t.candidacy_id where t.id=p_task_id
+$function$;
+
+-- Web builds from before booking sync reject a task kind they do not know, so
+-- the old door keeps returning only the kinds they read. Newer builds read
+-- every visible task through load_operator_task_page and skip unknown kinds.
+CREATE OR REPLACE FUNCTION private.load_operator_tasks(p_actor_member_id uuid, p_actor_auth_user_id uuid, p_limit integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare rows_json jsonb; more boolean;
+begin
+  if not private.slack_active_member(p_actor_member_id,p_actor_auth_user_id) then return private.slack_outcome('actor_forbidden'); end if;
+  if p_limit is null or p_limit not between 1 and 100 then raise exception using errcode='22023',message='Task page input is invalid.'; end if;
+  select coalesce(pg_catalog.jsonb_agg(private.slack_task_document(page.id)
+    order by (page.status='open') desc,page.created_at desc,page.id desc),'[]') into rows_json
+  from (select id,status,created_at from app.operator_tasks t where private.slack_task_is_visible(t.id,p_actor_member_id)
+    and t.type in ('post_approval_intro','pending_client_chase','client_passed','submission_delivery_failed','slack_channel_unhealthy')
+    and (t.status='open' or (t.status='dismissed' and t.dismissed_at>pg_catalog.transaction_timestamp()-interval '7 days'))
+    order by (t.status='open') desc,t.created_at desc,t.id desc limit p_limit) page;
+  select pg_catalog.count(*)>p_limit into more from app.operator_tasks t where private.slack_task_is_visible(t.id,p_actor_member_id)
+    and t.type in ('post_approval_intro','pending_client_chase','client_passed','submission_delivery_failed','slack_channel_unhealthy')
+    and (t.status='open' or (t.status='dismissed' and t.dismissed_at>pg_catalog.transaction_timestamp()-interval '7 days'));
+  return private.slack_outcome('loaded')||pg_catalog.jsonb_build_object('generatedAt',pg_catalog.transaction_timestamp(),'rows',rows_json,'truncated',more);
+end
+$function$;
+
+CREATE FUNCTION private.load_operator_task_page(p_actor_member_id uuid, p_actor_auth_user_id uuid, p_limit integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare rows_json jsonb; more boolean;
+begin
+  if not private.slack_active_member(p_actor_member_id,p_actor_auth_user_id) then return private.slack_outcome('actor_forbidden'); end if;
+  if p_limit is null or p_limit not between 1 and 100 then raise exception using errcode='22023',message='Task page input is invalid.'; end if;
+  select coalesce(pg_catalog.jsonb_agg(private.slack_task_document(page.id)
+    order by (page.status='open') desc,page.created_at desc,page.id desc),'[]') into rows_json
+  from (select id,status,created_at from app.operator_tasks t where private.slack_task_is_visible(t.id,p_actor_member_id)
+    and (t.status='open' or (t.status='dismissed' and t.dismissed_at>pg_catalog.transaction_timestamp()-interval '7 days'))
+    order by (t.status='open') desc,t.created_at desc,t.id desc limit p_limit) page;
+  select pg_catalog.count(*)>p_limit into more from app.operator_tasks t where private.slack_task_is_visible(t.id,p_actor_member_id)
+    and (t.status='open' or (t.status='dismissed' and t.dismissed_at>pg_catalog.transaction_timestamp()-interval '7 days'));
+  return private.slack_outcome('loaded')||pg_catalog.jsonb_build_object('generatedAt',pg_catalog.transaction_timestamp(),'rows',rows_json,'truncated',more);
+end
+$function$;
+comment on function private.load_operator_task_page(uuid, uuid, integer) is
+  'Active-Member read of the Tasks page: every visible task kind, open or dismissed this week. Web only; readers skip kinds they do not know.';
+
 do $grants$
 declare f text;
 begin
@@ -383,10 +617,11 @@ begin
     'private.calcom_booking_follow_up()',
     'private.calcom_connection_health_follow_up()',
     'private.calcom_booking_candidates(uuid)',
+    'private.load_operator_task_page(uuid,uuid,integer)',
     'private.load_role_calcom_bookings(uuid,uuid,uuid)',
     'private.load_calcom_ambiguous_bookings(uuid,uuid,uuid)',
     'private.resolve_calcom_booking(uuid,uuid,uuid,text,uuid,uuid)',
-    'private.claim_calcom_booking_alert(uuid,uuid)',
+    'private.claim_calcom_booking_alert(uuid,uuid,text)',
     'private.settle_calcom_booking_alert(uuid,uuid,jsonb)',
     'private.redact_dismissed_calcom_bookings()'
   ] loop
@@ -395,12 +630,13 @@ begin
 end
 $grants$;
 grant execute on function
+  private.load_operator_task_page(uuid, uuid, integer),
   private.load_role_calcom_bookings(uuid, uuid, uuid),
   private.load_calcom_ambiguous_bookings(uuid, uuid, uuid),
   private.resolve_calcom_booking(uuid, uuid, uuid, text, uuid, uuid)
 to provena_web;
 grant execute on function
-  private.claim_calcom_booking_alert(uuid, uuid),
+  private.claim_calcom_booking_alert(uuid, uuid, text),
   private.settle_calcom_booking_alert(uuid, uuid, jsonb),
   private.redact_dismissed_calcom_bookings()
 to provena_worker;

@@ -243,11 +243,18 @@ describe("Company booking sync card", () => {
       "Ada Lovelace · Staff Engineer",
     );
     expect(
-      screen.getAllByRole("button", { name: card.ambiguous.link }),
+      screen.getAllByRole("button", {
+        name: /^Link booking on Dec 1, 2026, .* from shared@example\.test$/u,
+      }),
     ).toHaveLength(1);
     expect(
-      screen.getAllByRole("button", { name: card.ambiguous.dismiss }),
+      screen.getAllByRole("button", { name: /^Dismiss booking on Dec \d/u }),
     ).toHaveLength(2);
+    expect(
+      screen.getByRole("button", {
+        name: /^Dismiss booking on Dec 2, 2026, .* from Address removed$/u,
+      }),
+    ).toHaveTextContent(card.ambiguous.dismiss);
     expect(screen.getByText(/shared@example\.test/)).toBeVisible();
     expect(
       screen.getByText(new RegExp(card.ambiguous.emailRemoved)),

@@ -136,7 +136,53 @@ describe("cal.com booking alert and sweep database boundary", () => {
       createCalcomBookingAlertRepository(
         value(null),
         error,
-      ).claimCalcomBookingAlert(null, id),
+      ).claimCalcomBookingAlert(null, id, "C0INTERNAL"),
     ).resolves.toBeNull();
+  });
+
+  it("sends the channel with the claim and reads a refusal or a claimed alert", async () => {
+    const refused = value({
+      outcome: "refused",
+      alertId: id,
+      errorCode: "client_channel_refused",
+    });
+    await expect(
+      createCalcomBookingAlertRepository(
+        refused,
+        error,
+      ).claimCalcomBookingAlert(null, id, "C0CLIENT01"),
+    ).resolves.toEqual({
+      outcome: "refused",
+      alertId: id,
+      errorCode: "client_channel_refused",
+    });
+    expect(refused.mock.calls[0]).toContain("C0CLIENT01");
+    const claimed = {
+      outcome: "claimed",
+      alertId: id,
+      kind: "booked",
+      candidateName: "Ada Synthetic",
+      roleTitle: "Engineer",
+      companyName: "Alerts Co",
+      startAt: "2026-12-01T15:00:00+00:00",
+      timeZone: "UTC",
+      roleId: id,
+    };
+    await expect(
+      createCalcomBookingAlertRepository(
+        value(claimed),
+        error,
+      ).claimCalcomBookingAlert(id, id, "C0INTERNAL"),
+    ).resolves.toMatchObject({ outcome: "claimed", kind: "booked" });
+    for (const malformed of [
+      { ...claimed, outcome: "posted" },
+      { outcome: "refused", alertId: id, errorCode: "other" },
+    ])
+      await expect(
+        createCalcomBookingAlertRepository(
+          value(malformed),
+          error,
+        ).claimCalcomBookingAlert(id, id, "C0INTERNAL"),
+      ).rejects.toThrow("database_unavailable");
   });
 });

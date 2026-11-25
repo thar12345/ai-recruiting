@@ -23,7 +23,9 @@ const content: CalcomBookingAlertContent = {
 };
 
 function store(
-  claim: CalcomBookingAlertContent | null = content,
+  claim: Awaited<
+    ReturnType<CalcomBookingAlertStore["claimCalcomBookingAlert"]>
+  > = { ...content, outcome: "claimed" },
 ): CalcomBookingAlertStore {
   return {
     claimCalcomBookingAlert: vi.fn().mockResolvedValue(claim),
@@ -66,6 +68,39 @@ describe("cal.com booking alert", () => {
       outcome: "posted",
       messageTs: expect.any(String),
     });
+  });
+
+  it("passes the channel to the claim and posts nothing it refuses", async () => {
+    for (const errorCode of [
+      "channel_not_configured",
+      "client_channel_refused",
+    ] as const) {
+      const refused = store({ outcome: "refused", alertId, errorCode });
+      const slack = createFakeSlackPort();
+      await expect(
+        postCalcomBookingAlert(
+          {
+            store: refused,
+            slack,
+            channelId: "C0CLIENT",
+            appOrigin: "https://a.test",
+            claimToken: () => token,
+          },
+          alertId,
+        ),
+      ).resolves.toEqual({
+        outcome: "skipped",
+        alertId,
+        reasonCode: errorCode,
+      });
+      expect(refused.claimCalcomBookingAlert).toHaveBeenCalledWith(
+        alertId,
+        token,
+        "C0CLIENT",
+      );
+      expect(slack.calls).toHaveLength(0);
+      expect(refused.settleCalcomBookingAlert).not.toHaveBeenCalled();
+    }
   });
 
   it("skips without a channel and retries a Slack refusal", async () => {
