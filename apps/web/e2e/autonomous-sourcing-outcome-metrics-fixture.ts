@@ -6,7 +6,8 @@
 // writes it.
 //
 // Two Roles of the metrics fixture are used, and each is new per call:
-//   ratesRole: seven engine approvals and a search that cost 60000 micro-dollars, reported;
+//   ratesRole: seven engine approvals and a search that cost 60000 micro-dollars plus a multiple of
+//     seven that is new per call, reported;
 //     a company check of 9000 outside the cycle; a chat search run on Exa that cost 50000
 //     with a judge attempt of 10000 and two approvals; a legacy chat turn of 5000; twelve
 //     sourcing candidacies of which ten were sent to and four replied (two interested, one by
@@ -18,7 +19,7 @@
 //
 // Local and CI databases are rebuilt by `pnpm local:setup`, so history is never removed.
 
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 
 import type { Client } from "pg";
 
@@ -30,7 +31,15 @@ import {
 import type { AutonomousSourcingReviewRole } from "./autonomous-sourcing-review-fixture";
 
 export type AutonomousSourcingOutcomeMetricsFixture =
-  AutonomousSourcingMetricsFixture;
+  AutonomousSourcingMetricsFixture &
+    Readonly<{
+      /**
+       * What the search of ratesRole cost, in micro-dollars. It is different on every call, so the
+       * Role's row across Roles is found by its figures however the Beta home lists the Roles:
+       * the table names a Role the home does not list "Role not listed".
+       */
+      ratesSearchCostMicroUsd: number;
+    }>;
 
 type Origin = "sourcing" | "autonomous_sourcing";
 
@@ -522,13 +531,14 @@ export async function createAutonomousSourcingOutcomeMetricsFixture(
   memberId: string,
 ): Promise<AutonomousSourcingOutcomeMetricsFixture> {
   const base = await createAutonomousSourcingMetricsFixture(memberId);
+  const ratesSearchCostMicroUsd = 60_000 + 7 * randomInt(1, 10_000);
   await withMigrator(async (owner) => {
     const connectionId = await providerConnection(owner, memberId);
 
     // ratesRole: seven engine approvals, 60000 reported, a company check of 9000.
     const rates = base.ratesRole;
     const ratesCompany = await companyOf(owner, rates.roleId);
-    await paySearch(owner, rates.roleId, 60_000, true);
+    await paySearch(owner, rates.roleId, ratesSearchCostMicroUsd, true);
     await companyCheck(owner, rates.roleId, 9_000);
     const ratesChat = await createChatContext(owner, memberId, rates.roleId);
     const exaRun = await insertRun(owner, memberId, rates.roleId, ratesChat, {
@@ -656,5 +666,5 @@ export async function createAutonomousSourcingOutcomeMetricsFixture(
       );
     }
   });
-  return base;
+  return Object.freeze({ ...base, ratesSearchCostMicroUsd });
 }

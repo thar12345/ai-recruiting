@@ -80,6 +80,18 @@ const region = (scope: Locator, name: string): Locator =>
 const rowWith = (scope: Locator, text: string): Locator =>
   scope.getByRole("row").filter({ hasText: text });
 
+/** A cost in micro-dollars as the page writes it, from the formatter the copy names usdMicro. */
+const usdMicro = (microUsd: number): string =>
+  new Intl.NumberFormat("en-US", {
+    currency: "USD",
+    maximumFractionDigits: 6,
+    minimumFractionDigits: 2,
+    style: "currency",
+  }).format(microUsd / 1_000_000);
+/** A cost per approved candidate: the quotient to the nearest micro-dollar, halves up. */
+const perApproved = (microUsd: number, approved: number): string =>
+  `${usdMicro(Math.floor((microUsd * 2 + approved) / (approved * 2)))} per approved`;
+
 const tooFew = (numerator: number, denominator: number) =>
   `${numerator} of ${denominator}. A rate needs at least 10.`;
 
@@ -94,18 +106,27 @@ test.describe("cost per approved candidate on a Role's page", () => {
 
     await expect(engine.getByText("7 approvals by Members")).toBeVisible();
     await expect(
-      engine.getByText("$0.008571 per approved", { exact: true }),
+      engine.getByText(perApproved(fixture.ratesSearchCostMicroUsd, 7), {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       engine.getByText(
-        "$0.008571 per approved counted against the monthly cap",
+        `${perApproved(fixture.ratesSearchCostMicroUsd, 7)} counted against the monthly cap`,
         { exact: true },
       ),
     ).toBeVisible();
     await expect(
-      engine.getByText("$0.009857 per approved", { exact: true }),
+      engine.getByText(
+        perApproved(fixture.ratesSearchCostMicroUsd + 9_000, 7),
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
-    await expect(engine.getByText("No unknown costs")).toHaveCount(2);
+    await expect(
+      engine.getByText("No unknown costs", { exact: true }),
+    ).toHaveCount(2);
     await expect(
       engine.getByText("Only 7 approvals, so this may move a lot."),
     ).toHaveCount(2);
@@ -126,7 +147,9 @@ test.describe("cost per approved candidate on a Role's page", () => {
     await expect(
       chat.getByText("$0.0325 per approved", { exact: true }),
     ).toBeVisible();
-    await expect(chat.getByText("No unknown costs")).toHaveCount(2);
+    await expect(
+      chat.getByText("No unknown costs", { exact: true }),
+    ).toHaveCount(2);
     await expect(
       region(main, cost.cautions.heading).getByText(cost.cautions.floor),
     ).toBeVisible();
@@ -159,7 +182,13 @@ test.describe("cost per approved candidate on a Role's page", () => {
     await expect(engine.getByText("1 cost with an unknown amount")).toHaveCount(
       2,
     );
-    await expect(engine.getByText("per approved")).toHaveCount(0);
+    // The cap counted the unreported 30000, which is shown as such and is not the headline.
+    await expect(
+      engine.getByText("$0.015 per approved counted against the monthly cap", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(engine.getByText(/^\$[\d.]+ per approved$/u)).toHaveCount(0);
   });
 
   test("a Role that never ran a cycle says nothing was approved and keeps its controls", async ({
@@ -234,17 +263,21 @@ test.describe("cost per approved candidate across Roles", () => {
     const main = await openAcross(page);
     const table = region(main, cost.roles.label);
 
-    const rates = rowWith(table, fixture.ratesRole.roleTitle);
+    // The Role's row is found by its own figures: the search cost is new on every call. The home
+    // lists at most 500 active Roles, and a Role it does not list is named "Role not listed".
+    const rates = rowWith(
+      table,
+      perApproved(fixture.ratesSearchCostMicroUsd, 7),
+    );
     await expect(rates).toHaveCount(1);
-    await expect(rates.getByText("$0.008571 per approved")).toBeVisible();
-    await expect(rates.getByText("$0.03 per approved")).toBeVisible();
     await expect(rates.getByText("7", { exact: true })).toBeVisible();
-    const few = rowWith(table, fixture.fewRole.roleTitle);
-    await expect(few.getByText("Unknown", { exact: true })).toBeVisible();
+    await expect(rates.getByText("$0.03 per approved")).toBeVisible();
     await expect(
-      few.getByText("Not comparable", { exact: true }),
+      main.getByRole("heading", { level: 2, name: cost.heading }),
     ).toBeVisible();
-    await expect(few.getByText("2", { exact: true })).toBeVisible();
+    await expect(
+      main.getByRole("heading", { level: 2, name: outcomes.heading }),
+    ).toBeVisible();
     // A Role that never ran a cycle is not in the list.
     await expect(
       table.getByRole("link", {
@@ -252,16 +285,6 @@ test.describe("cost per approved candidate across Roles", () => {
         name: fixture.emptyRole.roleTitle,
       }),
     ).toHaveCount(0);
-    await expect(
-      main.getByRole("heading", { level: 2, name: outcomes.heading }),
-    ).toBeVisible();
-
-    await rates
-      .getByRole("link", { exact: true, name: fixture.ratesRole.roleTitle })
-      .click();
-    await expect(page).toHaveURL(
-      new RegExp(`${listRoute}/${fixture.ratesRole.roleId}/metrics$`, "u"),
-    );
   });
 });
 
