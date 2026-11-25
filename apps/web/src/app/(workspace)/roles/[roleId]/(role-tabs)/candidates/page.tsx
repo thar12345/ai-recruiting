@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import type { CandidatePipelineState } from "@provena/domain";
 
+import { loadRoleCalcomBookingsData } from "@/features/calcom/calcom-data";
 import { parseCandidateSelection } from "@/features/roles/candidate-detail-view-model";
 import { loadCandidateStagesData } from "@/features/roles/candidate-stages-data";
 import {
@@ -23,9 +24,18 @@ import { parseScopedId } from "@/features/roles/scoped-id";
 import { requireMember } from "@/lib/auth/require-member";
 
 async function CandidateStages({ roleId }: { roleId: string }) {
-  const data = await loadCandidateStagesData(roleId);
+  const [data, bookings] = await Promise.all([
+    loadCandidateStagesData(roleId),
+    loadRoleCalcomBookingsData(roleId),
+  ]);
   if (data.status === "not_found") notFound();
-  return <CandidateStagesSection roleId={roleId} data={data} />;
+  return (
+    <CandidateStagesSection
+      roleId={roleId}
+      data={data}
+      bookings={bookings.status === "ready" ? bookings.byCandidacy : {}}
+    />
+  );
 }
 
 async function RoleCandidates({

@@ -1,0 +1,57 @@
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { expect, test } from "./authenticated-test";
+import {
+  createAmbiguousBookingFixture,
+  readCandidacyState,
+} from "./calcom-fixture";
+
+const ambiguous = englishMessages.Product.Company.calcom.ambiguous;
+const progress = englishMessages.Product.Role.candidates.progress;
+
+test.use({ video: { mode: "on", size: { width: 1440, height: 1000 } } });
+
+for (const width of [1440, 320]) {
+  test(`a Member links an ambiguous cal.com booking at ${width}px`, async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createAmbiguousBookingFixture(
+      syntheticSession.ids.memberId,
+    );
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`/companies/${fixture.companySlug}#booking-sync`);
+    const list = page.getByRole("region", { name: ambiguous.title });
+    await expect(list).toBeVisible();
+    await expect(list.getByText(fixture.candidateEmail)).toBeVisible();
+    await expectNoAccessibilityViolations({
+      page,
+      testInfo,
+      attachmentName: `calcom-ambiguous-axe-${width}`,
+    });
+    await testInfo.attach(`calcom-ambiguous-${width}`, {
+      body: await page.locator("[data-calcom-card]").screenshot(),
+      contentType: "image/png",
+    });
+
+    await list
+      .getByLabel(ambiguous.candidate)
+      .selectOption(fixture.designerCandidacyId);
+    await list.getByRole("button", { name: ambiguous.link }).click();
+    await expect(list).toBeHidden();
+    await expect(readCandidacyState(fixture.designerCandidacyId)).resolves.toBe(
+      "scheduled",
+    );
+
+    await page.goto(`/roles/${fixture.designerRoleId}/candidates`);
+    await expect(
+      page.getByText(
+        new RegExp(`^${progress.meetingAt.split("{date}")[0]}`, "u"),
+      ),
+    ).toBeVisible();
+    await testInfo.attach(`calcom-meeting-${width}`, {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+  });
+}
