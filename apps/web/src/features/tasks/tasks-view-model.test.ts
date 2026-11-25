@@ -34,11 +34,13 @@ describe("Tasks projection", () => {
           taskFixture({ type, companySlug: "synthetic-company" }),
         ),
       ).toBe("/companies/synthetic-company#booking-sync");
-    expect(
-      taskDestination(
-        taskFixture({ type: "candidate_meeting_cancelled", roleId }),
-      ),
-    ).toBe(`/roles/${roleId}/candidates`);
+    for (const type of [
+      "candidate_meeting_cancelled",
+      "candidate_not_booked",
+    ] as const)
+      expect(taskDestination(taskFixture({ type, roleId }))).toBe(
+        `/roles/${roleId}/candidates`,
+      );
     expect(
       taskDestination(
         taskFixture({
