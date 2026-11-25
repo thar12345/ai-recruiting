@@ -1,6 +1,5 @@
 import type {
   CalcomAmbiguousBookings,
-  CalcomBookingAlertContent,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
   CalcomResolveBookingResult,
@@ -163,9 +162,23 @@ export function createCalcomBookingReviewRepository(
   };
 }
 
-function alertContent(value: unknown): CalcomBookingAlertContent | null {
+function alertContent(
+  value: unknown,
+): Awaited<ReturnType<CalcomBookingAlertStore["claimCalcomBookingAlert"]>> {
   if (value === null) return null;
+  if (outcomeOf(value) === "refused") {
+    const refusal = readRecord(value, ["outcome", "alertId", "errorCode"]);
+    return {
+      outcome: "refused",
+      alertId: readUuid(refusal.alertId),
+      errorCode: readMember(refusal.errorCode, [
+        "channel_not_configured",
+        "client_channel_refused",
+      ] as const),
+    };
+  }
   const row = readRecord(value, [
+    "outcome",
     "alertId",
     "kind",
     "candidateName",
@@ -175,7 +188,9 @@ function alertContent(value: unknown): CalcomBookingAlertContent | null {
     "timeZone",
     "roleId",
   ]);
+  if (row.outcome !== "claimed") fail();
   return {
+    outcome: "claimed",
     alertId: readUuid(row.alertId),
     kind: readMember(row.kind, ["booked", "cancelled"] as const),
     candidateName: readString(row.candidateName),
@@ -199,11 +214,11 @@ export function createCalcomBookingAlertRepository(
     }
   }
   return {
-    claimCalcomBookingAlert: (alertId, claimToken) =>
+    claimCalcomBookingAlert: (alertId, claimToken, channelId) =>
       run(async () =>
         alertContent(
           document(
-            await execute`select private.claim_calcom_booking_alert(${alertId === null ? null : identifier(alertId)}::uuid, ${identifier(claimToken)}::uuid) as value`,
+            await execute`select private.claim_calcom_booking_alert(${alertId === null ? null : identifier(alertId)}::uuid, ${identifier(claimToken)}::uuid, ${channelId}::text) as value`,
           ),
         ),
       ),

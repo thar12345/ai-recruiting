@@ -23,11 +23,23 @@ export type CalcomBookingAlertSettlement =
       retryAfterSeconds: number;
     }>;
 
+/** A missing channel or a client's channel is refused before anything is read. */
+export type CalcomBookingAlertRefusal = Readonly<{
+  outcome: "refused";
+  alertId: string;
+  errorCode: "channel_not_configured" | "client_channel_refused";
+}>;
+
 export interface CalcomBookingAlertStore {
   claimCalcomBookingAlert(
     alertId: string | null,
     claimToken: string,
-  ): Promise<CalcomBookingAlertContent | null>;
+    channelId: string | null,
+  ): Promise<
+    | (CalcomBookingAlertContent & Readonly<{ outcome: "claimed" }>)
+    | CalcomBookingAlertRefusal
+    | null
+  >;
   settleCalcomBookingAlert(
     alertId: string,
     claimToken: string,
@@ -105,9 +117,16 @@ export async function postCalcomBookingAlert(
   const content = await ports.store.claimCalcomBookingAlert(
     alertId,
     claimToken,
+    ports.channelId,
   );
   if (content === null)
     return { outcome: "idle", alertId: null, reasonCode: null };
+  if (content.outcome === "refused")
+    return {
+      outcome: "skipped",
+      alertId: content.alertId,
+      reasonCode: content.errorCode,
+    };
   const settle = async (
     settlement: CalcomBookingAlertSettlement,
   ): Promise<CalcomBookingAlertResult> => {
@@ -122,12 +141,13 @@ export async function postCalcomBookingAlert(
       reasonCode: settlement.outcome === "posted" ? null : settlement.errorCode,
     };
   };
-  if (ports.channelId === null)
+  const channelId = ports.channelId;
+  if (channelId === null)
     return settle({ outcome: "skipped", errorCode: "channel_not_configured" });
   let posted: Awaited<ReturnType<SlackPort["postMessage"]>>;
   try {
     posted = await ports.slack.postMessage({
-      channelId: ports.channelId,
+      channelId,
       text: composeCalcomBookingAlert(content, ports.appOrigin),
       plainText: true,
     });

@@ -26,16 +26,25 @@ function rig(channelId: string | null = "C0BOOKINGS") {
   const store: CalcomBookingAlertStore = {
     claimCalcomBookingAlert: vi
       .fn()
-      .mockResolvedValueOnce({
-        alertId: ids.alert,
-        kind: "booked",
-        candidateName: "Ada Synthetic",
-        roleTitle: "Engineer",
-        companyName: "Alerts Co",
-        roleId: ids.role,
-        startAt: "2026-12-01T15:00:00.000Z",
-        timeZone: "UTC",
-      })
+      .mockResolvedValueOnce(
+        channelId === null
+          ? {
+              outcome: "refused",
+              alertId: ids.alert,
+              errorCode: "channel_not_configured",
+            }
+          : {
+              outcome: "claimed",
+              alertId: ids.alert,
+              kind: "booked",
+              candidateName: "Ada Synthetic",
+              roleTitle: "Engineer",
+              companyName: "Alerts Co",
+              roleId: ids.role,
+              startAt: "2026-12-01T15:00:00.000Z",
+              timeZone: "UTC",
+            },
+      )
       .mockResolvedValue(null),
     settleCalcomBookingAlert: vi.fn().mockResolvedValue("settled"),
   };
@@ -95,6 +104,7 @@ describe("notify-calcom-booking-v1", () => {
     expect(r.store.claimCalcomBookingAlert).toHaveBeenCalledWith(
       ids.alert,
       ids.correlation,
+      "C0BOOKINGS",
     );
   });
 
@@ -109,6 +119,7 @@ describe("notify-calcom-booking-v1", () => {
       reasonCode: "channel_not_configured",
     });
     expect(skipped.slack.calls).toHaveLength(0);
+    expect(skipped.store.settleCalcomBookingAlert).not.toHaveBeenCalled();
     const bad = await new InngestTestEngine({ function: rig().fn }).execute({
       events: [event({ candidateName: "Ada" })],
       transformCtx: mockCtx,
