@@ -320,6 +320,12 @@ const knownExceptions: readonly KnownException[] = [
     reason: notReadByADoor,
   },
   {
+    file: "packages/domain/src/autonomous-sourcing/judge-replay.ts",
+    what: "money amount 50000000",
+    reason:
+      "The ceiling of one judge replay's cost cap, fifty dollars, is a fixed bound of the operator door and of its SQL, not a setting. It equals the default of market_daily_cap_micro_usd by coincidence and follows no policy version.",
+  },
+  {
     file: "packages/domain/src/autonomous-sourcing/learning-runs.ts",
     what: "declares autonomousSourcingLearningTriggerDefaults, a table of policy defaults",
     reason: notReadByADoor,
