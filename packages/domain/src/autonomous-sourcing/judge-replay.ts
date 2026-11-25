@@ -544,12 +544,14 @@ export function isAutonomousJudgeReplayLimitValid(
 
 /**
  * The learning step's own state while the replay is queued or judging. The replay's status stays
- * `queued` or `judging`, so its one-active rule is unchanged.
+ * `queued` or `judging`, so its one-active rule is unchanged. `abandoned` is a step still pending when
+ * the replay ended another way (lost, retries exhausted).
  */
 export const autonomousLearningReplayStatuses = [
   "pending",
   "completed",
   "stopped",
+  "abandoned",
 ] as const;
 export type AutonomousLearningReplayStatus =
   (typeof autonomousLearningReplayStatuses)[number];

@@ -419,6 +419,7 @@ describe("the learning replay", () => {
       "pending",
       "completed",
       "stopped",
+      "abandoned",
     ]);
     expect([...autonomousLearningReplayStopReasons]).toEqual([
       "learning_prompt_unavailable",

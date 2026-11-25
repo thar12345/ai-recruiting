@@ -467,7 +467,7 @@ alter table app.autonomous_sourcing_judge_replays
       and learning_cutoff_at is not null
       and learning_status is not null)),
   add constraint autonomous_sourcing_judge_replays_learning_status_check check (
-    learning_status is null or learning_status in ('pending', 'completed', 'stopped')),
+    learning_status is null or learning_status in ('pending', 'completed', 'stopped', 'abandoned')),
   add constraint autonomous_sourcing_judge_replays_learning_stop_check check (
     (learning_status = 'stopped') = (learning_stop_reason is not null)
     and (learning_stop_reason is null or learning_stop_reason in (
@@ -531,7 +531,7 @@ comment on column app.autonomous_sourcing_judge_replays.training_cycle_id is
 comment on column app.autonomous_sourcing_judge_replays.learning_cutoff_at is
   'PRO-663. The test cycle''s created_at, the instant it pinned its policy, Role Brain and learnings. Every training decision was made before it and every scored decision after it.';
 comment on column app.autonomous_sourcing_judge_replays.learning_status is
-  'PRO-663. The learning step''s own state while the replay is queued or judging: pending until the learnings are written, completed once they are, stopped when the step could not finish. Null for a prompt replay.';
+  'PRO-663. The learning step''s own state while the replay is queued or judging: pending until the learnings are written, completed once they are, stopped when the step could not finish, abandoned when the replay ended with the step still pending (lost, retries exhausted). Null for a prompt replay.';
 comment on column app.autonomous_sourcing_judge_replays.learning_stop_reason is
   'PRO-663. Why a stopped learning step stopped. Finalize copies it to stop_reason.';
 comment on column app.autonomous_sourcing_judge_replays.learning_attempt_count is
@@ -2074,7 +2074,9 @@ $function$;
 -- that settles a crash settles both. The batch begin door refuses to judge before the learnings are written
 -- and judges with the replay's own learnings and examples (never a note) instead of a learnings version's.
 -- Finalize accepts the learning stop reasons, only for a learning replay, and a stopped learning step
--- ends the replay with its own stored reason. The report door gains one key, learning, null for a prompt
+-- ends the replay with its own stored reason. Every ending, finalize and the failures alike (dispatch_lost,
+-- run_lost, retries exhausted), settles a learning step still pending as abandoned, so a failed replay never
+-- reports its learning as pending. The report door gains one key, learning, null for a prompt
 -- replay and counts and numbers for a learning one, with no text. Each door is patched from the definition
 -- the database holds, each edit matching exactly once and anything else refused, rather than copied here.
 do $patch_doors$
@@ -2176,6 +2178,17 @@ $new$),
     coalesce(case when replay_record.learning_status = 'stopped'
       then replay_record.learning_stop_reason end, p_stop_reason),
     null, 'succeeded') as finish_row;$new$))),
+      ('private.finish_autonomous_sourcing_judge_replay(uuid,text,text,text,text)'::text,
+        pg_catalog.jsonb_build_array(
+          pg_catalog.jsonb_build_object(
+            'old', $old$    completed_at = finished_time,
+    lock_version = replay_row.lock_version + 1,
+$old$,
+            'new', $new$    completed_at = finished_time,
+    learning_status = case when replay_row.learning_status = 'pending'
+      then 'abandoned' else replay_row.learning_status end,
+    lock_version = replay_row.lock_version + 1,
+$new$))),
       ('private.read_autonomous_sourcing_judge_replay_report(uuid)'::text,
         pg_catalog.jsonb_build_array(
           pg_catalog.jsonb_build_object(

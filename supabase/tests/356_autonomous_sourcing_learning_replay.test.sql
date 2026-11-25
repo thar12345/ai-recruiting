@@ -11,7 +11,7 @@
 -- for each fixture statement. Every time is relative to the start of the transaction, which is the
 -- request's as-of time.
 begin;
-select plan(242);
+select plan(265);
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
@@ -102,6 +102,10 @@ create function pg_temp.release(p_replay uuid, p_token uuid) returns jsonb langu
   select pg_temp.as_role('provena_worker', pg_catalog.format(
     'select * from private.release_autonomous_sourcing_judge_replay(%L, %L)', p_replay, p_token))
 $function$;
+create function pg_temp.dead_letter(p_replay uuid) returns jsonb language sql as $function$
+  select pg_temp.as_role('provena_worker', pg_catalog.format(
+    'select * from private.dead_letter_autonomous_sourcing_judge_replay(%L)', p_replay))
+$function$;
 create function pg_temp.finalize(p_replay uuid, p_token uuid, p_stop text) returns jsonb language sql
 as $function$
   select pg_temp.as_role('provena_worker', pg_catalog.format(
@@ -150,7 +154,7 @@ $function$;
 create function pg_temp.line(p_text text, p_refs integer[]) returns jsonb language sql immutable as $function$
   select pg_catalog.jsonb_build_object('text', p_text, 'decisions', pg_catalog.to_jsonb(p_refs))
 $function$;
-grant execute on function pg_temp.claim(uuid), pg_temp.release(uuid, uuid),
+grant execute on function pg_temp.claim(uuid), pg_temp.release(uuid, uuid), pg_temp.dead_letter(uuid),
   pg_temp.finalize(uuid, uuid, text), pg_temp.begin_learning(uuid, uuid),
   pg_temp.record_learning(uuid, uuid, text, text, bigint, text),
   pg_temp.complete_learning(uuid, uuid, uuid, jsonb, bigint, text, jsonb),
@@ -894,6 +898,16 @@ select is(pg_temp.dry(pg_temp.tid(3103)) ->> 'outcome', 'too_few_decided_cycles'
 select is((pg_temp.dry(pg_temp.tid(3102)) ->> 'replay_id') is null
   and (pg_temp.dry(pg_temp.tid(3103)) ->> 'selected_count') is null, 'true',
   'and a refusal there carries no replay and no selection');
+select is(pg_temp.fig(pg_temp.dry(pg_temp.tid(3101), 4)), 'test_cycle_not_decided,4,-,-,-,-,-,-,-,-,-,-,-',
+  'the door answers a test cycle that is not decided with the test cycle number set and the rest null: the operator command reads this exact row');
+select is(pg_temp.fig(pg_temp.dry(pg_temp.tid(3101), 1)), 'too_few_decided_cycles,1,-,-,-,-,-,-,-,-,-,-,-',
+  'and one that has no decided cycle before it with the test cycle set and the training cycle null');
+select is(pg_temp.fig(pg_temp.dry(pg_temp.tid(3102))), 'too_few_decided_cycles,1,-,-,-,-,-,-,-,-,-,-,-',
+  'which is a Role with one decided cycle''s answer');
+select is(pg_temp.fig(pg_temp.dry(pg_temp.tid(3103))), 'too_few_decided_cycles,-,-,-,-,-,-,-,-,-,-,-,-',
+  'while a Role with none carries no cycle at all');
+select is((pg_temp.dry(pg_temp.tid(3102)) ->> 'cutoff_at') is null, true,
+  'and the refusal holds no cut-off');
 select is(pg_temp.fig(pg_temp.dry(pg_temp.tid(3110))), 'estimated,2,1,2,0,1,1,0,0,1,2,4,900000',
   'Role P: cycle 2 is decided at exactly 50 percent under its own policy version 2');
 select is(pg_temp.dry(pg_temp.tid(3110), 3) ->> 'outcome', 'test_cycle_not_decided',
@@ -1414,6 +1428,56 @@ select is(pg_temp.rc('l', 'status || '':'' || stop_reason'), 'completed:learning
   'and ends with the learning step''s stop reason');
 select is(pg_temp.q(pg_catalog.format($q$select count(*)::text from app.autonomous_sourcing_judge_replay_results
   where replay_id = %L and status = 'not_reached'$q$, pg_temp.kv('l.replay'))), '3', 'the three results were never judged');
+
+-- The whole sequence of an invalid first answer, in the order the step runs it: the record door hands the job
+-- back itself, so a release under the old claim is refused and the next step claims, begins and completes.
+select pg_temp.go('l2', 1, 9441);
+select is(pg_temp.kv('l2.begin')::jsonb ->> 'outcome', 'admitted', 'a replay is begun for its first attempt');
+select is(pg_temp.record_learning(pg_temp.kv('l2.replay')::uuid, (pg_temp.kv('l2.begin')::jsonb ->> 'ai_run_id')::uuid,
+  'output_invalid', null, null, 'unknown') ->> 'outcome', 'retry', 'an invalid first answer answers retry');
+select is(pg_temp.release(pg_temp.kv('l2.replay')::uuid, pg_temp.kv('l2.token')::uuid) ->> 'outcome', 'stale',
+  'the release door refuses the old claim, the job being pending: the step must not release after a retry');
+select pg_temp.keep('l2.claim2', pg_temp.claim(pg_temp.kv('l2.replay')::uuid)::text);
+select is(pg_temp.kv('l2.claim2')::jsonb ->> 'outcome', 'claimed', 'the next step claims the replay');
+select pg_temp.keep('l2.begin2', pg_temp.begin_learning(pg_temp.kv('l2.replay')::uuid,
+  (pg_temp.kv('l2.claim2')::jsonb ->> 'claim_token')::uuid)::text);
+select is(pg_temp.kv('l2.begin2')::jsonb ->> 'attempt_number', '2', 'and begins attempt 2');
+select is(pg_temp.complete_learning(pg_temp.kv('l2.replay')::uuid, (pg_temp.kv('l2.claim2')::jsonb ->> 'claim_token')::uuid,
+  (pg_temp.kv('l2.begin2')::jsonb ->> 'ai_run_id')::uuid,
+  pg_temp.answer(pg_catalog.jsonb_build_array(pg_temp.line('Reject people from agencies', array[2, 4, 5])), '[1, 3, 6]'::jsonb),
+  30000, 'calculated') ->> 'outcome', 'completed', 'the second attempt completes the step');
+select is(pg_temp.release(pg_temp.kv('l2.replay')::uuid, (pg_temp.kv('l2.claim2')::jsonb ->> 'claim_token')::uuid) ->> 'outcome',
+  'released', 'and the new claim is released for the judge stage');
+select is(pg_temp.end_new(pg_temp.kv('l2.replay')::uuid) ->> 'outcome', 'finalized', 'the replay is ended so the next one may start');
+
+-- A replay that ends without a stop of its own (retries exhausted, never delivered, lost) does not report its
+-- learning step as pending: the step was abandoned with it.
+select pg_temp.go('d1', 1, 9442);
+select is(pg_temp.rc('d1', 'learning_status'), 'pending', 'a learning replay whose first attempt is open is pending');
+select pg_temp.x(pg_catalog.format($q$update app.job_runs set lease_expires_at = pg_catalog.now() - interval '1 minute'
+  where subject_id = %L$q$, pg_temp.kv('d1.replay')));
+select is(pg_temp.dead_letter(pg_temp.kv('d1.replay')::uuid) ->> 'outcome', 'dead_lettered', 'its retries are exhausted');
+select is(pg_temp.rc('d1', 'status || '':'' || error_code || '':'' || learning_status'),
+  'failed:workflow_retries_exhausted:abandoned', 'the replay failed and its learning step is abandoned');
+select is(pg_temp.report(pg_temp.kv('d1.replay')::uuid) -> 'replay_json' -> 'learning' ->> 'status', 'abandoned',
+  'and the report says so');
+select is(pg_temp.report(pg_temp.kv('d1.replay')::uuid) -> 'replay_json' ->> 'status', 'failed', 'on a failed replay');
+select pg_temp.keep('d2.request', pg_temp.live(pg_temp.tid(3101), 9443, 100)::text);
+select pg_temp.keep('d2.replay', pg_temp.kv('d2.request')::jsonb ->> 'replay_id');
+select is(pg_temp.kv('d2.request')::jsonb ->> 'outcome', 'requested', 'a replay is requested and its event never delivered');
+select pg_temp.x(pg_catalog.format($q$update app.autonomous_sourcing_judge_replays set created_at = pg_catalog.now() - interval '2 hours'
+  where id = %L$q$, pg_temp.kv('d2.replay')));
+select pg_temp.go('d3', 1, 9444);
+select is(pg_temp.rc('d2', 'status || '':'' || error_code || '':'' || learning_status'), 'failed:dispatch_lost:abandoned',
+  'the next request ends it as dispatch_lost, with its learning step abandoned');
+select pg_temp.x(pg_catalog.format($q$update app.job_runs set lease_expires_at = pg_catalog.now() - interval '2 hours',
+  heartbeat_at = pg_catalog.now() - interval '2 hours' where subject_id = %L$q$, pg_temp.kv('d3.replay')));
+select pg_temp.keep('d4.request', pg_temp.live(pg_temp.tid(3101), 9445, 100)::text);
+select is(pg_temp.kv('d4.request')::jsonb ->> 'outcome', 'requested', 'a replay whose lease lapsed two hours ago is abandoned by the next request');
+select is(pg_temp.rc('d3', 'status || '':'' || error_code || '':'' || learning_status'), 'failed:run_lost:abandoned',
+  'it ended as run_lost, with its learning step abandoned');
+select is(pg_temp.end_new((pg_temp.kv('d4.request')::jsonb ->> 'replay_id')::uuid) ->> 'outcome', 'finalized',
+  'the newest replay is ended so the next one may start');
 
 -- A lease that lapses with the attempt open: the claim settles it as interrupted and charges the reserve once.
 select pg_temp.go('m', 11, 9416);
