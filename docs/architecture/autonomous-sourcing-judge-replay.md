@@ -18,7 +18,8 @@ rules are in [ai-platform.md](ai-platform.md).
    `production-release` after the typed project ref.
 2. `estimate` calls `private.request_autonomous_sourcing_judge_replay` with the dry run
    flag, in a read-only transaction that is rolled back. It answers what a request would
-   select, skip and cost, and takes no lock and no idempotency key.
+   select, skip and cost, and takes no lock and writes no idempotency record. The request
+   file has the same keys as a request, and the dry run ignores its idempotency key.
 3. `request` calls the same door without the flag. In one transaction it writes the
    replay, its results, a job run, an audit row and one outbox event
    `provena/autonomous-sourcing-judge-replay.requested.v1` that carries ids only.
@@ -49,12 +50,12 @@ judgement with a stored profile snapshot.
 
 A decision is left out for the first of four reasons, counted by reason on the replay.
 
-| Reason       | Rule                                                                                                                         |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `consent`    | `private.company_training_use_allowed_at` is false for the Company at the decision time or at the request time.              |
-| `redacted`   | The profile snapshot has `profile_redacted_at`, so the 30 day redaction of an unreviewed rejection cleaned it.               |
-| `projection` | The judgement was made under another profile projection version than `private.autonomous_sourcing_judge_projection_version`. |
-| `suppressed` | `private.find_person_suppression` finds the person for the Company.                                                          |
+| Reason       | Rule                                                                                                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `consent`    | `private.company_training_use_allowed_at` is false for the Company at the decision time or at the request time.                                                                                                   |
+| `redacted`   | The profile snapshot has `profile_redacted_at`. The 30 day redaction cleans only the unreviewed rejections of the reject sample, so a sample result a Member decided after its profile was cleaned up lands here. |
+| `projection` | The judgement was made under another profile projection version than `private.autonomous_sourcing_judge_projection_version`.                                                                                      |
+| `suppressed` | `private.find_person_suppression` finds the person for the Company.                                                                                                                                               |
 
 The same checks run again when each batch begins, at the clock time of that moment. A
 member that now fails one is skipped, counted and never sent. A skip is a result row, so
@@ -101,7 +102,11 @@ from one reserve (200,000 millionths of a dollar) to 50,000,000. The prompt row 
 active or inactive and never retired, and it is read by id and never updated. An
 idempotency key is scoped to `autonomous_sourcing.judge_replay`. The same hash replays the
 stored answer and another hash is `idempotency_conflict`. A replay still `queued` after
-1 hour ends as `dispatch_lost` when the next request is made.
+1 hour ends as `dispatch_lost` when the next request is made. A judging replay that
+nothing has claimed, released or finished for 1 hour ends the same way as `run_lost`. The
+last sign of life is the end of a lapsed lease, or the release that cleared it. The
+sweep covers a cancelled run, which does not run `onFailure`, and a worker that was rolled
+back after its first claim.
 
 The begin door writes the AI run before the paid call, with the idempotency key
 `autonomous-sourcing-judge-replay:<replay>:<batch>:<attempt>` and the capability
@@ -141,9 +146,12 @@ have a batch of the Role and were requested after `from` and up to `to`. Charged
 batches' cost. Known is the calculated AI run costs found by the idempotency key. Unknown
 is the attempts without one. The helper always answers one row.
 
-A replay over every Role splits its cost by Role. The all-Roles total of the outcome
-metrics door sums the per-Role counts, so a replay that spans several Roles counts once
-for each of them. The cost is a line of its own in the Engine side of
+A replay over every Role splits its cost by Role. The per-Role figures of the outcome
+metrics door are the helper's. The all-Roles cost is their sum, because each batch is in
+one Role's figures. The all-Roles count is not: it is
+`private.autonomous_sourcing_replay_count_between`, the distinct replays with a batch of
+any Role in scope, so a replay that spans several Roles counts once in the total and once
+in each Role's own line. The cost is a line of its own in the Engine side of
 [autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md). It is never part of
 `cycles.cost_micro_usd`, of a judgement batch, of a Role's month spend or of the cap.
 

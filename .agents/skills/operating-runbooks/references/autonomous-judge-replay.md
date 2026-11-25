@@ -12,32 +12,32 @@ A replay never activates, retires or changes a prompt row, and it changes no ver
 
 ## Commands in the tree
 
-| Command                                                                                                   | Source                                         | Effect                                                                                                               |
-| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --silent ai:judge-replay estimate --environment <local\|staging\|production> --request-file <path>` | `scripts/operators/autonomous-judge-replay.ts` | Read-only transaction, rolled back. Answers what the request would select, skip and cost. No lock, no key, no event. |
-| `pnpm --silent ai:judge-replay request --environment <local\|staging\|production> --request-file <path>`  | `scripts/operators/autonomous-judge-replay.ts` | Writes the replay, its results, a job run, an audit row and one outbox event. The worker then judges. Paid.          |
-| `pnpm --silent ai:judge-replay report --environment <local\|staging\|production> --request-file <path>`   | `scripts/operators/autonomous-judge-replay.ts` | Reads a replay as counts and scores in a read-only transaction.                                                      |
-| `.github/workflows/autonomous-judge-replay-production.yml`                                                | `.github/workflows/`                           | The only production path (below).                                                                                    |
+| Command                                                                                                   | Source                                         | Effect                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --silent ai:judge-replay estimate --environment <local\|staging\|production> --request-file <path>` | `scripts/operators/autonomous-judge-replay.ts` | Read-only transaction, rolled back. Answers what the request would select, skip and cost. No lock, no idempotency record, no event. The file still carries every request key, and the estimate ignores the idempotency key. |
+| `pnpm --silent ai:judge-replay request --environment <local\|staging\|production> --request-file <path>`  | `scripts/operators/autonomous-judge-replay.ts` | Writes the replay, its results, a job run, an audit row and one outbox event. The worker then judges. Paid.                                                                                                                 |
+| `pnpm --silent ai:judge-replay report --environment <local\|staging\|production> --request-file <path>`   | `scripts/operators/autonomous-judge-replay.ts` | Reads a replay as counts and scores in a read-only transaction.                                                                                                                                                             |
+| `.github/workflows/autonomous-judge-replay-production.yml`                                                | `.github/workflows/`                           | The only production path (below).                                                                                                                                                                                           |
 
 The command runs as `provena_release_operator` and reads no provider key. Output is one line of JSON with identifiers, counts and closed codes.
 
 ## Request file
 
-A file of at most 4096 bytes, one JSON object, never a command-line flag, because pnpm prints a script's arguments unless it runs with `--silent`. `estimate` and `request` take exactly these keys: `actorMemberId`, `actorAuthUserId`, `promptVersionId`, `roleId` (null for every Role), `maxDecisions` (1 to 1000), `costCapMicroUsd` (200000 to 50000000, millionths of a dollar), `idempotencyKey` and `correlationId`. `report` takes `replayId` alone. Use a new `idempotencyKey` for each request; the same key with the same values answers `replayed`, and with other values `idempotency_conflict`.
+A file of at most 4096 bytes, one JSON object, never a command-line flag, because pnpm prints a script's arguments unless it runs with `--silent`. `estimate` and `request` take exactly these keys: `actorMemberId`, `actorAuthUserId`, `promptVersionId`, `roleId` (null for every Role), `maxDecisions` (1 to 1000), `costCapMicroUsd` (200000 to 50000000, millionths of a dollar), `idempotencyKey` and `correlationId`. `report` takes `replayId` alone. Use a new `idempotencyKey` for each request; the same key with the same values answers `replayed`, and with other values `idempotency_conflict`. A refusal is stored with its key, so a retry with the same key keeps answering the stored refusal for 7 days (see `replay_active` below).
 
 A replay over one Role is the default. A replay over every Role splits its cost by Role.
 
 ## Outcomes
 
-| Outcome                               | Meaning                                                                           | Exit |
-| ------------------------------------- | --------------------------------------------------------------------------------- | ---- |
-| `estimated`, `requested`, `replayed`  | The estimate was read, the replay was queued, or the key was already used for it. | 0    |
-| `replay_active`                       | Another replay is queued or judging. Wait for it or read its report.              | 1    |
-| `prompt_retired`, `prompt_not_found`  | The row is retired, or is not an `autonomous_sourcing_judgement` row.             | 1    |
-| `cost_cap_too_low`, `invalid_request` | The cap is under one batch reserve, or a number or id is out of range.            | 1    |
-| `nothing_to_replay`                   | No decision is eligible. Read the skip counts of the estimate.                    | 1    |
-| `role_not_found`, `actor_forbidden`   | The Role does not exist, or the Member is not active.                             | 1    |
-| `idempotency_conflict`                | The key was used for different values.                                            | 1    |
+| Outcome                               | Meaning                                                                                                                                                                                                                                                                                                  | Exit |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `estimated`, `requested`, `replayed`  | The estimate was read, the replay was queued, or the key was already used for it.                                                                                                                                                                                                                        | 0    |
+| `replay_active`                       | Another replay is queued or judging. The answer carries no replay id; the active replay's id is in the receipt of the request that queued it. Retrying the same file keeps answering the stored `replay_active` for 7 days, so wait until that replay ends (`report`), then send a new `idempotencyKey`. | 1    |
+| `prompt_retired`, `prompt_not_found`  | The row is retired, or is not an `autonomous_sourcing_judgement` row.                                                                                                                                                                                                                                    | 1    |
+| `cost_cap_too_low`, `invalid_request` | The cap is under one batch reserve, or a number or id is out of range.                                                                                                                                                                                                                                   | 1    |
+| `nothing_to_replay`                   | No decision is eligible. Read the skip counts of the estimate.                                                                                                                                                                                                                                           | 1    |
+| `role_not_found`, `actor_forbidden`   | The Role does not exist, or the Member is not active.                                                                                                                                                                                                                                                    | 1    |
+| `idempotency_conflict`                | The key was used for different values.                                                                                                                                                                                                                                                                   | 1    |
 
 A usage error prints the usage text and exits 2. Any other failure prints `Autonomous judge replay command failed.` and exits 1.
 
@@ -69,13 +69,13 @@ The workflow runs in the `production` environment and checks the branch and SHA,
 ## Verification
 
 - `estimate` and `request` agree on `selectedCount` for the same data.
-- The replay reaches `completed` or `failed` and none stays `queued` or `judging` beyond an hour.
+- The replay reaches `completed` or `failed`. A large replay judges for many rounds, so `judging` for longer than an hour is normal while it makes progress. Only a replay nothing has touched for an hour is ended by the next request, as `run_lost`.
 - The prompt row is unchanged: active, retired and digest columns as before.
 - The replay spend shows on its own line of the outcome metrics and no cycle cost changed.
 
 ## Rollback
 
-A replay cannot be undone and holds counts only. A stuck replay ends as `dispatch_lost` when the next request is made after an hour, or as `failed` with `workflow_retries_exhausted` when the worker's retries end. Do not edit a replay row by hand.
+A replay cannot be undone and holds counts only. A stuck replay ends when the next request is made: as `dispatch_lost` when it was still `queued` an hour after it was written (its event was never delivered), or as `run_lost` when it was `judging` and nothing has claimed, released or finished it for an hour (a cancelled run or a rolled-back worker). It ends as `failed` with `workflow_retries_exhausted` when the worker's retries end. Do not edit a replay row by hand.
 
 ## Evidence to record
 
