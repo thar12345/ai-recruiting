@@ -155,6 +155,7 @@ See [booking-sync.md](booking-sync.md).
 | `calcom_connect_invitations`                                    | Seven-day private link per hiring manager and Company; token hash only. `provider_connection_id` once used.                                            | pending, connecting, connected, failed, revoked                                       |
 | `provider_connections` (provider `calcom`) -> `calcom_accounts` | One connection per hiring manager per Company, its encrypted secrets, webhook id and setup or teardown intent.                                         | **status** `connection_status`; `work_status` idle, pending, claimed                  |
 | `calcom_bookings`                                               | Bookings that are provably a Provena candidate's: `provider_connection_id`, `company_id`, and `candidacy_id` when matched. No names, notes or payload. | **match_state** matched, ambiguous; **status** accepted, pending, cancelled, rejected |
+| `candidacy_booking_refs`                                        | One opaque booking reference per candidacy from `client_approved` on, carried as `metadata[provena_ref]`.                                              | none                                                                                  |
 | `oauth_states`                                                  | Hashed OAuth state and encrypted PKCE verifier; `calcom_invitation_id` for a cal.com start.                                                            | consumed once                                                                         |
 
 ### Agent chat
@@ -226,6 +227,11 @@ requires a reason for `cpl_rejected` and `client_passed`.
 Candidacy that records the target decision and supersedes another
 (`supersedes_review_action_id` not null); anything else is `source_conflict`.
 The TypeScript `evaluateCandidateTransition` mirrors that source requirement.
+
+`private.apply_calcom_booking` is the one provider-driven move: an accepted
+cal.com booking moves an `introduced` Candidacy to `scheduled` with actor kind
+`provider` and `source_type` `calcom_booking`. See
+[booking-sync.md](booking-sync.md).
 
 `private.record_candidate_stage` writes the edges after `introduced` from the
 Candidates tab. It accepts only `scheduled`, `interviewing`, `offer`, `hired`,
