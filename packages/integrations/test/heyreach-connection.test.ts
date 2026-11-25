@@ -42,6 +42,7 @@ describe("HeyReach synchronous login adapter", () => {
     });
     expect(JSON.parse(String(request?.body))).toEqual({
       ...input,
+      proxyCountryCode: "ca",
       twoFactorAuthKey: "",
       inboxScrapeMode: "HeyReachOnly",
     });
@@ -95,7 +96,7 @@ describe("HeyReach synchronous login adapter", () => {
     const { port } = setup(
       Response.json({
         accountId: 123,
-        status: "Available",
+        status: "Connected",
         profile: {
           fullName: "Synthetic Sender",
           email: "sender@example.test",
@@ -116,7 +117,7 @@ describe("HeyReach synchronous login adapter", () => {
     const wrong = setup(
       Response.json({
         accountId: 123,
-        status: "Available",
+        status: "Connected",
         profile: {
           fullName: "Synthetic Sender",
           email: "sender@example.test",
