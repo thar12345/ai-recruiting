@@ -10,7 +10,7 @@
 -- for each fixture statement. Every time is relative to the start of the transaction, which is the
 -- request's as-of time.
 begin;
-select plan(249);
+select plan(251);
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
@@ -491,8 +491,9 @@ select pg_temp.decide(13, 13, 'rejected', 388);
 select pg_temp.decide(14, 14, 'approved', 387);
 select pg_temp.decide(15, 15, 'approved', 386);
 
--- The learnings keep two decisions as examples. Result 7's profile is cleaned up the way the redaction
--- step does it, and result 9's person is suppressed for Company 21.
+-- The learnings keep two decisions as examples. Result 7's profile is blanked directly: the redaction
+-- step never blanks the snapshot of a decided result, so this forces the state the guard exists for. Result
+-- 9's person is suppressed for Company 21.
 insert into app.autonomous_sourcing_learning_examples (role_id, learnings_version_id, decision_id, kind,
   ordinal) values
   (pg_temp.tid(31), pg_temp.tid(81), pg_temp.tid(5001), 'approval', 0),
@@ -580,12 +581,13 @@ insert into replay_doors (signature, runtime_role) values
   ('private.close_autonomous_sourcing_judge_replay_rows(uuid, uuid)', null),
   ('private.interrupt_autonomous_sourcing_judge_replay_batches(uuid)', null),
   ('private.finish_autonomous_sourcing_judge_replay(uuid, text, text, text, text)', null),
-  ('private.autonomous_sourcing_replay_spend_between(uuid, timestamp with time zone, timestamp with time zone)', null);
+  ('private.autonomous_sourcing_replay_spend_between(uuid, timestamp with time zone, timestamp with time zone)', null),
+  ('private.autonomous_sourcing_replay_count_between(uuid[], timestamp with time zone, timestamp with time zone)', null);
 grant select on replay_doors to public;
 
 select is((select pg_catalog.count(*)::integer from replay_doors as door
   where pg_catalog.to_regprocedure(door.signature) is not null),
-  18, 'the eight doors and the ten helpers exist');
+  19, 'the eight doors and the eleven helpers exist');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261125070945'
     and revision.minimum_runtime_revision = '20261117030958'
@@ -598,7 +600,7 @@ select is((select pg_catalog.count(*)::integer
     ('authenticator'), ('supabase_auth_admin'), ('public')) as runtime_role(role_name)
   where pg_catalog.has_function_privilege(runtime_role.role_name, door.signature, 'EXECUTE')
     is distinct from (door.runtime_role is not distinct from runtime_role.role_name)),
-  0, 'the operator doors run only as the release operator, the worker doors only as the worker and the ten helpers as no role');
+  0, 'the operator doors run only as the release operator, the worker doors only as the worker and the eleven helpers as no role');
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.pg_proc as proc_row
   join replay_doors as door on door.signature like 'private.' || proc_row.proname || '(%'
@@ -607,7 +609,7 @@ select is((select pg_catalog.count(*)::integer
     and proc_row.proname <> 'autonomous_sourcing_judge_replay_plan'
     and proc_row.proname <> 'autonomous_sourcing_replay_verdict_is_bounded'
     and proc_row.proname <> 'autonomous_sourcing_judge_projection_version'),
-  15, 'every function that reads or writes a table is security definer with an empty search path');
+  16, 'every function that reads or writes a table is security definer with an empty search path');
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.pg_proc as proc_row
   join replay_doors as door on door.signature like 'private.' || proc_row.proname || '(%'
@@ -620,9 +622,10 @@ select is((select pg_catalog.string_agg(proc_row.proname || ':' || proc_row.prov
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and proc_row.proname in ('read_autonomous_sourcing_judge_replay_report',
       'autonomous_sourcing_judge_replay_eligible', 'autonomous_sourcing_judge_brain_json',
-      'autonomous_sourcing_judge_learnings', 'autonomous_sourcing_replay_spend_between')),
-  'autonomous_sourcing_judge_brain_json:s,autonomous_sourcing_judge_learnings:s,autonomous_sourcing_judge_replay_eligible:s,autonomous_sourcing_replay_spend_between:s,read_autonomous_sourcing_judge_replay_report:s',
-  'the report door and the readers it and the request share are stable, so they take no lock and read one snapshot');
+      'autonomous_sourcing_judge_learnings', 'autonomous_sourcing_replay_spend_between',
+      'autonomous_sourcing_replay_count_between')),
+  'autonomous_sourcing_judge_brain_json:s,autonomous_sourcing_judge_learnings:s,autonomous_sourcing_judge_replay_eligible:s,autonomous_sourcing_replay_count_between:s,autonomous_sourcing_replay_spend_between:s,read_autonomous_sourcing_judge_replay_report:s',
+  'the report door and the readers it and the request share, and the two replay spend readers, are stable, so they take no lock and read one snapshot');
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.pg_proc as proc_row
   join replay_doors as door on door.signature like 'private.' || proc_row.proname || '(%'
@@ -677,6 +680,13 @@ select is((select pg_catalog.count(*)::integer
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conname = 'job_runs_autonomous_sourcing_judge_replay_shape_check'
     and constraint_row.convalidated), 1, 'the job run shape check is validated');
+select is((select pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+    'private.load_autonomous_sourcing_outcome_metrics(uuid,uuid,uuid,timestamp with time zone,integer)'::pg_catalog.regprocedure),
+    'private.autonomous_sourcing_replay_count_between(') > 0), true,
+  'the outcome door counts the replays of the Roles in scope through the count helper');
+select is((select pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+    'private.load_autonomous_sourcing_outcome_metrics(uuid,uuid,uuid,timestamp with time zone,integer)'::pg_catalog.regprocedure),
+    'sum(figure.replay_count)')), 0, 'and no longer adds the per-Role counts');
 select is((select pg_catalog.pg_get_expr(index_row.indpred, index_row.indrelid)
     is null and index_row.indisunique
   from pg_catalog.pg_index as index_row
