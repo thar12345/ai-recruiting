@@ -8,6 +8,7 @@ import {
   autonomousJudgeReplayCapability,
   autonomousJudgeReplayCostCapCeilingMicroUsd,
   autonomousJudgeReplayDispatchLostAfterHours,
+  autonomousJudgeReplayRunLostAfterHours,
   autonomousJudgeReplayErrorCodes,
   autonomousJudgeReplayHumanDecisions,
   autonomousJudgeReplayIdempotencyKeyPrefix,
@@ -162,6 +163,16 @@ test("a queued replay is ended as dispatch lost after the domain's hours", () =>
       `replay_row.created_at <= as_of - interval '${String(autonomousJudgeReplayDispatchLostAfterHours)} hour'`,
     ),
   );
+});
+
+test("a judging replay nothing has touched is ended as run lost after the domain's hours", () => {
+  assert.equal(autonomousJudgeReplayRunLostAfterHours, 1);
+  assert.ok(
+    migration.includes(
+      `<= as_of - interval '${String(autonomousJudgeReplayRunLostAfterHours)} hour'`,
+    ),
+  );
+  assert.ok(migration.includes("'run_lost'"));
 });
 
 test("every attempt's AI run has the replay capability and a key of its own prefix", () => {

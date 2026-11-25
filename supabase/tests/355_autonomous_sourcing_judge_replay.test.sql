@@ -10,7 +10,7 @@
 -- for each fixture statement. Every time is relative to the start of the transaction, which is the
 -- request's as-of time.
 begin;
-select plan(218);
+select plan(249);
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
@@ -1531,6 +1531,133 @@ select is(pg_temp.q($q$select pg_catalog.max(replay.replay_count)::text || ':' |
   from private.autonomous_sourcing_replay_spend_between('00000000-0000-4000-8000-000003550031',
     pg_catalog.now() - interval '1 second', pg_catalog.now()) as replay$q$), '5:1090000',
   'and its end is inclusive');
+
+-- ---------------------------------------------------------------------------
+-- Replay 7: the retries run out before the first claim
+-- ---------------------------------------------------------------------------
+
+select pg_temp.keep('q7', pg_temp.req(pg_temp.tid(61), pg_temp.tid(31), 1, 2000000, pg_temp.tid(9208), false)::text);
+select pg_temp.keep('r7', pg_temp.kv('q7')::jsonb ->> 'replay_id');
+select is(pg_temp.kv('q7')::jsonb ->> 'outcome', 'requested', 'a replay is requested');
+select is(pg_temp.dead_letter(pg_temp.kv('r7')::uuid) ->> 'outcome', 'dead_lettered',
+  'a replay no claim ever reached is dead-lettered when its retries run out');
+select is(pg_temp.q(pg_catalog.format($q$select replay_row.status || ':' || replay_row.error_code || ':' || (replay_row.started_at is null)::text
+    || ':' || (replay_row.completed_at is not null)::text
+  from app.autonomous_sourcing_judge_replays as replay_row where replay_row.id = %L$q$, pg_temp.kv('r7'))),
+  'failed:workflow_retries_exhausted:true:true', 'it ends as failed, never started');
+select is(pg_temp.q(pg_catalog.format($q$select job_row.status::text || ':' || job_row.error_code || ':' || (select pg_catalog.count(*) from app.autonomous_sourcing_judge_replay_results as result_row
+    where result_row.replay_id = %L and result_row.status = 'not_reached')::text
+  from app.job_runs as job_row where job_row.id = (select replay_row.job_run_id from app.autonomous_sourcing_judge_replays as replay_row where replay_row.id = %L)$q$,
+  pg_temp.kv('r7'), pg_temp.kv('r7'))), 'dead_lettered:workflow_retries_exhausted:1',
+  'with its job run dead-lettered and its result not reached');
+select is(pg_temp.dead_letter(pg_temp.kv('r7')::uuid) ->> 'outcome', 'replayed', 'a second dead letter changes nothing');
+
+-- ---------------------------------------------------------------------------
+-- Replay 8: a judging replay whose run is lost
+-- ---------------------------------------------------------------------------
+
+select pg_temp.keep('q8', pg_temp.req(pg_temp.tid(61), pg_temp.tid(31), 1, 2000000, pg_temp.tid(9209), false)::text);
+select pg_temp.keep('r8', pg_temp.kv('q8')::jsonb ->> 'replay_id');
+select is(pg_temp.kv('q8')::jsonb ->> 'outcome', 'requested', 'the dead-lettered replay no longer blocks a request');
+select pg_temp.keep('c8', pg_temp.claim(pg_temp.kv('r8')::uuid)::text);
+select is(pg_temp.kv('c8')::jsonb ->> 'outcome', 'claimed', 'the replay is claimed and judging');
+select is(pg_temp.req(pg_temp.tid(61), pg_temp.tid(31), 1, 2000000, pg_temp.tid(9210), false) ->> 'outcome', 'replay_active',
+  'while its lease is live a request is refused');
+select pg_temp.x(pg_catalog.format($q$update app.job_runs set lease_expires_at = pg_catalog.now() - interval '30 minutes',
+  heartbeat_at = pg_catalog.now() - interval '30 minutes'
+  where id = (select job_run_id from app.autonomous_sourcing_judge_replays where id = %L)$q$, pg_temp.kv('r8')));
+select is(pg_temp.req(pg_temp.tid(61), pg_temp.tid(31), 1, 2000000, pg_temp.tid(9211), false) ->> 'outcome', 'replay_active',
+  'a lease lapsed for less than an hour is not abandoned yet');
+select pg_temp.x(pg_catalog.format($q$update app.job_runs set lease_expires_at = pg_catalog.now() - interval '2 hours',
+  heartbeat_at = pg_catalog.now() - interval '2 hours'
+  where id = (select job_run_id from app.autonomous_sourcing_judge_replays where id = %L)$q$, pg_temp.kv('r8')));
+select pg_temp.x($q$with moment as (select pg_catalog.clock_timestamp() as at)
+  insert into app.company_data_use_policies (company_id, training_use, basis_code, effective_from,
+    recorded_by_member_id, recorded_at)
+  select '00000000-0000-4000-8000-000003550026', 'allowed', 'onboarding_clause', moment.at,
+    '00000000-0000-4000-8000-000003550011', moment.at from moment$q$);
+select pg_temp.keep('q9', pg_temp.req('a7000000-0000-4000-8000-000000000001', null, 100, 5000000, pg_temp.tid(9212), false)::text);
+select pg_temp.keep('r9', pg_temp.kv('q9')::jsonb ->> 'replay_id');
+select is(pg_temp.kv('q9')::jsonb ->> 'outcome', 'requested', 'a lease lapsed for two hours is abandoned, so the next request is accepted');
+select is(pg_temp.q(pg_catalog.format($q$select replay_row.status || ':' || replay_row.error_code || ':' || (replay_row.started_at is null)::text
+  from app.autonomous_sourcing_judge_replays as replay_row where replay_row.id = %L$q$, pg_temp.kv('r8'))),
+  'failed:run_lost:false', 'the lost replay ended as run_lost');
+select is(pg_temp.q(pg_catalog.format($q$select job_row.status::text || ':' || job_row.error_code || ':' || (job_row.claim_token is null)::text || ':' || (select pg_catalog.count(*) from app.autonomous_sourcing_judge_replay_results as result_row
+    where result_row.replay_id = %L and result_row.status = 'not_reached')::text
+  from app.job_runs as job_row where job_row.id = (select replay_row.job_run_id from app.autonomous_sourcing_judge_replays as replay_row where replay_row.id = %L)$q$,
+  pg_temp.kv('r8'), pg_temp.kv('r8'))), 'failed:run_lost:true:1', 'with its job run failed and released and its result not reached');
+select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.string_agg(audit_row.action, ',' order by audit_row.action) from app.audit_events as audit_row
+  where audit_row.resource_id = %L$q$, pg_temp.kv('r8'))),
+  'autonomous_sourcing.judge_replay_failed,autonomous_sourcing.judge_replay_requested', 'and a failed audit row joined the request''s');
+select is(pg_temp.claim(pg_temp.kv('r8')::uuid) ->> 'outcome', 'stale', 'a late claim of the lost replay finds it ended');
+
+-- ---------------------------------------------------------------------------
+-- Replay 9: one replay over two Roles is one replay in the all-Roles total
+-- ---------------------------------------------------------------------------
+
+select pg_temp.keep('c9', pg_temp.claim(pg_temp.kv('r9')::uuid)::text);
+select pg_temp.keep('t9', pg_temp.kv('c9')::jsonb ->> 'claim_token');
+select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.string_agg(batch_row.batch_index::text || ':' || batch_row.role_id::text || ':' ||
+    (select pg_catalog.count(*) from app.autonomous_sourcing_judge_replay_results as member_row where member_row.batch_id = batch_row.id)::text,
+    ',' order by batch_row.batch_index)
+  from app.autonomous_sourcing_judge_replay_batches as batch_row where batch_row.replay_id = %L$q$, pg_temp.kv('r9'))),
+  '0:' || pg_temp.tid(31)::text || ':3,1:' || pg_temp.tid(31)::text || ':1,2:' || pg_temp.tid(32)::text || ':1',
+  'the replay has batches of Role One and of Role Two');
+select pg_temp.keep('b9a', pg_temp.batch_of(pg_temp.kv('r9')::uuid, 3)::text);
+select pg_temp.keep('b9c', pg_temp.batch_of(pg_temp.kv('r9')::uuid, 10)::text);
+select pg_temp.keep('n9a', pg_temp.begin_batch(pg_temp.kv('r9')::uuid, pg_temp.kv('t9')::uuid, pg_temp.kv('b9a')::uuid)::text);
+select is(pg_temp.kv('n9a')::jsonb ->> 'outcome', 'admitted', 'Role One''s batch is admitted');
+select is(pg_temp.settle(pg_temp.kv('b9a')::uuid, (pg_temp.kv('n9a')::jsonb ->> 'batch_claim_token')::uuid,
+    (pg_temp.kv('n9a')::jsonb ->> 'ai_run_id')::uuid, 'answered', pg_catalog.jsonb_build_array(
+      pg_temp.jrow(3, 'strong', 'strong', 'met', 'met'), pg_temp.jrow(6, 'no', 'no', 'not_met', 'cant_tell'),
+      pg_temp.jrow(2, 'maybe', 'maybe', 'met', 'cant_tell')), null, 100000, 'calculated') ->> 'outcome',
+  'settled', 'and settled with a calculated cost of 100,000');
+select pg_temp.keep('n9c', pg_temp.begin_batch(pg_temp.kv('r9')::uuid, pg_temp.kv('t9')::uuid, pg_temp.kv('b9c')::uuid)::text);
+select is(pg_temp.kv('n9c')::jsonb ->> 'outcome', 'admitted', 'Role Two''s batch is admitted once its Company allows training use again');
+select is(pg_temp.settle(pg_temp.kv('b9c')::uuid, (pg_temp.kv('n9c')::jsonb ->> 'batch_claim_token')::uuid,
+    (pg_temp.kv('n9c')::jsonb ->> 'ai_run_id')::uuid, 'answered',
+    pg_catalog.jsonb_build_array(pg_temp.jrow(10, 'strong', 'strong', 'met', 'met')), null, 70000, 'calculated') ->> 'outcome',
+  'settled', 'and settled with a calculated cost of 70,000');
+select is(pg_temp.finalize(pg_temp.kv('r9')::uuid, pg_temp.kv('t9')::uuid, null),
+  '{"outcome": "finalized", "judged_count": 4, "invalid_count": 0, "skipped_count": 0, "not_reached_count": 1}'::jsonb,
+  'the replay ends with four judged and the batch it never ran not reached');
+select is(pg_temp.m(pg_temp.tid(31), pg_temp.t(0), 90) -> 'engine' -> 'replay',
+  '{"count": 7, "ai": {"chargedMicroUsd": 1190000, "knownMicroUsd": 390000, "unknownCount": 5}}'::jsonb,
+  'Role One counts the replay once, with its 100,000');
+select is(pg_temp.m(pg_temp.tid(32), pg_temp.t(0), 90) -> 'engine' -> 'replay',
+  '{"count": 2, "ai": {"chargedMicroUsd": 70000, "knownMicroUsd": 70000, "unknownCount": 0}}'::jsonb,
+  'Role Two counts it once, with its 70,000');
+select is(pg_temp.m(null, pg_temp.t(0), 90) -> 'engine' -> 'replay',
+  '{"count": 7, "ai": {"chargedMicroUsd": 1260000, "knownMicroUsd": 460000, "unknownCount": 5}}'::jsonb,
+  'across Roles the cost adds the two Roles'' and the count is the distinct replays: seven, not the nine of the two Roles'' counts added');
+select is(pg_temp.q($q$select pg_catalog.count(distinct batch_row.replay_id)::text from app.autonomous_sourcing_judge_replay_batches as batch_row$q$),
+  '7', 'which is the number of replays that have any batch');
+select is(pg_temp.m(null, pg_temp.t(0), 90) #>> '{engine,replay,count}',
+  pg_temp.m(pg_temp.tid(31), pg_temp.t(0), 90) #>> '{engine,replay,count}',
+  'and, every replay with a Role Two batch also having a Role One batch, equals Role One''s own count');
+select is(pg_temp.m(null, pg_temp.t(0), 30) #>> '{engine,replay,count}', '7', 'the window changes nothing here');
+select is(pg_temp.q(pg_catalog.format($q$select private.autonomous_sourcing_replay_count_between(
+    array['00000000-0000-4000-8000-000003550031', '00000000-0000-4000-8000-000003550032']::uuid[], %L::timestamptz, pg_catalog.now())::text$q$,
+  pg_catalog.now())), '0', 'the count helper''s start is exclusive too');
+select is(pg_temp.q($q$select private.autonomous_sourcing_replay_count_between(array[]::uuid[], null, pg_catalog.now())::text$q$), '0',
+  'and it counts nothing for no Roles');
+
+-- ---------------------------------------------------------------------------
+-- Replay 10: a released replay whose run is lost
+-- ---------------------------------------------------------------------------
+
+select pg_temp.keep('q10', pg_temp.req(pg_temp.tid(61), pg_temp.tid(31), 1, 2000000, pg_temp.tid(9213), false)::text);
+select pg_temp.keep('r10', pg_temp.kv('q10')::jsonb ->> 'replay_id');
+select pg_temp.keep('c10', pg_temp.claim(pg_temp.kv('r10')::uuid)::text);
+select is(pg_temp.release(pg_temp.kv('r10')::uuid, (pg_temp.kv('c10')::jsonb ->> 'claim_token')::uuid) ->> 'outcome', 'released',
+  'a claim is released between two rounds, which clears the lease');
+select pg_temp.x(pg_catalog.format($q$update app.job_runs set heartbeat_at = pg_catalog.now() - interval '3 hours'
+  where id = (select job_run_id from app.autonomous_sourcing_judge_replays where id = %L)$q$, pg_temp.kv('r10')));
+select is(pg_temp.req(pg_temp.tid(61), pg_temp.tid(31), 1, 2000000, pg_temp.tid(9214), false) ->> 'outcome', 'requested',
+  'a released replay nothing has touched for three hours is abandoned too');
+select is(pg_temp.q(pg_catalog.format($q$select replay_row.status || ':' || replay_row.error_code
+  from app.autonomous_sourcing_judge_replays as replay_row where replay_row.id = %L$q$, pg_temp.kv('r10'))),
+  'failed:run_lost', 'as run_lost');
 
 -- ---------------------------------------------------------------------------
 -- The prompt gate still pins the active version

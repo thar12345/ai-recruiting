@@ -1056,6 +1056,7 @@ export {
   autonomousJudgeReplayCapability,
   autonomousJudgeReplayCostCapCeilingMicroUsd,
   autonomousJudgeReplayDispatchLostAfterHours,
+  autonomousJudgeReplayRunLostAfterHours,
   autonomousJudgeReplayErrorCodes,
   autonomousJudgeReplayHumanDecisions,
   autonomousJudgeReplayIdempotencyKeyPrefix,

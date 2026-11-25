@@ -58,6 +58,7 @@ export type AutonomousJudgeReplayStopReason =
 export const autonomousJudgeReplayErrorCodes = [
   "workflow_retries_exhausted",
   "dispatch_lost",
+  "run_lost",
 ] as const;
 export type AutonomousJudgeReplayErrorCode =
   (typeof autonomousJudgeReplayErrorCodes)[number];
@@ -120,6 +121,11 @@ export const autonomousJudgeReplayIdempotencyKeyPrefix =
   "autonomous-sourcing-judge-replay:";
 /** A queued replay whose event was never delivered ends as `dispatch_lost` after this many hours. */
 export const autonomousJudgeReplayDispatchLostAfterHours = 1;
+/**
+ * A judging replay that nothing has claimed, released or finished for this many hours ends as `run_lost`:
+ * its run was cancelled or its worker rolled back, and neither runs the failure handler.
+ */
+export const autonomousJudgeReplayRunLostAfterHours = 1;
 
 /** One cell of the report cube: how many judged results share these five facts. */
 export type AutonomousJudgeReplayCubeCell = Readonly<{

@@ -86,6 +86,7 @@ describe("autonomous judge replay vocabulary", () => {
     expect(autonomousJudgeReplayErrorCodes).toEqual([
       "workflow_retries_exhausted",
       "dispatch_lost",
+      "run_lost",
     ]);
     expect(autonomousJudgeReplaySkipReasons).toEqual([
       "profile_redacted",

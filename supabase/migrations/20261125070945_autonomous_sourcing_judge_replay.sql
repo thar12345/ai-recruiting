@@ -96,7 +96,8 @@ begin
     'private.begin_autonomous_sourcing_judgement_batch(uuid,uuid,uuid)',
     'private.begin_autonomous_sourcing_judgement_batch_v2(uuid,uuid,uuid)',
     'private.autonomous_sourcing_review_metric_rows(uuid,timestamp with time zone,timestamp with time zone)',
-    'private.autonomous_sourcing_replay_spend_between(uuid,timestamp with time zone,timestamp with time zone)'
+    'private.autonomous_sourcing_replay_spend_between(uuid,timestamp with time zone,timestamp with time zone)',
+    'private.load_autonomous_sourcing_outcome_metrics(uuid,uuid,uuid,timestamp with time zone,integer)'
   ] loop
     if pg_catalog.to_regprocedure(function_signature) is null then
       raise exception 'A function the autonomous sourcing judge replay relies on is missing: %',
@@ -291,11 +292,12 @@ create table app.autonomous_sourcing_judge_replays (
       'cost_cap_reached', 'prompt_unavailable', 'judge_unavailable', 'rounds_exhausted'))),
   constraint autonomous_sourcing_judge_replays_error_check check (
     (error_code is not null) = (status = 'failed')
-    and (error_code is null or error_code in ('workflow_retries_exhausted', 'dispatch_lost'))),
+    and (error_code is null or error_code in ('workflow_retries_exhausted', 'dispatch_lost', 'run_lost'))),
   constraint autonomous_sourcing_judge_replays_ended_check check (
     (status in ('completed', 'failed')) = (completed_at is not null)),
   constraint autonomous_sourcing_judge_replays_started_check check (
-    status = 'queued' or started_at is not null or error_code = 'dispatch_lost'),
+    status = 'queued' or started_at is not null
+    or error_code in ('dispatch_lost', 'workflow_retries_exhausted')),
   constraint autonomous_sourcing_judge_replays_counts_check check (
     scope_count >= 0 and selected_count >= 0 and excluded_consent_count >= 0
     and skipped_redacted_count >= 0 and skipped_projection_count >= 0
@@ -1080,6 +1082,53 @@ as $function$
   ) as spend;
 $function$;
 
+-- The replays that have a batch of any of the given Roles, counted once each, by the time each was
+-- requested (exclusive start, null for none; inclusive end). A replay over every Role has batches of
+-- several Roles, so the sum of the per-Role counts of the spend helper counts it once for each Role; this
+-- is the number the all-Roles total shows. The cost parts need no such care, because every batch belongs
+-- to one Role and so is in exactly one Role's figures.
+create function private.autonomous_sourcing_replay_count_between(
+  p_role_ids uuid[],
+  p_from timestamptz,
+  p_to timestamptz
+)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select (pg_catalog.count(distinct batch_row.replay_id))::integer
+  from app.autonomous_sourcing_judge_replay_batches as batch_row
+  join app.autonomous_sourcing_judge_replays as replay_row on replay_row.id = batch_row.replay_id
+  where batch_row.role_id = any (p_role_ids)
+    and (p_from is null or replay_row.created_at > p_from)
+    and replay_row.created_at <= p_to;
+$function$;
+
+-- The outcome metrics door keeps its keys, its per-Role figures and every other total; only the all-Roles
+-- replay count changes, from the sum of the per-Role counts to the distinct replays of the Roles in scope.
+-- The door is a large body that PRO-661 owns, so it is patched in place from the definition the database
+-- holds, matching the one expression exactly once and refusing anything else, rather than copied here.
+do $patch_outcome_door$
+declare
+  door constant regprocedure :=
+    'private.load_autonomous_sourcing_outcome_metrics(uuid,uuid,uuid,timestamp with time zone,integer)'::regprocedure;
+  old_expression constant text :=
+    'coalesce(pg_catalog.sum(figure.replay_count), 0)::integer as replay_count,';
+  new_expression constant text :=
+    'private.autonomous_sourcing_replay_count_between((select coalesce(pg_catalog.array_agg(scope_role.role_id), array[]::uuid[]) from scope_roles as scope_role), window_start, p_as_of) as replay_count,';
+  definition text := pg_catalog.pg_get_functiondef(door);
+begin
+  if (pg_catalog.length(definition)
+      - pg_catalog.length(pg_catalog.replace(definition, old_expression, '')))
+      / pg_catalog.length(old_expression) <> 1 then
+    raise exception 'The outcome metrics door does not hold the replay total exactly once.';
+  end if;
+  execute pg_catalog.replace(definition, old_expression, new_expression);
+end
+$patch_outcome_door$;
+
 -- ---------------------------------------------------------------------------
 -- 6. Operator doors
 -- ---------------------------------------------------------------------------
@@ -1093,7 +1142,8 @@ $function$;
 -- inputs of the judgements they replay, a job run, an outbox event and an audit row. One replay may be
 -- queued or judging at a time: a second answers replay_active, also when two requests race, because the
 -- active key is unique. A replay still queued an hour after it was written, whose event was never
--- delivered, is ended as dispatch_lost by the next request. The estimated cost is the batches the plan makes
+-- delivered, is ended as dispatch_lost by the next request, and so is a judging replay that nothing has
+-- touched for an hour, whose run was lost, as run_lost. The estimated cost is the batches the plan makes
 -- times two attempts times the reserve: it is shown and never enforced, the cap is enforced per batch.
 -- Outcomes: estimated, requested, replayed, actor_forbidden, invalid_request, cost_cap_too_low,
 -- prompt_not_found, prompt_retired, role_not_found, replay_active, nothing_to_replay,
@@ -1152,11 +1202,10 @@ declare
   n_redacted integer;
   n_projection integer;
   n_suppressed integer;
-  n_eligible integer;
   n_selected integer;
   n_batches integer;
   n_cost bigint;
-  selected_ids uuid[];
+  selected_rows jsonb;
   planned_items jsonb;
   replayed boolean := false;
 begin
@@ -1233,6 +1282,28 @@ begin
         perform private.finish_autonomous_sourcing_judge_replay(
           lost.id, 'failed', null, 'dispatch_lost', 'failed');
       end loop;
+      -- So is a judging replay whose run was lost after its first claim (a cancelled run does not run
+      -- onFailure, and a rolled back worker never comes back): nothing has claimed, released or heard of
+      -- it for an hour. The last sign of life is the end of a lapsed lease, or the release that cleared
+      -- the lease. The job run is locked in the same order as the worker doors, replay first, and
+      -- looked at again under its lock, so a claim that landed meanwhile is never overridden.
+      for lost in
+        select replay_row.id, replay_row.job_run_id
+        from app.autonomous_sourcing_judge_replays as replay_row
+        where replay_row.status = 'judging'
+        order by replay_row.id
+        for update of replay_row skip locked
+      loop
+        perform 1 from app.job_runs as job_row
+        where job_row.id = lost.job_run_id
+          and coalesce(job_row.lease_expires_at, job_row.heartbeat_at)
+            <= as_of - interval '1 hour'
+        for update;
+        if found then
+          perform private.finish_autonomous_sourcing_judge_replay(
+            lost.id, 'failed', null, 'run_lost', 'failed');
+        end if;
+      end loop;
 
       request_hash := pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
         pg_catalog.jsonb_build_object(
@@ -1289,7 +1360,9 @@ begin
       refusal := 'replay_active';
     end if;
 
-    -- What the request would select, in one statement so the counts and the rows are one snapshot.
+    -- What the request would select, in one statement, and the rows travel in selected_rows to be
+    -- stored as they are: the counts, the receipt, the audit row and the stored results are one evaluation,
+    -- never two snapshots of the decisions.
     if refusal is null then
       with eligible as (
         select * from private.autonomous_sourcing_judge_replay_eligible(p_role_id, as_of)
@@ -1312,11 +1385,22 @@ begin
           from eligible as eligible_row)::integer,
         (select (pg_catalog.count(*) filter (where eligible_row.exclusion = 'suppressed'))
           from eligible as eligible_row)::integer,
-        (select (pg_catalog.count(*) filter (where eligible_row.exclusion is null))
-          from eligible as eligible_row)::integer,
         (select pg_catalog.count(*) from picked)::integer,
-        (select coalesce(pg_catalog.array_agg(picked_row.result_id order by picked_row.position),
-          array[]::uuid[]) from picked as picked_row),
+        (select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'roleId', picked_row.role_id,
+            'resultId', picked_row.result_id,
+            'decisionId', picked_row.decision_id,
+            'judgementId', picked_row.judgement_id,
+            'humanDecision', picked_row.human_decision,
+            'rejectSample', picked_row.reject_sample,
+            'decidedAt', picked_row.decided_at,
+            'originalVerdict', picked_row.original_verdict,
+            'originalPromptVersionId', picked_row.original_prompt_version_id,
+            'roleBrainVersionId', picked_row.role_brain_version_id,
+            'learningsVersionId', picked_row.learnings_version_id,
+            'projectionVersion', picked_row.projection_version,
+            'profileSnapshotId', picked_row.profile_snapshot_id) order by picked_row.position),
+          '[]'::jsonb) from picked as picked_row),
         (select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
             'resultId', picked_row.result_id,
             'roleId', picked_row.role_id,
@@ -1325,8 +1409,8 @@ begin
             'characters', picked_row.estimated_characters,
             'position', picked_row.position) order by picked_row.position), '[]'::jsonb)
           from picked as picked_row)
-      into n_scope, n_consent, n_redacted, n_projection, n_suppressed, n_eligible, n_selected,
-        selected_ids, planned_items;
+      into n_scope, n_consent, n_redacted, n_projection, n_suppressed, n_selected,
+        selected_rows, planned_items;
       if n_selected = 0 then
         refusal := 'nothing_to_replay';
       else
@@ -1421,15 +1505,16 @@ begin
       decided_at, original_verdict, original_prompt_version_id, role_brain_version_id,
       learnings_version_id, projection_version, profile_snapshot_id, created_at
     )
-    select created_replay_id, eligible_row.role_id, eligible_row.result_id,
-      eligible_row.decision_id, eligible_row.judgement_id, eligible_row.human_decision,
-      eligible_row.reject_sample, eligible_row.decided_at, eligible_row.original_verdict,
-      eligible_row.original_prompt_version_id, eligible_row.role_brain_version_id,
-      eligible_row.learnings_version_id, eligible_row.projection_version,
-      eligible_row.profile_snapshot_id, as_of
-    from private.autonomous_sourcing_judge_replay_eligible(p_role_id, as_of) as eligible_row
-    where eligible_row.exclusion is null
-      and eligible_row.result_id = any (selected_ids);
+    select created_replay_id, picked_row."roleId", picked_row."resultId", picked_row."decisionId",
+      picked_row."judgementId", picked_row."humanDecision", picked_row."rejectSample",
+      picked_row."decidedAt", picked_row."originalVerdict", picked_row."originalPromptVersionId",
+      picked_row."roleBrainVersionId", picked_row."learningsVersionId",
+      picked_row."projectionVersion", picked_row."profileSnapshotId", as_of
+    from pg_catalog.jsonb_to_recordset(selected_rows) as picked_row(
+      "roleId" uuid, "resultId" uuid, "decisionId" uuid, "judgementId" uuid,
+      "humanDecision" text, "rejectSample" boolean, "decidedAt" timestamptz,
+      "originalVerdict" text, "originalPromptVersionId" uuid, "roleBrainVersionId" uuid,
+      "learningsVersionId" uuid, "projectionVersion" integer, "profileSnapshotId" uuid);
 
     insert into app.audit_events (
       action, resource_type, resource_id, actor_kind, member_id, correlation_id, after_json,
@@ -2530,6 +2615,8 @@ comment on function private.interrupt_autonomous_sourcing_judge_replay_batches(u
   'PRO-662. Settles the attempts a crash left claimed as failed with workflow_interrupted and charges the reserve to the batch and the replay; a batch with an attempt left is pending again. The caller holds the replay. Helper, granted to no runtime.';
 comment on function private.finish_autonomous_sourcing_judge_replay(uuid, text, text, text, text) is
   'PRO-662. Ends a replay as completed or failed after settling anything a crash left in flight, closing its pending results and failing the batches that never ran, ends its job run and writes one audit row. The caller holds the replay and its job run. Helper, granted to no runtime.';
+comment on function private.autonomous_sourcing_replay_count_between(uuid[], timestamp with time zone, timestamp with time zone) is
+  'PRO-662. The distinct replays that have a batch of any of the given Roles, by the time each was requested (exclusive start, null for none; inclusive end). The all-Roles total of the outcome metrics reads it, so a replay over several Roles counts once. No grant.';
 comment on function private.autonomous_sourcing_replay_spend_between(uuid, timestamp with time zone, timestamp with time zone) is
   'PRO-661, PRO-662. A Role''s replay spend between two times (exclusive start, null for none; inclusive end), by the time each replay was requested: one row with the count of replays that have a batch of the Role and an AI cost part (charged, known, unknown), always. A replay batch belongs to one Role, so a replay over every Role splits its cost by Role. Replay cost is never part of a cycle''s cost, of a judgement batch, of a Role''s month spend or of any other figure; it is reported on its own line. No grant.';
 comment on function private.request_autonomous_sourcing_judge_replay(uuid, uuid, uuid, uuid, integer, bigint, uuid, uuid, boolean) is
@@ -2581,6 +2668,9 @@ revoke all privileges on function private.finish_autonomous_sourcing_judge_repla
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_release_operator, provena_backup;
 revoke all privileges on function private.autonomous_sourcing_replay_spend_between(uuid, timestamp with time zone, timestamp with time zone)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_release_operator, provena_backup;
+revoke all privileges on function private.autonomous_sourcing_replay_count_between(uuid[], timestamp with time zone, timestamp with time zone)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_release_operator, provena_backup;
 
@@ -2680,6 +2770,12 @@ begin
     raise exception 'The replay spend still reads no replay.';
   end if;
 
+  if pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+      'private.load_autonomous_sourcing_outcome_metrics(uuid,uuid,uuid,timestamp with time zone,integer)'::pg_catalog.regprocedure),
+      'autonomous_sourcing_replay_count_between') = 0 then
+    raise exception 'The outcome metrics door does not count replays once.';
+  end if;
+
   if exists (
     select 1
     from (values ('provena_web'), ('provena_worker'), ('provena_backup'),
@@ -2741,7 +2837,8 @@ begin
     'private.close_autonomous_sourcing_judge_replay_rows(uuid,uuid)',
     'private.interrupt_autonomous_sourcing_judge_replay_batches(uuid)',
     'private.finish_autonomous_sourcing_judge_replay(uuid,text,text,text,text)',
-    'private.autonomous_sourcing_replay_spend_between(uuid,timestamp with time zone,timestamp with time zone)'
+    'private.autonomous_sourcing_replay_spend_between(uuid,timestamp with time zone,timestamp with time zone)',
+    'private.autonomous_sourcing_replay_count_between(uuid[],timestamp with time zone,timestamp with time zone)'
   ] loop
     if exists (
       select 1
