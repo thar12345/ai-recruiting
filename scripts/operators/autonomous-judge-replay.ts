@@ -563,6 +563,82 @@ const learningReceiptKeys = [
 ] as const;
 
 /**
+ * Which groups of figures a learning answer carries, in the order the door fills them: T the test cycle
+ * number, R the training cycle number, C the cut-off, S the scored counts, N the training counts, E the
+ * estimate and I the replay's identifiers. A group is all or nothing.
+ */
+function learningReceiptGroups(
+  receipt: AutonomousLearningReplayReceipt,
+): string {
+  const groupOf = (
+    letter: string,
+    values: readonly (number | string | null)[],
+  ): string => {
+    const present = values.filter((entry) => entry !== null).length;
+    if (present !== 0 && present !== values.length) {
+      throw new Error(failureMessage);
+    }
+    return present === 0 ? "" : letter;
+  };
+  return [
+    groupOf("T", [receipt.testCycleNumber]),
+    groupOf("R", [receipt.trainingCycleNumber]),
+    groupOf("C", [receipt.cutoffAt]),
+    groupOf("S", [
+      receipt.scopeCount,
+      receipt.selectedCount,
+      receipt.excludedConsentCount,
+      receipt.skippedBeforeCutoffCount,
+      receipt.skippedProjectionCount,
+      receipt.skippedRedactedCount,
+      receipt.skippedSuppressedCount,
+    ]),
+    groupOf("N", [
+      receipt.trainingDecisionCount,
+      receipt.trainingExcludedConsentCount,
+    ]),
+    groupOf("E", [
+      receipt.estimatedBatchCount,
+      receipt.estimatedModelCalls,
+      receipt.maxModelCalls,
+      receipt.estimatedMaxCostMicroUsd,
+    ]),
+    groupOf("I", [receipt.replayId, receipt.outboxEventId]),
+  ].join("");
+}
+
+/**
+ * The shapes the learning door really answers each outcome in. It fills the figures stage by stage and
+ * stops at the refusal, so a refusal carries what had been worked out by then: the test cycle alone for a
+ * test cycle that is not decided or has no decided cycle before it, the cycles and cut-off for a retired
+ * judge prompt, and so on. A refusal the door stored under the idempotency key and answers again carries
+ * none.
+ */
+const learningReceiptShapes: Readonly<
+  Record<AutonomousLearningReplayRequestOutcome, readonly string[]>
+> = (() => {
+  const nothing = [""] as const;
+  const shapes = Object.fromEntries(
+    autonomousLearningReplayRequestOutcomes.map((outcome) => [
+      outcome,
+      nothing,
+    ]),
+  ) as Record<AutonomousLearningReplayRequestOutcome, readonly string[]>;
+  return {
+    ...shapes,
+    estimate_exceeded: ["", "TRCSNE"],
+    estimated: ["TRCSNE"],
+    judge_prompt_retired: ["", "TRC"],
+    no_training_decisions: ["", "TRCSN"],
+    nothing_to_replay: ["", "TRCS"],
+    replayed: ["TRCSNI"],
+    requested: ["TRCSNEI"],
+    test_cycle_not_decided: ["", "T"],
+    too_few_decided_cycles: ["", "T"],
+  };
+})();
+
+/**
  * The learning door's answer, held to what the request could produce: exact keys, a closed outcome,
  * identifiers exactly when a replay exists, counts that add up, and an estimate that is the domain's
  * arithmetic over the batch count. A request that was accepted at fewer calls than the most is never a
@@ -628,21 +704,21 @@ export function readAutonomousLearningReplayReceipt(
     ),
     wasReplayed: row.wasReplayed,
   };
-  const scored = [
-    receipt.scopeCount,
-    receipt.selectedCount,
-    receipt.excludedConsentCount,
-    receipt.skippedRedactedCount,
-    receipt.skippedProjectionCount,
-    receipt.skippedSuppressedCount,
-  ];
-  const hasScored = scored.every((entry) => entry !== null);
-  if (!hasScored && scored.some((entry) => entry !== null)) {
+  const groups = learningReceiptGroups(receipt);
+  const allowed = learningReceiptShapes[outcome];
+  if (!allowed.includes(groups)) throw new Error(failureMessage);
+  if (receipt.wasReplayed !== (outcome === "replayed")) {
     throw new Error(failureMessage);
   }
-  if (hasScored) {
-    const [scope, selected, consent, redacted, projection, suppressed] =
-      scored as number[];
+  if (groups.includes("S")) {
+    const [scope, selected, consent, redacted, projection, suppressed] = [
+      receipt.scopeCount,
+      receipt.selectedCount,
+      receipt.excludedConsentCount,
+      receipt.skippedRedactedCount,
+      receipt.skippedProjectionCount,
+      receipt.skippedSuppressedCount,
+    ] as number[];
     if (
       selected! > request.maxDecisions ||
       selected! + consent! + redacted! + projection! + suppressed! > scope!
@@ -650,45 +726,31 @@ export function readAutonomousLearningReplayReceipt(
       throw new Error(failureMessage);
     }
   }
-  const cycles = [receipt.testCycleNumber, receipt.trainingCycleNumber];
-  const hasCycles = cycles.every((entry) => entry !== null);
-  if (!hasCycles && cycles.some((entry) => entry !== null)) {
-    throw new Error(failureMessage);
-  }
-  if (hasCycles) {
+  if (groups.includes("R")) {
     if (
       receipt.trainingCycleNumber! < 1 ||
       receipt.trainingCycleNumber! >= receipt.testCycleNumber!
     ) {
       throw new Error(failureMessage);
     }
-    if (
-      request.testCycleNumber !== null &&
-      receipt.testCycleNumber !== request.testCycleNumber
-    ) {
+  }
+  if (
+    groups.includes("T") &&
+    request.testCycleNumber !== null &&
+    receipt.testCycleNumber !== request.testCycleNumber
+  ) {
+    throw new Error(failureMessage);
+  }
+  if (groups.includes("I")) {
+    if (!isUuid(receipt.replayId) || !isUuid(receipt.outboxEventId)) {
       throw new Error(failureMessage);
     }
   }
-  const hasIds = receipt.replayId !== null || receipt.outboxEventId !== null;
-  if (hasIds && (!isUuid(receipt.replayId) || !isUuid(receipt.outboxEventId))) {
-    throw new Error(failureMessage);
-  }
-  const estimates = [
-    receipt.estimatedBatchCount,
-    receipt.estimatedModelCalls,
-    receipt.maxModelCalls,
-    receipt.estimatedMaxCostMicroUsd,
-  ];
-  const hasEstimate = estimates.every((entry) => entry !== null);
-  if (!hasEstimate && estimates.some((entry) => entry !== null)) {
-    throw new Error(failureMessage);
-  }
-  if (hasEstimate) {
+  if (groups.includes("E")) {
     const batches = receipt.estimatedBatchCount!;
-    if (batches < 1 || receipt.selectedCount === null || !hasCycles) {
+    if (batches < 1 || batches > receipt.selectedCount!) {
       throw new Error(failureMessage);
     }
-    if (batches > receipt.selectedCount) throw new Error(failureMessage);
     const expected = estimateAutonomousLearningReplayModelCalls(batches);
     if (
       receipt.estimatedModelCalls !== expected.expected ||
@@ -697,34 +759,22 @@ export function readAutonomousLearningReplayReceipt(
     ) {
       throw new Error(failureMessage);
     }
-    const training = receipt.trainingDecisionCount;
-    if (training === null || training < 1 || receipt.cutoffAt === null) {
-      throw new Error(failureMessage);
-    }
   }
-  const richer = outcome === "estimated" || outcome === "requested";
-  if (richer) {
-    if (!hasEstimate || !hasScored || receipt.wasReplayed) {
-      throw new Error(failureMessage);
-    }
-    if (outcome === "estimated" && hasIds) throw new Error(failureMessage);
-    if (outcome === "requested" && !hasIds) throw new Error(failureMessage);
-  } else if (outcome === "replayed") {
-    if (!hasIds || hasEstimate || !hasScored || !receipt.wasReplayed) {
-      throw new Error(failureMessage);
-    }
-  } else if (outcome === "estimate_exceeded") {
+  // A refusal for want of training decisions counts none; an estimate or a written replay counts some.
+  if (
+    (groups.includes("E") || outcome === "replayed") &&
+    receipt.trainingDecisionCount! < 1
+  ) {
+    throw new Error(failureMessage);
+  }
+  if (outcome === "estimate_exceeded") {
     if (
-      hasIds ||
-      !hasEstimate ||
-      receipt.wasReplayed ||
       request.acceptedMaxModelCalls === null ||
-      request.acceptedMaxModelCalls >= receipt.maxModelCalls!
+      (groups.includes("E") &&
+        request.acceptedMaxModelCalls >= receipt.maxModelCalls!)
     ) {
       throw new Error(failureMessage);
     }
-  } else if (hasIds || hasEstimate || receipt.wasReplayed) {
-    throw new Error(failureMessage);
   }
   return Object.freeze(receipt);
 }

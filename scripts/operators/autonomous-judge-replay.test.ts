@@ -1041,6 +1041,7 @@ test("every refusal of the learning door is a receipt with no ids and no estimat
   const late = readAutonomousLearningReplayReceipt(
     {
       ...learningRefusalRow("nothing_to_replay"),
+      cutoffAt: "2026-11-20T10:00:00.000Z",
       excludedConsentCount: 1,
       scopeCount: 1,
       selectedCount: 0,
@@ -1054,6 +1055,155 @@ test("every refusal of the learning door is a receipt with no ids and no estimat
     learningRequest,
   );
   assert.equal(late.testCycleNumber, 2);
+});
+
+// The rows the door really answers a refusal with: it fills the figures stage by stage and stops at the
+// refusal (supabase/tests/356 builds the same rows from the database), so a Role with one decided cycle
+// answers with the test cycle set and the training cycle null.
+const doorRefusalRows = {
+  judge_prompt_retired: {
+    ...learningRefusalRow("judge_prompt_retired"),
+    cutoffAt: "2026-11-20T10:00:00.000Z",
+    testCycleNumber: 3,
+    trainingCycleNumber: 1,
+  },
+  no_training_decisions: {
+    ...learningRefusalRow("no_training_decisions"),
+    cutoffAt: "2026-11-20T10:00:00.000Z",
+    excludedConsentCount: 0,
+    scopeCount: 4,
+    selectedCount: 4,
+    skippedBeforeCutoffCount: 0,
+    skippedProjectionCount: 0,
+    skippedRedactedCount: 0,
+    skippedSuppressedCount: 0,
+    testCycleNumber: 3,
+    trainingCycleNumber: 1,
+    trainingDecisionCount: 0,
+    trainingExcludedConsentCount: 2,
+  },
+  test_cycle_not_decided: {
+    ...learningRefusalRow("test_cycle_not_decided"),
+    testCycleNumber: 2,
+  },
+  too_few_decided_cycles: {
+    ...learningRefusalRow("too_few_decided_cycles"),
+    testCycleNumber: 1,
+  },
+} as const;
+
+test("a refusal that carries the test cycle and no training cycle is a receipt, and its code is printed", async () => {
+  for (const [name, row] of Object.entries(doorRefusalRows)) {
+    const receipt = readAutonomousLearningReplayReceipt(row, {
+      ...learningRequest,
+      testCycleNumber: row.testCycleNumber,
+    });
+    assert.equal(receipt.outcome, name);
+    assert.equal(receipt.testCycleNumber, row.testCycleNumber);
+    assert.equal(receipt.replayId, null);
+  }
+  const only = readAutonomousLearningReplayReceipt(
+    doorRefusalRows.too_few_decided_cycles,
+    learningRequest,
+  );
+  assert.equal(only.testCycleNumber, 1);
+  assert.equal(only.trainingCycleNumber, null);
+  for (const name of [
+    "test_cycle_not_decided",
+    "too_few_decided_cycles",
+  ] as const) {
+    const row = doorRefusalRows[name];
+    const done = cli({
+      file: JSON.stringify({
+        ...learningFile,
+        testCycleNumber: row.testCycleNumber,
+      }),
+      learningReceipt: readAutonomousLearningReplayReceipt(row, {
+        ...learningRequest,
+        testCycleNumber: row.testCycleNumber,
+      }),
+    });
+    assert.equal(
+      await done.run([
+        "estimate",
+        "--environment",
+        "local",
+        "--request-file",
+        "a",
+      ]),
+      1,
+      name,
+    );
+    assert.equal(JSON.parse(done.out[0]!).outcome, name);
+    assert.deepEqual(done.err, []);
+  }
+});
+
+test("only the shapes the door answers are read: a training cycle without a test cycle, or figures the refusal never reached", () => {
+  const bad = (row: unknown) =>
+    assert.throws(() =>
+      readAutonomousLearningReplayReceipt(row, learningRequest),
+    );
+  bad({
+    ...doorRefusalRows.too_few_decided_cycles,
+    testCycleNumber: null,
+    trainingCycleNumber: 1,
+  });
+  bad({ ...doorRefusalRows.test_cycle_not_decided, trainingCycleNumber: 1 });
+  bad({
+    ...doorRefusalRows.test_cycle_not_decided,
+    cutoffAt: "2026-11-20T10:00:00.000Z",
+  });
+  bad({ ...doorRefusalRows.too_few_decided_cycles, trainingDecisionCount: 1 });
+  bad({ ...doorRefusalRows.too_few_decided_cycles, wasReplayed: true });
+  bad({ ...learningRefusalRow("role_not_found"), testCycleNumber: 2 });
+  bad({ ...learningRefusalRow("replay_active"), testCycleNumber: 2 });
+  bad({ ...doorRefusalRows.judge_prompt_retired, scopeCount: 1 });
+  bad({
+    ...doorRefusalRows.no_training_decisions,
+    trainingExcludedConsentCount: null,
+  });
+  // The estimate, the request and the replay always have both cycles.
+  bad({ ...learningEstimatedRow, trainingCycleNumber: null });
+  bad({ ...learningRequestedRow, trainingCycleNumber: null });
+  bad({ ...learningReplayedRow, trainingCycleNumber: null });
+});
+
+test("a refusal the door stored under the idempotency key and answers again carries no figures", async () => {
+  const stored = learningRefusalRow("estimate_exceeded");
+  const request = { ...learningRequest, acceptedMaxModelCalls: 5 };
+  const receipt = readAutonomousLearningReplayReceipt(stored, request);
+  assert.equal(receipt.outcome, "estimate_exceeded");
+  assert.equal(receipt.maxModelCalls, null);
+  assert.equal(receipt.replayId, null);
+  assert.equal(receipt.wasReplayed, false);
+  assert.throws(() =>
+    readAutonomousLearningReplayReceipt(stored, {
+      ...learningRequest,
+      acceptedMaxModelCalls: null,
+    }),
+  );
+  assert.throws(() =>
+    readAutonomousLearningReplayReceipt(
+      { ...stored, replayId: id(7), outboxEventId: id(8) },
+      request,
+    ),
+  );
+  const done = cli({
+    file: JSON.stringify({ ...learningFile, acceptedMaxModelCalls: 5 }),
+    learningReceipt: receipt,
+  });
+  assert.equal(
+    await done.run([
+      "request",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    1,
+  );
+  assert.equal(JSON.parse(done.out[0]!).outcome, "estimate_exceeded");
 });
 
 test("a learning receipt that is not what the door could produce is refused", () => {
@@ -1321,6 +1471,20 @@ test("a learning report adds the learning block's numbers, counts and cost to th
   assert.equal(
     (stopped.replay.learning as { stopReason: string }).stopReason,
     "learning_output_invalid",
+  );
+  const abandoned = readAutonomousJudgeReplayReport(
+    {
+      ...learningReport,
+      replayJson: {
+        ...learningReport.replayJson,
+        learning: { ...learningBlock, status: "abandoned" },
+      },
+    },
+    id(7),
+  );
+  assert.equal(
+    (abandoned.replay.learning as { status: string }).status,
+    "abandoned",
   );
 });
 
