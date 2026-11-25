@@ -54,7 +54,7 @@ function assertFound(sql: string, pattern: RegExp, message: string): void {
   assert.ok(pattern.test(sql), message);
 }
 
-function distinct(values: Iterable<string>): readonly string[] {
+function distinct(values: Iterable<string>): string[] {
   return [...new Set(values)];
 }
 
