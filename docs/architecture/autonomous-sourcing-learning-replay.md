@@ -29,7 +29,9 @@ a candidacy, a cycle or the Role's month spend. Its learnings are a column of it
 3. A request whose accepted maximum of calls is below the computed maximum answers
    `estimate_exceeded` with the fresh figures and writes nothing.
 4. `replay-autonomous-sourcing-judgement-v1` runs `replay-learning-attempt-1` and, only after
-   an invalid first answer, `replay-learning-attempt-2`, before any judge round. The step is
+   an invalid first answer, `replay-learning-attempt-2`, before any judge round. The record door
+   answers `retry` and hands the job run back itself, so the step does not release the claim and
+   the next attempt claims it again. The step is
    `runAutonomousJudgeReplayLearningStep` in
    `packages/application/src/autonomous-sourcing-judge-replay.ts`. It uses the request builder
    and the answer resolver of the learning run.
@@ -45,15 +47,15 @@ read from the policy version the cycle pinned.
 `private.autonomous_sourcing_replay_decided_cycles` reads the counts from
 `private.autonomous_sourcing_cycle_decided_share`.
 
-| Part           | Rule                                                                                                                                                                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Test cycle     | The decided cycle with the greatest number, or the one named. `test_cycle_not_found` and `test_cycle_not_decided` refuse a named one.                                                                                                                   |
-| Training cycle | The decided cycle before the test cycle with the greatest number. Without one the answer is `too_few_decided_cycles`.                                                                                                                                   |
-| Cut-off        | The test cycle's `created_at`, when it pinned its policy, Role Brain and learnings.                                                                                                                                                                     |
-| Training set   | Decisions made before the cut-off that no decision made before it supersedes, of a Company that allowed training use at the decision's time and at the request's time, newest first, up to `learning_decisions_max` of the test cycle's policy version. |
-| Scored set     | The current decisions of the test cycle's results made after the cut-off, selected by `private.autonomous_sourcing_judge_replay_eligible` with the judge replay's consent, redaction, projection and suppression rules.                                 |
-| Base learnings | The version the test cycle pinned, else the Role's newest version created before the cut-off, else none.                                                                                                                                                |
-| Judge inputs   | The judge prompt, Role Brain, profile snapshot and projection of each original judgement. The replay's learnings replace the pinned version's.                                                                                                          |
+| Part           | Rule                                                                                                                                                                                                                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Test cycle     | The decided cycle with the greatest number, or the one named. `test_cycle_not_found` and `test_cycle_not_decided` refuse a named one.                                                                                                                                                          |
+| Training cycle | The decided cycle before the test cycle with the greatest number. Without one the answer is `too_few_decided_cycles`.                                                                                                                                                                          |
+| Cut-off        | The test cycle's `created_at`, when it pinned its policy, Role Brain and learnings.                                                                                                                                                                                                            |
+| Training set   | Decisions made before the cut-off that no decision made before it supersedes, of a Company that allowed training use at the decision's time and at the request's time, newest first, up to `learning_decisions_max` of the test cycle's policy version.                                        |
+| Scored set     | The current decisions of the test cycle's results made after the cut-off, selected by `private.autonomous_sourcing_judge_replay_eligible` with the judge replay's consent, redaction, projection and suppression rules.                                                                        |
+| Base learnings | The version the test cycle pinned, else the Role's newest version created before the cut-off, else none.                                                                                                                                                                                       |
+| Judge inputs   | The judge prompt is the test cycle's pinned one, stored as the replay's `prompt_version_id`, so every result is judged under the prompt its cycle used. Role Brain, profile snapshot and projection are those of each original judgement. The replay's learnings replace the pinned version's. |
 
 A decision of a test cycle result made at or before the cut-off is counted in
 `skipped_before_cutoff_count` and never scored. A result that is scored is never in the
@@ -97,12 +99,12 @@ cycle numbers, the cut-off, version numbers, counts and cost, and no text.
 
 ## Data
 
-| Table or column                                     | Holds                                                                                                                                                                                                     |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.autonomous_sourcing_replay_training_decisions` | The decisions the agent saw, immutable: the ref, the decision at the cut-off, the judge verdict, the example kind and `cutoff_at`. A check and a key to the replay's cut-off hold `decided_at` before it. |
-| `autonomous_sourcing_judge_replays.learning_status` | `pending`, `completed` or `stopped` while the replay's own status stays `queued` or `judging`. The generated one-active key is unchanged.                                                                 |
-| `autonomous_sourcing_judge_replays.learnings_json`  | The replay's lines as `{origin, text, decisionRefs}`, the base version's human lines first and byte for byte, then the agent's lines. Free text that can name people.                                     |
-| `autonomous_sourcing_judge_replays.examples_json`   | The examples as `{decisionRef, kind}` over the snapshot, the kind derived by the door.                                                                                                                    |
+| Table or column                                     | Holds                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_replay_training_decisions` | The decisions the agent saw, immutable: the ref, the decision at the cut-off, the judge verdict, the example kind and `cutoff_at`. A check and a key to the replay's cut-off hold `decided_at` before it.                                                                                                  |
+| `autonomous_sourcing_judge_replays.learning_status` | `pending`, `completed`, `stopped` or `abandoned` while the replay's own status stays `queued` or `judging`. A replay that ends any other way with the step still `pending` (dispatch lost, run lost, retries exhausted) leaves it `abandoned`, never `pending`. The generated one-active key is unchanged. |
+| `autonomous_sourcing_judge_replays.learnings_json`  | The replay's lines as `{origin, text, decisionRefs}`, the base version's human lines first and byte for byte, then the agent's lines. Free text that can name people.                                                                                                                                      |
+| `autonomous_sourcing_judge_replays.examples_json`   | The examples as `{decisionRef, kind}` over the snapshot, the kind derived by the door.                                                                                                                                                                                                                     |
 
 `learnings_json` is checked by `private.autonomous_sourcing_replay_learnings_valid` and exists
 only when the learning step completed. It is returned by no door, printed by no script and
