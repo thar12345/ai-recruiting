@@ -19,9 +19,11 @@ import {
   estimateAutonomousLearningReplayModelCalls,
   isAutonomousJudgeReplayLimitValid,
   isAutonomousLearningReplayLimitValid,
+  isAutonomousLearningStatePossible,
   scoreAutonomousJudgeReplay,
   type AutonomousJudgeReplayCubeCell,
   type AutonomousJudgeReplayReadingCell,
+  type AutonomousJudgeReplayStatus,
   type AutonomousLearningReplayRequestOutcome,
 } from "@provena/domain";
 
@@ -612,7 +614,8 @@ function learningReceiptGroups(
  * stops at the refusal, so a refusal carries what had been worked out by then: the test cycle alone for a
  * test cycle that is not decided or has no decided cycle before it, the cycles and cut-off for a retired
  * judge prompt, and so on. A refusal the door stored under the idempotency key and answers again carries
- * none.
+ * none. A request that loses the race for the one-active key to another request answers replay_active with
+ * the figures it had worked out, because the insert is rolled back and the door's variables are not.
  */
 const learningReceiptShapes: ReadonlyMap<
   AutonomousLearningReplayRequestOutcome,
@@ -624,6 +627,7 @@ const learningReceiptShapes: ReadonlyMap<
   ["no_training_decisions", ["", "TRCSN"]],
   ["nothing_to_replay", ["", "TRCS"]],
   ["replayed", ["TRCSNI"]],
+  ["replay_active", ["", "TRCSNE"]],
   ["requested", ["TRCSNEI"]],
   ["test_cycle_not_decided", ["", "T"]],
   ["too_few_decided_cycles", ["", "T"]],
@@ -713,6 +717,19 @@ export function readAutonomousLearningReplayReceipt(
     if (
       selected! > request.maxDecisions ||
       selected! + consent! + redacted! + projection! + suppressed! > scope!
+    ) {
+      throw new Error(failureMessage);
+    }
+  }
+  // What the door always answers: nothing selected for nothing to replay, something selected and no
+  // training decision left for no training decisions.
+  if (groups.includes("S")) {
+    if (outcome === "nothing_to_replay" && receipt.selectedCount !== 0) {
+      throw new Error(failureMessage);
+    }
+    if (
+      outcome === "no_training_decisions" &&
+      (receipt.selectedCount === 0 || receipt.trainingDecisionCount !== 0)
     ) {
       throw new Error(failureMessage);
     }
@@ -1083,7 +1100,11 @@ function readLearningBlock(
     trainingCycleNumber >= testCycleNumber ||
     (status === "stopped") !== (stopReason !== null) ||
     costMicroUsd > (replay.costMicroUsd as number) ||
-    (status === "completed" && attempts < 1)
+    (status === "completed" && attempts < 1) ||
+    !isAutonomousLearningStatePossible(
+      replay.status as AutonomousJudgeReplayStatus,
+      status,
+    )
   ) {
     throw new Error(failureMessage);
   }
@@ -1159,6 +1180,7 @@ export function readAutonomousJudgeReplayReport(
     learning: readLearningBlock(replay.learning, {
       costMicroUsd,
       kind: closed(replay.kind, autonomousJudgeReplayKinds),
+      status: closed(replay.status, autonomousJudgeReplayStatuses),
     }),
     maxDecisions: count(replay.maxDecisions, autonomousJudgeReplayMaxDecisions),
     promptVersionId: replay.promptVersionId,

@@ -1206,6 +1206,79 @@ test("a refusal the door stored under the idempotency key and answers again carr
   assert.equal(JSON.parse(done.out[0]!).outcome, "estimate_exceeded");
 });
 
+test("a request that lost the race for the one active replay is a receipt with its figures and no ids, and its code is printed", async () => {
+  // Two live requests both pass the unlocked check; the loser's insert violates the one-active key, is
+  // rolled back, and the door answers replay_active with the figures it had worked out.
+  const race = { ...learningEstimatedRow, outcome: "replay_active" };
+  const receipt = readAutonomousLearningReplayReceipt(race, learningRequest);
+  assert.equal(receipt.outcome, "replay_active");
+  assert.equal(receipt.maxModelCalls, 6);
+  assert.equal(receipt.replayId, null);
+  assert.equal(receipt.outboxEventId, null);
+  assert.equal(receipt.wasReplayed, false);
+  // The same answer without figures: before the split, or stored under the key and answered again.
+  assert.equal(
+    readAutonomousLearningReplayReceipt(
+      learningRefusalRow("replay_active"),
+      learningRequest,
+    ).outcome,
+    "replay_active",
+  );
+  assert.throws(() =>
+    readAutonomousLearningReplayReceipt(
+      { ...race, replayId: id(7), outboxEventId: id(8) },
+      learningRequest,
+    ),
+  );
+  assert.throws(() =>
+    readAutonomousLearningReplayReceipt(
+      { ...race, estimatedModelCalls: 4 },
+      learningRequest,
+    ),
+  );
+  const done = cli({
+    file: JSON.stringify(learningFile),
+    learningReceipt: receipt,
+  });
+  assert.equal(
+    await done.run([
+      "request",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    1,
+  );
+  assert.equal(JSON.parse(done.out[0]!).outcome, "replay_active");
+  assert.deepEqual(done.err, []);
+});
+
+test("a refusal for want of selection or training decisions is held to what the door always answers", () => {
+  const bad = (row: unknown) =>
+    assert.throws(() =>
+      readAutonomousLearningReplayReceipt(row, learningRequest),
+    );
+  const noneToReplay = {
+    ...doorRefusalRows.no_training_decisions,
+    outcome: "nothing_to_replay",
+    selectedCount: 0,
+    trainingDecisionCount: null,
+    trainingExcludedConsentCount: null,
+  };
+  assert.equal(
+    readAutonomousLearningReplayReceipt(noneToReplay, learningRequest).outcome,
+    "nothing_to_replay",
+  );
+  bad({ ...noneToReplay, selectedCount: 1 });
+  readAutonomousLearningReplayReceipt(
+    doorRefusalRows.no_training_decisions,
+    learningRequest,
+  );
+  bad({ ...doorRefusalRows.no_training_decisions, trainingDecisionCount: 1 });
+  bad({ ...doorRefusalRows.no_training_decisions, selectedCount: 0 });
+});
+
 test("a learning receipt that is not what the door could produce is refused", () => {
   const bad = (row: unknown, requestOverride = learningRequest) =>
     assert.throws(() =>
@@ -1477,7 +1550,9 @@ test("a learning report adds the learning block's numbers, counts and cost to th
       ...learningReport,
       replayJson: {
         ...learningReport.replayJson,
+        errorCode: "run_lost",
         learning: { ...learningBlock, status: "abandoned" },
+        status: "failed",
       },
     },
     id(7),
@@ -1501,6 +1576,12 @@ test("a learning report that is not what the door could produce is refused", () 
     );
   bad(null);
   bad("lines");
+  // The learning state is held to what the replay's own status can carry.
+  bad({ ...learningBlock, status: "abandoned" }, { status: "judging" });
+  bad({ ...learningBlock, status: "abandoned" }, { status: "queued" });
+  bad({ ...learningBlock, status: "pending" }, { status: "completed" });
+  bad({ ...learningBlock, status: "pending" }, { status: "failed" });
+  bad({ ...learningBlock, status: "completed" }, { status: "queued" });
   bad({ ...learningBlock, extra: 1 });
   bad({ ...learningBlock, lines: ["a line"] });
   for (const key of Object.keys(learningBlock)) {

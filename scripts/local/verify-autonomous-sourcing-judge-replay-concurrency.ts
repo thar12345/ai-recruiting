@@ -16,7 +16,9 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * prompt is replayed), call no provider and are all ended before the lane returns.
  *
  * PRO-663 adds the learning kind. The same learning request sent twice waits on the idempotency
- * record and replays the first answer, with one replay and one event. A learning completion and a dead
+ * record and replays the first answer, with one replay and one event. Two different learning requests
+ * that both pass the unlocked one-active check leave one replay, and the one that waited answers
+ * replay_active with its figures and no replay. A learning completion and a dead
  * letter meet on the replay row after the lease lapsed, in both orders, and leave one terminal state and one
  * charge. A Member's learnings edit made while the learning begin door, and then while the learning
  * complete door, is open is never blocked and never changes what the running replay uses: the replay takes
@@ -685,6 +687,28 @@ const learningRequestSql = `select outcome, replay_id as "replayId", was_replaye
     $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::integer, $6::integer, $7::bigint, $8::integer,
     $9::uuid, $10::uuid, $11::boolean)`;
 
+const learningRaceSql = `select outcome, replay_id as "replayId", outbox_event_id as "outboxEventId",
+    test_cycle_number as "testCycleNumber", training_cycle_number as "trainingCycleNumber",
+    cutoff_at as "cutoffAt", selected_count as "selectedCount",
+    estimated_batch_count as "estimatedBatchCount", max_model_calls as "maxModelCalls",
+    was_replayed as "wasReplayed"
+  from private.request_autonomous_sourcing_learning_replay(
+    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::integer, $6::integer, $7::bigint, $8::integer,
+    $9::uuid, $10::uuid, $11::boolean)`;
+
+type LearningRaceAnswer = Readonly<{
+  cutoffAt: Date | null;
+  estimatedBatchCount: number | null;
+  maxModelCalls: number | null;
+  outboxEventId: string | null;
+  outcome: string;
+  replayId: string | null;
+  selectedCount: number | null;
+  testCycleNumber: number | null;
+  trainingCycleNumber: number | null;
+  wasReplayed: boolean;
+}>;
+
 type LearningRequested = Readonly<{
   maxModelCalls: number | null;
   outcome: string;
@@ -1095,6 +1119,55 @@ async function main() {
       "and one event",
     );
     await endReplay(owner, learningReplayId);
+
+    // Two different learning requests both pass the unlocked one-active check. The second waits on the
+    // first's insert, then meets the one-active key and answers replay_active with the figures it had
+    // worked out and no replay or event: the answer the operator command reads.
+    const beforeRace = await count(owner, replayCount);
+    await first.query("begin");
+    await first.query("set local role provena_release_operator");
+    const raceWinner = await first.query<LearningRequested>(
+      learningRequestSql,
+      learningRequestValues(learning, randomUUID()),
+    );
+    assert.equal(raceWinner.rows[0]?.outcome, "requested");
+    await second.query("begin");
+    await second.query("set local role provena_release_operator");
+    const raceLoserPid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const raceLoser = second.query<LearningRaceAnswer>(
+      learningRaceSql,
+      learningRequestValues(learning, randomUUID()),
+    );
+    await blocked(owner, raceLoserPid.rows[0]?.pid as number);
+    await first.query("commit");
+    const lost = (await raceLoser).rows[0];
+    await second.query("commit");
+    assert.equal(lost?.outcome, "replay_active");
+    assert.equal(lost?.replayId, null, "no replay for the loser");
+    assert.equal(lost?.outboxEventId, null, "and no event");
+    assert.equal(lost?.wasReplayed, false);
+    for (const figure of [
+      lost?.testCycleNumber,
+      lost?.trainingCycleNumber,
+      lost?.cutoffAt,
+      lost?.selectedCount,
+      lost?.estimatedBatchCount,
+      lost?.maxModelCalls,
+    ]) {
+      assert.notEqual(
+        figure,
+        null,
+        "the loser keeps the figures it worked out",
+      );
+    }
+    assert.equal(
+      await count(owner, replayCount),
+      beforeRace + 1,
+      "one learning replay from the two requests",
+    );
+    await endReplay(owner, raceWinner.rows[0]?.replayId as string);
 
     // A learning completion that gets the replay first, then the dead letter after the lease lapsed:
     // one terminal state and one charge.

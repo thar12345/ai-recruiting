@@ -49,8 +49,8 @@ test("the judge replay lane never writes a prompt row, calls a provider or leave
   // Every contended step is proven with pg_blocking_pids.
   assert.equal(
     (source.match(/await blocked\(owner,/gu) ?? []).length,
-    8,
-    "eight contenders are each proven blocked",
+    9,
+    "nine contenders are each proven blocked",
   );
   // PRO-663. The learning kind: the same fixed learning prompt row is only read, no lock is taken on the
   // Role's learnings pointer by the replay (a Member's edit completes within five seconds beside the
