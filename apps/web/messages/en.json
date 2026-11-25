@@ -2918,7 +2918,9 @@
             "not_found": "That candidate does not match this booking.",
             "conflict": "This booking was already resolved.",
             "unavailable": "That did not save. Try again in a moment."
-          }
+          },
+          "linkLabel": "Link booking on {date} from {email}",
+          "dismissLabel": "Dismiss booking on {date} from {email}"
         }
       }
     },

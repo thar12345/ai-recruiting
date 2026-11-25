@@ -31,20 +31,17 @@ function AmbiguousBooking({
       : dismiss.status === "error"
         ? dismiss.code
         : null;
+  const when = format.dateTime(new Date(booking.startAt), {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const who = booking.attendeeEmail ?? t("emailRemoved");
   return (
     <li
       className="flex min-w-0 flex-col gap-2 rounded-lg border p-3"
       data-calcom-ambiguous={booking.id}
     >
-      <p className="text-sm">
-        {t("booking", {
-          date: format.dateTime(new Date(booking.startAt), {
-            dateStyle: "medium",
-            timeStyle: "short",
-          }),
-          email: booking.attendeeEmail ?? t("emailRemoved"),
-        })}
-      </p>
+      <p className="text-sm">{t("booking", { date: when, email: who })}</p>
       {booking.options.length > 0 ? (
         <form
           action={linkAction}
@@ -70,7 +67,12 @@ function AmbiguousBooking({
               ))}
             </select>
           </div>
-          <Button type="submit" size="sm" disabled={linking}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={linking}
+            aria-label={t("linkLabel", { date: when, email: who })}
+          >
             {t("link")}
           </Button>
         </form>
@@ -78,7 +80,13 @@ function AmbiguousBooking({
       <form action={dismissAction}>
         <input type="hidden" name="bookingId" value={booking.id} />
         <input type="hidden" name="action" value="dismiss" />
-        <Button type="submit" size="sm" variant="outline" disabled={dismissing}>
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={dismissing}
+          aria-label={t("dismissLabel", { date: when, email: who })}
+        >
           {t("dismiss")}
         </Button>
       </form>
