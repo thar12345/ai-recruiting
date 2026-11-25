@@ -96,6 +96,7 @@ import type {
   AutonomousSourcingCyclePort,
   AutonomousSourcingCycleWorkerPort,
   AutonomousSourcingJudgementWorkerPort,
+  AutonomousSourcingOutcomeMetricsPort,
   AutonomousSourcingReviewMetricsPort,
   AutonomousSourcingReviewPort,
   AutonomousSourcingPersonaWorkerPort,
@@ -254,6 +255,7 @@ import {
   createAutonomousSourcingSearchesRepository,
 } from "./autonomous-sourcing-persona-repository.ts";
 import { createAutonomousSourcingActivityRepository } from "./autonomous-sourcing-activity-repository.ts";
+import { createAutonomousSourcingOutcomeMetricsRepository } from "./autonomous-sourcing-outcome-metrics-repository.ts";
 import { createAutonomousSourcingReviewMetricsRepository } from "./autonomous-sourcing-review-metrics-repository.ts";
 import {
   createAutonomousSourcingAdvanceRepository,
@@ -524,6 +526,7 @@ export interface Database
     AutonomousSourcingPolicyPort,
     AutonomousSourcingActivityPort,
     AutonomousSourcingReviewMetricsPort,
+    AutonomousSourcingOutcomeMetricsPort,
     AutonomousSourcingAdvancePort,
     AutonomousSourcingAdvanceWorkerPort,
     AutonomousSourcingCyclePort,
@@ -1089,6 +1092,11 @@ export function createDatabase(
   );
   const autonomousSourcingReviewMetrics =
     createAutonomousSourcingReviewMetricsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingOutcomeMetrics =
+    createAutonomousSourcingOutcomeMetricsRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -4380,6 +4388,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingReviewMetrics.loadAutonomousSourcingReviewMetrics(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingOutcomeMetrics: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingOutcomeMetricsPort["loadAutonomousSourcingOutcomeMetrics"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingOutcomeMetrics.loadAutonomousSourcingOutcomeMetrics(
         ...arguments_,
       );
     },
