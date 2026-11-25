@@ -5,6 +5,7 @@ import { Client, type ClientConfig } from "pg";
 
 import { verifiedPostgresConnection } from "@provena/database/transport-security";
 import {
+  autonomousJudgeReplayCostCapCeilingMicroUsd,
   autonomousJudgeReplayErrorCodes,
   autonomousJudgeReplayKinds,
   autonomousJudgeReplayMaxDecisions,
@@ -596,7 +597,10 @@ export function readAutonomousJudgeReplayReport(
   }
   const view = Object.freeze({
     completedAt: timestamp(replay.completedAt),
-    costCapMicroUsd: count(replay.costCapMicroUsd, 50_000_000),
+    costCapMicroUsd: count(
+      replay.costCapMicroUsd,
+      autonomousJudgeReplayCostCapCeilingMicroUsd,
+    ),
     costMicroUsd: count(replay.costMicroUsd, 1_000_000_000),
     counts: countsObject(replay.counts, countKeys),
     createdAt: timestamp(replay.createdAt),

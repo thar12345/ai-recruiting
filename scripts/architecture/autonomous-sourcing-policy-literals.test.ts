@@ -294,6 +294,9 @@ async function engineFiles(): Promise<readonly string[]> {
  * Policy defaults that engine code still writes, found when this test was added. Each is out of scope of
  * the change that added the test and is to be wired to the policy by a follow-up; none is read by a
  * running door in place of the pinned version, because the doors read the version row.
+ *
+ * A number that only coincides with a policy default is not on this list: it is a fixed bound, in
+ * `fixedBounds` below.
  */
 interface KnownException {
   readonly file: string;
@@ -318,12 +321,6 @@ const knownExceptions: readonly KnownException[] = [
     file: "packages/domain/src/autonomous-sourcing/cycle-triggers.ts",
     what: "declares autonomousSourcingAdvanceDefaults, a table of policy defaults",
     reason: notReadByADoor,
-  },
-  {
-    file: "packages/domain/src/autonomous-sourcing/judge-replay.ts",
-    what: "money amount 50000000",
-    reason:
-      "The ceiling of one judge replay's cost cap, fifty dollars, is a fixed bound of the operator door and of its SQL, not a setting. It equals the default of market_daily_cap_micro_usd by coincidence and follows no policy version.",
   },
   {
     file: "packages/domain/src/autonomous-sourcing/learning-runs.ts",
@@ -357,6 +354,21 @@ const knownExceptions: readonly KnownException[] = [
   },
 ];
 
+/**
+ * Numbers that equal a policy default or limit by coincidence and are not tuning numbers: a fixed bound of
+ * a door that no operator setting changes and that its SQL repeats. Nothing here is to be wired to the
+ * policy, which is what separates this list from `knownExceptions`. An entry names the bound and the
+ * place that keeps its twin in step, and is removed in the change that deletes the bound.
+ */
+const fixedBounds: readonly KnownException[] = [
+  {
+    file: "packages/domain/src/autonomous-sourcing/judge-replay.ts",
+    what: "money amount 50000000",
+    reason:
+      "The ceiling of one judge replay's cost cap, fifty dollars. It equals the default of market_daily_cap_micro_usd by coincidence and follows no policy version. The replay's SQL repeats it, and scripts/database/autonomous-sourcing-judge-replay-catalogue.test.ts fails when the two differ.",
+  },
+];
+
 describe("autonomous sourcing policy literals", () => {
   it("finds no policy default in the engine's source beyond the listed exceptions", async () => {
     const files = await engineFiles();
@@ -372,7 +384,7 @@ describe("autonomous sourcing policy literals", () => {
     }
     const key = (finding: { file: string; what: string }) =>
       `${finding.file} ${finding.what}`;
-    const listed = new Set(knownExceptions.map(key));
+    const listed = new Set([...knownExceptions, ...fixedBounds].map(key));
     const unexpected = findings
       .filter((finding) => !listed.has(key(finding)))
       .map((finding) => `${finding.file}:${finding.line} ${finding.what}`);
@@ -383,9 +395,11 @@ describe("autonomous sourcing policy literals", () => {
     );
     const seen = new Set(findings.map(key));
     assert.deepEqual(
-      knownExceptions.filter((exception) => !seen.has(key(exception))),
+      [...knownExceptions, ...fixedBounds].filter(
+        (exception) => !seen.has(key(exception)),
+      ),
       [],
-      "a listed exception no longer exists and is removed",
+      "a listed exception or fixed bound no longer exists and is removed",
     );
   });
 
