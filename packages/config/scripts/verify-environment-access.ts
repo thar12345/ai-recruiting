@@ -121,6 +121,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-autonomous-sourcing-judge-replay-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/operators/production-sending-credential.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
@@ -458,6 +462,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
   ["scripts/members/chat-pilot.ts", new Set(["argv", "exitCode"])],
   ["scripts/members/chat-rollout.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/operators/autonomous-judge-replay.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   [
     "scripts/operators/autonomous-sourcing-policy.ts",
     new Set(["argv", "exitCode"]),
