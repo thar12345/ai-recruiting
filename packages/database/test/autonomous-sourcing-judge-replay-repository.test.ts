@@ -316,7 +316,9 @@ describe("autonomous judge replay begin", () => {
     const bad = (change: Record<string, unknown>) => [
       { ...admitted, ...change },
     ];
-    const { aiRunId: _unused, ...withoutKey } = admitted;
+    const withoutKey = Object.fromEntries(
+      Object.entries(admitted).filter(([key]) => key !== "aiRunId"),
+    );
     for (const rows of [
       [{ ...refusal("stale"), model: "gpt-6-sol" }],
       [refusal("role_inactive")],
