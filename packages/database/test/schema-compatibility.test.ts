@@ -744,7 +744,8 @@ describe("schema compatibility", () => {
     // tab, the Company booking card and the booking alert worker call, so both
     // minimums move to it.
     // 20261125105707 adds the not-booked task sweep the worker calls and a task type the
-    // web already reads through the existing Tasks door, so only the worker minimum moves.
+    // web reads through load_operator_task_page, whose reader skips kinds it cannot name,
+    // while load_operator_tasks keeps it from older builds, so only the worker minimum moves.
     expect(MAX_SCHEMA_REVISION).toBe("20261125105707");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125091325");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125105707");

@@ -230,5 +230,8 @@ these hold:
 
 A kept booking or a move out of `introduced` closes the task at once (triggers
 `calcom_bookings_close_unbooked_task` and `candidacies_close_unbooked_task`).
-Each sweep also closes any open task whose cause is gone. The task opens the
+Each sweep also closes any open task whose cause is gone, including a hiring
+manager whose cal.com is no longer connected. A task a Member dismissed is not
+raised again for that candidacy while the dismissal stands. An unknown Role time
+zone is counted in UTC. The task opens the
 Role's Candidates tab. Provena never contacts the candidate on its own.
