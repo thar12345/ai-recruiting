@@ -1016,6 +1016,22 @@ export {
   type AutonomousSourcingReviewReasonResult,
 } from "./autonomous-sourcing/review-reason.ts";
 export {
+  autonomousSourcingChatComparabilities,
+  autonomousSourcingChatComparabilityOf,
+  autonomousSourcingLabelSources,
+  autonomousSourcingOutcomeMetricsMinSample,
+  autonomousSourcingOutcomeOrigins,
+  describeAutonomousSourcingCostPerApproved,
+  describeAutonomousSourcingOutcomeRate,
+  emptyAutonomousSourcingOutcomeCounts,
+  isAutonomousSourcingOutcomeCountsValid,
+  type AutonomousSourcingChatComparability,
+  type AutonomousSourcingCostPerApprovedDescription,
+  type AutonomousSourcingLabelSource,
+  type AutonomousSourcingOutcomeCounts,
+  type AutonomousSourcingOutcomeRate,
+} from "./autonomous-sourcing/outcome-metrics.ts";
+export {
   autonomousSourcingReviewMetricsDefaultWindow,
   autonomousSourcingReviewMetricsMinDecisions,
   autonomousSourcingReviewMetricsSplits,
