@@ -614,29 +614,20 @@ function learningReceiptGroups(
  * judge prompt, and so on. A refusal the door stored under the idempotency key and answers again carries
  * none.
  */
-const learningReceiptShapes: Readonly<
-  Record<AutonomousLearningReplayRequestOutcome, readonly string[]>
-> = (() => {
-  const nothing = [""] as const;
-  const shapes = Object.fromEntries(
-    autonomousLearningReplayRequestOutcomes.map((outcome) => [
-      outcome,
-      nothing,
-    ]),
-  ) as Record<AutonomousLearningReplayRequestOutcome, readonly string[]>;
-  return {
-    ...shapes,
-    estimate_exceeded: ["", "TRCSNE"],
-    estimated: ["TRCSNE"],
-    judge_prompt_retired: ["", "TRC"],
-    no_training_decisions: ["", "TRCSN"],
-    nothing_to_replay: ["", "TRCS"],
-    replayed: ["TRCSNI"],
-    requested: ["TRCSNEI"],
-    test_cycle_not_decided: ["", "T"],
-    too_few_decided_cycles: ["", "T"],
-  };
-})();
+const learningReceiptShapes: ReadonlyMap<
+  AutonomousLearningReplayRequestOutcome,
+  readonly string[]
+> = new Map<AutonomousLearningReplayRequestOutcome, readonly string[]>([
+  ["estimate_exceeded", ["", "TRCSNE"]],
+  ["estimated", ["TRCSNE"]],
+  ["judge_prompt_retired", ["", "TRC"]],
+  ["no_training_decisions", ["", "TRCSN"]],
+  ["nothing_to_replay", ["", "TRCS"]],
+  ["replayed", ["TRCSNI"]],
+  ["requested", ["TRCSNEI"]],
+  ["test_cycle_not_decided", ["", "T"]],
+  ["too_few_decided_cycles", ["", "T"]],
+]);
 
 /**
  * The learning door's answer, held to what the request could produce: exact keys, a closed outcome,
@@ -705,7 +696,7 @@ export function readAutonomousLearningReplayReceipt(
     wasReplayed: row.wasReplayed,
   };
   const groups = learningReceiptGroups(receipt);
-  const allowed = learningReceiptShapes[outcome];
+  const allowed = learningReceiptShapes.get(outcome) ?? [""];
   if (!allowed.includes(groups)) throw new Error(failureMessage);
   if (receipt.wasReplayed !== (outcome === "replayed")) {
     throw new Error(failureMessage);
