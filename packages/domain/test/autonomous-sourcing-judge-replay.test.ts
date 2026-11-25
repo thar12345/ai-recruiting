@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   autonomousJudgeReplayCapability,
+  autonomousJudgeReplayKinds,
   autonomousJudgeReplayCostCapCeilingMicroUsd,
   autonomousJudgeReplayErrorCodes,
   autonomousJudgeReplayIdempotencyKeyPrefix,
@@ -10,8 +11,19 @@ import {
   autonomousJudgeReplayReserveMicroUsd,
   autonomousJudgeReplaySkipReasons,
   autonomousJudgeReplayStatuses,
+  autonomousJudgeReplayRecordedStopReasons,
   autonomousJudgeReplayStopReasons,
+  autonomousLearningReplayAttemptsMaximum,
+  autonomousLearningReplayCapability,
+  autonomousLearningReplayIdempotencyKeyPrefix,
+  autonomousLearningReplayRequestOutcomes,
+  autonomousLearningReplayReserveMicroUsd,
+  autonomousLearningReplayStatuses,
+  autonomousLearningReplayStopReasons,
+  estimateAutonomousLearningReplayModelCalls,
   isAutonomousJudgeReplayLimitValid,
+  isAutonomousLearningReplayLimitValid,
+  isAutonomousSourcingCycleDecided,
   isAutonomousJudgeReplayReportValid,
   scoreAutonomousJudgeReplay,
   type AutonomousJudgeReplayCubeCell,
@@ -397,5 +409,113 @@ describe("scoring a replay", () => {
     });
     expect(empty.wholeReplayIsBaseline).toBe(false);
     expect(empty.all.all.difference.matrix.strong.strong).toBe(0);
+  });
+});
+
+describe("the learning replay", () => {
+  it("adds a learning kind, a learning status and its stop reasons without changing the judge's", () => {
+    expect([...autonomousJudgeReplayKinds]).toEqual(["prompt", "learning"]);
+    expect([...autonomousLearningReplayStatuses]).toEqual([
+      "pending",
+      "completed",
+      "stopped",
+    ]);
+    expect([...autonomousLearningReplayStopReasons]).toEqual([
+      "learning_prompt_unavailable",
+      "learning_output_invalid",
+      "learning_agent_unavailable",
+      "learning_provider_failed",
+      "learning_completion_refused",
+      "consent_withdrawn",
+    ]);
+    expect([...autonomousJudgeReplayStopReasons]).toEqual([
+      "cost_cap_reached",
+      "prompt_unavailable",
+      "judge_unavailable",
+      "rounds_exhausted",
+    ]);
+    expect([...autonomousJudgeReplayRecordedStopReasons]).toEqual([
+      ...autonomousJudgeReplayStopReasons,
+      ...autonomousLearningReplayStopReasons,
+    ]);
+    expect(autonomousLearningReplayCapability).toBe(
+      "autonomous_sourcing_learning_replay",
+    );
+    expect(autonomousLearningReplayIdempotencyKeyPrefix).toBe(
+      "autonomous-sourcing-learning-replay:",
+    );
+    expect(autonomousLearningReplayIdempotencyKeyPrefix).not.toBe(
+      "autonomous-sourcing-learning:",
+    );
+    expect(autonomousLearningReplayReserveMicroUsd).toBe(250_000);
+    expect(autonomousLearningReplayAttemptsMaximum).toBe(2);
+    expect(autonomousLearningReplayRequestOutcomes).toHaveLength(19);
+    expect(new Set(autonomousLearningReplayRequestOutcomes).size).toBe(19);
+  });
+
+  it.each([
+    [1, 2, 4, 2 * 250_000 + 2 * 200_000],
+    [2, 3, 6, 2 * 250_000 + 4 * 200_000],
+    [125, 126, 252, 2 * 250_000 + 250 * 200_000],
+  ])(
+    "estimates %i batches as %i expected and %i most model calls",
+    (batches, expected, maximum, cost) => {
+      expect(estimateAutonomousLearningReplayModelCalls(batches)).toEqual({
+        expected,
+        maximum,
+        maximumCostMicroUsd: cost,
+      });
+    },
+  );
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    "refuses an estimate over %s batches",
+    (batches) => {
+      expect(() => estimateAutonomousLearningReplayModelCalls(batches)).toThrow(
+        RangeError,
+      );
+    },
+  );
+
+  it.each([
+    [10, 8, 80, true],
+    [10, 7, 80, false],
+    [100, 80, 80, true],
+    [100, 79, 80, false],
+    [5, 4, 80, true],
+    [5, 3, 80, false],
+    [3, 3, 100, true],
+    [3, 2, 100, false],
+    [1, 1, 1, true],
+    [0, 0, 80, false],
+    [7, 0, 1, false],
+  ])(
+    "reads %i shown, %i decided at %i percent as decided: %s",
+    (shown, decided, percent, expected) => {
+      expect(isAutonomousSourcingCycleDecided(shown, decided, percent)).toBe(
+        expected,
+      );
+    },
+  );
+
+  it.each([
+    [-1, 0, 80],
+    [2, 3, 80],
+    [2, 1, 0],
+    [2, 1, 101],
+    [2.5, 1, 80],
+  ])("refuses the share %s, %s, %s", (shown, decided, percent) => {
+    expect(() =>
+      isAutonomousSourcingCycleDecided(shown, decided, percent),
+    ).toThrow(RangeError);
+  });
+
+  it("needs a cap with room for the learning call and one judge batch", () => {
+    expect(isAutonomousLearningReplayLimitValid(10, 450_000)).toBe(true);
+    expect(isAutonomousLearningReplayLimitValid(10, 449_999)).toBe(false);
+    expect(isAutonomousLearningReplayLimitValid(10, 200_000)).toBe(false);
+    expect(isAutonomousLearningReplayLimitValid(1000, 50_000_000)).toBe(true);
+    expect(isAutonomousLearningReplayLimitValid(1001, 50_000_000)).toBe(false);
+    expect(isAutonomousLearningReplayLimitValid(10, 50_000_001)).toBe(false);
   });
 });

@@ -27,7 +27,7 @@ import {
   type AutonomousSourcingVerdict,
 } from "./verdict.ts";
 
-export const autonomousJudgeReplayKinds = ["prompt"] as const;
+export const autonomousJudgeReplayKinds = ["prompt", "learning"] as const;
 export type AutonomousJudgeReplayKind =
   (typeof autonomousJudgeReplayKinds)[number];
 
@@ -52,8 +52,26 @@ export const autonomousJudgeReplayStopReasons = [
   "judge_unavailable",
   "rounds_exhausted",
 ] as const;
+
+/** The stop reasons only a learning replay's learning step can give. */
+export const autonomousLearningReplayStopReasons = [
+  "learning_prompt_unavailable",
+  "learning_output_invalid",
+  "learning_agent_unavailable",
+  "learning_provider_failed",
+  "learning_completion_refused",
+  "consent_withdrawn",
+] as const;
+export type AutonomousLearningReplayStopReason =
+  (typeof autonomousLearningReplayStopReasons)[number];
+
+/** Every stop reason a replay row may hold: the judge's four and a learning replay's six. */
+export const autonomousJudgeReplayRecordedStopReasons = [
+  ...autonomousJudgeReplayStopReasons,
+  ...autonomousLearningReplayStopReasons,
+] as const;
 export type AutonomousJudgeReplayStopReason =
-  (typeof autonomousJudgeReplayStopReasons)[number];
+  (typeof autonomousJudgeReplayRecordedStopReasons)[number];
 
 export const autonomousJudgeReplayErrorCodes = [
   "workflow_retries_exhausted",
@@ -517,5 +535,137 @@ export function isAutonomousJudgeReplayLimitValid(
     Number.isSafeInteger(costCapMicroUsd) &&
     costCapMicroUsd >= autonomousJudgeReplayReserveMicroUsd &&
     costCapMicroUsd <= autonomousJudgeReplayCostCapCeilingMicroUsd
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PRO-663. The learning replay: a learning prompt row replayed on a time split.
+// ---------------------------------------------------------------------------
+
+/**
+ * The learning step's own state while the replay is queued or judging. The replay's status stays
+ * `queued` or `judging`, so its one-active rule is unchanged.
+ */
+export const autonomousLearningReplayStatuses = [
+  "pending",
+  "completed",
+  "stopped",
+] as const;
+export type AutonomousLearningReplayStatus =
+  (typeof autonomousLearningReplayStatuses)[number];
+
+/** The AI run capability of every learning attempt of a replay, so spend reports show it on its own line. */
+export const autonomousLearningReplayCapability =
+  "autonomous_sourcing_learning_replay";
+/** The prefix of each learning attempt's AI run idempotency key, before the replay and attempt. */
+export const autonomousLearningReplayIdempotencyKeyPrefix =
+  "autonomous-sourcing-learning-replay:";
+/**
+ * What one learning attempt holds against the replay's cap until its cost is known, and is charged when the
+ * cost is unknown or lost to a crash: the learning agent's own reserve.
+ */
+export const autonomousLearningReplayReserveMicroUsd = 250_000;
+/** The learning step makes at most this many model calls: an invalid first answer is asked once more. */
+export const autonomousLearningReplayAttemptsMaximum = 2;
+/** A judge batch makes at most this many model calls, as in a prompt replay. */
+export const autonomousLearningReplayJudgeAttemptsMaximum = 2;
+
+/** Every answer of the learning request door, in the door's own words. */
+export const autonomousLearningReplayRequestOutcomes = [
+  "estimated",
+  "requested",
+  "replayed",
+  "actor_forbidden",
+  "invalid_request",
+  "learning_prompt_not_found",
+  "learning_prompt_retired",
+  "learning_prompt_schema_unsupported",
+  "role_not_found",
+  "test_cycle_not_found",
+  "test_cycle_not_decided",
+  "too_few_decided_cycles",
+  "judge_prompt_retired",
+  "no_training_decisions",
+  "nothing_to_replay",
+  "cost_cap_too_low",
+  "estimate_exceeded",
+  "replay_active",
+  "idempotency_conflict",
+] as const;
+export type AutonomousLearningReplayRequestOutcome =
+  (typeof autonomousLearningReplayRequestOutcomes)[number];
+
+export type AutonomousLearningReplayModelCalls = Readonly<{
+  /** One learning call and one call for each batch. */
+  expected: number;
+  /** Two learning calls and two calls for each batch. */
+  maximum: number;
+  /** What the most calls could cost in millionths of a US dollar, at each call's reserve. */
+  maximumCostMicroUsd: number;
+}>;
+
+/**
+ * What a learning replay may call the model: the learning step once, twice when the first answer is
+ * invalid, and each of the `batches` the judge's planner makes over the selected results once, twice
+ * when its first answer is invalid. The request door computes the same three numbers in SQL.
+ */
+export function estimateAutonomousLearningReplayModelCalls(
+  batches: number,
+): AutonomousLearningReplayModelCalls {
+  if (!Number.isSafeInteger(batches) || batches < 1) {
+    throw new RangeError("A learning replay judges at least one batch.");
+  }
+  return Object.freeze({
+    expected: 1 + batches,
+    maximum:
+      autonomousLearningReplayAttemptsMaximum +
+      autonomousLearningReplayJudgeAttemptsMaximum * batches,
+    maximumCostMicroUsd:
+      autonomousLearningReplayAttemptsMaximum *
+        autonomousLearningReplayReserveMicroUsd +
+      autonomousLearningReplayJudgeAttemptsMaximum *
+        batches *
+        autonomousJudgeReplayReserveMicroUsd,
+  });
+}
+
+/**
+ * Whether a cycle is decided: it showed at least one result, and its Members decided at least `percent`
+ * percent of the results it showed (the `cycle_decided_percent` of the policy version the cycle pinned).
+ * The SQL helper `private.autonomous_sourcing_replay_decided_cycles` holds the same rule.
+ */
+export function isAutonomousSourcingCycleDecided(
+  shown: number,
+  decided: number,
+  percent: number,
+): boolean {
+  if (
+    !Number.isSafeInteger(shown) ||
+    !Number.isSafeInteger(decided) ||
+    !Number.isSafeInteger(percent) ||
+    shown < 0 ||
+    decided < 0 ||
+    decided > shown ||
+    percent < 1 ||
+    percent > 100
+  ) {
+    throw new RangeError("A decided share needs counts and a whole percent.");
+  }
+  return shown > 0 && decided * 100 >= percent * shown;
+}
+
+/**
+ * A learning request's limits: the prompt replay's, with room for the learning call and one judge
+ * batch, because the learning step is admitted only when both fit under the cap.
+ */
+export function isAutonomousLearningReplayLimitValid(
+  maxDecisions: number,
+  costCapMicroUsd: number,
+): boolean {
+  return (
+    isAutonomousJudgeReplayLimitValid(maxDecisions, costCapMicroUsd) &&
+    costCapMicroUsd >=
+      autonomousLearningReplayReserveMicroUsd +
+        autonomousJudgeReplayReserveMicroUsd
   );
 }
