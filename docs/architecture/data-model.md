@@ -150,11 +150,12 @@ setup, address, history and warm-up, and the address stays claimed.
 
 See [booking-sync.md](booking-sync.md).
 
-| Table                                                           | Purpose and key foreign keys                                                                                   | Status                                                               |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `calcom_connect_invitations`                                    | Seven-day private link per hiring manager and Company; token hash only. `provider_connection_id` once used.    | pending, connecting, connected, failed, revoked                      |
-| `provider_connections` (provider `calcom`) -> `calcom_accounts` | One connection per hiring manager per Company, its encrypted secrets, webhook id and setup or teardown intent. | **status** `connection_status`; `work_status` idle, pending, claimed |
-| `oauth_states`                                                  | Hashed OAuth state and encrypted PKCE verifier; `calcom_invitation_id` for a cal.com start.                    | consumed once                                                        |
+| Table                                                           | Purpose and key foreign keys                                                                                                                           | Status                                                                                |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `calcom_connect_invitations`                                    | Seven-day private link per hiring manager and Company; token hash only. `provider_connection_id` once used.                                            | pending, connecting, connected, failed, revoked                                       |
+| `provider_connections` (provider `calcom`) -> `calcom_accounts` | One connection per hiring manager per Company, its encrypted secrets, webhook id and setup or teardown intent.                                         | **status** `connection_status`; `work_status` idle, pending, claimed                  |
+| `calcom_bookings`                                               | Bookings that are provably a Provena candidate's: `provider_connection_id`, `company_id`, and `candidacy_id` when matched. No names, notes or payload. | **match_state** matched, ambiguous; **status** accepted, pending, cancelled, rejected |
+| `oauth_states`                                                  | Hashed OAuth state and encrypted PKCE verifier; `calcom_invitation_id` for a cal.com start.                                                            | consumed once                                                                         |
 
 ### Agent chat
 

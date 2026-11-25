@@ -2,8 +2,8 @@
 
 Provena learns when an introduced candidate books a call with the client's hiring
 manager by reading that hiring manager's cal.com bookings. This page covers how a
-hiring manager connects cal.com, how their secrets are kept, and the worker that
-sets up and removes Provena's webhook. The generic outbox is in
+hiring manager connects cal.com, how their secrets are kept, the worker that sets
+up and removes Provena's webhook, and how bookings are received and kept. The generic outbox is in
 [background-jobs.md](background-jobs.md).
 
 ## Connections
@@ -83,3 +83,47 @@ outside any transaction, and settles through
   workflows origin (`apps/workflows/src/lib/calcom.ts`). Local and test runs
   claim nothing; browser tests settle work through the same worker doors, and
   unit tests use `FakeCalcomApi`.
+
+## Receiving bookings
+
+1. cal.com posts to `/api/webhooks/calcom/<public_id>` in `apps/workflows`. The
+   route reads a bounded body (256 KiB), loads the connection's encrypted
+   webhook secret (`private.load_calcom_webhook_secret`, live connections only),
+   decrypts it and checks `x-cal-signature-256`, the HMAC-SHA256 of the raw
+   bytes, before it parses anything. A ping or a trigger Provena did not
+   subscribe to is acknowledged and stored nowhere.
+2. `projectCalcomWebhook` (`packages/contracts/src/calcom-webhooks.ts`) keeps
+   only the uid, the uid it reschedules, status, start and end, event type,
+   attendee emails, `metadata.provena_ref` and the update time. Names, notes,
+   responses and locations never leave the request.
+3. `private.accept_calcom_webhook` stores that projection in `app.webhook_inbox`
+   with `webhook.process.requested.v1`, deduplicated on trigger, uid and update
+   time, and answers 202.
+4. `process-calcom-inbox-v1` claims `calcom` rows and calls
+   `private.process_calcom_webhook`, which applies, finalizes and, unless the
+   booking was kept, redacts the stored projection in one transaction.
+5. `reconcile-calcom-bookings-v1` runs hourly. For each live connection it reads
+   bookings updated since the connection's cursor (`/v2/bookings`, paged, at
+   most five pages) and replays them through the same door. OAuth tokens close to
+   expiry are refreshed there and stored again as envelopes. A rejected
+   credential turns the connection `revoked`; any other failure `degraded`.
+
+## Which bookings are kept
+
+`private.apply_calcom_booking` decides before any write:
+
+- A booking already stored (by uid, or by the uid it reschedules) is updated: the
+  row follows the new uid and records the previous one, takes the new time and
+  status, and ignores updates older than the one it holds. The original of a
+  rescheduled booking, reported as cancelled, is stale.
+- Otherwise the attendee emails are matched against email contact methods of
+  candidacies introduced or later (`introduced`, `scheduled`, `interviewing`,
+  `offer`) on Roles of the connection's own Company. One candidacy is `matched`;
+  two or more are `ambiguous` and stored without a candidacy.
+- No match is `dropped`: nothing is written to `app.calcom_bookings`, and the
+  inbox copy is redacted at once. A Company's Role never matches another
+  Company's booking.
+
+`app.calcom_bookings` holds the uid, previous uid, event type, status, start and
+end, the matched attendee email, the reference, the candidacy, the match method
+and state, and the cancellation time. It holds no names, notes or raw payload.
