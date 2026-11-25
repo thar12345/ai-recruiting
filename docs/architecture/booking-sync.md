@@ -154,3 +154,45 @@ booking and the stage is left alone.
 `app.calcom_bookings` holds the uid, previous uid, event type, status, start and
 end, the matched attendee email, the reference, the candidacy, the match method
 and state, and the cancellation time. It holds no names, notes or raw payload.
+
+## Alerts, tasks and screens
+
+The trigger `calcom_bookings_follow_up` on `app.calcom_bookings` derives
+everything that follows from the stored booking, so a webhook, a reconcile
+replay and a Member's link all raise the same work once:
+
+- A booking that gains a candidacy while `accepted` requests one `booked` alert;
+  one that turns `cancelled` with a candidacy requests one `cancelled` alert and
+  opens a `candidate_meeting_cancelled` task. A cancellation only flags: the
+  candidacy keeps its stage. A rebooking closes the task.
+- An `ambiguous` booking opens a `calcom_booking_ambiguous` task for the Company;
+  the task closes when the booking is linked or dismissed.
+- The trigger `provider_connections_calcom_health` opens a
+  `calcom_connection_unhealthy` task when a cal.com connection turns `revoked` or
+  `degraded`, and closes it on reconnect or disconnect.
+
+Tasks are keyed `<type>:<booking or connection id>` and stay unique while open.
+Their sentences and links live in the Tasks screen: cancellations open the Role's
+Candidates tab, the other two open the Company's booking sync card
+(`#booking-sync`).
+
+`app.calcom_booking_alerts` holds one row per booking and kind with identifiers
+only, and each row emits `calcom.booking.alert.requested.v1`.
+`notify-calcom-booking-v1` claims the row (lease two minutes, at most ten
+attempts), reads the candidate's name, the Role, the Company and the meeting
+time inside the claim, and posts plain text to `SLACK_BOOKING_ALERT_CHANNEL_ID`
+in the Role's time zone with a link to the Candidates tab. It never posts to a
+client channel. Without the channel the alert settles `skipped`. Slack has no
+idempotency key, so a lost answer can post twice rather than miss a booking.
+
+On the Company page the booking sync card shows each hiring manager's
+connection, marks a `degraded` one as needing attention, and lists ambiguous
+bookings with the candidacies their attendee email could belong to
+(`private.load_calcom_ambiguous_bookings`). `private.resolve_calcom_booking`
+either links the booking to one of those candidacies, as the Member, moving an
+`introduced` candidacy to `scheduled` the same way a matched booking does, or
+dismisses it. A dismissed booking keeps its attendee email for 90 days after the
+meeting; the hourly reconcile run then clears it
+(`private.redact_dismissed_calcom_bookings`). The Role's Candidates tab shows
+each candidacy's latest kept meeting, or that it was cancelled
+(`private.load_role_calcom_bookings`).
