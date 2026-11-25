@@ -85,7 +85,7 @@ export async function verifyOutreachProductionMaintenance(
       environment.APP_VERSION,
     ) ||
     environment.INNGEST_ENVIRONMENT !== "production" ||
-    target !== "20261125001916" ||
+    target !== "20261125070945" ||
     floor !== "20261117030958" ||
     [
       environment.SENDING_RELEASE_ENABLED,
