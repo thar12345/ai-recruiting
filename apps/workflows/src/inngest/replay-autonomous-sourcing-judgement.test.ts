@@ -138,19 +138,44 @@ function event() {
 const client = () =>
   new Inngest({ id: "replay-autonomous-sourcing-judgement-test", isDev: true });
 
+type Sleep = Readonly<{ id: string; until: Date }>;
+
+// The engine runs the function again for each step, so a sleep reached on an earlier run is asked
+// for again: what matters is each distinct sleep, in the order it was first asked for.
+function distinctSleeps(sleeps: readonly Sleep[]): Sleep[] {
+  const seen = new Map<string, Sleep>();
+  for (const sleep of sleeps) {
+    const known = seen.get(sleep.id);
+    if (known !== undefined) {
+      expect(sleep.until).toEqual(known.until);
+    } else {
+      seen.set(sleep.id, sleep);
+    }
+  }
+  return [...seen.values()];
+}
+
 function workflow(
   db: Doors,
   judge: FakeAutonomousSourcingProfileJudge,
-  sleeps: readonly { handler?: () => void; id: string }[] = [],
+  sleeps?: Sleep[],
 ) {
-  // The engine does not resolve a sleep on its own, so each sleep a test reaches is mocked as
-  // a step that completes at once.
   return new InngestTestEngine({
     function: createReplayAutonomousSourcingJudgement(client(), db, judge),
-    steps: sleeps.map(({ handler, id }) => ({
-      handler: handler ?? (() => undefined),
-      id,
-    })),
+    // Without a recorder the engine would wait out a real sleep. With one, each sleep the function
+    // asks for is recorded with its id and its target time, and completes at once.
+    transformCtx: (ctx) => {
+      if (sleeps === undefined) return ctx;
+      return {
+        ...ctx,
+        step: {
+          ...ctx.step,
+          sleepUntil: vi.fn(async (id: string, until: Date) => {
+            sleeps.push({ id, until: new Date(until) });
+          }),
+        },
+      } as typeof ctx;
+    },
   });
 }
 
@@ -288,9 +313,11 @@ describe("replay autonomous sourcing judgement workflow", () => {
       outcome: "settled",
     });
 
-    const result = await workflow(db, judge, [
-      { id: "judge-replay-backoff-1" },
-    ]).execute({ events: [event()] });
+    const sleeps: Sleep[] = [];
+
+    const result = await workflow(db, judge, sleeps).execute({
+      events: [event()],
+    });
 
     expect(result.error).toBeUndefined();
     expect(judge.requests).toHaveLength(2);
@@ -305,6 +332,20 @@ describe("replay autonomous sourcing judgement workflow", () => {
       "replay_done",
       "finalized",
     ]);
+    // The function slept once, under the first backoff's id, until exactly the retry time the
+    // rate-limited round returned: thirty seconds after the attempt.
+    const rounds = await Promise.all(Object.values(result.state));
+    const backoff = rounds.find(
+      (step) =>
+        typeof step === "object" &&
+        step !== null &&
+        (step as { outcome?: string }).outcome === "replay_backoff",
+    ) as { retryAt: string } | undefined;
+    expect(backoff?.retryAt).toBeDefined();
+    expect(distinctSleeps(sleeps)).toEqual([
+      { id: "judge-replay-backoff-1", until: new Date(backoff!.retryAt) },
+    ]);
+    expect(sleeps[0]!.until.getTime() - Date.now()).toBeGreaterThan(20_000);
     expect(db.finalizeAutonomousJudgeReplay).toHaveBeenCalledWith({
       claimToken: ids.claim,
       replayId: ids.replay,
@@ -322,16 +363,20 @@ describe("replay autonomous sourcing judgement workflow", () => {
       outcome: "settled",
     });
 
-    const result = await workflow(
-      db,
-      judge,
-      Array.from({ length: 60 }, (_, index) => ({
-        id: `judge-replay-backoff-${String(index + 1)}`,
-      })),
-    ).execute({ events: [event()] });
+    const sleeps: Sleep[] = [];
+
+    const result = await workflow(db, judge, sleeps).execute({
+      events: [event()],
+    });
 
     expect(result.error).toBeUndefined();
     expect(judge.requests).toHaveLength(60);
+    expect(distinctSleeps(sleeps).map((sleep) => sleep.id)).toEqual(
+      Array.from(
+        { length: 60 },
+        (_, index) => `judge-replay-backoff-${String(index + 1)}`,
+      ),
+    );
     // One claim for each round and one for the end.
     expect(db.claimAutonomousJudgeReplay).toHaveBeenCalledTimes(61);
     expect(db.finalizeAutonomousJudgeReplay).toHaveBeenCalledWith({
