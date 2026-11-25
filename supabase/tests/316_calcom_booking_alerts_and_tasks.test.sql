@@ -160,5 +160,63 @@ select is(private.redact_dismissed_calcom_bookings(), 1, 'retention clears one o
 set local role provena_migrator;
 select is((select attendee_email from app.calcom_bookings where booking_uid = 'old1'), null, 'the address is gone');
 
+-- A retry waits, an expired lease is reclaimed, and ten attempts dead-letter.
+set local role provena_worker;
+select is(private.settle_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(73),
+  '{"outcome":"retry","errorCode":"ratelimited","retryAfterSeconds":5}'), 'settled', 'the worker settles a retry');
+select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(74)), null,
+  'a retried alert waits at least 30 seconds');
+set local role provena_migrator;
+update app.calcom_booking_alerts set next_attempt_at = now() - interval '1 second', status = 'claimed',
+  claim_token = pg_temp.a(75), claimed_at = now() - interval '3 minutes' where kind = 'cancelled';
+set local role provena_worker;
+select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(76))->>'kind', 'cancelled',
+  'an alert whose two-minute lease expired is claimed again');
+select is(private.settle_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(75),
+  '{"outcome":"posted","messageTs":"1700000000.000002"}'), 'claim_lost', 'the expired claim can no longer settle');
+set local role provena_migrator;
+update app.calcom_booking_alerts set status = 'pending', claim_token = null, claimed_at = null, attempt_count = 10
+  where kind = 'cancelled';
+set local role provena_worker;
+select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(77)), null,
+  'an alert out of attempts is not claimed');
+set local role provena_migrator;
+select is((select status || ':' || last_error_code from app.calcom_booking_alerts where kind = 'cancelled'),
+  'dead_lettered:retry_budget_exhausted', 'and is dead-lettered');
+
+-- A rebooking closes the cancelled-meeting task; a dismissal closes the ambiguous one.
+set local role provena_worker;
+select is(private.apply_calcom_booking(pg_temp.a(41),
+  pg_temp.booking('ada1', array['ada@example.test'], 'accepted', '2026-11-25T12:00:00Z'), pg_temp.a(64))->>'outcome',
+  'updated', 'Ada books again');
+select is(private.apply_calcom_booking(pg_temp.a(41), pg_temp.booking('cy2', array['cy@example.test']), pg_temp.a(65))
+  ->>'outcome', 'ambiguous', 'Cy books again from the shared address');
+set local role provena_migrator;
+select is((select status from app.operator_tasks where type = 'candidate_meeting_cancelled'), 'completed',
+  'the rebooking closes the cancelled-meeting task');
+create temporary table second_ambiguous on commit drop as
+  select id from app.calcom_bookings where booking_uid = 'cy2';
+grant select on second_ambiguous to provena_web, provena_worker;
+set local role provena_web;
+select is(private.resolve_calcom_booking(pg_temp.a(11), pg_temp.a(1), (select id from second_ambiguous), 'dismiss',
+  (select candidacy_id from fixture where name = 'cy_designer'), pg_temp.a(84))->>'outcome', 'invalid_request',
+  'a dismissal names no candidacy');
+select is(private.resolve_calcom_booking(pg_temp.a(11), pg_temp.a(1), (select id from second_ambiguous), 'dismiss',
+  null, pg_temp.a(84))->>'outcome', 'accepted', 'a Member dismisses the booking');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('state', b.match_state, 'by', b.dismissed_by_member_id = pg_temp.a(11),
+    'kept', b.attendee_email is not null, 'task', t.status)
+  from app.calcom_bookings b join app.operator_tasks t on t.dedupe_key = 'calcom_booking_ambiguous:' || b.id::text
+  where b.id = (select id from second_ambiguous)),
+  '{"state":"dismissed","by":true,"kept":true,"task":"completed"}'::jsonb,
+  'the dismissal is recorded, closes its task and keeps the address for now');
+set local role provena_worker;
+select is(private.apply_calcom_booking(pg_temp.a(41),
+  pg_temp.booking('cy2', array['cy@example.test'], 'accepted', '2026-11-25T13:00:00Z'), pg_temp.a(66))->>'outcome',
+  'updated', 'a later update of the dismissed booking is applied');
+set local role provena_migrator;
+select is((select match_state from app.calcom_bookings where id = (select id from second_ambiguous)), 'dismissed',
+  'and leaves it dismissed');
+
 select * from finish();
 rollback;
