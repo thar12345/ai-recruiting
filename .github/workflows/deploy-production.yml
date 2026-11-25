@@ -262,6 +262,9 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
           SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
@@ -1278,6 +1281,9 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
           SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
@@ -1324,6 +1330,9 @@ jobs:
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
             --env="VERCEL_GIT_COMMIT_REF=" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
+            --env="CALCOM_TOKEN_ENCRYPTION_KEY=${CALCOM_TOKEN_ENCRYPTION_KEY}" \
+            --env="CALCOM_OAUTH_CLIENT_ID=${CALCOM_OAUTH_CLIENT_ID}" \
+            --env="CALCOM_OAUTH_CLIENT_SECRET=${CALCOM_OAUTH_CLIENT_SECRET}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SENDING_AUTHORITY_POLICY=${SENDING_AUTHORITY_POLICY}" \
             --env="SENDING_SCOPED_GRANT_ID=${SENDING_SCOPED_GRANT_ID}" \
@@ -1899,6 +1908,7 @@ jobs:
               "respond-sourcing-chat-v1-failure",
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
+              "setup-calcom-connection-v1",
               "stop-enrollment-v1",
               "sync-slack-threads-v1",
               "update-submission-card-v1"
@@ -1908,7 +1918,6 @@ jobs:
               ["accept-reply-v1-failure", 1],
               ["check-slack-channels-v1", 2],
               ["classify-reply-v1", 1],
-              "setup-calcom-connection-v1",
               ["classify-reply-v1-failure", 1],
               ["connect-client-mailboxes-v1", 1],
               ["dispatch-a2-outbox-v1", 2],
@@ -1968,6 +1977,7 @@ jobs:
               ["respond-sourcing-chat-v1-failure", 1],
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
+              ["setup-calcom-connection-v1", 2],
               ["stop-enrollment-v1", 2],
               ["sync-slack-threads-v1", 1],
               ["update-submission-card-v1", 1]
@@ -1977,7 +1987,6 @@ jobs:
 
       - name: Run hosted infrastructure canary
         env:
-              ["setup-calcom-connection-v1", 2],
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
         run: |
@@ -2060,6 +2069,9 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           EXA_SEARCH_AVAILABLE: ${{ vars.EXA_SEARCH_AVAILABLE }}
           TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
@@ -2101,6 +2113,9 @@ jobs:
             --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
+            --env="CALCOM_TOKEN_ENCRYPTION_KEY=${CALCOM_TOKEN_ENCRYPTION_KEY}" \
+            --env="CALCOM_OAUTH_CLIENT_ID=${CALCOM_OAUTH_CLIENT_ID}" \
+            --env="CALCOM_OAUTH_CLIENT_SECRET=${CALCOM_OAUTH_CLIENT_SECRET}" \
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="EXA_SEARCH_AVAILABLE=${EXA_SEARCH_AVAILABLE}" \
             --env="TRIAGE_INBOX_ENABLED=${TRIAGE_INBOX_ENABLED}" \

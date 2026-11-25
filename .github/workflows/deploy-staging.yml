@@ -169,6 +169,9 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
           SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
@@ -1623,6 +1626,9 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
           SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
@@ -1671,6 +1677,9 @@ jobs:
             --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
+            --env="CALCOM_TOKEN_ENCRYPTION_KEY=${CALCOM_TOKEN_ENCRYPTION_KEY}" \
+            --env="CALCOM_OAUTH_CLIENT_ID=${CALCOM_OAUTH_CLIENT_ID}" \
+            --env="CALCOM_OAUTH_CLIENT_SECRET=${CALCOM_OAUTH_CLIENT_SECRET}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SENDING_AUTHORITY_POLICY=${SENDING_AUTHORITY_POLICY}" \
             --env="SENDING_SCOPED_GRANT_ID=${SENDING_SCOPED_GRANT_ID}" \
@@ -2248,6 +2257,7 @@ jobs:
               "respond-sourcing-chat-v1-failure",
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
+              "setup-calcom-connection-v1",
               "stop-enrollment-v1",
               "sync-slack-threads-v1",
               "update-submission-card-v1"
@@ -2257,7 +2267,6 @@ jobs:
               ["accept-reply-v1-failure", 1],
               ["check-slack-channels-v1", 2],
               ["classify-reply-v1", 1],
-              "setup-calcom-connection-v1",
               ["classify-reply-v1-failure", 1],
               ["connect-client-mailboxes-v1", 1],
               ["dispatch-a2-outbox-v1", 2],
@@ -2317,6 +2326,7 @@ jobs:
               ["respond-sourcing-chat-v1-failure", 1],
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
+              ["setup-calcom-connection-v1", 2],
               ["stop-enrollment-v1", 2],
               ["sync-slack-threads-v1", 1],
               ["update-submission-card-v1", 1]
@@ -2326,7 +2336,6 @@ jobs:
               functions_verified=true
               break
             fi
-              ["setup-calcom-connection-v1", 2],
             if [[ "${attempt}" != "12" ]]; then sleep 5; fi
           done
           test "${functions_verified}" = true
@@ -2420,6 +2429,9 @@ jobs:
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
@@ -2461,6 +2473,9 @@ jobs:
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
+            --env="CALCOM_TOKEN_ENCRYPTION_KEY=${CALCOM_TOKEN_ENCRYPTION_KEY}" \
+            --env="CALCOM_OAUTH_CLIENT_ID=${CALCOM_OAUTH_CLIENT_ID}" \
+            --env="CALCOM_OAUTH_CLIENT_SECRET=${CALCOM_OAUTH_CLIENT_SECRET}" \
             --env="NEXT_PUBLIC_APP_ENV=staging" \
             --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
             --env="NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}" \

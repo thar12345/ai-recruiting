@@ -858,6 +858,9 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
+    "CALCOM_OAUTH_CLIENT_ID",
+    "CALCOM_OAUTH_CLIENT_SECRET",
+    "CALCOM_TOKEN_ENCRYPTION_KEY",
     "CONTACT_ENRICHMENT_ENABLED",
     "CRUSTDATA_API_KEY",
     "EXA_API_KEY",
@@ -978,6 +981,9 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
+    "CALCOM_OAUTH_CLIENT_ID",
+    "CALCOM_OAUTH_CLIENT_SECRET",
+    "CALCOM_TOKEN_ENCRYPTION_KEY",
     "DATABASE_URL",
     "EXA_SEARCH_AVAILABLE",
     "HEALTHCHECK_TOKEN",
@@ -1138,13 +1144,13 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["join-ready-sending-mailboxes-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1-failure", 1\]/u);
+  assert.match(sync, /\["setup-calcom-connection-v1", 2\]/u);
   assert.match(sync, /\["notify-interested-reply-v1", 2\]/u);
   assert.match(sync, /\["notify-interested-reply-v1-failure", 1\]/u);
   assert.match(sync, /\["process-webhook-inbox-v1", 2\]/u);
   assert.match(sync, /\["provision-role-sending-v1", 2\]/u);
   assert.match(sync, /\["raise-pending-client-chases-v1", 1\]/u);
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
-  assert.match(sync, /\["setup-calcom-connection-v1", 2\]/u);
   assert.match(sync, /\["reconcile-sending-v1", 2\]/u);
   assert.doesNotMatch(sync, /recover-enrollment-controls-v1/u);
   assert.match(sync, /\["recover-scoped-sending-stops-v1", 1\]/u);
@@ -1336,13 +1342,13 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(verification, /\["join-ready-sending-mailboxes-v1",\s*1\]/u);
   assert.match(verification, /\["launch-campaign-v1",\s*1\]/u);
   assert.match(verification, /\["launch-campaign-v1-failure",\s*1\]/u);
+  assert.match(verification, /\["setup-calcom-connection-v1",\s*2\]/u);
   assert.match(verification, /\["notify-interested-reply-v1",\s*2\]/u);
   assert.match(verification, /\["notify-interested-reply-v1-failure",\s*1\]/u);
   assert.match(verification, /\["process-webhook-inbox-v1",\s*2\]/u);
   assert.match(verification, /\["provision-role-sending-v1",\s*2\]/u);
   assert.match(verification, /\["reconcile-provider-v1",\s*2\]/u);
   assert.match(verification, /\["recover-scoped-sending-stops-v1",\s*1\]/u);
-  assert.match(verification, /\["setup-calcom-connection-v1",\s*2\]/u);
   assert.match(verification, /\["redact-webhook-payloads-v1",\s*1\]/u);
   assert.match(verification, /\["release-sends-v1",\s*1\]/u);
   assert.match(verification, /\["stop-enrollment-v1",\s*2\]/u);
