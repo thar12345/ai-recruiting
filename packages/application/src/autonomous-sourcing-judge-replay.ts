@@ -884,7 +884,8 @@ function settleLearningAttempt(
 }
 
 /**
- * One attempt of one claim of a learning replay: claim, begin, call, resolve, settle, release. A prompt
+ * One attempt of one claim of a learning replay: claim, begin, call, resolve, settle, release (a retry is
+ * released by the record door itself). A prompt
  * replay, and a learning replay whose learnings are already written, make no call. The claim token, the
  * decisions the agent was shown and its answer stay inside this step, and so does everything of them: the
  * result carries a closed outcome, a stop reason and counts. An attempt a crash left open was charged the
@@ -977,7 +978,9 @@ export async function runAutonomousJudgeReplayLearningStep(
     });
     switch (recorded.outcome) {
       case "retry":
-        return release(learningStepResult("retry", { agentCalled: true }));
+        // The door has already returned the job run to pending with no claim, so a release would answer
+        // stale and end the step early. The next step claims it and asks once more.
+        return learningStepResult("retry", { agentCalled: true });
       case "stopped":
         return release(
           learningStepResult("stopped", {

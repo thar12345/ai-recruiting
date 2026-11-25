@@ -886,6 +886,7 @@ function learningSetup(
   const requests: AutonomousSourcingLearningAgentRequest[] = [];
   const records: RecordAutonomousJudgeReplayLearningAttemptCommand[] = [];
   const completions: CompleteAutonomousJudgeReplayLearningCommand[] = [];
+  let claimHeld = true;
   const agent: AutonomousSourcingLearningAgentPort = {
     draftLearnings: vi.fn(async (request) => {
       requests.push(request);
@@ -906,13 +907,17 @@ function learningSetup(
         },
     ),
     claimAutonomousJudgeReplay: vi.fn(
-      async (): Promise<ClaimAutonomousJudgeReplayPortResult> =>
-        options.claim ?? {
-          claimToken,
-          leaseExpiresAt: "2026-11-25T10:11:00.000Z",
-          outcome: "claimed",
-          pending: [batch(0)],
-        },
+      async (): Promise<ClaimAutonomousJudgeReplayPortResult> => {
+        claimHeld = true;
+        return (
+          options.claim ?? {
+            claimToken,
+            leaseExpiresAt: "2026-11-25T10:11:00.000Z",
+            outcome: "claimed",
+            pending: [batch(0)],
+          }
+        );
+      },
     ),
     completeAutonomousJudgeReplayLearning: vi.fn(
       async (
@@ -934,12 +939,22 @@ function learningSetup(
         command: RecordAutonomousJudgeReplayLearningAttemptCommand,
       ): Promise<RecordAutonomousJudgeReplayLearningAttemptPortResult> => {
         records.push(command);
-        return options.record ?? { outcome: "retry" };
+        const recorded = options.record ?? { outcome: "retry" as const };
+        // The real door returns the job run to pending, with no claim, when it answers retry.
+        if (recorded.outcome === "retry") claimHeld = false;
+        return recorded;
       },
     ),
-    releaseAutonomousJudgeReplay: vi.fn(async () => ({
-      outcome: options.release ?? ("released" as const),
-    })),
+    // The real door answers stale for a job run that is no longer processing under the claim.
+    releaseAutonomousJudgeReplay: vi.fn(async () => {
+      const held = claimHeld;
+      claimHeld = false;
+      return {
+        outcome:
+          options.release ??
+          (held ? ("released" as const) : ("stale" as const)),
+      };
+    }),
   };
   const dependencies: AutonomousJudgeReplayLearningStepDependencies = {
     agent,
@@ -1083,6 +1098,27 @@ describe("runAutonomousJudgeReplayLearningStep", () => {
       replayId,
     });
     expect(doors.completeAutonomousJudgeReplayLearning).not.toHaveBeenCalled();
+    expect(doors.releaseAutonomousJudgeReplay).not.toHaveBeenCalled();
+  });
+
+  it("claims again after the record door's retry and completes the second attempt, with one release", async () => {
+    const { agent, doors, dependencies, completions, records } = learningSetup(
+      learningSucceeded({ nonsense: true }),
+    );
+    expect(await runLearning(dependencies)).toMatchObject({
+      outcome: "retry",
+    });
+    vi.mocked(agent.draftLearnings).mockResolvedValueOnce(
+      learningSucceeded(goodLearningOutput),
+    );
+    expect(await runLearning(dependencies)).toMatchObject({
+      agentCalled: true,
+      outcome: "completed",
+    });
+    expect(doors.claimAutonomousJudgeReplay).toHaveBeenCalledTimes(2);
+    expect(agent.draftLearnings).toHaveBeenCalledTimes(2);
+    expect(records).toHaveLength(1);
+    expect(completions).toHaveLength(1);
     expect(doors.releaseAutonomousJudgeReplay).toHaveBeenCalledTimes(1);
   });
 
