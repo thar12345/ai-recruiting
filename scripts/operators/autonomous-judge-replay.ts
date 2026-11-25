@@ -199,8 +199,11 @@ export function parseAutonomousJudgeReplayRequest(
   // A request names its kind or leaves it out; a prompt request is the same keys either way.
   if (Object.hasOwn(value, "kind")) {
     if (value.kind !== "prompt") return null;
-    const { kind: _kind, ...rest } = value;
-    return parseAutonomousJudgeReplayRequest(rest);
+    return parseAutonomousJudgeReplayRequest(
+      Object.fromEntries(
+        Object.entries(value).filter(([key]) => key !== "kind"),
+      ),
+    );
   }
   if (!hasExactKeys(value, requestKeys)) return null;
   if (

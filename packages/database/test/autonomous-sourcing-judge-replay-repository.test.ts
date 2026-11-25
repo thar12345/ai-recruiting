@@ -895,10 +895,14 @@ describe("autonomous judge replay learning begin", () => {
         repository(rows).port.beginAutonomousJudgeReplayLearning(begin),
       ).rejects.toThrow("database unavailable");
     }
-    const { stopReason: _unused, ...missing } = learningAdmitted;
-    await expect(
-      repository([missing]).port.beginAutonomousJudgeReplayLearning(begin),
-    ).rejects.toThrow("database unavailable");
+    for (const key of Object.keys(learningAdmitted)) {
+      const missing = Object.fromEntries(
+        Object.entries(learningAdmitted).filter(([name]) => name !== key),
+      );
+      await expect(
+        repository([missing]).port.beginAutonomousJudgeReplayLearning(begin),
+      ).rejects.toThrow("database unavailable");
+    }
   });
 
   it("counts a line's length in code points when it reads the context", async () => {
