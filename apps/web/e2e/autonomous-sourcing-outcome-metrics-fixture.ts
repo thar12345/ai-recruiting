@@ -159,7 +159,8 @@ async function insertAiRun(
          case when $4::text = 'unknown' then 'failed'::app.work_status
            else 'succeeded'::app.work_status end,
          $3::text, '{"schemaVersion": 1}'::jsonb, pg_catalog.now(), pg_catalog.now(),
-         $4::text, $5::bigint, case when $4::text = 'calculated' then 1 else 0 end
+         $4::text, $5::bigint, case when $4::text = 'calculated'
+           then pg_catalog.ceil($5::numeric / 10000)::bigint else 0 end
          from app.ai_prompt_versions as prompt_row
         where prompt_row.capability = $2::text
         order by prompt_row.created_at limit 1`,
