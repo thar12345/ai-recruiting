@@ -179,6 +179,31 @@ function database(overrides: Partial<Doors> = {}): Doors {
   };
 }
 
+// The real release door answers stale for a job run that is no longer processing under the claim, and the
+// record door's retry hands the job run back with no claim. These doors answer the same, so a step that
+// releases after a retry ends the workflow early here as it would against the database.
+function releaseLikeTheDatabase(doors: Doors): void {
+  let held = false;
+  const claim = vi.mocked(doors.claimAutonomousJudgeReplay);
+  const claimed = claim.getMockImplementation()!;
+  claim.mockImplementation(async (...parameters) => {
+    held = true;
+    return claimed(...parameters);
+  });
+  const record = vi.mocked(doors.recordAutonomousJudgeReplayLearningAttempt);
+  const recorded = record.getMockImplementation()!;
+  record.mockImplementation(async (...parameters) => {
+    const answer = await recorded(...parameters);
+    if (answer.outcome === "retry") held = false;
+    return answer;
+  });
+  vi.mocked(doors.releaseAutonomousJudgeReplay).mockImplementation(async () => {
+    const outcome = held ? ("released" as const) : ("stale" as const);
+    held = false;
+    return { outcome };
+  });
+}
+
 function event() {
   return {
     data: {
@@ -632,6 +657,7 @@ describe("replay autonomous sourcing judgement workflow", () => {
     });
 
     it("runs the second learning step only after an invalid first answer", async () => {
+      releaseLikeTheDatabase(db);
       vi.mocked(db.beginAutonomousJudgeReplayLearning)
         .mockResolvedValueOnce(learningBegin(1))
         .mockResolvedValueOnce(learningBegin(2));
@@ -656,6 +682,17 @@ describe("replay autonomous sourcing judgement workflow", () => {
           "finalize-replay",
         ]),
       );
+      // The record door's retry already handed the job run back: no release between it and the claim of
+      // the second attempt.
+      const retried = vi.mocked(db.recordAutonomousJudgeReplayLearningAttempt)
+        .mock.invocationCallOrder[0]!;
+      const reclaimed = vi.mocked(db.claimAutonomousJudgeReplay).mock
+        .invocationCallOrder[1]!;
+      expect(retried).toBeLessThan(reclaimed);
+      for (const released of vi.mocked(db.releaseAutonomousJudgeReplay).mock
+        .invocationCallOrder) {
+        expect(released < retried || released > reclaimed).toBe(true);
+      }
     });
 
     it("ends with the learning stop reason after two invalid answers and judges nothing", async () => {
