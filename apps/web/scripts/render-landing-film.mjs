@@ -4,7 +4,11 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { duration, roles } from "../../../landing-page/film/sequence.mjs";
+import {
+  duration,
+  posterTime,
+  roles,
+} from "../../../landing-page/film/sequence.mjs";
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(dir, "../../..");
 const sources = {
@@ -110,7 +114,7 @@ async function renderFilm(browser, role, aspect) {
   await mkdir(output, { recursive: true });
   await writeFile(
     path.join(output, role + "-" + aspect + ".webp"),
-    await frame(duration - 0.2, "image/webp", 0.88),
+    await frame(posterTime, "image/webp", 0.88),
   );
   const video = spawn(
     "ffmpeg",

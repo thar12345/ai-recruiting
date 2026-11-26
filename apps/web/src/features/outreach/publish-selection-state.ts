@@ -4,6 +4,7 @@ import {
   type ReadyPoolResult,
 } from "@provena/application";
 import {
+  candidacyOrigins,
   isSuppressionReason,
   parseCampaignPublicationExclusionsV1,
   type CampaignPublicationRequest,
@@ -19,6 +20,7 @@ const candidateSchema = z
     company: z.string().nullable(),
     tier: z.number().int().nonnegative().nullable(),
     rankingReason: z.string().nullable(),
+    origin: z.enum(candidacyOrigins),
     scoringComplete: z.boolean(),
     otherRoleTitle: z.string().nullable(),
     suppression: z
@@ -65,6 +67,7 @@ export function toPublishReadyPool(result: ReadyPoolResult): PublishReadyPool {
           row.currentRankingReason === "no_scorable_ranking_criteria"
             ? null
             : row.currentRankingReason,
+        origin: row.origin,
         scoringComplete: row.scoringComplete,
         otherRoleTitle: row.otherRoleTitle,
         suppression:

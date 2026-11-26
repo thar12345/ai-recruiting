@@ -204,6 +204,7 @@ describe("Ready pool and acknowledgement", () => {
     currentCompanyName: null,
     currentTier: 2,
     currentRankingReason: null,
+    origin: "sourcing",
     scoringComplete: true,
     updatedAt: "2026-09-06T12:00:00Z",
     suppression: null,
@@ -226,6 +227,43 @@ describe("Ready pool and acknowledgement", () => {
       outcome: "loaded",
       rows: [{ ...person, updatedAt: new Date(person.updatedAt) }],
     });
+  });
+  it("reads the Ready pool through the origin door", async () => {
+    const { execute, port } = setup([{ outcome: "loaded", row: null }]);
+    await port.loadReadyPool(command);
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.load_ready_pool_v2(",
+    );
+    expect(execute.mock.calls[0]?.[0].join("?")).not.toContain(
+      "private.load_ready_pool(",
+    );
+  });
+  it.each(["sourcing", "autonomous_sourcing"])(
+    "reads back the %s origin of a pool row",
+    async (origin) => {
+      await expect(
+        setup([
+          { outcome: "loaded", row: null },
+          { outcome: "loaded", row: { ...person, origin } },
+        ]).port.loadReadyPool(command),
+      ).resolves.toMatchObject({
+        outcome: "loaded",
+        rows: [{ origin }],
+      });
+    },
+  );
+  it.each([
+    ["a missing origin", { origin: undefined }],
+    ["an unknown origin", { origin: "other" }],
+    ["a null origin", { origin: null }],
+    ["a blank origin", { origin: "" }],
+  ])("fails the pool on a row with %s", async (_name, overrides) => {
+    await expect(
+      setup([
+        { outcome: "loaded", row: null },
+        { outcome: "loaded", row: { ...person, ...overrides } },
+      ]).port.loadReadyPool(command),
+    ).resolves.toEqual({ outcome: "unavailable" });
   });
   it("fails a whole facet on a malformed suppression or duplicate person row", async () => {
     for (const rows of [

@@ -12,7 +12,7 @@
     "prisma:validate": "prisma validate --config prisma.config.ts --schema prisma/schema.prisma",
     "test": "pnpm prisma:generate && vitest run",
     "test:watch": "pnpm prisma:generate && vitest",
-    "typecheck": "pnpm prisma:generate && tsc --noEmit"
+    "typecheck": "pnpm prisma:generate && NODE_OPTIONS=\"${NODE_OPTIONS:-} --max-old-space-size=4096\" tsc --noEmit"
   },
   "dependencies": {
     "@provena/application": "workspace:*",

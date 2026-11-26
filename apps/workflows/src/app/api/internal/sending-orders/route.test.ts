@@ -34,6 +34,7 @@ const baseConfig = Object.freeze({
   heyReachInboxEnabled: false,
   heyReachControlsEnabled: false,
   contactEnrichmentEnabled: false,
+  marketRefreshEnabled: false,
   instantlyProviderExecutionEnabled: true,
   appEnv: "local",
   appOrigin: "http://127.0.0.1:3000",

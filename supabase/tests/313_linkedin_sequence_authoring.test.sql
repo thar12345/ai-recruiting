@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261122065652'),'authoring schema revision');
+select ok(exists(select 1 from app.schema_revisions where revision='20261126060100'),'authoring schema revision');
 select ok(not pg_catalog.has_function_privilege('provena_worker','private.save_linkedin_sequence(uuid,uuid,uuid,bigint,uuid,text,text,uuid,text,uuid)','EXECUTE'),'worker cannot author');
 select ok(not pg_catalog.has_function_privilege('authenticated','private.review_linkedin_sequence(uuid,uuid,uuid,uuid,bigint,uuid)','EXECUTE'),'browser cannot attest');
 select ok(not exists(select 1 from (values ('linkedin_sequence_versions'),('linkedin_sequence_states'),('linkedin_sequence_reviews'),('linkedin_sequence_sender_contexts')) t(name) cross join (values ('provena_web'),('provena_worker'),('anon'),('authenticated')) r(name) where pg_catalog.has_table_privilege(r.name,'app.'||t.name,'SELECT,INSERT,UPDATE,DELETE')),'no runtime table privileges');

@@ -11,6 +11,8 @@ const wcagTags = [
 ];
 
 const animationSettleTimeoutMs = 1_000;
+const headQuietMs = 150;
+const headSettleTimeoutMs = 2_000;
 
 type AccessibilityOptions = {
   allowPageWithoutHeading?: boolean;
@@ -33,6 +35,37 @@ export async function expectNoAccessibilityViolations({
   if (!allowPageWithoutHeading) {
     await expect(page.locator("h1").first()).toBeAttached();
   }
+
+  // A server action's answer re-renders the page and swaps the title node, which
+  // can be missing for a moment after the answer shows, so a scan that starts on
+  // the answer can find no title. The scan waits for a title, then for the head
+  // to be quiet, for at most a bounded time because a polling page keeps
+  // refreshing, and for the title again in case the swap came after the quiet.
+  await expect(page).toHaveTitle(/\S/u);
+  await page.evaluate(
+    ({ quietMs, timeoutMs }) =>
+      new Promise<void>((resolve) => {
+        let quiet = setTimeout(done, quietMs);
+        const limit = setTimeout(done, timeoutMs);
+        const observer = new MutationObserver(() => {
+          clearTimeout(quiet);
+          quiet = setTimeout(done, quietMs);
+        });
+        function done() {
+          clearTimeout(quiet);
+          clearTimeout(limit);
+          observer.disconnect();
+          resolve();
+        }
+        observer.observe(document.head, {
+          characterData: true,
+          childList: true,
+          subtree: true,
+        });
+      }),
+    { quietMs: headQuietMs, timeoutMs: headSettleTimeoutMs },
+  );
+  await expect(page).toHaveTitle(/\S/u);
 
   await page.evaluate(async (timeoutMs) => {
     const finiteAnimations = document.getAnimations().filter((animation) => {
