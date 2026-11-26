@@ -3848,6 +3848,7 @@ export type {
   LinkedInControlProcessingOutcome,
   LinkedInControlProcessingResult,
 } from "./linkedin-remote-controls.ts";
+export {
   processLinkedInControlExecutions,
   linkedInControlMaximumExecutionsPerRun,
   linkedInControlLeaseSeconds,
