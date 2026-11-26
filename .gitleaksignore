@@ -29,3 +29,5 @@ ef28877368d64f5c6d99adf2e1360a32f1877aee:packages/database/src/linkedin-import-r
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:117
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:177
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:195
+# Reviewed synthetic Exa company id in a refresh test, used to prove ids never reach outputs; not a credential.
+304be11f1284306863a9823b470aa7853e1153f3:apps/workflows/src/inngest/refresh-market-company.test.ts:generic-api-key:46

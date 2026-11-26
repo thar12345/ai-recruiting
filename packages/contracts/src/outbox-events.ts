@@ -385,6 +385,208 @@ export type SendingReconcileRequestedEnvelope = z.infer<
   typeof sendingReconcileRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingCycleRequestedEventName =
+  "provena/autonomous-sourcing-cycle.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_cycle` is the producer for this event.
+ * `recordId` is the `app.autonomous_sourcing_cycles.id`; the Role Brain version,
+ * the policy and every company name stay off this envelope and are reloaded from
+ * the pinned cycle row in the claim.
+ */
+export const autonomousSourcingCycleRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingCycleRequestedEnvelope = z.infer<
+  typeof autonomousSourcingCycleRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingTargetCompanyConfirmRequestedEventName =
+  "provena/autonomous-sourcing-target-company.confirm.requested.v1" as const;
+
+/**
+ * `private.add_autonomous_sourcing_target_company` is the producer for this
+ * event. `recordId` is the `app.job_runs.id` of the company check; the company
+ * name and website a Member typed stay off this envelope and are reloaded from
+ * the target company row in the claim.
+ */
+export const autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingTargetCompanyConfirmRequestedEnvelope = z.infer<
+  typeof autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingTargetListBuildRequestedEventName =
+  "provena/autonomous-sourcing-target-list.build.requested.v1" as const;
+
+/**
+ * `private.queue_autonomous_sourcing_target_list_build` is the producer for this
+ * event, for a switch-on, a Refresh and a change of the Role's inputs. `recordId`
+ * is the `app.autonomous_sourcing_target_list_builds.id`; the Role Brain, the
+ * Company Brain, the job description and every company name stay off this
+ * envelope and are reloaded from the pinned build row in the claim.
+ */
+export const autonomousSourcingTargetListBuildRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingTargetListBuildRequestedEnvelope = z.infer<
+  typeof autonomousSourcingTargetListBuildRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingJudgeReplayRequestedEventName =
+  "provena/autonomous-sourcing-judge-replay.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_judge_replay` is the producer for this event,
+ * when an operator asks for a replay of a judge prompt that is not a dry run.
+ * `recordId` is the `app.autonomous_sourcing_judge_replays.id`. A replay covers one
+ * Role or every Role, so the envelope names neither a Company nor a Role; the
+ * decisions, profiles, Role Brain text and prompt stay off it and are reloaded from
+ * the pinned replay in the claim.
+ */
+export const autonomousSourcingJudgeReplayRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type AutonomousSourcingJudgeReplayRequestedEnvelope = z.infer<
+  typeof autonomousSourcingJudgeReplayRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingLearningsUpdateRequestedEventName =
+  "provena/autonomous-sourcing-learnings.update.requested.v1" as const;
+
+/**
+ * `private.enqueue_due_autonomous_sourcing_learning_runs` is the producer for
+ * this event, for a Role whose Members decided enough new results, or whose last
+ * ended cycle is decided enough. `recordId` is the
+ * `app.autonomous_sourcing_learning_runs.id`; the decisions, notes, learnings and
+ * Role Brain text stay off this envelope and are reloaded from the pinned run in
+ * the claim.
+ */
+export const autonomousSourcingLearningsUpdateRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingLearningsUpdateRequestedEnvelope = z.infer<
+  typeof autonomousSourcingLearningsUpdateRequestedEnvelopeSchema
+>;
+
+export const marketHeadcountBackfillRequestedEventName =
+  "provena/market-headcount.backfill.requested.v1" as const;
+
+/**
+ * `private.prepare_market_headcount_backfill` and
+ * `private.queue_market_headcount_backfill_runs` are the producers for this event.
+ * `recordId` is the pending `backfill-market-headcount-v1` job run id, and
+ * `causationId` names the outbox event of the job the continuation follows, which is
+ * null for the first job of a request. A company name, an industry, a headcount point
+ * and the credits spent stay off this envelope and are reloaded from the request, its
+ * fetches and the market tables in the claim.
+ */
+export const marketHeadcountBackfillRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.uuid().nullable(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketHeadcountBackfillRequestedEnvelope = z.infer<
+  typeof marketHeadcountBackfillRequestedEnvelopeSchema
+>;
+
+export const marketCompanyRefreshRequestedEventName =
+  "provena/market-company.refresh.requested.v1" as const;
+
+/**
+ * `private.enqueue_market_data_refresh` is the producer for this event, once for each
+ * tracked market company the day's cap pays for. `recordId` is the pending
+ * `refresh-market-company-v1` job run id. The company is the job's subject, so its name,
+ * domain, Exa id and every figure Exa returns stay off this envelope and are reloaded
+ * from the market tables in the claim.
+ */
+export const marketCompanyRefreshRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketCompanyRefreshRequestedEnvelope = z.infer<
+  typeof marketCompanyRefreshRequestedEnvelopeSchema
+>;
+
+export const marketNewsResearchRequestedEventName =
+  "provena/market-news.research.requested.v1" as const;
+
+/**
+ * `private.enqueue_market_news_research` is the producer for this event, once for each industry
+ * or company the day's research covers. `recordId` is the pending `research-market-news-v1` job
+ * run id. The subject is the task the job belongs to, so the industry label, the company's name
+ * and domain and everything the research model returns stay off this envelope and are reloaded
+ * from the market tables in the claim.
+ */
+export const marketNewsResearchRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketNewsResearchRequestedEnvelope = z.infer<
+  typeof marketNewsResearchRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -587,6 +789,31 @@ export type OutboxEventRegistryEntry = Readonly<{
  * fresh, so two registered Triage names sat outside the union unnoticed.
  */
 const outboxEventRegistrySource = {
+  [autonomousSourcingCycleRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingCycleRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingJudgeReplayRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingJudgeReplayRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingLearningsUpdateRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingTargetCompanyConfirmRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingTargetListBuildRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingTargetListBuildRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/campaign-copy.draft.requested.v1": Object.freeze({
     lane: "bulk",
     schema: campaignCopyDraftRequestedEnvelopeSchema,
@@ -615,6 +842,21 @@ const outboxEventRegistrySource = {
   "provena/linkedin-import.requested.v1": Object.freeze({
     lane: "bulk",
     schema: linkedinImportRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketCompanyRefreshRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketCompanyRefreshRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketHeadcountBackfillRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketHeadcountBackfillRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketNewsResearchRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketNewsResearchRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [messageDraftGenerateRequestedEventName]: Object.freeze({

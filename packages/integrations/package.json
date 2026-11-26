@@ -5,6 +5,10 @@
   "type": "module",
   "exports": {
     "./agent-chat/ai-sdk": "./src/agent-chat/ai-sdk-agent-model.ts",
+    "./autonomous-sourcing/openai-learning-agent": "./src/autonomous-sourcing/openai-learning-agent.ts",
+    "./autonomous-sourcing/openai-persona-agent": "./src/autonomous-sourcing/openai-persona-agent.ts",
+    "./autonomous-sourcing/openai-profile-judge": "./src/autonomous-sourcing/openai-profile-judge.ts",
+    "./autonomous-sourcing/openai-target-company-agent": "./src/autonomous-sourcing/openai-target-company-agent.ts",
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
@@ -12,6 +16,7 @@
       "types": "./src/jd-extraction/index.ts",
       "default": "./src/jd-extraction/index.ts"
     },
+    "./market-news/openai": "./src/market-news/openai-market-news.ts",
     "./outreach/execution": "./src/outreach/execution.ts",
     "./outreach/reply-content": "./src/outreach/reply-content.ts",
     "./outreach/instantly": {

@@ -877,3 +877,125 @@ test.describe("the Found by column", () => {
     });
   });
 });
+
+const originSeeds: readonly RoleCandidateSeed[] = [
+  {
+    ageMinutes: 5,
+    company: "Northwind",
+    name: "Ava Autonomous",
+    origin: "autonomous_sourcing",
+    score: 88,
+    state: "cpl_approved",
+    tier: 1,
+    title: "Head of Growth",
+  },
+  {
+    ageMinutes: 10,
+    company: "Contoso",
+    name: "Pat Plain",
+    score: 64,
+    state: "cpl_approved",
+    tier: 2,
+    title: "Growth Lead",
+  },
+];
+
+test.describe("the Autonomously sourced tag", () => {
+  test("tags the autonomous candidate in the table and the slide-over, and no other", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRoleCandidatesFixture(
+      syntheticSession.ids.memberId,
+      originSeeds,
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/roles/${fixture.roleId}/candidates`);
+    const region = await pipelineRegion(page);
+    const pipeline = region.getByRole("table", { name: table.caption });
+
+    const autonomous = pipeline.getByRole("row", { name: /Ava Autonomous/u });
+    await expect(
+      autonomous.getByText(candidates.origin.autonomousSourcing, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      autonomous.getByText(candidates.foundBy.none, { exact: true }),
+    ).toHaveCount(0);
+    const plain = pipeline.getByRole("row", { name: /Pat Plain/u });
+    await expect(
+      plain.getByText(candidates.origin.autonomousSourcing, { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      plain.getByText(candidates.foundBy.none, { exact: true }),
+    ).toBeVisible();
+    await attachScreenshot(page, testInfo, "role-candidates-origin-desktop");
+
+    await region.getByRole("button", { name: "Ava Autonomous" }).click();
+    const dialog = page.getByRole("dialog", { name: "Ava Autonomous" });
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByRole("heading", { name: detail.pipeline.title }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(candidates.origin.autonomousSourcing, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(candidates.foundBy.none, { exact: true }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await region.getByRole("button", { name: "Pat Plain" }).click();
+    const plainDialog = page.getByRole("dialog", { name: "Pat Plain" });
+    await expect(
+      plainDialog.getByRole("heading", { name: detail.pipeline.title }),
+    ).toBeVisible();
+    await expect(
+      plainDialog.getByText(candidates.origin.autonomousSourcing, {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+  });
+
+  test("fits a phone without sideways scrolling or accessibility violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRoleCandidatesFixture(
+      syntheticSession.ids.memberId,
+      originSeeds,
+    );
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/roles/${fixture.roleId}/candidates`);
+      const region = await pipelineRegion(page);
+
+      await expect(
+        region
+          .getByText(candidates.origin.autonomousSourcing, { exact: true })
+          .first(),
+      ).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await attachScreenshot(page, testInfo, `role-candidates-origin-${width}`);
+      await expectNoAccessibilityViolations({
+        attachmentName: `role-candidates-origin-${width}-light-axe-results`,
+        page,
+        testInfo,
+      });
+
+      await region.getByRole("button", { name: "Ava Autonomous" }).click();
+      const dialog = page.getByRole("dialog", { name: "Ava Autonomous" });
+      await expect(
+        dialog.getByText(candidates.origin.autonomousSourcing, { exact: true }),
+      ).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `role-candidates-origin-${width}-sheet-light-axe-results`,
+        page,
+        testInfo,
+      });
+    }
+  });
+});

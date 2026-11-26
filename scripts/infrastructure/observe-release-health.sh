@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 66 and
+      .data.functionCount == 85 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=66" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=85" && \
     jq --exit-status '
-      (.data | length) == 66 and
+      (.data | length) == 85 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -89,9 +89,16 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       ([.data[].id] | sort) == [
     "accept-reply-v1",
     "accept-reply-v1-failure",
+    "advance-autonomous-sourcing-v1",
+    "backfill-market-headcount-v1",
+    "backfill-market-headcount-v1-failure",
+    "build-autonomous-sourcing-target-list-v1",
+    "build-autonomous-sourcing-target-list-v1-failure",
     "check-slack-channels-v1",
     "classify-reply-v1",
     "classify-reply-v1-failure",
+    "confirm-autonomous-sourcing-target-company-v1",
+    "confirm-autonomous-sourcing-target-company-v1-failure",
     "connect-client-mailboxes-v1",
     "dispatch-a2-outbox-v1",
     "dispatch-a3-company-brain-outbox-v1",
@@ -100,6 +107,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "draft-campaign-copy-v1-failure",
     "draw-sourcing-label-samples-v1",
     "enqueue-due-company-brain-refreshes-v1",
+    "enqueue-market-data-refresh-v1",
+    "enqueue-market-news-research-v1",
     "enrich-campaign-member-v1",
     "enrich-campaign-member-v1-failure",
     "enrich-publication-v1",
@@ -142,24 +151,41 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "redact-agent-transcripts-v1",
     "redact-filtered-profile-snapshots-v1",
     "redact-webhook-payloads-v1",
+    "refresh-market-company-v1",
+    "refresh-market-company-v1-failure",
     "release-sends-v1",
     "renew-sending-days-v1",
+    "replay-autonomous-sourcing-judgement-v1",
+    "replay-autonomous-sourcing-judgement-v1-failure",
     "rescore-sourcing-run-v1",
     "rescore-sourcing-run-v1-failure",
+    "research-market-news-v1",
+    "research-market-news-v1-failure",
     "respond-sourcing-chat-v1",
     "respond-sourcing-chat-v1-failure",
+    "run-autonomous-sourcing-cycle-v1",
+    "run-autonomous-sourcing-cycle-v1-failure",
     "send-triage-reply-v1",
     "send-triage-reply-v1-failure",
     "stop-enrollment-v1",
     "sync-slack-threads-v1",
+    "update-autonomous-sourcing-learnings-v1",
+    "update-autonomous-sourcing-learnings-v1-failure",
     "update-submission-card-v1"
       ] and
       ([.data[] | [.id, (.triggers | length)]] | sort) == [
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
+    ["advance-autonomous-sourcing-v1", 1],
+    ["backfill-market-headcount-v1", 2],
+    ["backfill-market-headcount-v1-failure", 1],
+    ["build-autonomous-sourcing-target-list-v1", 1],
+    ["build-autonomous-sourcing-target-list-v1-failure", 1],
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
+    ["confirm-autonomous-sourcing-target-company-v1", 1],
+    ["confirm-autonomous-sourcing-target-company-v1-failure", 1],
     ["connect-client-mailboxes-v1", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
@@ -168,6 +194,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["draft-campaign-copy-v1-failure", 1],
     ["draw-sourcing-label-samples-v1", 1],
     ["enqueue-due-company-brain-refreshes-v1", 1],
+    ["enqueue-market-data-refresh-v1", 1],
+    ["enqueue-market-news-research-v1", 1],
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
@@ -210,16 +238,26 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["redact-agent-transcripts-v1", 1],
     ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
+    ["refresh-market-company-v1", 1],
+    ["refresh-market-company-v1-failure", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["replay-autonomous-sourcing-judgement-v1", 1],
+    ["replay-autonomous-sourcing-judgement-v1-failure", 1],
     ["rescore-sourcing-run-v1", 1],
     ["rescore-sourcing-run-v1-failure", 1],
+    ["research-market-news-v1", 1],
+    ["research-market-news-v1-failure", 1],
     ["respond-sourcing-chat-v1", 1],
     ["respond-sourcing-chat-v1-failure", 1],
+    ["run-autonomous-sourcing-cycle-v1", 1],
+    ["run-autonomous-sourcing-cycle-v1-failure", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
     ["stop-enrollment-v1", 2],
     ["sync-slack-threads-v1", 1],
+    ["update-autonomous-sourcing-learnings-v1", 1],
+    ["update-autonomous-sourcing-learnings-v1-failure", 1],
     ["update-submission-card-v1", 1]
       ] and
       (.page.hasMore // false) == false

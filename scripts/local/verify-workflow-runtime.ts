@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 66;
+export const workflowRuntimeFunctionCount = 85;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -90,9 +90,16 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
   Object.freeze([
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
+    ["advance-autonomous-sourcing-v1", 1],
+    ["backfill-market-headcount-v1", 2],
+    ["backfill-market-headcount-v1-failure", 1],
+    ["build-autonomous-sourcing-target-list-v1", 1],
+    ["build-autonomous-sourcing-target-list-v1-failure", 1],
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
+    ["confirm-autonomous-sourcing-target-company-v1", 1],
+    ["confirm-autonomous-sourcing-target-company-v1-failure", 1],
     ["connect-client-mailboxes-v1", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
@@ -101,6 +108,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["draft-campaign-copy-v1-failure", 1],
     ["draw-sourcing-label-samples-v1", 1],
     ["enqueue-due-company-brain-refreshes-v1", 1],
+    ["enqueue-market-data-refresh-v1", 1],
+    ["enqueue-market-news-research-v1", 1],
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
@@ -143,16 +152,26 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["redact-agent-transcripts-v1", 1],
     ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
+    ["refresh-market-company-v1", 1],
+    ["refresh-market-company-v1-failure", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["replay-autonomous-sourcing-judgement-v1", 1],
+    ["replay-autonomous-sourcing-judgement-v1-failure", 1],
     ["rescore-sourcing-run-v1", 1],
     ["rescore-sourcing-run-v1-failure", 1],
+    ["research-market-news-v1", 1],
+    ["research-market-news-v1-failure", 1],
     ["respond-sourcing-chat-v1", 1],
     ["respond-sourcing-chat-v1-failure", 1],
+    ["run-autonomous-sourcing-cycle-v1", 1],
+    ["run-autonomous-sourcing-cycle-v1-failure", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
     ["stop-enrollment-v1", 2],
     ["sync-slack-threads-v1", 1],
+    ["update-autonomous-sourcing-learnings-v1", 1],
+    ["update-autonomous-sourcing-learnings-v1-failure", 1],
     ["update-submission-card-v1", 1],
   ]);
 

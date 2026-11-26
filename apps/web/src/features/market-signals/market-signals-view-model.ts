@@ -1,0 +1,190 @@
+import type {
+  LoadAutonomousSourcingTargetMarketSignalsPortResult,
+  MarketCompanySignals,
+  MarketLiveSignals,
+  MarketScoreView,
+  MarketSignalChangeView,
+  MarketSignalsOverview,
+  MarketSignalView,
+} from "@provena/application";
+
+import type {
+  MarketCompanyView,
+  MarketListingView,
+  MarketSignalChangeItemView,
+  MarketSignalItemView,
+  MarketSignalsOverviewView,
+  MarketSignalSummaryView,
+  TargetMarketCellView,
+} from "./market-signals-state";
+
+/** The UTC calendar day of a moment, as the database writes a day. */
+export function utcDayOf(moment: Date): string {
+  return moment.toISOString().slice(0, 10);
+}
+
+/** A stored day as a moment, for a formatter that is given the UTC zone. */
+export function utcMomentOf(day: string): Date {
+  return new Date(`${day}T00:00:00.000Z`);
+}
+
+export function toMarketSignalItemView(
+  signal: MarketSignalView,
+): MarketSignalItemView {
+  return Object.freeze({
+    kind: signal.kind,
+    occurredOn: signal.occurredOn,
+    signalId: signal.signalId,
+    source:
+      signal.origin === "news_research" &&
+      signal.publisher !== null &&
+      signal.sourceUrl !== null
+        ? Object.freeze({
+            publisher: signal.publisher,
+            type: "news" as const,
+            url: signal.sourceUrl,
+          })
+        : Object.freeze({
+            basis:
+              signal.kind === "stalled_funding"
+                ? ("funding_history" as const)
+                : ("headcount_history" as const),
+            type: "data" as const,
+          }),
+    strength: signal.strength,
+  });
+}
+
+/**
+ * The one rule that keeps a score next to what makes it up: the number is kept only while the
+ * score counts, and only when every live signal that adds up to it is in the list and there is at
+ * least one. A stale score, a company never scored, a list cut short and a company with nothing
+ * live all leave it null, and the state and the true count say why.
+ */
+export function toMarketSignalSummaryView(
+  live: MarketLiveSignals,
+  score: MarketScoreView,
+): MarketSignalSummaryView {
+  const countsAndIsComplete =
+    score.state === "current" &&
+    score.opennessScore !== null &&
+    !live.signalsTruncated &&
+    live.signals.length > 0;
+  return Object.freeze({
+    liveSignalCount: live.liveSignalCount,
+    score: countsAndIsComplete ? score.opennessScore : null,
+    scoreState: score.state,
+    scoredOn: score.scoredOn,
+    signals: Object.freeze(live.signals.map(toMarketSignalItemView)),
+    signalsTruncated: live.signalsTruncated,
+  });
+}
+
+function toChangeItemView(
+  change: MarketSignalChangeView,
+): MarketSignalChangeItemView {
+  return Object.freeze({
+    change: change.change,
+    changeId: change.changeId,
+    changedOn: change.changedOn,
+    companyName: change.companyName,
+    marketCompanyId: change.marketCompanyId,
+    reason: change.reason,
+    signal: toMarketSignalItemView(change.signal),
+  });
+}
+
+export function toMarketSignalsOverviewView(
+  overview: MarketSignalsOverview,
+): MarketSignalsOverviewView {
+  return Object.freeze({
+    asOf: overview.asOf,
+    changes: Object.freeze(overview.changes.map(toChangeItemView)),
+    changesTruncated: overview.changesTruncated,
+    companies: Object.freeze(
+      overview.companies.map((company) =>
+        Object.freeze({
+          domain: company.domain,
+          marketCompanyId: company.marketCompanyId,
+          name: company.name,
+          summary: toMarketSignalSummaryView(company, company.score),
+        }),
+      ),
+    ),
+    companiesTruncated: overview.companiesTruncated,
+    dormantCount: overview.dormantCount,
+    latestScoredOn: overview.latestScoredOn,
+    trackedCount: overview.trackedCount,
+  });
+}
+
+/** The host a news page is on, which is how the page is named; null when the text is not a URL. */
+export function publisherOf(url: string | null): string | null {
+  if (url === null) return null;
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function toListingView(company: MarketCompanySignals): MarketListingView {
+  const { listing } = company;
+  return Object.freeze({
+    listedOn: listing.listedOn,
+    lockVersion: listing.lockVersion.toString(),
+    origin: listing.origin,
+    publisher: publisherOf(listing.sourceUrl),
+    refreshPending: listing.refreshPending,
+    setAt: listing.setAt === null ? null : listing.setAt.toISOString(),
+    setByName: listing.setByName,
+    sourceUrl: listing.sourceUrl,
+  });
+}
+
+export function toMarketCompanyView(
+  company: MarketCompanySignals,
+  now: Date,
+): MarketCompanyView {
+  return Object.freeze({
+    changes: Object.freeze(company.changes.map(toChangeItemView)),
+    changesTruncated: company.changesTruncated,
+    domain: company.domain,
+    listing: toListingView(company),
+    marketCompanyId: company.marketCompanyId,
+    name: company.name,
+    summary: toMarketSignalSummaryView(company, company.score),
+    todayUtc: utcDayOf(now),
+    trackingStatus: company.trackingStatus,
+  });
+}
+
+/**
+ * What each target of a Role shows of the market, by target id. A read that failed, or one that
+ * does not name a target, leaves it unavailable, never untracked: a screen must not say a company
+ * is not in the market when the read did not say so.
+ */
+export function toTargetMarketCells(
+  read: LoadAutonomousSourcingTargetMarketSignalsPortResult | null,
+): (targetCompanyId: string) => TargetMarketCellView {
+  const unavailable: TargetMarketCellView = Object.freeze({
+    status: "unavailable",
+  });
+  if (read === null || read.outcome !== "loaded") return () => unavailable;
+  const cells = new Map<string, TargetMarketCellView>(
+    read.companies.map((target) => [
+      target.targetCompanyId,
+      target.market === null
+        ? Object.freeze({ status: "untracked" as const })
+        : Object.freeze({
+            marketCompanyId: target.market.marketCompanyId,
+            status: "matched" as const,
+            summary: toMarketSignalSummaryView(
+              target.market,
+              target.market.score,
+            ),
+          }),
+    ]),
+  );
+  return (targetCompanyId) => cells.get(targetCompanyId) ?? unavailable;
+}

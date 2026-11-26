@@ -125,6 +125,13 @@ current command checks, rewrite saved values or enqueue duplicate work.
 The helper restores each trigger's original mode after success or failure and
 requires the trigger definitions and modes to match the original inventory.
 
+The two triggers that keep autonomous sourcing settings versions whole are
+constraint triggers, so they stay enabled during that load. The after-insert trigger
+on `app.autonomous_sourcing_policy_changes` writes the migration-recreated policy
+version rows from the exported change rows, and the guard on
+`app.autonomous_sourcing_policy_versions` still refuses an operator version without
+its change row.
+
 Staging maintenance custody (`scripts/backup/staging-maintenance-*.ts`): snapshot
 inside a quiesced transaction including Auth and Storage inventory, operator
 custody download, rehearsal with decryption, and an Auth-preserving restore into a
@@ -132,7 +139,8 @@ pinned container followed by a migration replay.
 
 CI recovery smoke: `pnpm backup:recovery:smoke`
 (`scripts/backup/verify-production-backup-recovery.smoke.ts`) runs the real local
-path on synthetic data.
+path on synthetic data, including an operator settings version that a market refresh
+run pins.
 
 ## Training dataset export
 
