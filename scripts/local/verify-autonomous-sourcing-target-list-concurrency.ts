@@ -202,8 +202,8 @@ async function createCycle(
     [brain, roleId],
   );
   await owner.query(
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid,'{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb)`,
     [version, brain, `target-list-${label}`, world.first.member],
   );
   await owner.query(
@@ -1356,8 +1356,8 @@ async function createBuildRole(
     [brain, roleId],
   );
   await owner.query(
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid,'{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb)`,
     [version, brain, `build-${label}`, world.first.member],
   );
   await owner.query(
@@ -5844,8 +5844,8 @@ async function policyRole(owner: Client, world: World, label: string) {
     [brain, roleId],
   );
   await owner.query(
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid,'{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb)`,
     [version, brain, `policy-${label}`, world.first.member],
   );
   await owner.query(

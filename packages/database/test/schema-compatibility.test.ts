@@ -1074,8 +1074,21 @@ describe("schema compatibility", () => {
     // learns calls them, so an older database must fail that worker's readiness and not a replay: the
     // worker minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125120319");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125001916");
+    // The Role Brain seniority band adds a nullable column with a check, one helper and three web
+    // doors (the edit with a band, the approval read with the band and the home read with the
+    // band readiness), and replaces the weekly diff door and the switch with the same signatures
+    // and result shapes. Nothing is dropped, renamed, re-signed or tightened for a deployed
+    // writer: the edit door a deployed build calls becomes a wrapper that carries the band of the
+    // version being edited, the approval and home reads a deployed build calls are untouched
+    // because it decodes exact keys and a closed readiness set, and the diff door keeps all its
+    // outcomes. The one thing a deployed web build can meet is the switch's new refusal, which
+    // it does not know and shows as unavailable, which fails closed and only for a Role that has
+    // no band, so the ledger floor stays. The new web build calls the three version-2 doors, so
+    // an older database must fail its readiness and not a Member's click: the web minimum moves
+    // to this revision, which is also the head. No worker calls any of it, so the worker minimum
+    // stays at the learning replay revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261126163936");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126163936");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125120319");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
@@ -1120,10 +1133,29 @@ describe("schema compatibility", () => {
   });
   it("refuses a web build against a database that lacks the outcome metrics door", () => {
     // The Metrics pages call the door the outcome metrics revision added and decode its document
-    // by exact keys.
+    // by exact keys. The web minimum has moved on since, so the revision they need is named here.
+    const outcomeMetricsRevision = "20261125001916";
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
       ["20261125001916", "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          outcomeMetricsRevision,
+        ).status,
+      ).toBe(status);
+    }
+  });
+  it("refuses a web build against a database that lacks the Role Brain seniority band doors", () => {
+    // The Role Brain card and the switch call the three version-2 doors the seniority band revision
+    // added, and decode the approval read and the home read by exact keys and a closed readiness set.
+    for (const [currentRevision, status] of [
+      ["20261125120319", "incompatible"],
+      ["20261126163936", "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
