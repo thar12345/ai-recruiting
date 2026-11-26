@@ -185,6 +185,7 @@ test.describe("autonomous sourcing under Beta", () => {
   });
 
   test("lists active Roles only, with the reason a Role cannot be switched on", async ({
+    bandFixture,
     fixture,
     page,
   }) => {
@@ -207,10 +208,10 @@ test.describe("autonomous sourcing under Beta", () => {
         copy.readiness.company_brain_missing,
       ),
     ).toBeVisible();
-    const noBand = switchFor(page, fixture.noBandRole);
+    const noBand = switchFor(page, bandFixture.noBandRole);
     await expect(noBand).toHaveAttribute("aria-disabled", "true");
     await expect(
-      rowOf(page, fixture.noBandRole).getByText(
+      rowOf(page, bandFixture.noBandRole).getByText(
         copy.readiness.seniority_band_missing,
       ),
     ).toBeVisible();
@@ -219,7 +220,7 @@ test.describe("autonomous sourcing under Beta", () => {
         .auditActions,
     ).toEqual([]);
     expect(
-      (await readAutonomousSourcingEvidence(fixture.noBandRole.roleId))
+      (await readAutonomousSourcingEvidence(bandFixture.noBandRole.roleId))
         .auditActions,
     ).toEqual([]);
   });

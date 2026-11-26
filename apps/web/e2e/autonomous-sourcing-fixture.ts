@@ -24,8 +24,6 @@ export type AutonomousSourcingFixture = Readonly<{
   unapprovedRole: AutonomousSourcingRole;
   /** An active Role in a Company with no Company Brain. */
   noCompanyBrainRole: AutonomousSourcingRole;
-  /** An active Role whose approved Role Brain has no seniority band. */
-  noBandRole: AutonomousSourcingRole;
   /** Not listed: the Role is a draft. */
   draftRole: AutonomousSourcingRole;
   /** Not listed: the Role is paused. */
@@ -212,15 +210,6 @@ export async function createAutonomousSourcingFixture(
         "Draft Role",
         "draft",
         "approved",
-      ),
-      noBandRole: await insertRole(
-        owner,
-        memberId,
-        company.companyId,
-        "No Band Role",
-        "active",
-        "approved",
-        "none",
       ),
       noCompanyBrainRole: await insertRole(
         owner,
