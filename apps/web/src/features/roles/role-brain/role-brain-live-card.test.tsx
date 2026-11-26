@@ -1166,6 +1166,12 @@ describe("RoleBrainLiveCard seniority band", () => {
     ).toBeNull();
   });
 
+  it("does not say a read-only card needs a band it has no switch for", () => {
+    renderBand(null, true);
+
+    expect(screen.queryByTestId("seniority-band-missing")).toBeNull();
+  });
+
   it("offers no way to change the band on a read-only card", () => {
     renderBand(band, true);
 

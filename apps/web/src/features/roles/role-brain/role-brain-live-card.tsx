@@ -873,7 +873,8 @@ export function RoleBrainLiveCard({
                         ))}
                       </ul>
                     )}
-                    {section === "seniority" ? (
+                    {section === "seniority" &&
+                    !(readOnly && roleBrain.seniorityBand === null) ? (
                       <SeniorityBandSummary band={roleBrain.seniorityBand} />
                     ) : null}
                   </section>

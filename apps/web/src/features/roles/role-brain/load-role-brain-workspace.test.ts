@@ -130,6 +130,19 @@ describe("loadRoleBrainWorkspaceData", () => {
     });
   });
 
+  it("still shows the Brain of an archived Role, which the approval read does not serve", async () => {
+    mocks.loadRoleBrainApproval.mockResolvedValueOnce({
+      error: { code: "role_brain_approval_role_not_found", kind: "not_found" },
+      ok: false,
+    });
+    await expect(loadRoleBrainWorkspaceData(roleId)).resolves.toEqual({
+      diffWorkspace,
+      seniorityBand: null,
+      status: "ready",
+      workspace,
+    });
+  });
+
   it("fails closed for unavailable, missing, and forbidden reads", async () => {
     mocks.loadRoleBrainWorkspace.mockRejectedValueOnce(new Error("private"));
     await expect(loadRoleBrainWorkspaceData(roleId)).resolves.toEqual({
@@ -158,13 +171,6 @@ describe("loadRoleBrainWorkspaceData", () => {
     await expect(loadRoleBrainWorkspaceData(roleId)).rejects.toThrow(
       "redirect:/not-authorized",
     );
-    mocks.loadRoleBrainApproval.mockResolvedValueOnce({
-      error: { code: "role_brain_approval_role_not_found", kind: "not_found" },
-      ok: false,
-    });
-    await expect(loadRoleBrainWorkspaceData(roleId)).resolves.toEqual({
-      status: "not_found",
-    });
-    expect(mocks.close).toHaveBeenCalledTimes(5);
+    expect(mocks.close).toHaveBeenCalledTimes(4);
   });
 });

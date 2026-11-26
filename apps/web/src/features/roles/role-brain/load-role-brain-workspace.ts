@@ -55,20 +55,27 @@ export async function loadRoleBrainWorkspaceData(
     return Object.freeze({ status: "unavailable" });
   }
 
-  if (!result.ok || !diffResult.ok || !approvalResult.ok) {
+  if (!result.ok || !diffResult.ok) {
     if (
       (!result.ok && result.error.kind === "forbidden") ||
-      (!diffResult.ok && diffResult.error.kind === "forbidden") ||
-      (!approvalResult.ok && approvalResult.error.kind === "forbidden")
+      (!diffResult.ok && diffResult.error.kind === "forbidden")
     ) {
       redirect("/not-authorized");
     }
     return Object.freeze({ status: "not_found" });
   }
 
+  // The approval read does not serve an archived Role, whose Brain the workspace read still
+  // shows. An archived Role has no switch to gate, so its card shows no band.
+  if (!approvalResult.ok && approvalResult.error.kind === "forbidden") {
+    redirect("/not-authorized");
+  }
+
   return Object.freeze({
     diffWorkspace: diffResult.workspace,
-    seniorityBand: approvalResult.approval.seniorityBand,
+    seniorityBand: approvalResult.ok
+      ? approvalResult.approval.seniorityBand
+      : null,
     status: "ready",
     workspace: result.workspace,
   });
