@@ -166,7 +166,10 @@ function normalizedText(value: string): string {
  * existing caller and test.
  */
 export { normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl } from "./public-source-url.ts";
-import { normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl } from "./public-source-url.ts";
+import {
+  normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl,
+  pageWithoutTracking,
+} from "./public-source-url.ts";
 
 function containsObviousPersonalData(text: string): boolean {
   return (
@@ -196,25 +199,6 @@ function sourceTitle(
     value === undefined || value === null ? "" : normalizedText(value);
   const title = normalized === "" ? hostname : normalized;
   return [...title].length <= 300 ? title : null;
-}
-
-function pageWithoutTracking(url: string): string {
-  const page = new URL(url);
-  for (const name of [
-    "utm_source",
-    "utm_medium",
-    "utm_campaign",
-    "utm_term",
-    "utm_content",
-    "utm_id",
-    "gclid",
-    "fbclid",
-    "msclkid",
-    "trk",
-  ]) {
-    page.searchParams.delete(name);
-  }
-  return page.toString();
 }
 
 export function deriveCompanyBrainContentState(

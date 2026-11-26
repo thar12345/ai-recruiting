@@ -15,11 +15,18 @@
  * `amount_usd`). This fixture reproduces that *shape* with a short, hand-built
  * Anrok-like history (not the full 242-point series) and entirely invented
  * dates/counts -- no payload from the probe is reproduced here.
+ *
+ * The raw HTTP answer types `matched_on` as a string: Crustdata's public
+ * 2025-11-01 reference (docs.crustdata.com/company-docs/enrichment/reference)
+ * shows the quoted `"628895"` for `crustdata_company_ids` input. The first
+ * entry below uses that documented form; the second keeps a numeric
+ * `matched_on`, which the parser also reads. This is the documentation's
+ * shape, not something the Step 0 probe observed on the wire.
  */
 export function syntheticCompanyEnrichResponse() {
   return [
     {
-      matched_on: 900101,
+      matched_on: "900101",
       match_type: "crustdata_company_id",
       matches: [
         {
@@ -113,7 +120,7 @@ export function syntheticCompanyEnrichNotFoundResponse(
 ) {
   return [
     {
-      matched_on: providerCompanyId,
+      matched_on: String(providerCompanyId),
       match_type: "crustdata_company_id",
       matches: [],
     },

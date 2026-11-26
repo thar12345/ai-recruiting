@@ -67,6 +67,7 @@ describe("web authorization inventory", () => {
 
   it("requires every Route Handler to enter the reviewed route matrix", () => {
     expect(relativeFiles(appDirectory, (name) => name === "route.ts")).toEqual([
+      "api/beta/autonomous-sourcing/[roleId]/profile/route.ts",
       "api/chat/conversations/[conversationId]/jobs/route.ts",
       "api/chat/conversations/[conversationId]/packs/[packId]/route.ts",
       "api/chat/conversations/route.ts",
@@ -160,6 +161,25 @@ describe("web authorization inventory", () => {
     const guard = source.indexOf("await requireActiveMember()");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
+  });
+
+  it("guards the autonomous review profile read before parsing params, the query or opening the database", () => {
+    const source = readFileSync(
+      path.join(
+        appDirectory,
+        "api/beta/autonomous-sourcing/[roleId]/profile/route.ts",
+      ),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
@@ -409,6 +429,14 @@ describe("web authorization inventory", () => {
     });
 
     expect(actionModules).toEqual([
+      "features/autonomous-sourcing/autonomous-sourcing-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-cap-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-company-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-exclusion-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-review-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/pack-decision-actions.ts",
@@ -423,6 +451,7 @@ describe("web authorization inventory", () => {
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
       "features/company-brain/company-brain-actions.ts",
+      "features/market-signals/market-signals-actions.ts",
       "features/outreach/campaign-review-actions.ts",
       "features/outreach/client-linkedin-actions.ts",
       "features/outreach/client-mailbox-actions.ts",
@@ -466,6 +495,14 @@ describe("web authorization inventory", () => {
   // trusting the page that rendered the form.
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
+      "features/autonomous-sourcing/autonomous-sourcing-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-cap-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-company-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-exclusion-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-review-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/proposal-actions.ts",
@@ -479,6 +516,7 @@ describe("web authorization inventory", () => {
       "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
+      "features/market-signals/market-signals-actions.ts",
       "features/outreach/campaign-review-actions.ts",
       "features/outreach/client-linkedin-actions.ts",
       "features/outreach/client-mailbox-actions.ts",

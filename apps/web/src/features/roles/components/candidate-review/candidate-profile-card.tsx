@@ -277,6 +277,10 @@ export type CandidateProfileCardProps = Readonly<{
   /** Rendered above the saved profile. The results card puts its match
    * evidence here; the calibration card puts nothing. */
   evidence?: ReactNode;
+  /** Drawn where the profile goes while there is none, in place of the
+   * profile-unavailable line. A host whose profile loads after the card shows
+   * its loading and refusal states here. */
+  profileFallback?: ReactNode;
   footer: ReactNode;
 }>;
 
@@ -297,6 +301,7 @@ export function CandidateProfileCard({
   linkedinUrl,
   nameLink,
   profile,
+  profileFallback,
 }: CandidateProfileCardProps) {
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
   const headingId = useId();
@@ -373,9 +378,11 @@ export function CandidateProfileCard({
         <CardContent className="flex flex-1 flex-col gap-4">
           {evidence}
           {profile === null ? (
-            <p className="text-sm text-muted-foreground">
-              {tc("profileUnavailable")}
-            </p>
+            (profileFallback ?? (
+              <p className="text-sm text-muted-foreground">
+                {tc("profileUnavailable")}
+              </p>
+            ))
           ) : (
             <>
               <CandidateExperience asOfUtc={asOfUtc} profile={profile} />

@@ -2121,3 +2121,67 @@ describe("drawSourcingLabelSamples", () => {
     ).rejects.toThrow(safeDatabaseError);
   });
 });
+
+describe("redactExpiredAutonomousRejectProfiles", () => {
+  const now = new Date("2026-11-21T10:23:00.000Z");
+
+  it("calls the worker-only redaction door and maps its count", async () => {
+    const { execute, port } = repository([{ redactedCount: 7 }]);
+    expect(
+      await port.redactExpiredAutonomousRejectProfiles({ batchSize: 250, now }),
+    ).toBe(7);
+    const [strings, ...values] = execute.mock.calls[0]!;
+    const sql = String(strings.join("?"));
+    expect(sql).toContain("private.redact_expired_autonomous_reject_profiles");
+    expect(sql).toContain("?::pg_catalog.int4");
+    expect(sql).toContain("?::pg_catalog.timestamptz");
+    expect(values).toEqual([250, now]);
+  });
+
+  it.each([0, 251, 1.5, -1])(
+    "refuses a batch size of %s without a query",
+    async (batchSize) => {
+      const { execute, port } = repository([{ redactedCount: 0 }]);
+      await expect(
+        port.redactExpiredAutonomousRejectProfiles({ batchSize, now }),
+      ).rejects.toThrow(safeDatabaseError);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses an invalid clock without a query", async () => {
+    const { execute, port } = repository([{ redactedCount: 0 }]);
+    await expect(
+      port.redactExpiredAutonomousRejectProfiles({
+        batchSize: 250,
+        now: new Date("not a date"),
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { rows: [] },
+    { rows: [{ redactedCount: -1 }] },
+    { rows: [{ redactedCount: 1.5 }] },
+    { rows: [{ redactedCount: 251 }] },
+    { rows: [{ extra: true, redactedCount: 1 }] },
+    { rows: [{ redactedCount: 1 }, { redactedCount: 1 }] },
+  ])("maps a malformed result %j to the safe error", async ({ rows }) => {
+    const { port } = repository(rows);
+    await expect(
+      port.redactExpiredAutonomousRejectProfiles({ batchSize: 250, now }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("maps a failing query to the safe error", async () => {
+    const execute = vi.fn().mockRejectedValue(new Error("connection reset"));
+    const port = createSourcingRunRepository(
+      execute as unknown as SourcingRunQueryExecutor,
+      () => new Error(safeDatabaseError),
+    );
+    await expect(
+      port.redactExpiredAutonomousRejectProfiles({ batchSize: 250, now }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});

@@ -62,7 +62,9 @@
           "loadingMore": "Loading",
           "recentUnavailable": "Recent chats couldn't be loaded.",
           "moreLabel": "More",
-          "moreNavigationLabel": "More pages"
+          "moreNavigationLabel": "More pages",
+          "betaLabel": "Beta",
+          "betaNavigationLabel": "Beta pages"
         },
         "home": {
           "heading": "Who are we hiring for today?",
@@ -1190,6 +1192,8 @@
       "triageUnread": "Triage, {count, number} unread",
       "companies": "Companies",
       "settings": "Settings",
+      "autonomousSourcing": "Autonomous sourcing",
+      "marketSignals": "Market signals",
       "memberFallback": "Member",
       "accountMenuLabel": "Account menu",
       "signOut": "Sign out",
@@ -2126,6 +2130,9 @@
           "column": "Found by",
           "import": "Import",
           "none": "Not from a search"
+        },
+        "origin": {
+          "autonomousSourcing": "Autonomously sourced"
         },
         "filters": {
           "label": "Filter candidates by pipeline state",
@@ -5550,6 +5557,1316 @@
         "errors": {
           "work_completed": "This account has reconnected, so the task is already closed."
         }
+      }
+    },
+    "AutonomousSourcing": {
+      "title": "Autonomous sourcing",
+      "description": "Switch autonomous sourcing on or off for each active Role, and open a Role to start a cycle that builds its company list. This is a Beta: searches for people don't run yet.",
+      "loading": "Loading autonomous sourcing",
+      "tableLabel": "Active Roles and their autonomous sourcing switch",
+      "roleColumn": "Role",
+      "companyColumn": "Client",
+      "switchColumn": "Autonomous sourcing",
+      "switchLabel": "Autonomous sourcing for {role}",
+      "on": "On",
+      "off": "Off",
+      "pending": "Saving",
+      "truncated": "More active Roles exist than this page lists.",
+      "metricsLink": "Review metrics across Roles",
+      "readiness": {
+        "role_brain_not_approved": "The Role Brain isn't approved and current yet, so this Role can't be switched on.",
+        "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on."
+      },
+      "empty": {
+        "title": "No active Roles",
+        "description": "Autonomous sourcing is switched on per Role, and only active Roles are listed. Activate a Role to see it here."
+      },
+      "unavailable": {
+        "title": "Autonomous sourcing couldn't be loaded",
+        "description": "The Roles and their switches couldn't be read. Reload the page, or try again in a moment."
+      },
+      "errors": {
+        "role_inactive": "This Role is no longer active, so it can't be switched on.",
+        "role_brain_not_approved": "The Role Brain isn't approved and current, so this Role can't be switched on.",
+        "company_brain_missing": "The client has no Company Brain, so this Role can't be switched on.",
+        "state_conflict": "This Role changed while you were looking at it. The page now shows its current state.",
+        "not_found": "This Role no longer exists.",
+        "invalid": "That change couldn't be read. Reload the page and try again.",
+        "unavailable": "The change couldn't be saved. Try again in a moment."
+      },
+      "saved": {
+        "on": "Autonomous sourcing is on for {role}.",
+        "off": "Autonomous sourcing is off for {role}."
+      },
+      "role": {
+        "loading": "Loading this Role's autonomous sourcing",
+        "breadcrumbLabel": "Breadcrumb",
+        "backToList": "Autonomous sourcing",
+        "enabledBadge": "On",
+        "disabledBadge": "Off",
+        "cycle": {
+          "heading": "Cycle",
+          "none": "No cycle has run for this Role yet.",
+          "queued": "Cycle {number, number, integer} is queued.",
+          "planning": "Cycle {number, number, integer} is building the company list and writing search personas.",
+          "searching": "Cycle {number, number, integer} is searching for people at each company.",
+          "judging": "Cycle {number, number, integer} is judging the profiles it found.",
+          "working": "Cycle {number, number, integer} is in progress.",
+          "completed": "Cycle {number, number, integer} finished.",
+          "failed": "Cycle {number, number, integer} failed. Start a new cycle to try again.",
+          "stopped": {
+            "not_enabled": "It stopped early because autonomous sourcing was switched off.",
+            "role_inactive": "It stopped early because the Role is no longer active.",
+            "cycle_cap_reached": "It stopped early because it reached the spending limit for one cycle.",
+            "monthly_cap_reached": "It stopped early because the Role reached its monthly spending limit.",
+            "provider_rate_limited": "It stopped early because the company data provider asked it to slow down.",
+            "provider_unavailable": "It stopped early because the company data provider isn't available.",
+            "lookup_budget_exhausted": "It stopped early because it ran out of time. Companies not looked up yet are looked up by the next cycle.",
+            "persona_prompt_unavailable": "Not available: the search persona step isn't switched on yet. Nothing was spent.",
+            "persona_agent_unavailable": "It stopped early because the search persona agent isn't available. Companies without a persona are tried by the next cycle.",
+            "persona_budget_exhausted": "It stopped early because it ran out of time. Companies without a persona are tried by the next cycle.",
+            "sourcing_search_active": "It stopped early because a normal search on this Role stayed active too long. Companies not searched yet are tried by the next cycle.",
+            "search_budget_exhausted": "It stopped early because search time ran out. Companies not searched yet are tried by the next cycle.",
+            "judge_prompt_unavailable": "Not available: the judging step isn't switched on yet. Nothing was spent.",
+            "judge_unavailable": "It stopped early because the judge couldn't be reached. Profiles not judged yet are judged by the next cycle.",
+            "judge_budget_exhausted": "It stopped early because judging time ran out. Profiles not judged yet are judged by the next cycle."
+          },
+          "cost": "Cost of this cycle: {cost, number, usd}"
+        },
+        "spend": "This month: {spent, number, usd} of {cap, number, usd}.",
+        "start": "Start cycle",
+        "runNow": "Run next cycle now",
+        "starting": "Starting",
+        "started": "The cycle was started. The company list fills in as it runs.",
+        "blockers": {
+          "not_enabled": "Autonomous sourcing is off for this Role. Switch it on from the Autonomous sourcing page to start a cycle.",
+          "paused": "Autonomous sourcing paused itself for this Role, so a cycle can't start.",
+          "role_inactive": "This Role isn't active, so a cycle can't start.",
+          "role_brain_not_approved": "The Role Brain isn't approved and current yet, so a cycle can't start.",
+          "company_brain_missing": "The client has no Company Brain yet, so a cycle can't start.",
+          "cycle_active": "A cycle is already running for this Role.",
+          "sourcing_search_active": "A sourcing search is running for this Role. A cycle can start when it finishes.",
+          "monthly_cap_reached": "This Role has reached its monthly spending limit, so a cycle can't start.",
+          "no_target_companies": "The list has no company yet: the approved Role Brain names none, and none has been recommended or added. Press Refresh on the Companies page, or add a company.",
+          "too_few_decisions": "Decide {needed, plural, one {# more result} other {# more results}} to run the next cycle now. It also starts by itself once {percent, number}% of the last cycle's results are decided.",
+          "waiting_for_learning": "The agent is learning from your decisions. The next cycle can start when it has finished."
+        },
+        "errors": {
+          "invalid": "That request couldn't be read. Reload the page and try again.",
+          "not_found": "This Role no longer exists.",
+          "state_conflict": "That request changed while you were looking at it. The page now shows the current state.",
+          "unavailable": "The cycle couldn't be started. Try again in a moment.",
+          "too_few_decisions": "Not enough decisions have been made since the last cycle. The page now shows how many more are needed.",
+          "waiting_for_learning": "The agent is still learning from your decisions. Try again when it has finished."
+        },
+        "advance": {
+          "starting": "The next cycle starts at the next check, within five minutes.",
+          "waiting_for_cycle": "Waiting for the running cycle to finish before the next one.",
+          "waiting_for_target_list_build": "Waiting for the company list to finish building before the next cycle.",
+          "waiting_for_sourcing_run": "Waiting for a normal search on this Role to finish before the next cycle.",
+          "waiting_for_decisions": "Waiting for decisions: {decided, number} of {shown, number} results from cycle {cycle, number, integer} are decided. The next cycle starts when {percent, number}% are.",
+          "waiting_for_learning": "Waiting for the agent to learn from your decisions before the next cycle.",
+          "company_brain_missing": "The client has no Company Brain yet, so the next cycle can't start."
+        },
+        "pause": {
+          "title": "Autonomous sourcing paused itself",
+          "reasons": {
+            "queue_full": "{count, number} results are waiting for a decision, more than the limit of {limit, number}. Decide some to bring the queue back under it, or resume to let one more cycle run first.",
+            "low_approval": "The latest cycles had almost no approvals, so the engine stopped searching. Resume to try more cycles, or improve the Role Brain and the company list first.",
+            "targets_exhausted": "Every company on the list has been searched, dropped or removed. Add or pin a company on the Companies page, or approve a Role Brain that names new ones. It resumes by itself.",
+            "monthly_cap_reached": "This Role reached its monthly spending limit. It resumes by itself on {date} (UTC), when the new month starts.",
+            "role_inactive": "This Role isn't active, so nothing runs. It resumes by itself when the Role is active again.",
+            "role_brain_not_approved": "The Role Brain isn't approved and current. It resumes by itself once the Role Brain is approved."
+          },
+          "resume": "Resume",
+          "resuming": "Resuming",
+          "resumed": "Resumed. The next cycle starts when enough of the last one is decided, or when you run it now.",
+          "errors": {
+            "invalid": "That request couldn't be read. Reload the page and try again.",
+            "not_found": "This Role no longer exists.",
+            "state_conflict": "The pause changed while you were looking at it. The page now shows the current state.",
+            "not_paused": "The Role isn't paused any more.",
+            "not_overridable": "This pause can't be resumed. It clears by itself when its cause is fixed.",
+            "not_enabled": "Autonomous sourcing is off for this Role.",
+            "unavailable": "The Role couldn't be resumed. Try again in a moment."
+          }
+        },
+        "nav": {
+          "label": "Pages for this Role",
+          "review": "Review",
+          "companies": "Companies",
+          "searches": "Searches",
+          "learnings": "Learnings",
+          "activity": "Activity",
+          "metrics": "Metrics"
+        },
+        "companies": {
+          "description": "Every company the engine plans to search for this Role, in the order it takes them.",
+          "approvalNote": "Inside a group, companies whose people you approve more often come first. A company that isn't pinned is dropped once it has {decided, number} decisions and under {percent, number}% of them are approvals. People the AI rejected aren't counted.",
+          "tableLabel": "Target companies in the order they are searched",
+          "columns": {
+            "position": "Order",
+            "company": "Company",
+            "group": "Group",
+            "reason": "Why it's listed",
+            "status": "Status",
+            "actions": "Actions"
+          },
+          "noWebsite": "No website",
+          "badges": {
+            "pinned": "Pinned",
+            "removed": "Removed",
+            "excluded": "Excluded"
+          },
+          "noGroup": "Not recorded",
+          "noReason": "No reason was recorded.",
+          "reasonWithGroup": "{group}: {reason}",
+          "truncated": "Showing the first {count, number, integer} companies. More exist than this list shows.",
+          "groups": {
+            "mentioned": "From the Role Brain",
+            "member": "Added by a Member",
+            "recommended": "Recommended",
+            "market": "From the market"
+          },
+          "memberReason": "Added as {reason}",
+          "marketReason": "Same industry as this Role's companies: {reason}",
+          "status": {
+            "removed": "Removed. It won't be looked up, planned or searched.",
+            "checking": "Checking with Exa. It can't be searched until it's confirmed.",
+            "notIdentified": "Not identified. It won't be searched. {reason}",
+            "awaitingLookup": "Waiting to be looked up. The next cycle looks it up.",
+            "notSearched": "Not searched yet.",
+            "searching": "Searching now, in cycle {cycle, number, integer}.",
+            "searched": "Searched in cycle {cycle, number, integer}: {profiles, plural, =0 {no profiles found} one {# profile found} other {# profiles found}}.",
+            "searchFailed": "The last search, in cycle {cycle, number, integer}, didn't finish. The next cycle tries again.",
+            "excludedByRule": "Excluded. It won't be looked up, planned or searched. {reason}",
+            "droppedLowApproval": "Dropped: under {percent, number}% approved after {decided, number} decisions. It won't be searched. Pin it to search it again."
+          },
+          "approval": {
+            "none": "No decisions yet.",
+            "rate": "{approved, number} of {decided, number} approved ({percent, number, percent}).",
+            "pinnedBelowBar": "Pinned, so it is searched despite low approval."
+          },
+          "empty": {
+            "title": "No companies yet",
+            "description": "The list is built when a cycle starts, from the approved Role Brain and the agent's recommendations. You can add a company yourself now."
+          },
+          "engineOff": {
+            "title": "Autonomous sourcing is off",
+            "description": "The engine searches no company while it is off. Switch it on from the Autonomous sourcing page."
+          },
+          "noCompanies": {
+            "title": "No companies planned",
+            "description": "The latest cycle listed no company. Press Refresh to have the agent recommend some, or add a company yourself."
+          },
+          "unavailable": {
+            "title": "Companies unavailable",
+            "description": "The company list couldn't be loaded, so nothing is shown. Reload the page, or try again in a moment."
+          },
+          "reasons": {
+            "no_match": "The provider found no company named in this text.",
+            "lookup_failed": "The lookup failed.",
+            "lookup_ambiguous": "The lookup's answer couldn't be confirmed.",
+            "lookup_interrupted": "The lookup was interrupted, so it won't be sent again.",
+            "query_refused": "The text mentions a protected characteristic, so it wasn't looked up.",
+            "duplicate_company": "Another company in this list is the same company.",
+            "unknown": "No reason was recorded."
+          },
+          "memberReasons": {
+            "no_match": "Exa doesn't recognise this company.",
+            "lookup_failed": "The check couldn't finish. Add the company again to retry.",
+            "lookup_ambiguous": "Exa's answer couldn't be confirmed, so the check won't be repeated.",
+            "lookup_interrupted": "The check was interrupted, so it won't be repeated.",
+            "query_refused": "The name mentions a protected characteristic, so it wasn't checked.",
+            "duplicate_company": "It's the same company as another one on this list.",
+            "unknown": "No reason was recorded."
+          },
+          "add": {
+            "trigger": "Add company",
+            "title": "Add a company",
+            "description": "Add a company by name and, if you know it, its website. Exa checks it in the background, and the engine searches it only once Exa confirms it.",
+            "name": "Company name",
+            "website": "Website (optional)",
+            "websitePlaceholder": "example.com",
+            "websiteHint": "A website makes the check exact. Without one, Exa must find a company with the same name.",
+            "submit": "Add company",
+            "another": "Add another company",
+            "done": "Done",
+            "status": {
+              "pending": "Checking {company} with Exa… It can't be searched until it's confirmed.",
+              "confirmed": "Confirmed as {company} ({domain}). It will be searched in the next cycle.",
+              "confirmedNoWebsite": "Confirmed as {company}. It will be searched in the next cycle.",
+              "notFound": "Exa doesn't recognise {company}. It won't be searched.",
+              "uncertain": "The check was interrupted, so it won't be repeated. {company} won't be searched.",
+              "ambiguous": "Exa's answer about {company} couldn't be confirmed, so it won't be repeated. It won't be searched.",
+              "couldntCheck": "{company} couldn't be checked. Add it again to retry.",
+              "refused": "{company} wasn't checked, because the name mentions a protected characteristic.",
+              "duplicate": "{company} is the same company as another one on this list, so it was dropped.",
+              "removed": "{company} was removed from this Role.",
+              "excluded": "{company} is excluded from this Role, so it won't be searched."
+            },
+            "errors": {
+              "invalid": "That company couldn't be read. Reload the page and try again.",
+              "name_invalid": "Enter a company name with at least two letters or digits.",
+              "name_refused": "That name mentions a protected characteristic, so it can't be checked.",
+              "website_invalid": "Enter the company's own website, such as example.com. Job boards and social sites aren't accepted.",
+              "already_listed": "That company is already on this Role's list.",
+              "target_removed": "A Member removed that company. Restore it from its row menu instead.",
+              "company_excluded": "That company is excluded from this Role. Stop excluding it first to add it.",
+              "monthly_cap_reached": "This Role has reached its monthly spend cap, so the company can't be checked.",
+              "role_inactive": "This Role isn't active, so companies can't be added.",
+              "not_found": "This Role no longer exists.",
+              "conflict": "That request was already used for a different company. Close this dialog and try again.",
+              "unavailable": "The company couldn't be added. Try again in a moment."
+            }
+          },
+          "menu": {
+            "label": "Actions for {company}",
+            "pin": "Pin to top",
+            "unpin": "Unpin",
+            "remove": "Remove",
+            "restore": "Restore",
+            "exclude": "Exclude from this Role…"
+          },
+          "edits": {
+            "pinned": "Pinned {company}.",
+            "unpinned": "Unpinned {company}.",
+            "removed": "Removed {company}.",
+            "removedCancelled": "Removed {company}. Its planned search was cancelled.",
+            "restored": "Restored {company}.",
+            "errors": {
+              "conflict": "The list changed. Refresh to see the latest.",
+              "not_found": "That company is no longer on this list.",
+              "invalid": "That change couldn't be read. Reload the page and try again.",
+              "unavailable": "The change couldn't be saved. Try again in a moment.",
+              "already_excluded": "That company is already excluded.",
+              "name_invalid": "Enter a company name with at least two letters or digits.",
+              "website_invalid": "Enter a valid website, such as example.com.",
+              "locked": "The client company is always excluded."
+            },
+            "excluded": "{company} is excluded. {matched, plural, =0 {No listed company matches.} one {# listed company matches.} other {# listed companies match.}}",
+            "excludedCancelled": "{company} is excluded. {matched, plural, =0 {No listed company matches.} one {# listed company matches.} other {# listed companies match.}} {cancelled, plural, one {Its planned search was cancelled.} other {# planned searches were cancelled.}}",
+            "lifted": "{company} is no longer excluded."
+          },
+          "exclusions": {
+            "note": "Reason: {note}",
+            "reasons": {
+              "client_self": "It's the client company.",
+              "client_affiliate": "It belongs to the client company's group.",
+              "member_added": "A Member excluded it.",
+              "role_brain_anti_pattern": "The Role Brain says to avoid it."
+            },
+            "dialog": {
+              "title": "Exclude {company} from this Role?",
+              "description": "The engine never looks for candidates at this company, or at any company that matches it, for this Role. You can stop excluding it at any time.",
+              "reason": "Reason (optional)",
+              "reasonHint": "Shown with the company on this page. Up to 500 characters.",
+              "confirm": "Exclude",
+              "close": "Close"
+            },
+            "section": {
+              "title": "Excluded companies",
+              "description": "The engine never looks for candidates at these companies for this Role, including companies added to the list later.",
+              "listLabel": "Excluded companies",
+              "none": "No company is excluded yet. The client company is added when you switch the engine on.",
+              "truncated": "Showing the first {count, number, integer} exclusions. More exist than this list shows.",
+              "lift": "Stop excluding",
+              "liftLabel": "Stop excluding {company}",
+              "always": "Always excluded",
+              "source": {
+                "client_self": "Client company",
+                "client_affiliate": "Linked to the client company",
+                "member_added": "Added by {name}, {date}",
+                "role_brain_anti_pattern": "From the Role Brain"
+              }
+            },
+            "form": {
+              "title": "Exclude a company by name",
+              "name": "Company name",
+              "website": "Website (optional)",
+              "websitePlaceholder": "example.com",
+              "websiteHint": "A website also excludes the company's subdomains.",
+              "reason": "Reason (optional)",
+              "reasonHint": "Shown with the company on this page. Up to 500 characters.",
+              "submit": "Exclude company"
+            }
+          },
+          "building": {
+            "title": "Building the list…",
+            "description": "The agent is proposing companies and Exa is confirming each one. This page updates when the build ends."
+          },
+          "buildFailed": {
+            "title": "The list is empty",
+            "description": "The build that recommends companies didn't finish, and no company is listed yet. Press Refresh to try again, or add a company yourself."
+          },
+          "build": {
+            "heading": "List build",
+            "none": "The list hasn't been built from recommendations yet.",
+            "running": "Building the list. Started {time}.",
+            "built": "Built {time}: {added, number, integer} added, {merged, number, integer} already listed, {notConfirmed, plural, one {# name} other {# names}} couldn't be confirmed, {excluded, plural, one {# company} other {# companies}} excluded.",
+            "notChecked": "{count, plural, one {# name wasn't checked before the build ended.} other {# names weren't checked before the build ended.}}",
+            "failed": "The last build failed ({reason}). The list below is unchanged.",
+            "unavailable": {
+              "title": "Build status unavailable",
+              "description": "The status of the list build couldn't be loaded. The list below is still shown. Reload the page, or try again in a moment."
+            },
+            "reasons": {
+              "not_enabled": "autonomous sourcing was switched off",
+              "role_inactive": "the Role isn't active",
+              "prompt_unavailable": "the recommendation step isn't switched on yet",
+              "monthly_cap_reached": "the Role reached its monthly spending limit",
+              "configuration_unavailable": "the recommendation step isn't set up",
+              "provider_authentication_failed": "the AI provider refused the engine's key",
+              "provider_credits_exhausted": "the AI provider has no credit left",
+              "provider_permission_denied": "the AI provider didn't allow the request",
+              "provider_rate_limited": "the AI provider asked it to slow down",
+              "provider_refused": "the AI provider declined the request",
+              "provider_timeout": "the AI provider took too long",
+              "provider_unavailable": "the AI provider isn't available",
+              "provider_unknown_failure": "the AI provider failed unexpectedly",
+              "provider_incomplete": "the AI provider's answer was cut off",
+              "search_missing": "the AI provider didn't search the web",
+              "output_invalid": "the answer wasn't in the expected shape",
+              "protected_attribute": "the answer mentioned a protected characteristic",
+              "research_interrupted": "it was interrupted and won't be repeated",
+              "workflow_retries_exhausted": "it didn't finish after several attempts"
+            },
+            "cycle": {
+              "opened": "The first cycle started from this list.",
+              "not_enabled": "The first cycle didn't start: autonomous sourcing is off.",
+              "paused": "The first cycle didn't start: autonomous sourcing paused itself for this Role.",
+              "role_inactive": "The first cycle didn't start: the Role isn't active.",
+              "role_brain_not_approved": "The first cycle didn't start: the Role Brain isn't approved and current.",
+              "company_brain_missing": "The first cycle didn't start: the client has no Company Brain yet.",
+              "cycle_active": "The first cycle didn't start: a cycle was already running.",
+              "sourcing_search_active": "The first cycle didn't start: a sourcing search is running for this Role.",
+              "monthly_cap_reached": "The first cycle didn't start: the Role reached its monthly spending limit.",
+              "no_target_companies": "The first cycle didn't start: the list has no company yet."
+            }
+          },
+          "refresh": {
+            "button": "Refresh",
+            "pending": "Refreshing…",
+            "requested": "Building the list…",
+            "running": "A build is already running. This page updates when it ends.",
+            "blockers": {
+              "not_enabled": "Autonomous sourcing is off for this Role, so the list can't be rebuilt.",
+              "paused": "Autonomous sourcing paused itself for this Role, so the list can't be rebuilt.",
+              "role_inactive": "This Role isn't active, so the list can't be rebuilt.",
+              "role_brain_not_approved": "The Role Brain isn't approved and current yet, so the list can't be rebuilt.",
+              "company_brain_missing": "The client has no Company Brain yet, so the list can't be rebuilt.",
+              "monthly_cap_reached": "This Role has reached its monthly spending limit, so the list can't be rebuilt."
+            },
+            "errors": {
+              "invalid": "That request couldn't be read. Reload the page and try again.",
+              "not_found": "This Role no longer exists.",
+              "conflict": "That request was already used for something else. Reload the page and try again.",
+              "unavailable": "The list couldn't be rebuilt. Try again in a moment."
+            }
+          }
+        },
+        "searches": {
+          "description": "The search persona written for each company: who to look for there. A persona is saved before any search runs and is never changed.",
+          "promptOff": "The search persona step isn't switched on yet. A new cycle ends without writing personas.",
+          "noWebsite": "No website",
+          "truncated": "More companies exist than this list shows.",
+          "groupTitle": "{group} ({count, number, integer})",
+          "groups": {
+            "ready": "Persona written",
+            "readyHint": "Each company's persona, in plain words.",
+            "waiting": "Being written",
+            "waitingHint": "Companies still waiting for their persona.",
+            "skipped": "Skipped this cycle",
+            "skippedHint": "Companies the cycle gave up on, and why.",
+            "notReached": "Not reached",
+            "notReachedHint": "Companies the cycle ended before trying. The next cycle tries them."
+          },
+          "sourceGroups": {
+            "mentioned": "From the Role Brain",
+            "member": "Added by a Member",
+            "recommended": "Recommended",
+            "market": "From the market"
+          },
+          "skipReasons": {
+            "output_invalid": "The persona agent's answer didn't match the persona shape after two tries.",
+            "protected_attribute": "The persona mentioned age or gender after two tries, so it wasn't saved.",
+            "provider_failed": "The persona agent couldn't be reached after two tries.",
+            "interrupted": "A crash interrupted the second try."
+          },
+          "persona": {
+            "employment": "{employment, select, current {People who work at {company} now.} former {People who used to work at {company}.} other {People who work or used to work at {company}.}}",
+            "titles": "{count, plural, one {Title: {titles}.} other {Titles: {titles}.}}",
+            "locations": "{count, plural, =0 {Based anywhere.} other {Based in {locations}.}}",
+            "experience": "{ending, select, open {{min, number, integer} or more years of experience.} same {{min, plural, one {# year} other {# years}} of experience.} other {{min, number, integer} to {max, number, integer} years of experience.}}",
+            "tenure": "{months, plural, =0 {Any time in the role.} one {In the role for at least # month.} other {In the role for at least # months.}}",
+            "education": "Education: {education}.",
+            "rationale": "Why: {rationale}"
+          },
+          "version": {
+            "line": "Version {version, number, integer} · {origin, select, agent {Written by the persona agent} other {Written by a Member}} · {date, date, shortDate}",
+            "reusedFromCycle": "Reused from cycle {cycle, number, integer}.",
+            "reusedEarlier": "Reused from an earlier cycle."
+          },
+          "empty": {
+            "none": {
+              "title": "No searches yet",
+              "description": "Start a cycle to write a search persona for each company."
+            },
+            "unavailable": {
+              "title": "Not available",
+              "description": "The search persona step isn't switched on yet. Nothing was spent."
+            },
+            "noCompanies": {
+              "title": "No companies planned",
+              "description": "This cycle planned no company, so it wrote no persona. A company needs to be identified before it gets one."
+            }
+          }
+        },
+        "review": {
+          "title": "Review",
+          "description": "People the judge found worth a look for this Role, strongest first. Approving puts a person in the Role's Ready pool. Nothing is sent.",
+          "waiting": "{count, plural, one {# person is waiting for your decision.} other {# people are waiting for your decision.}}",
+          "mix": "{strong, number, integer} strong, {maybe, number, integer} maybe.",
+          "rejectSamples": "{count, plural, one {# AI-rejected person is included as a check.} other {# AI-rejected people are included as a check.}}",
+          "truncated": "Showing the first {count, number, integer}. The rest follow as you decide.",
+          "suppressed": "{count, plural, one {# person on the do-not-contact list isn't shown.} other {# people on the do-not-contact list aren't shown.}}",
+          "inPipeline": "{count, plural, one {# person already in the pipeline isn't shown.} other {# people already in the pipeline aren't shown.}}",
+          "empty": {
+            "title": "Nothing is waiting",
+            "description": "Every judged person has been decided. The next cycle adds more."
+          },
+          "cardLabel": "Next person to review",
+          "judgeVerdict": "Judge's verdict",
+          "aiRejected": "AI rejected",
+          "aiRejectedHint": "The judge turned this person away. A few are shown each cycle so you can catch one it got wrong.",
+          "verdict": {
+            "strong": "Strong match",
+            "maybe": "Maybe",
+            "no": "Judged no"
+          },
+          "mustHavesTitle": "Must-haves",
+          "noMustHaves": "The Role Brain has no must-haves.",
+          "reading": {
+            "met": "Met",
+            "not_met": "Not met",
+            "cant_tell": "Can't tell"
+          },
+          "evidence": "Evidence: “{quote}”",
+          "noEvidence": "The profile doesn't say.",
+          "antiPatternsTitle": "Warning signs found",
+          "foundBy": "Found by searching {company} ({group}).",
+          "groups": {
+            "mentioned": "named in the Role Brain",
+            "member": "added by a Member",
+            "recommended": "recommended for this Role",
+            "market": "from the market"
+          },
+          "linkedin": "Open {name} on LinkedIn",
+          "profile": {
+            "loading": "Loading the profile.",
+            "unavailable": "The profile couldn't be loaded.",
+            "retry": "Try again",
+            "notFound": "This profile isn't available any more.",
+            "unsupported": "This profile was saved in a format this version can't show."
+          },
+          "decision": {
+            "approve": "Approve",
+            "reject": "Reject",
+            "cancel": "Cancel",
+            "confirmApprove": "Confirm approval",
+            "confirmReject": "Confirm rejection",
+            "saving": "Saving.",
+            "approveTitle": "Approve {name}",
+            "rejectTitle": "Reject {name}",
+            "approvePicks": "What stood out (optional)",
+            "rejectPicks": "Why not (pick any that apply)",
+            "approveNote": "Note (optional)",
+            "rejectNote": "Note (needed when you pick no reason)",
+            "needReason": "Pick a reason or write a note.",
+            "needNote": "Add a note when you pick Other.",
+            "tooLong": "The note is too long. Keep it under 2,000 characters.",
+            "picks": {
+              "wrong_level": "Wrong level",
+              "wrong_background": "Wrong background",
+              "wrong_company_type": "Wrong type of company",
+              "job_hopper": "Changes jobs too often",
+              "location": "Location",
+              "great_fit": "Great fit",
+              "strong_company": "Strong company",
+              "other": "Other"
+            }
+          },
+          "decided": {
+            "title": "Recent decisions",
+            "description": "The last decisions for this Role. A rejection can still be approved.",
+            "approved": "Approved",
+            "rejected": "Rejected",
+            "reasons": "Reasons: {reasons}",
+            "note": "Note: {note}",
+            "by": "{name} on {date, date, medium}",
+            "readyPool": "Open the Ready pool",
+            "approveInstead": "Approve instead",
+            "approveInsteadFor": "Approve {name} instead"
+          },
+          "success": {
+            "approved": "{name} was approved and is in the Ready pool. Nothing was sent.",
+            "rejected": "{name} was rejected."
+          },
+          "errors": {
+            "invalid": "That request couldn't be read. Reload the page and try again.",
+            "not_found": "This person or Role no longer exists.",
+            "state_conflict": "That changed while you were looking at it. The page now shows the current queue.",
+            "unavailable": "The decision couldn't be saved. Try again in a moment.",
+            "role_inactive": "This Role isn't active, so it can't take decisions.",
+            "note_too_long": "The note is too long. Keep it under 2,000 characters.",
+            "reason_invalid": "One of the reasons isn't allowed for this decision.",
+            "reason_required": "Pick a reason or write a note.",
+            "already_decided": "This person was already decided.",
+            "not_reviewable": "This person isn't waiting for review any more.",
+            "suppressed": "This person is on the do-not-contact list, so they can't be approved.",
+            "already_in_pipeline": "This person is already in the pipeline for this Role."
+          }
+        },
+        "learnings": {
+          "title": "Learnings",
+          "description": "Short lessons the engine keeps for this Role. You can add, change or delete them, and every save is kept as a new version.",
+          "version": "{origin, select, agent {Version {version, number, integer}, written by the agent on {date, date, medium}.} other {Version {version, number, integer}, saved by {name} on {date, date, medium}.}}",
+          "count": "{count, number, integer} of {limit, number, integer} learnings",
+          "listLabel": "Learnings for this Role",
+          "empty": {
+            "title": "No learnings yet",
+            "description": "Add the first lesson for this Role below. Write what to look for or avoid in a candidate, in a sentence."
+          },
+          "origin": {
+            "agent": "Written by the agent",
+            "human": "Written by a person",
+            "edited": "Edited by a person"
+          },
+          "decisions": {
+            "toggle": "{count, plural, one {Based on # decision} other {Based on # decisions}}",
+            "listLabel": "Decisions behind this learning",
+            "approved": "Approved",
+            "rejected": "Rejected",
+            "noReason": "No reason given",
+            "reasons": "Reasons: {reasons}",
+            "judge": "The judge said: {verdict}",
+            "note": "Your note: {note}",
+            "decided": "Decided {date, date, medium}",
+            "superseded": "Changed later"
+          },
+          "add": {
+            "heading": "Add a learning",
+            "label": "New learning",
+            "hint": "One lesson in a sentence, at most {max, number, integer} characters. Describe the experience or skill, not the person.",
+            "submit": "Add learning",
+            "full": "A Role can have at most {limit, number, integer} learnings. Delete one before adding another."
+          },
+          "edit": {
+            "action": "Edit",
+            "actionLabel": "Edit learning {line, number, integer}",
+            "textLabel": "Learning {line, number, integer}",
+            "save": "Save",
+            "saveLabel": "Save learning {line, number, integer}"
+          },
+          "delete": {
+            "action": "Delete",
+            "actionLabel": "Delete learning {line, number, integer}",
+            "title": "Delete learning {line, number, integer}?",
+            "description": "This removes it from the list. It stays in the earlier versions.",
+            "confirm": "Delete learning"
+          },
+          "saved": "Your changes are saved.",
+          "unchanged": "Nothing changed, so nothing was saved.",
+          "categories": {
+            "age_or_gender": "age or gender",
+            "race_or_ethnicity": "race or ethnicity",
+            "religion": "religion",
+            "disability": "disability",
+            "sexual_orientation": "sexual orientation",
+            "pregnancy": "pregnancy",
+            "marital_or_family_status": "marital or family status"
+          },
+          "errors": {
+            "invalid": "That change could not be saved. Reload the page and try again.",
+            "stale": "These learnings changed while you were editing. Reload to see the latest list, then make your change again.",
+            "conflict": "That change was already sent with different text. Reload the page and try again.",
+            "notFound": "This Role could not be found.",
+            "unavailable": "The learnings could not be saved right now. Try again in a moment.",
+            "tooManyLines": "A Role can have at most {limit, number, integer} learnings. Delete one before adding another.",
+            "protectedAttribute": "Line {line, number, integer} mentions {category}, which is a protected attribute. Describe the experience or skill instead.",
+            "emptyLine": "Line {line, number, integer} is empty. Write something or delete it.",
+            "lineTooLong": "Line {line, number, integer} is too long. Keep each learning under {max, number, integer} characters.",
+            "duplicateLine": "Line {line, number, integer} says the same as line {first, number, integer}. Keep only one."
+          },
+          "suggestions": {
+            "title": "Suggestions for the Role Brain",
+            "description": "When reviewers keep disagreeing with the judge in the same way, the engine notes it here. It never changes the Role Brain: you decide, on the Role Overview.",
+            "threshold": "A suggestion appears once {count, number, integer} decisions point the same way.",
+            "howToAccept": "The judge keeps using the approved Role Brain until it changes. To act on this, edit the Role Brain on the Role Overview and give a reason such as “reviewer decisions in autonomous sourcing”.",
+            "pauseNote": "Editing the Role Brain pauses autonomous sourcing until the new version is approved. It resumes by itself once it is.",
+            "editPending": "A Role Brain edit is waiting for approval. Autonomous sourcing pauses itself until the new version is approved.",
+            "openLabel": "Open suggestions for the Role Brain",
+            "approvedMissingMustHave": "Reviewers approved {count, plural, one {# person} other {# people}} the judge read as missing the must-have “{mustHave}”.",
+            "rejectedMeetingAll": "Reviewers rejected {count, plural, one {# person} other {# people}} who met every must-have, giving “{reason}” as the reason.",
+            "raised": "Raised {date, date, medium} from Role Brain version {version, number, integer}.",
+            "current": "{current, number, integer} of those {count, number, integer} decisions still stand.",
+            "outOfDate": "The approved Role Brain changed after this was raised.",
+            "badges": {
+              "outOfDate": "Out of date",
+              "dismissed": "Dismissed",
+              "done": "Done"
+            },
+            "closed": {
+              "dismissed": "Dismissed by {name} on {date, date, medium}.",
+              "done": "Marked done by {name} on {date, date, medium}.",
+              "out_of_date": "Closed as out of date on {date, date, medium}."
+            },
+            "overview": "Change it on the Role Overview",
+            "overviewLabel": "Change “{subject}” on the Role Overview",
+            "dismiss": "Dismiss",
+            "dismissLabel": "Dismiss the suggestion about “{subject}”",
+            "markDone": "Mark done",
+            "markDoneLabel": "Mark the suggestion about “{subject}” as done",
+            "empty": {
+              "title": "No suggestions right now",
+              "description": "When enough reviewers' decisions point the same way against the judge, a suggestion appears here."
+            },
+            "earlier": {
+              "toggle": "{count, plural, one {Earlier suggestion (#)} other {Earlier suggestions (#)}}",
+              "listLabel": "Earlier suggestions for the Role Brain"
+            },
+            "saved": {
+              "dismissed": "Suggestion dismissed.",
+              "done": "Suggestion marked as done."
+            },
+            "unavailable": "The suggestions could not be loaded. Reload the page to try again.",
+            "errors": {
+              "invalid": "That could not be saved. Reload the page and try again.",
+              "stale": "This suggestion changed while you were looking at it. The page now shows its current state.",
+              "alreadyResolved": "This suggestion was already closed. The page now shows where it went.",
+              "outOfDate": "The approved Role Brain changed after this was raised, so it was closed as out of date.",
+              "conflict": "That request was already sent with different details. Reload the page and try again.",
+              "notFound": "This suggestion or Role could not be found.",
+              "unavailable": "The suggestion could not be saved right now. Try again in a moment."
+            }
+          }
+        },
+        "activity": {
+          "title": "Activity",
+          "description": "What each cycle did and cost, and what this Role has spent this month.",
+          "loading": "Loading this Role's activity",
+          "unavailable": {
+            "title": "Activity isn't available right now",
+            "description": "The spend couldn't be read, so nothing is shown rather than a number that might be wrong. Try again in a moment."
+          },
+          "amount": {
+            "exact": "{amount, number, usdMicro}",
+            "partlyUnknown": "{known, number, usdMicro} known + {count, plural, one {# unknown cost} other {# unknown costs}}",
+            "unknown": "Unknown ({count, plural, one {# cost} other {# costs}})",
+            "counted": "Counted as {amount, number, usdMicro} against the cap",
+            "none": "{amount, number, usdMicro}"
+          },
+          "month": {
+            "heading": "This month",
+            "period": "{start, date, long} to {end, date, long} (UTC). Spend starts again on the first of the next month.",
+            "spent": "Spent",
+            "spentNote": "What the monthly cap counts. A cost that isn't known yet is counted at an estimate.",
+            "held": "Held for calls in progress",
+            "heldNote": "Calls already paid for whose cost isn't recorded yet are held against the cap at an estimate.",
+            "remaining": "Left under the cap",
+            "cap": "Cap",
+            "capOwn": "Set for this Role",
+            "capDefault": "The default for every Role",
+            "breakdownLabel": "Where this month's spend came from",
+            "source": "Source",
+            "items": "Items",
+            "sourceTotal": "Counted",
+            "sources": {
+              "cycles": "Cycles",
+              "target_list_builds": "Company list builds",
+              "company_checks": "Company checks",
+              "learning_runs": "Learning runs"
+            },
+            "pausedByCap": "This Role is paused because this month's spend is above its cap. It starts again on {date} (UTC), or when you raise the cap.",
+            "capReached": "This month's spend leaves no room for another lookup under the cap. The Role pauses itself when its current work ends, and starts again when you raise the cap or the month ends."
+          },
+          "cap": {
+            "heading": "Monthly cap",
+            "description": "The most this Role may spend in one UTC month. A Role that reaches it pauses itself until the month ends or the cap is raised. Anyone on the team can change it.",
+            "currentOwn": "Right now: {amount, number, usd}, set for this Role.",
+            "currentDefault": "Right now: {amount, number, usd}, the default for every Role.",
+            "label": "Monthly cap in dollars",
+            "hint": "Whole dollars from {min, number, usd} to {max, number, usd}.",
+            "save": "Save cap",
+            "saving": "Saving",
+            "useDefault": "Use the default",
+            "notSwitchedOn": "Switch autonomous sourcing on for this Role before setting its cap. The cap belongs to the switch.",
+            "validation": {
+              "empty": "Enter a whole number of dollars.",
+              "not_whole": "Use digits only, with no cents, symbol or comma.",
+              "out_of_range": "Use a cap from {min, number, usd} to {max, number, usd}."
+            },
+            "saved": "Cap saved.",
+            "savedDeferred": "Cap saved. This Role has already spent more than that this month, so it pauses itself when its current work ends.",
+            "paused": "Cap saved. This Role has already spent more than that this month, so it paused itself. It starts again on {date} (UTC), or when the cap is raised.",
+            "unpaused": "Cap saved. The Role is no longer paused by its cap.",
+            "unchanged": "That is already this Role's cap.",
+            "errors": {
+              "invalid": "That cap couldn't be read. Reload the page and try again.",
+              "not_found": "This Role no longer exists.",
+              "not_switched_on": "Autonomous sourcing has never been switched on for this Role, so it has no cap to change.",
+              "state_conflict": "The cap or the Role's state changed while you were looking at it. The page now shows the current cap.",
+              "unavailable": "The cap couldn't be saved. Try again in a moment."
+            }
+          },
+          "cycles": {
+            "heading": "Cycles",
+            "description": "Newest first. Each cost is what the monthly cap counted for that cycle.",
+            "label": "Cycles of this Role",
+            "empty": {
+              "title": "No cycles yet",
+              "description": "A cycle's counts and cost appear here once the engine runs one."
+            },
+            "truncated": "Showing the newest {count, number, integer} cycles.",
+            "cycle": "Cycle {number, number, integer}",
+            "started": "Started {date, date, medium}",
+            "origin": "{trigger} on {date, date, medium}",
+            "triggers": {
+              "switch_on": "Started by the switch",
+              "threshold": "Started by your decisions",
+              "manual": "Started by a Member"
+            },
+            "statuses": {
+              "queued": "Queued",
+              "planning": "Planning",
+              "searching": "Searching",
+              "judging": "Judging",
+              "reviewing": "In review",
+              "completed": "Completed",
+              "failed": "Failed"
+            },
+            "columns": {
+              "cycle": "Cycle",
+              "found": "Found",
+              "review": "Review",
+              "spend": "Cost"
+            },
+            "found": "{companies, plural, one {# company} other {# companies}} planned, {searches, plural, one {# search} other {# searches}}, {profiles, plural, one {# profile} other {# profiles}} found",
+            "judged": "{count, number, integer} judged",
+            "shown": "{shown, number, integer} shown to Members ({queued, number, integer} queued, {samples, number, integer} samples)",
+            "decisions": "{waiting, number, integer} waiting, {approved, number, integer} approved, {rejected, number, integer} rejected",
+            "search": "Search",
+            "agent": "AI",
+            "total": "Total",
+            "perApproved": "Per approved candidate",
+            "perApprovedValue": "{amount, number, usdMicro}",
+            "perApprovedEstimate": "About {amount, number, usdMicro}, because some costs are unknown",
+            "perApprovedNone": "No approvals yet",
+            "inFlight": "{count, plural, one {# call} other {# calls}} in progress, not counted yet"
+          },
+          "other": {
+            "heading": "Spend outside cycles",
+            "description": "This month's company list builds, company checks and learning runs. They count against the cap too.",
+            "label": "Spend outside cycles this month",
+            "empty": "Nothing was spent outside cycles this month.",
+            "truncated": "Showing the newest {count, number, integer} rows of this month.",
+            "columns": {
+              "kind": "What",
+              "when": "When",
+              "search": "Search",
+              "agent": "AI",
+              "total": "Total"
+            },
+            "kinds": {
+              "target_list_build": "Company list build",
+              "company_check": "Company check",
+              "learning_run": "Learning run"
+            },
+            "statuses": {
+              "queued": "Queued",
+              "researching": "Researching",
+              "confirming": "Confirming",
+              "completed": "Completed",
+              "failed": "Failed",
+              "dispatching": "In progress",
+              "resolved": "Company found",
+              "unresolved": "No company found",
+              "ambiguous": "Outcome unknown",
+              "interrupted": "Interrupted",
+              "not_sent": "Not sent",
+              "drafting": "In progress",
+              "superseded": "Replaced by an edit"
+            },
+            "notApplicable": "Not applicable"
+          }
+        }
+      },
+      "settings": {
+        "title": "Current settings",
+        "description": "These values are read-only. An operator changes them, with a reason, and a cycle that has already started keeps the settings it started with.",
+        "defaultVersion": "Default settings",
+        "version": "Version {version, number, integer} · {date, date, shortDate} (UTC)",
+        "reason": "Reason: {reason}",
+        "groupCount": "{count, plural, one {# setting} other {# settings}}",
+        "groups": {
+          "spend": {
+            "title": "Spend",
+            "description": "The most one cycle, and one Role in a month, may spend."
+          },
+          "cycle_size": {
+            "title": "Cycle size",
+            "description": "How much one cycle searches."
+          },
+          "review": {
+            "title": "Review and next cycle",
+            "description": "How decisions are sampled, when they feed the next learning run and cycle, and when a Role pauses itself."
+          },
+          "learning": {
+            "title": "Learning",
+            "description": "What the learning run and the Role Brain suggestions read and keep."
+          },
+          "market": {
+            "title": "Market",
+            "description": "The daily market refresh, what it may spend, and the market companies a cycle may add."
+          },
+          "signal_fades": {
+            "title": "Signal fades",
+            "description": "How long each kind of market signal counts after its event, and how much a live signal adds to a company's score. The thresholds of the three data rules are not listed here."
+          }
+        },
+        "items": {
+          "cycle_cap_micro_usd": "Spend cap for one cycle",
+          "monthly_role_cap_micro_usd": "Default monthly spend cap for a Role",
+          "profiles_per_company": "Profiles kept per company",
+          "companies_per_cycle": "Companies searched per cycle",
+          "reject_sample_percent": "Share of rejected results sampled for review",
+          "reject_sample_max": "Most rejected results sampled per cycle",
+          "decision_batch_min": "New decisions that make a Role due for learning",
+          "cycle_decided_percent": "Share of a cycle's results to decide before learning",
+          "company_drop_min_decisions": "Decisions needed before a company can be dropped",
+          "company_drop_max_approval_percent": "Approval share below which a company is dropped",
+          "persona_rewrite_min_rejects": "Rejects needed before a new persona is asked for",
+          "persona_rewrite_share_percent": "Share of rejects that makes a reject cluster",
+          "pause_queue_undecided_max": "Undecided results that pause a Role",
+          "pause_low_approval_max_percent": "Approval share below which a cycle counts as low approval",
+          "pause_low_approval_min_decisions": "Decisions needed before a cycle can count as low approval",
+          "low_approval_cycle_count": "Low-approval cycles in a row that pause a Role",
+          "learning_lines_max": "Most learnings a Role keeps",
+          "learning_examples_max": "Most example decisions kept with a learnings version",
+          "learning_decisions_max": "Most decisions one learning run reads",
+          "role_brain_suggestion_min_disagreements": "Disagreements with the judge that raise a Role Brain suggestion",
+          "market_daily_cap_micro_usd": "Market refresh spend cap per UTC day",
+          "market_lookup_reserve_micro_usd": "Amount held for one company lookup",
+          "market_news_reserve_micro_usd": "Amount held for one news research call",
+          "market_credit_price_micro_usd": "Price of one headcount data credit",
+          "market_backfill_reserve_credits": "Credits held for one headcount backfill",
+          "market_top_companies": "Market companies shown on a target list",
+          "market_dormant_after_days": "Days without a Role or live signal before a company is dormant",
+          "market_backfill_daily_limit_micro_usd": "Headcount backfill spend limit per UTC day",
+          "market_news_industry_limit": "Industries covered by the daily news research",
+          "market_news_lookback_days": "How far back a news event may be dated",
+          "market_news_dedupe_days": "Window in which two news signals are the same event",
+          "market_news_confirmations_per_task": "Lookups queued for strong events per research task",
+          "market_targets_per_cycle": "Market companies added to a list per cycle",
+          "market_targets_max": "Most market-only companies a list may hold",
+          "market_fit_min_headcount": "Fewest people a market company needs to be added",
+          "market_fit_headcount_max_age_days": "Oldest headcount snapshot a market company may be added with",
+          "fade_layoffs": "Layoffs",
+          "fade_stalled_funding": "Stalled funding",
+          "fade_headcount_shrinking": "Shrinking headcount",
+          "fade_hiring_freeze": "Hiring freeze",
+          "fade_down_round": "Down round",
+          "fade_leadership_exits": "Leadership exits",
+          "fade_acquired": "Acquired",
+          "fade_rto_mandate": "Return-to-office mandate",
+          "fade_vesting_cohort": "Vesting cohort",
+          "fade_strategy_change": "Strategy change",
+          "weight_low": "Score added by a low-strength signal",
+          "weight_medium": "Score added by a medium-strength signal",
+          "weight_high": "Score added by a high-strength signal"
+        },
+        "values": {
+          "money": "{value, number, usdMicro}",
+          "count": "{value, number, integer}",
+          "percent": "{value, number, percent}",
+          "days": "{value, plural, one {# day} other {# days}}",
+          "credits": "{value, plural, one {# credit} other {# credits}}",
+          "fadeMonths": "Fades after {value, plural, one {# month} other {# months}}",
+          "noFade": "Does not fade; counts while its data rule holds",
+          "weight": "{value, plural, one {# point} other {# points}}"
+        },
+        "appliesAt": {
+          "at_once": "Takes effect at once",
+          "next_cycle": "Takes effect from the next cycle",
+          "next_sweep": "Takes effect at the next background check",
+          "next_scan": "Takes effect at the next scan",
+          "next_learning_run": "Takes effect from the next learning run",
+          "next_utc_day": "Takes effect from the next UTC day",
+          "next_tracking_pass": "Takes effect at the next market tracking pass",
+          "next_recompute": "Takes effect at the next daily recompute"
+        },
+        "unavailable": {
+          "title": "Current settings couldn't be loaded",
+          "description": "The settings in force couldn't be read, so no values are shown. Reload the page, or try again in a moment."
+        }
+      },
+      "metrics": {
+        "title": "Review quality, cost and outcomes across Roles",
+        "description": "How often Members approve what autonomous sourcing shows them, what an approved candidate cost, and what came of the approved candidates, across every Role with a cycle in the window. This is a Beta.",
+        "back": "Back to autonomous sourcing",
+        "roleTitle": "Review quality, cost and outcomes",
+        "roleDescription": "How often Members approve what this Role's cycles showed them and how long they take to decide, what an approved candidate cost, and what came of the approved candidates.",
+        "loading": "Loading review quality",
+        "asOf": "Figures as of {asOf, date, medium}, {asOf, time, short}.",
+        "unavailable": {
+          "title": "Review quality is unavailable",
+          "description": "The figures could not be read. The page shows nothing instead of a number that might be wrong. Try again in a moment."
+        },
+        "empty": {
+          "title": "No cycles in this window",
+          "descriptionRole": "This Role has no cycle in this window ({window}). Choose a longer window to see earlier cycles.",
+          "descriptionAcross": "No Role has a cycle in this window ({window}). Choose a longer window to see earlier cycles."
+        },
+        "noGroups": {
+          "title": "Nothing to split",
+          "description": "No cycle in this window pinned a judge prompt version, so there is nothing to group by. Choose No split or another window."
+        },
+        "controls": {
+          "windowLabel": "Window",
+          "splitLabel": "Split by",
+          "windows": {
+            "30": "30 days",
+            "90": "90 days",
+            "365": "365 days",
+            "all": "All time"
+          },
+          "splits": {
+            "none": "No split",
+            "judge_prompt": "Judge prompt version",
+            "policy": "Settings version"
+          }
+        },
+        "groups": {
+          "all": "All cycles",
+          "judgePrompt": "Judge prompt version {number, number}",
+          "policy": "Settings version {number, number}"
+        },
+        "rate": {
+          "percent": "{percent, number, wholePercent}",
+          "approved": "{approved, number} of {decided, number} approved ({percent, number, wholePercent})",
+          "counts": "{approved, number} of {decided, number} approved",
+          "tooFewHeadline": "Too few decisions",
+          "tooFew": "Too few decisions to show a rate: {decided, number} decided, {needed, number} needed.",
+          "tooFewDetail": "{decided, number} decided, {needed, number} needed.",
+          "coverage": "{decided, number} of {shown, number} decided"
+        },
+        "time": {
+          "seconds": "{seconds, number} s",
+          "minutes": "{minutes, number} min",
+          "minutesSeconds": "{minutes, number} min {seconds, number} s",
+          "measured": "{count, plural, one {# decision timed} other {# decisions timed}}",
+          "missing": "{count, plural, one {# decision has no time} other {# decisions have no time}}",
+          "clamped": "{count, number} at the one hour limit"
+        },
+        "stats": {
+          "queue": "Queue approval",
+          "queueNote": "Results the judge sent to review.",
+          "sample": "AI-rejected checks",
+          "sampleNote": "Judge rejections that reviewers saw anyway, reported on their own.",
+          "median": "Median decision time",
+          "slowest": "Slowest 10% of decisions",
+          "slowestNote": "They took this long or longer.",
+          "timeTooFew": "Too few decision times",
+          "timeTooFewDetail": "{count, number} timed, {needed, number} needed."
+        },
+        "tables": {
+          "approval": "Approval",
+          "cycles": {
+            "heading": "By cycle",
+            "column": "Cycle",
+            "label": "Approval by cycle, {group}",
+            "roles": "{count, plural, one {# Role} other {# Roles}}",
+            "truncated": "Showing {count, number} cycles. Choose a shorter window to see the rest."
+          },
+          "verdict": {
+            "heading": "By judge verdict",
+            "column": "Verdict",
+            "label": "Approval by judge verdict, {group}"
+          },
+          "company": {
+            "heading": "By company group",
+            "column": "Company group",
+            "label": "Approval by company group, {group}",
+            "note": "A company counts under the group it was first added under."
+          },
+          "signal": {
+            "heading": "By market signal",
+            "column": "Market signal",
+            "label": "Approval by market signal, {group}",
+            "note": "A search can have several signals, so a result can be in more than one row. The rows do not add up to the queue."
+          }
+        },
+        "signals": {
+          "none": "No live signal",
+          "untracked": "Not tracked or not scored"
+        },
+        "roles": {
+          "heading": "By Role",
+          "note": "Each Role with a cycle in the window, the most decided first. These counts are not split.",
+          "label": "Review quality of each Role",
+          "role": "Role",
+          "queue": "Queue approval",
+          "sample": "AI-rejected checks",
+          "notListed": "Role not listed",
+          "truncated": "Showing {count, number} Roles. Choose a shorter window to see the rest.",
+          "titlesUnavailable": {
+            "title": "Role names are unavailable",
+            "description": "The Roles' names could not be read, so this table is left out. The figures above are not affected."
+          }
+        },
+        "cautions": {
+          "heading": "How to read these figures",
+          "smallSample": "A rate needs at least {minimum, number} decisions. Below that the page shows only the counts.",
+          "dwell": "Decision time is measured in the browser while a card is open and stops at one hour, so a tab left open raises it. A decision changed later from the decided list has no time.",
+          "sample": "AI-rejected checks are never part of the queue's figures, the verdicts, the groups or the signals.",
+          "crossRole": "Roles are mixed here, and each Role has its own brief, so compare rates across Roles with care.",
+          "policy": "Each change to the settings makes a new version, and each cycle keeps the version it ran under."
+        },
+        "cost": {
+          "heading": "Cost per approved candidate",
+          "note": "What one approved candidate cost, for autonomous sourcing and for chat-driven sourcing on the same Roles. Each figure divides the cost whose amount is known by the approvals, so it is a floor, not a bill. These figures are not split by prompt or settings version.",
+          "unavailable": {
+            "title": "Cost per approved candidate is unavailable",
+            "description": "The costs could not be read. The page shows nothing instead of a number that might be wrong. The review figures are not affected."
+          },
+          "empty": {
+            "title": "No approvals in this window",
+            "description": "Neither autonomous sourcing nor chat-driven sourcing has an approved candidate to divide a cost by in this window ({window}). Choose a longer window to see earlier approvals."
+          },
+          "engine": {
+            "heading": "Autonomous sourcing",
+            "searchAndJudging": "Search and judging",
+            "includingSetUp": "Including set-up",
+            "setUpNote": "Set-up is the target list builds, the Members' company checks and the learning runs of the window.",
+            "approvals": "{count, plural, =0 {No approvals} one {# approval} other {# approvals}} by Members",
+            "countedAgainstCap": "{amount, number, usd} per approved counted against the monthly cap",
+            "countedAgainstCapUnderCent": "Less than {floor, number, usd} per approved counted against the monthly cap",
+            "replay": "{count, plural, =0 {No replays in this window} one {# replay} other {# replays}}: {known, number, usdMicro} known and {unknown, plural, =0 {no unknown costs} one {# unknown cost} other {# unknown costs}}. Replay spend is counted on its own and is part of neither figure."
+          },
+          "chat": {
+            "heading": "Chat-driven sourcing",
+            "searchAndJudging": "Search and judging",
+            "includingConversation": "Including conversation",
+            "approvals": "{count, plural, =0 {No approvals} one {# approval} other {# approvals}} on Exa runs",
+            "conversationApprovals": "{count, plural, =0 {No approvals} one {# approval} other {# approvals}} on Roles that chatted on Exa only",
+            "onCrustdata": "{count, plural, one {# approval} other {# approvals}} on Crustdata runs {count, plural, one {is} other {are}} not counted in these figures.",
+            "unattributed": "{count, plural, one {# agent chat turn} other {# agent chat turns}} could not be assigned to a Role and {count, plural, one {is} other {are}} left out of the conversation figure.",
+            "runs": "{exa, plural, =0 {No Exa runs} one {# Exa run} other {# Exa runs}} and {crust, plural, =0 {no Crustdata runs} one {# Crustdata run} other {# Crustdata runs}}"
+          },
+          "figure": {
+            "amount": "{amount, number, usd} per approved",
+            "lessThanCent": "Less than {floor, number, usd} per approved",
+            "fewApprovals": "Only {approved, plural, one {# approval} other {# approvals}}, so this may move a lot.",
+            "unknownHeadline": "Unknown",
+            "unknownDetail": "No cost has a known amount.",
+            "unknownCount": "{count, plural, =0 {No unknown costs} one {# cost with an unknown amount} other {# costs with an unknown amount}}",
+            "noApprovals": "—",
+            "noApprovalsLabel": "No approvals in this window, so there is nothing to divide by.",
+            "notComparable": "Not comparable",
+            "notComparableCrustdata": "Every search run in this window used Crustdata, whose spend is credits and not dollars.",
+            "notComparableMixed": "Some runs used Crustdata, whose spend is credits and not dollars. Only the search and judging of the Exa runs is compared.",
+            "noChatRuns": "No chat-driven search in this window"
+          },
+          "roles": {
+            "heading": "Cost per approved by Role",
+            "note": "Each Role with a cycle in the window, the most approved first. Each figure is search and judging.",
+            "label": "Cost per approved candidate of each Role",
+            "role": "Role",
+            "approved": "Approved",
+            "engine": "Autonomous sourcing",
+            "chat": "Chat-driven sourcing",
+            "truncated": "Showing {count, number} Roles. Choose a shorter window to see the rest."
+          },
+          "cautions": {
+            "heading": "How to read the costs",
+            "floor": "A figure is a floor, not a bill: AI cost is recorded from 13 November 2026, a failed AI call is recorded with no amount, and every cost with no known amount is counted beside the figure and never read as zero.",
+            "chatSearch": "The search cost of chat-driven sourcing is the amount stored for each run, which may include list-price estimates for pages the provider reported no cost for.",
+            "fewApprovals": "A cost per approved candidate is shown from one approval, with a note under {minimum, number} approvals."
+          }
+        },
+        "outcomes": {
+          "heading": "After approval",
+          "note": "What became of the candidates approved in the window, for each way they entered the pipeline. These counts are not split by prompt or settings version.",
+          "unavailable": {
+            "title": "Outcomes after approval are unavailable",
+            "description": "The outcomes could not be read. The page shows nothing instead of a number that might be wrong. The review figures are not affected."
+          },
+          "empty": {
+            "title": "No approved candidates in this window",
+            "description": "No candidate was approved and kept in this window ({window}), so there is nothing to follow. Choose a longer window to see earlier approvals."
+          },
+          "origins": {
+            "sourcing": "Chat-driven or imported"
+          },
+          "columns": {
+            "approved": "Approved",
+            "contacted": "Contacted",
+            "replied": "Replied",
+            "interested": "Interested"
+          },
+          "table": {
+            "label": "What became of the approved candidates",
+            "origin": "How they entered"
+          },
+          "count": "{count, number}",
+          "contactedOf": "{numerator, number} of {denominator, number} approved",
+          "contactedRate": "{numerator, number} of {denominator, number} approved ({percent, number, wholePercent})",
+          "repliedOf": "{numerator, number} of {denominator, number} contacted",
+          "repliedRate": "{numerator, number} of {denominator, number} contacted ({percent, number, wholePercent})",
+          "interestedOf": "{numerator, number} of {denominator, number} contacted",
+          "interestedRate": "{numerator, number} of {denominator, number} contacted ({percent, number, wholePercent})",
+          "needed": "A rate needs at least {needed, number}.",
+          "labels": {
+            "heading": "Who set the label of the replies",
+            "repliedBy": "Replied: {ai, number} labelled by the classifier, {member, number} labelled by a Member, {unlabelled, number} not labelled.",
+            "interestedBy": "Interested: {ai, number} labelled by the classifier, {member, number} labelled by a Member."
+          },
+          "cautions": {
+            "heading": "How to read what came of approval",
+            "labels": "Labels come from the reply classifier when it is switched on and from Members otherwise, and they are read as they are now, not as of the end of the window.",
+            "newer": "Autonomously sourced candidates are newer, so compare the two only once both have had time to be contacted.",
+            "email": "Contacted means a first email was sent. A candidate reached only on LinkedIn is not counted as contacted.",
+            "smallSample": "A rate needs at least {minimum, number} in its denominator. Below that the page shows only the counts."
+          }
+        }
+      }
+    },
+    "MarketSignals": {
+      "title": "Market signals",
+      "description": "Companies the engine tracks and the signs that their people may be open to a move. Signals come from company data and sourced news. The score only orders where to look; it never judges a person.",
+      "loading": "Loading market signals",
+      "tryAgain": "Try again",
+      "unavailable": {
+        "title": "Market signals couldn't be loaded",
+        "description": "Nothing is shown as zero or empty when the read fails. Try again in a moment."
+      },
+      "kinds": {
+        "layoffs": "Layoffs",
+        "stalled_funding": "Funding has stalled",
+        "headcount_shrinking": "Headcount is shrinking",
+        "hiring_freeze": "Hiring freeze",
+        "down_round": "Down round",
+        "leadership_exits": "Leadership exits",
+        "acquired": "Acquired",
+        "rto_mandate": "Return-to-office mandate",
+        "vesting_cohort": "Vesting cohort",
+        "strategy_change": "Strategy change"
+      },
+      "strengths": {
+        "high": "High strength",
+        "medium": "Medium strength",
+        "low": "Low strength"
+      },
+      "origins": {
+        "funding_history": "Worked out from the company's funding and headcount history",
+        "headcount_history": "Worked out from the company's headcount history"
+      },
+      "item": {
+        "happened": "Happened {date}",
+        "since": "True since {date}",
+        "source": "Source:"
+      },
+      "source": {
+        "linkLabel": "Read on {publisher} (opens in a new tab)"
+      },
+      "summary": {
+        "score": "Openness score {score, number}",
+        "scoredOn": "Worked out {date} (UTC)",
+        "stale": "Out of date: the score was last worked out {date} (UTC), so no number is shown. These are the last known signals.",
+        "unscored": "Not scored yet.",
+        "truncated": "{count, plural, one {# live signal} other {# live signals}}, showing {shown, number}. No score is shown while the list is cut short.",
+        "showAll": "Show all {count, number} signals",
+        "none": "No live market signals",
+        "lastKnown": "Last known signals, {date}",
+        "signalsLabel": "Live signals"
+      },
+      "changes": {
+        "gained": "Gained",
+        "lost": "Lost",
+        "signal": "{kind}, {strength}",
+        "why": "{reason}, {date}",
+        "reasons": {
+          "rule_true": "The company's data now shows it",
+          "fade_extended": "It counts again under a longer window",
+          "recorded": "News about it was recorded",
+          "no_longer_true": "The company's data no longer shows it",
+          "data_stale": "The data it rests on is too old to judge",
+          "faded": "It is old enough to stop counting",
+          "company_dormant": "The company is dormant"
+        }
+      },
+      "overview": {
+        "counts": "{tracked, plural, one {# company is} other {# companies are}} tracked and {dormant, plural, one {# is} other {# are}} dormant.",
+        "neverScored": "No company has a score yet.",
+        "latestScored": "Latest score worked out {date} (UTC).",
+        "changesTitle": "Changed today (UTC)",
+        "noChanges": "No signal changed today (UTC)",
+        "changesTruncated": "This list is cut short at {count, number} changes.",
+        "companiesTitle": "Tracked companies",
+        "noWebsite": "No website",
+        "empty": {
+          "title": "No company is tracked yet",
+          "description": "A company is tracked once Exa confirms it on the list of a Role the engine is switched on for."
+        },
+        "companiesTruncated": "This list is cut short: it shows {count, number} of {tracked, number} tracked companies."
+      },
+      "detail": {
+        "fallbackTitle": "Market company",
+        "status": {
+          "tracked": "Tracked",
+          "dormant": "Dormant"
+        },
+        "back": "Back to market signals",
+        "signalsTitle": "Live signals",
+        "changesTitle": "Changes in the last 90 days",
+        "noChanges": "No signal changed in the last 90 days.",
+        "changesTruncated": "This list is cut short at {count, number} changes."
+      },
+      "listing": {
+        "title": "Listing",
+        "newsSource": "Listed on {date}. Source:",
+        "memberSet": "Marked listed on {date} by {name}, {when} (UTC)",
+        "memberCleared": "Marked not listed by {name}, {when} (UTC)",
+        "none": "Not marked as listed",
+        "pendingRefresh": "Updates at the next daily refresh",
+        "markListed": "Mark as listed",
+        "changeDate": "Change listing date",
+        "dialogTitle": "Set the listing date",
+        "dialogDescription": "A listed company has no stalled funding. The score takes the date in when the company is next scored.",
+        "dateLabel": "Listing date",
+        "dateHint": "The date its shares first traded publicly. Use UTC.",
+        "save": "Save date",
+        "markNotListed": "Mark as not listed",
+        "cancel": "Cancel",
+        "tryAgain": "Try again",
+        "saved": "Listing date saved.",
+        "savedCleared": "Marked as not listed.",
+        "errors": {
+          "invalid": "Enter a listing date.",
+          "date_out_of_range": "Enter a date from 1 January 1900 up to today (UTC).",
+          "conflict": "This company changed since you opened it. Its current listing date is shown. Save again to confirm.",
+          "not_found": "This company could not be found.",
+          "unavailable": "The listing date couldn't be saved. Try again in a moment."
+        }
+      },
+      "target": {
+        "untracked": "Not tracked in market signals",
+        "noLive": "No live market signals",
+        "trigger": "Market signals ({count, number})",
+        "sectionTitle": "Market signals for {company}",
+        "unavailableCard": "Market signals couldn't be loaded.",
+        "unavailableTitle": "Market signals couldn't be loaded",
+        "unavailableDescription": "The companies are listed in full. Try again in a moment to see the signals beside them."
       }
     },
     "MailboxConnection": {
