@@ -121,19 +121,21 @@ select is((select pg_catalog.string_agg(role_name || ':' || privilege, ',' order
     'app.autonomous_sourcing_policy_changes', privilege_name.privilege)),
   'provena_backup:SELECT', 'only the backup role has a table privilege, and only to read');
 select is((select pg_catalog.string_agg(trigger_row.tgname || ':' || trigger_row.tgtype::text
-    || ':' || trigger_row.tgenabled::text, ',' order by trigger_row.tgname)
+    || ':' || trigger_row.tgenabled::text || ':' || (trigger_row.tgconstraint <> 0)::text, ','
+    order by trigger_row.tgname)
   from pg_catalog.pg_trigger as trigger_row
   where trigger_row.tgrelid = 'app.autonomous_sourcing_policy_changes'::pg_catalog.regclass
     and not trigger_row.tgisinternal),
-  'autonomous_sourcing_policy_changes_immutable:27:O,autonomous_sourcing_policy_changes_materialize:5:O',
-  'a row trigger before an update or delete and one after an insert, both enabled');
+  'autonomous_sourcing_policy_changes_immutable:27:O:false,autonomous_sourcing_policy_changes_materialize:5:O:true',
+  'a row trigger before an update or delete, and an after-insert constraint trigger a snapshot restore keeps, both enabled');
 select is((select pg_catalog.string_agg(trigger_row.tgname || ':' || trigger_row.tgtype::text
-    || ':' || trigger_row.tgenabled::text, ',' order by trigger_row.tgname)
+    || ':' || trigger_row.tgenabled::text || ':' || (trigger_row.tgconstraint <> 0)::text, ','
+    order by trigger_row.tgname)
   from pg_catalog.pg_trigger as trigger_row
   where trigger_row.tgrelid = 'app.autonomous_sourcing_policy_versions'::pg_catalog.regclass
     and not trigger_row.tgisinternal),
-  'autonomous_sourcing_policy_versions_immutable:27:O,autonomous_sourcing_policy_versions_operator_guard:7:O',
-  'the version table has its immutability trigger and a row trigger before an insert, both enabled');
+  'autonomous_sourcing_policy_versions_immutable:27:O:false,autonomous_sourcing_policy_versions_operator_guard:5:O:true',
+  'the version table has its immutability trigger and an after-insert constraint guard a snapshot restore keeps, both enabled');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261124031110'
     and revision.minimum_runtime_revision = '20261117030958'

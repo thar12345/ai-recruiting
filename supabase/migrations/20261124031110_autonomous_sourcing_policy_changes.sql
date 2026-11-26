@@ -461,7 +461,10 @@ begin
 end
 $function$;
 
-create trigger autonomous_sourcing_policy_changes_materialize
+-- A constraint trigger, not an ordinary one: a snapshot restore suspends ordinary insert triggers
+-- (scripts/backup/recovery-snapshot-triggers.ts) but keeps constraint triggers, and the version rows
+-- are migration-recreated, so this trigger is what rebuilds them from the exported change rows.
+create constraint trigger autonomous_sourcing_policy_changes_materialize
   after insert on app.autonomous_sourcing_policy_changes
   for each row execute function private.materialize_autonomous_sourcing_policy_change();
 
@@ -469,7 +472,9 @@ create trigger autonomous_sourcing_policy_changes_materialize
 -- exported: a version written any other way would be lost by a restore and the current policy would
 -- quietly fall back. The mirror trigger above is the one writer, and it runs after the change row is
 -- inserted, so the row is visible to this guard, also while a restore loads change rows. A row with no
--- creator is left to the table's own check, which names the missing operator. Other origins pass.
+-- creator is left to the table's own check, which names the missing operator. Other origins pass. It is
+-- an after-insert constraint trigger, so it stays enabled through a snapshot restore and does not mark
+-- the seeded version table as one a restore must find empty; raising still undoes the insert.
 create function private.guard_autonomous_sourcing_policy_version_origin()
 returns trigger
 language plpgsql
@@ -489,8 +494,8 @@ begin
 end
 $function$;
 
-create trigger autonomous_sourcing_policy_versions_operator_guard
-  before insert on app.autonomous_sourcing_policy_versions
+create constraint trigger autonomous_sourcing_policy_versions_operator_guard
+  after insert on app.autonomous_sourcing_policy_versions
   for each row execute function private.guard_autonomous_sourcing_policy_version_origin();
 
 -- ---------------------------------------------------------------------------
@@ -860,6 +865,12 @@ begin
     or not exists (select 1 from pg_catalog.pg_trigger as trigger_row
         where trigger_row.tgrelid = 'app.autonomous_sourcing_policy_versions'::pg_catalog.regclass
           and trigger_row.tgname = 'autonomous_sourcing_policy_versions_operator_guard'
+          and trigger_row.tgconstraint <> 0
+          and not trigger_row.tgisinternal)
+    or not exists (select 1 from pg_catalog.pg_trigger as trigger_row
+        where trigger_row.tgrelid = 'app.autonomous_sourcing_policy_changes'::pg_catalog.regclass
+          and trigger_row.tgname = 'autonomous_sourcing_policy_changes_materialize'
+          and trigger_row.tgconstraint <> 0
           and not trigger_row.tgisinternal)
     or not (select class_row.relrowsecurity from pg_catalog.pg_class as class_row
         where class_row.oid = 'app.autonomous_sourcing_policy_changes'::pg_catalog.regclass)

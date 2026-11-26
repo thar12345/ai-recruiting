@@ -310,9 +310,10 @@ with a disposition: `exported`, `migration-recreated` or `excluded`. It also
 lists Storage buckets. `scripts/backup/classification.ts` requires the list to
 equal the live set of tables and checks backup read policies. `pnpm local:health`
 runs the check. An exported table can re-create the rows of a migration-recreated
-one: the insert trigger on `app.autonomous_sourcing_policy_changes` writes
-`app.autonomous_sourcing_policy_versions` rows while the restore loads the change
-rows, so no restore passes `--disable-triggers`. Recovery design is in
+one: the insert constraint trigger on `app.autonomous_sourcing_policy_changes`
+writes `app.autonomous_sourcing_policy_versions` rows while the restore loads the
+change rows. The snapshot restore suspends only ordinary insert triggers, and no
+restore passes `--disable-triggers`. Recovery design is in
 [operations-and-infrastructure.md](operations-and-infrastructure.md).
 
 ## Training dataset classification

@@ -8,7 +8,7 @@ An operator changes the autonomous sourcing engine's tuning numbers without a re
 2. The operator runs the same command with `set`, the version they read, an active Member who answers for the change, a file that holds the reason and the settings to change. Production runs it only through `.github/workflows/autonomous-sourcing-policy-production.yml`.
 3. The command checks the request shape with `packages/contracts/src/autonomous-sourcing-policy.ts`, then calls `private.set_autonomous_sourcing_policy` as `provena_migrator` in one transaction with a lock timeout of 2 seconds and a statement timeout of 10 seconds.
 4. The door takes the lock order below, compares the version, checks every setting and its limits, and inserts one row of `app.autonomous_sourcing_policy_changes` and one audit row.
-5. An after-insert trigger on the change table writes the matching row of `app.autonomous_sourcing_policy_versions` with the same id, version number and settings. `private.current_autonomous_sourcing_policy` now returns it.
+5. An after-insert constraint trigger on the change table writes the matching row of `app.autonomous_sourcing_policy_versions` with the same id, version number and settings. `private.current_autonomous_sourcing_policy` now returns it.
 6. A cycle that opens after the change pins the new version. A cycle already running keeps the version it pinned.
 
 ## Components
@@ -95,7 +95,7 @@ Lowering the monthly cap below a Role's month spend never raises an error. The c
 
 ## Restore
 
-A backup exports the change table and leaves the version table to the migrations, which seed version 1. `pg_restore --data-only` loads the change rows with triggers enabled and the foreign keys deferred, so the trigger writes each operator version again before the commit-time foreign-key check. Every row that names a version keeps pointing at its id. No restore command passes `--disable-triggers`, and the tests of the local and hosted restore arguments refuse it.
+A backup exports the change table and leaves the version table to the migrations, which seed version 1. `pg_restore --data-only` loads the change rows with the foreign keys deferred. The snapshot restore suspends ordinary insert triggers, but this one is a constraint trigger and stays enabled, so it writes each operator version again before the commit-time foreign-key check. Every row that names a version keeps pointing at its id. No restore command passes `--disable-triggers`, and the tests of the local and hosted restore arguments refuse it.
 
 `private.current_autonomous_sourcing_policy` raises `55000` when a change row has a higher version than every version row. Answering with an older version would undo the operator's change quietly.
 
@@ -106,7 +106,7 @@ The recovery smoke (`scripts/backup/verify-production-backup-recovery.smoke.ts`)
 ## Invariants
 
 - Each change row has exactly one version row with the same id, version number and settings, and every operator version row has a change row.
-- A version row with origin `operator` is accepted only when a change row with the same id and version number exists. A before-insert trigger on `app.autonomous_sourcing_policy_versions` refuses any other writer with `55000`, because only the change table is exported.
+- A version row with origin `operator` is accepted only when a change row with the same id and version number exists. An after-insert constraint trigger on `app.autonomous_sourcing_policy_versions` refuses any other writer with `55000`, because only the change table is exported. Being a constraint trigger, it stays enabled through a snapshot restore and does not make the restore require the seeded version table to be empty.
 - Version 1 is never written again.
 - A policy column without a limit makes every change refuse with `unknown_setting` or `missing_setting`, and the catalogue test fails first.
 - A running cycle reads the version it pinned. Target list builds, Member company checks and the cycle blocker read the current one.
