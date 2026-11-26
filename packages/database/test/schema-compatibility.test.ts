@@ -1111,7 +1111,7 @@ describe("schema compatibility", () => {
     // floor stays at the authority migration.
     // The company workspace link adds one operator-only door that no runtime
     // role calls, so every runtime minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125001725");
+    expect(MAX_SCHEMA_REVISION).toBe("20261126061700");
     // The web build calls the new reject and switch doors, so its minimum moves.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261126061300");
   });
@@ -1184,9 +1184,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123064000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123064100");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261123064000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126061500");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126061600");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261126061500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

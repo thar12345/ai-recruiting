@@ -3259,22 +3259,22 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261126061400",
   }),
   Object.freeze({
-    filename: "20261123064000_linkedin_delivery_authority_and_capacity.sql",
+    filename: "20261126061500_linkedin_delivery_authority_and_capacity.sql",
     name: "linkedin_delivery_authority_and_capacity",
-    statements: Object.freeze(["select 450"]),
-    version: "20261123064000",
+    statements: Object.freeze(["select 494"]),
+    version: "20261126061500",
   }),
   Object.freeze({
-    filename: "20261123064100_linkedin_delivery_dispatch.sql",
+    filename: "20261126061600_linkedin_delivery_dispatch.sql",
     name: "linkedin_delivery_dispatch",
-    statements: Object.freeze(["select 451"]),
-    version: "20261123064100",
+    statements: Object.freeze(["select 495"]),
+    version: "20261126061600",
   }),
   Object.freeze({
-    filename: "20261125001725_linkedin_company_workspace_link.sql",
+    filename: "20261126061700_linkedin_company_workspace_link.sql",
     name: "linkedin_company_workspace_link",
-    statements: Object.freeze(["select 452"]),
-    version: "20261125001725",
+    statements: Object.freeze(["select 496"]),
+    version: "20261126061700",
   }),
 ]);
 
@@ -5121,8 +5121,8 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261125001725");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261123064000");
+    assert.equal(MAX_SCHEMA_REVISION, "20261126061700");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261126061500");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),

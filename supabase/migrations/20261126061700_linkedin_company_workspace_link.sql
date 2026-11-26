@@ -53,7 +53,7 @@ begin
   then raise exception 'LinkedIn company workspace link function or grants invalid'; end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261125001725','20261123064000',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261126061700','20261126061500',null);
 reset search_path;
 reset role;
 commit;

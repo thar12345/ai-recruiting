@@ -1475,7 +1475,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     );
   }
 
-  assert.equal(retainedManifest.length, 92);
+  assert.equal(retainedManifest.length, 94);
   for (const id of [
     "evaluate-sourcing-run-v1",
     "evaluate-sourcing-run-v1-failure",

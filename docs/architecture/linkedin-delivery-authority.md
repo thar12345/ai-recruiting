@@ -13,8 +13,8 @@ Dispatch, scheduling and observation are in
 | Ports and commands     | `packages/application/src/linkedin-delivery-ports.ts`                             |
 | Operator command       | `scripts/operators/linkedin-delivery-authority.ts`                                |
 | Operator door names    | `scripts/operators/linkedin-delivery-authority-doors.ts`                          |
-| Authority and capacity | `supabase/migrations/20261123064000_linkedin_delivery_authority_and_capacity.sql` |
-| Company workspace link | `supabase/migrations/20261125001725_linkedin_company_workspace_link.sql`          |
+| Authority and capacity | `supabase/migrations/20261126061500_linkedin_delivery_authority_and_capacity.sql` |
+| Company workspace link | `supabase/migrations/20261126061700_linkedin_company_workspace_link.sql`          |
 
 The operator command runs as
 `pnpm exec tsx scripts/operators/linkedin-delivery-authority.ts`. It targets
@@ -103,8 +103,8 @@ evidence proves it.
 All are in schema `app`, with row-level security and no runtime table grants.
 
 The schema floors are in `packages/database/src/schema-compatibility.ts`: web
-and the minimum runtime need `20261123064000`, and the worker needs
-`20261123064100`. The pre-450 three-argument
+and the minimum runtime need `20261126061500`, and the worker needs
+`20261126061600`. The pre-450 three-argument
 `private.mark_linkedin_triage_reply_dispatching` always returns `stale`, so an
 older worker cannot mark a manual reply.
 
