@@ -35,7 +35,17 @@ async function createClientStageFixture(
   memberId: string,
 ): Promise<ClientStageFixture> {
   return withMigrator(async (owner) => {
-    const company = await insertCompany(owner, memberId, true);
+    const created = await insertCompany(owner, memberId, true);
+    // The Companies list shows the first fifty by name and the other stories look for their
+    // company there, so this one sorts last instead of first.
+    const company = Object.freeze({
+      companyId: created.companyId,
+      companyName: `Zzz ${created.companyName}`,
+    });
+    await owner.query(
+      `update app.companies set name = $2::text where id = $1::uuid`,
+      [company.companyId, company.companyName],
+    );
     await owner.query(
       `delete from app.client_company_stages where company_id = $1::uuid`,
       [company.companyId],
@@ -101,8 +111,10 @@ test.describe("the client's size and funding", () => {
       name: stageCopy.title,
     });
     await waitForLandmark(card);
-    await expect(card.getByText(stageCopy.status.unknown)).toBeVisible();
-    await expect(card.getByText(stageCopy.none)).toBeVisible();
+    await expect(
+      card.getByText(stageCopy.status.unknown, { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText(stageCopy.none, { exact: true })).toBeVisible();
     const enter = card.getByRole("button", {
       name: stageCopy.edit.triggerEnter,
     });
@@ -118,8 +130,12 @@ test.describe("the client's size and funding", () => {
     await dialog.getByRole("button", { name: stageCopy.edit.submit }).click();
 
     await expect(card.getByText(stageCopy.edit.success)).toBeVisible();
-    await expect(card.getByText(stageCopy.status.known)).toBeVisible();
-    await expect(card.getByText(stageCopy.source.member)).toBeVisible();
+    await expect(
+      card.getByText(stageCopy.status.known, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(stageCopy.source.member, { exact: true }),
+    ).toBeVisible();
     await expect(card.getByText("180%")).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "client-stage-card",
@@ -159,6 +175,15 @@ test.describe("the client's size and funding", () => {
     await expect(
       dialog.getByText(stageCopy.edit.errors.headcount),
     ).toBeVisible();
-    await expect(card.getByText(stageCopy.status.unknown)).toBeVisible();
+    // The card is hidden from the page's roles while the dialog is open.
+    await dialog
+      .getByRole("button", {
+        name: englishMessages.Product.Common.cancel,
+      })
+      .click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      card.getByText(stageCopy.status.unknown, { exact: true }),
+    ).toBeVisible();
   });
 });
