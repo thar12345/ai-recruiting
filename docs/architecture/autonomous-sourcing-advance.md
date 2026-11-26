@@ -46,11 +46,17 @@ Role page. `decideAutonomousSourcingAdvance` in
 | 3     | `waiting_for_target_list_build` | A target list build is queued, researching or confirming. No pause is read.                             |
 | 4     | `paused`                        | A pause condition below holds.                                                                          |
 | 5     | `company_brain_missing`         | The Company has no current Company Brain version.                                                       |
-| 6     | `waiting_for_sourcing_run`      | A normal search run is queued, running, evaluating or partially completed on the Role.                  |
-| 7     | `starting`, `switch_on`         | No cycle has ended since the switch was last turned on. This retries a first start that was refused.    |
-| 8     | `waiting_for_decisions`         | The newest ended cycle's reject sample is not drawn, or fewer of its results are decided than required. |
-| 9     | `waiting_for_learning`          | A learning run is queued or drafting.                                                                   |
-| 10    | `starting`, `threshold`         | None of the above.                                                                                      |
+| 6     | `seniority_band_missing`        | The approved Role Brain version has no seniority band.                                                  |
+| 7     | `waiting_for_sourcing_run`      | A normal search run is queued, running, evaluating or partially completed on the Role.                  |
+| 8     | `starting`, `switch_on`         | No cycle has ended since the switch was last turned on. This retries a first start that was refused.    |
+| 9     | `waiting_for_decisions`         | The newest ended cycle's reject sample is not drawn, or fewer of its results are decided than required. |
+| 10    | `waiting_for_learning`          | A learning run is queued or drafting.                                                                   |
+| 11    | `starting`, `threshold`         | None of the above.                                                                                      |
+
+A Role with no seniority band waits and is never paused for it: a Member enters the band on the
+Role Brain and approves it, as for any other edit. `run_now_blocker` is the cycle gate's answer, so
+the page also disables Run next cycle now with `seniority_band_missing`. A cycle in flight is still
+waited for first, and a stored pause whose cause is gone is cleared while the Role waits.
 
 A cycle or a build in flight is waited for before any pause is read. A pause makes the
 lookup, persona, search and proposal doors answer `not_enabled`, which would waste the

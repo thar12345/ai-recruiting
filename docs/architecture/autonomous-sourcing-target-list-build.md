@@ -178,8 +178,8 @@ unpaid work. See [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusi
 A `switch_on` build opens the first cycle when it ends, whether it completed or failed.
 `private.open_autonomous_sourcing_cycle` applies the cycle gate and records
 `opened` or the reason: `not_enabled`, `paused`, `role_inactive`, `role_brain_not_approved`,
-`company_brain_missing`, `cycle_active`, `sourcing_search_active`, `monthly_cap_reached`
-or `no_target_companies`. The cycle's trigger is `switch_on`, attributed to the Member who switched on.
+`company_brain_missing`, `seniority_band_missing`, `cycle_active`, `sourcing_search_active`,
+`monthly_cap_reached` or `no_target_companies`. The cycle's trigger is `switch_on`, attributed to the Member who switched on.
 A cycle that finds stale inputs queues an `inputs_changed` build and runs on the list it has.
 
 ## Doors and authority
@@ -198,8 +198,12 @@ A cycle that finds stale inputs queues an `inputs_changed` build and runs on the
 
 The request door refuses with `actor_forbidden`, `invalid_request`, `role_not_found`,
 `role_inactive`, `not_enabled`, `paused`, `role_brain_not_approved`, `company_brain_missing`,
-`monthly_cap_reached` and `idempotency_conflict`, writing nothing. A request made while a build runs answers
-`running` whatever the cap says. The scope is `autonomous_sourcing.target_list:<role id>`, shared with the Add company door.
+`seniority_band_missing`, `monthly_cap_reached` and `idempotency_conflict`, writing nothing.
+The refusals from `role_inactive` to `monthly_cap_reached` are the answers of
+`private.autonomous_sourcing_target_list_build_blocker`, which also tells the page whether Refresh
+is allowed. It names a missing seniority band of the approved Role Brain version after a missing
+Company Brain. A request made while a build runs answers `running` whatever the cap says. The scope
+is `autonomous_sourcing.target_list:<role id>`, shared with the Add company door.
 
 Lock order for the terminal doors is Company for share, Role for no key update, build, job run,
 lookup, proposal, target. A cycle lock comes before a target or search lock.

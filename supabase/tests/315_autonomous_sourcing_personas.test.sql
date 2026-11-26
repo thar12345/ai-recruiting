@@ -241,9 +241,11 @@ begin
     'America/Toronto', pg_catalog.now(), pg_temp.tid(11));
   insert into app.role_brains (id, role_id) values (new_brain_id, pg_temp.tid(p_n));
   insert into app.role_brain_versions (id, role_brain_id, version_number, source,
-    schema_version, content_checksum, section_coverage_json, created_by_member_id)
+    schema_version, content_checksum, section_coverage_json, created_by_member_id,
+    seniority_band_json)
   values (new_version_id, new_brain_id, 1, 'human_edit', 1,
-    'persona-fixture-' || p_n::text, '{}'::jsonb, pg_temp.tid(11));
+    'persona-fixture-' || p_n::text, '{}'::jsonb, pg_temp.tid(11),
+    '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb);
   insert into app.role_brain_items (role_brain_version_id, stable_key, section,
     display_text, ordinal, origin_kind, created_by_member_id)
   select new_version_id, 'target-' || listed.position::text, 'target_company', listed.name,
@@ -495,8 +497,10 @@ begin
       from app.role_brains as brain_row where brain_row.role_id = %L),
     new_version as (
       insert into app.role_brain_versions (id, role_brain_id, version_number, source,
-        schema_version, content_checksum, section_coverage_json, created_by_member_id)
-      select %L, old_version.brain_id, 2, 'human_edit', 1, 'persona-fixture-next', '{}'::jsonb, %L
+        schema_version, content_checksum, section_coverage_json, created_by_member_id,
+        seniority_band_json)
+      select %L, old_version.brain_id, 2, 'human_edit', 1, 'persona-fixture-next', '{}'::jsonb, %L,
+        '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb
       from old_version returning id)
     insert into app.role_brain_items (role_brain_version_id, stable_key, section,
       display_text, ordinal, origin_kind, created_by_member_id)

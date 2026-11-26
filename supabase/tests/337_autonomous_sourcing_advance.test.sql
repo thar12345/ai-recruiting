@@ -6,7 +6,7 @@
 -- start one sooner after a batch of decisions. A full queue and low approval can be lifted
 -- with Resume, which covers the cycles already seen and never the next ones.
 begin;
-select plan(263);
+select plan(277);
 
 create temporary table advance_doors (signature text primary key, runtime_role text) on commit drop;
 insert into advance_doors (signature, runtime_role) values
@@ -2118,6 +2118,87 @@ select is((pg_temp.page(12) -> 'json' ->> 'runNowBlocker'), 'too_few_decisions',
 select is(pg_temp.page(10, 12) ->> 'outcome', 'actor_forbidden', 'a revoked Member cannot read it');
 select is(pg_temp.page(10, 11, 13) ->> 'outcome', 'actor_forbidden', 'nor can a mismatched pair');
 select is(pg_temp.page(90) ->> 'outcome', 'role_not_found', 'a Role that does not exist is not found');
+
+-- ---------------------------------------------------------------------------
+-- The seniority band: a Role whose approved Role Brain version has none waits for one
+-- ---------------------------------------------------------------------------
+
+-- A new version of the Role's Role Brain with the same items and the given band (none when
+-- null), current and approved, as an edit followed by an approval leaves it.
+create function pg_temp.set_band(p_role integer, p_band jsonb) returns void
+language plpgsql as $function$
+declare
+  caller text := current_user;
+  new_version_id uuid := pg_catalog.gen_random_uuid();
+begin
+  set local role provena_migrator;
+  insert into app.role_brain_versions (id, role_brain_id, version_number, parent_version_id,
+    source, schema_version, content_checksum, section_coverage_json, created_by_member_id,
+    seniority_band_json)
+  select new_version_id, brain_row.id,
+    (select pg_catalog.max(any_version.version_number) + 1
+      from app.role_brain_versions as any_version where any_version.role_brain_id = brain_row.id),
+    brain_row.latest_approved_version_id, 'human_edit', 1,
+    'band-fixture-' || new_version_id::text, '{}'::jsonb, pg_temp.tid(11), p_band
+  from app.role_brains as brain_row where brain_row.role_id = pg_temp.tid(p_role * 100);
+  insert into app.role_brain_items (role_brain_version_id, stable_key, section, display_text,
+    ordinal, origin_kind, created_by_member_id)
+  select new_version_id, item_row.stable_key, item_row.section, item_row.display_text,
+    item_row.ordinal, item_row.origin_kind, item_row.created_by_member_id
+  from app.role_brains as brain_row
+  join app.role_brain_items as item_row
+    on item_row.role_brain_version_id = brain_row.latest_approved_version_id
+  where brain_row.role_id = pg_temp.tid(p_role * 100);
+  update app.role_brains set current_version_id = new_version_id,
+    latest_approved_version_id = new_version_id
+  where role_id = pg_temp.tid(p_role * 100);
+  execute pg_catalog.format('set local role %I', caller);
+end
+$function$;
+grant execute on function pg_temp.set_band(integer, jsonb) to public;
+
+select pg_temp.new_role(93);
+select pg_temp.set_band(93, null);
+select is(pg_temp.adv(93), 'seniority_band_missing:-:-:-',
+  'a Role whose approved Role Brain has no band waits for one instead of starting');
+select is(pg_temp.sw(93), 'waiting:seniority_band_missing:-',
+  'the cron visits it, says what it waits for and starts nothing');
+select is(pg_temp.ncyc(93), 0, 'so no cycle was opened');
+select is((pg_temp.page(93) -> 'json' ->> 'state') || ':' || (pg_temp.page(93) -> 'json' ->> 'runNowBlocker'),
+  'seniority_band_missing:seniority_band_missing',
+  'the Role page says what the engine waits for and why Run next cycle now is refused');
+select is(pg_temp.rntext(pg_temp.runnow(93)), 'seniority_band_missing:-:10:false',
+  'Run next cycle now is refused for it, with nothing written');
+select is(pg_temp.ncyc(93), 0, 'and still no cycle exists');
+select pg_temp.set_band(93, '{"levelMin": "mid", "levelMax": "senior", "yearsMin": 3, "yearsMax": 10}'::jsonb);
+select is(pg_temp.adv(93), 'starting:-:-:switch_on', 'once an approved version has a band the first cycle is due');
+select is(pg_temp.sw(93), 'started:waiting_for_cycle:-', 'and the next visit opens it');
+
+-- A band cleared after the engine has run stops the next cycle, not the one in flight.
+select pg_temp.new_role(94);
+select pg_temp.sw(94);
+select pg_temp.set_band(94, null);
+select is(pg_temp.adv(94), 'waiting_for_cycle:-:-:-',
+  'a cycle already in flight is waited for whatever its Role Brain version has');
+select pg_temp.prep_cycle(94, pg_temp.cyc(94));
+select pg_temp.end_builds(94);
+select pg_temp.end_cycle(94, 0);
+select is(pg_temp.adv(94), 'seniority_band_missing:-:-:-',
+  'once it has ended the next cycle waits for a band, though the last one is decided');
+select is(pg_temp.sw(94), 'waiting:seniority_band_missing:-', 'the cron does not start it');
+select is(pg_temp.ncyc(94), 1, 'and no second cycle exists');
+select pg_temp.set_band(94, '{"levelMin": "senior", "levelMax": "lead", "yearsMin": 6, "yearsMax": 15}'::jsonb);
+select is(pg_temp.adv(94), 'starting:-:-:threshold', 'a new approved version with a band lets it go on');
+
+-- A pause condition still comes before the wait.
+select pg_temp.new_role(95);
+select pg_temp.set_band(95, null);
+select pg_temp.x(pg_catalog.format($q$update app.role_brains set latest_approved_version_id =
+  (select version_row.id from app.role_brain_versions as version_row
+    where version_row.role_brain_id = role_brains.id and version_row.version_number = 1)
+  where role_id = %L$q$, pg_temp.tid(9500)));
+select is(pg_temp.adv(95), 'paused:role_brain_not_approved:-:-',
+  'a Role Brain that is not approved is a pause, which comes before the wait for a band');
 
 -- ---------------------------------------------------------------------------
 -- The learning agent

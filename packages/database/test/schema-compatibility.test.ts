@@ -1085,11 +1085,19 @@ describe("schema compatibility", () => {
     // it does not know and shows as unavailable, which fails closed and only for a Role that has
     // no band, so the ledger floor stays. The new web build calls the three version-2 doors, so
     // an older database must fail its readiness and not a Member's click: the web minimum moves
-    // to this revision, which is also the head. No worker calls any of it, so the worker minimum
-    // stays at the learning replay revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261126163936");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126163936");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125120319");
+    // to this revision. No worker calls any of it, so the worker minimum stays at the learning replay
+    // revision.
+    // The band gates add no table, column, function or grant: four function bodies (the cycle gate, the
+    // build gate, the advance state and the cron's visit) and one check gain the answer
+    // seniority_band_missing, which the Role page, the start and Refresh requests, the cron's visit and a
+    // finished build's stored outcome can now carry. A deployed web or worker build rejects that answer in
+    // its strict reader and fails closed for a Role with no band, and nothing a deployed build writes
+    // stops being valid, so the ledger floor stays. The new web and worker builds map the answer and
+    // assume a database that applies the gate, so both minimums move to this revision, which is also the
+    // head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261126221736");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126221736");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126221736");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1153,6 +1161,8 @@ describe("schema compatibility", () => {
   it("refuses a web build against a database that lacks the Role Brain seniority band doors", () => {
     // The Role Brain card and the switch call the three version-2 doors the seniority band revision
     // added, and decode the approval read and the home read by exact keys and a closed readiness set.
+    // The web minimum has moved on since, so the revision they need is named here.
+    const seniorityBandRevision = "20261126163936";
     for (const [currentRevision, status] of [
       ["20261125120319", "incompatible"],
       ["20261126163936", "compatible"],
@@ -1163,9 +1173,33 @@ describe("schema compatibility", () => {
             currentRevision,
             minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
           },
-          WEB_MIN_SCHEMA_REVISION,
+          seniorityBandRevision,
         ).status,
       ).toBe(status);
+    }
+  });
+  it("refuses a web or worker build against a database that does not apply the band gates", () => {
+    // The Role page, the start and Refresh requests, the cron's visit and a finished build map the
+    // band refusal the gates answer, and run the cycle and build gates against a database that applies
+    // them: an older database would let a Role with no band open a cycle.
+    for (const minimum of [
+      WEB_MIN_SCHEMA_REVISION,
+      WORKER_MIN_SCHEMA_REVISION,
+    ]) {
+      for (const [currentRevision, status] of [
+        ["20261126163936", "incompatible"],
+        ["20261126221736", "compatible"],
+      ] as const) {
+        expect(
+          evaluateSchemaCompatibility(
+            {
+              currentRevision,
+              minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            },
+            minimum,
+          ).status,
+        ).toBe(status);
+      }
     }
   });
   it("keeps a worker at its minimum compatible with the judge replay head", () => {
