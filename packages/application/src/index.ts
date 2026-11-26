@@ -3215,6 +3215,7 @@ export {
   type LinkedInLocalControlResult,
   type LinkedInControlsPort,
 } from "./linkedin-controls.ts";
+export {
   advanceAutonomousSourcing,
   autonomousSourcingAdvanceSweepLimit,
   loadAutonomousSourcingAdvance,
