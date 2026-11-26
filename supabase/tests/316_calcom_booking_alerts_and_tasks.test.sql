@@ -15,7 +15,7 @@ create function pg_temp.booking(uid text, emails text[], status text default 'ac
     'attendeeEmails', pg_catalog.to_jsonb(emails), 'provenaRef', null, 'providerUpdatedAt', updated);
 $fn$;
 
-select ok(exists(select 1 from app.schema_revisions where revision = '20261125091325'
+select ok(exists(select 1 from app.schema_revisions where revision = '20261126214100'
   and minimum_runtime_revision = '20261117030958'), 'the alerts revision keeps the runtime floor');
 select ok(pg_catalog.has_function_privilege('provena_web', 'private.resolve_calcom_booking(uuid,uuid,uuid,text,uuid,uuid)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker', 'private.resolve_calcom_booking(uuid,uuid,uuid,text,uuid,uuid)', 'EXECUTE')

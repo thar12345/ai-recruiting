@@ -1080,12 +1080,12 @@ describe("schema compatibility", () => {
     // shared webhook claim admit calcom, so the floor stays put and only the worker minimum moves.
     // Personal booking links add a table, a trigger and helpers and replace three
     // doors with the same signatures and shapes, so the floor and both minimums stay put.
-    // 20261125091325 adds the booking alert, task and review doors the web Candidates
+    // 20261126214100 adds the booking alert, task and review doors the web Candidates
     // tab, the Company booking card and the booking alert worker call, so both
     // minimums move to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125091325");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125091325");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125091325");
+    expect(MAX_SCHEMA_REVISION).toBe("20261126214100");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126214100");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126214100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
