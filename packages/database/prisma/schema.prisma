@@ -3360,6 +3360,7 @@ model members {
   job_description_versions                                                                                job_description_versions[]
   linkedin_reply_quarantine_resolutions                                                                   linkedin_reply_quarantine_resolutions[]
   linkedin_role_activations                                                                               linkedin_role_activations[]
+  linkedin_role_resumes                                                                                   linkedin_role_resumes[]
   linkedin_role_senders                                                                                   linkedin_role_senders[]
   linkedin_sender_accounts                                                                                linkedin_sender_accounts[]
   linkedin_sender_incidents_linkedin_sender_incidents_owner_changed_by_member_idTomembers                 linkedin_sender_incidents[]                  @relation("linkedin_sender_incidents_owner_changed_by_member_idTomembers")
@@ -3436,7 +3437,6 @@ model members {
   triage_edge_cases                                                                                       triage_edge_cases[]
   triage_reply_send_history_corrections                                                                   triage_reply_send_history_corrections[]
   triage_reply_sends                                                                                      triage_reply_sends[]
-  linkedin_role_resumes                                                                                   linkedin_role_resumes[]
 
   @@index([status, email])
   @@schema("app")
