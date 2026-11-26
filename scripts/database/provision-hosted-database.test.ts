@@ -3175,58 +3175,58 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261125120319",
   }),
   Object.freeze({
-    filename: "20261122065652_linkedin_sequence_authoring.sql",
+    filename: "20261126060100_linkedin_sequence_authoring.sql",
     name: "linkedin_sequence_authoring",
     statements: Object.freeze(["select 480"]),
-    version: "20261122065652",
+    version: "20261126060100",
   }),
   Object.freeze({
-    filename: "20261122070504_client_linkedin_connection_lifecycle.sql",
+    filename: "20261126060200_client_linkedin_connection_lifecycle.sql",
     name: "client_linkedin_connection_lifecycle",
     statements: Object.freeze(["select 481"]),
-    version: "20261122070504",
+    version: "20261126060200",
   }),
   Object.freeze({
-    filename: "20261122071919_install_verified_linkedin_sequence_contexts.sql",
+    filename: "20261126060300_install_verified_linkedin_sequence_contexts.sql",
     name: "install_verified_linkedin_sequence_contexts",
     statements: Object.freeze(["select 482"]),
-    version: "20261122071919",
+    version: "20261126060300",
   }),
   Object.freeze({
-    filename: "20261122165739_linkedin_candidate_admission.sql",
+    filename: "20261126060400_linkedin_candidate_admission.sql",
     name: "linkedin_candidate_admission",
     statements: Object.freeze(["select 483"]),
-    version: "20261122165739",
+    version: "20261126060400",
   }),
   Object.freeze({
-    filename: "20261122165807_linkedin_inactive_stage_preparation.sql",
+    filename: "20261126060500_linkedin_inactive_stage_preparation.sql",
     name: "linkedin_inactive_stage_preparation",
     statements: Object.freeze(["select 484"]),
-    version: "20261122165807",
+    version: "20261126060500",
   }),
   Object.freeze({
-    filename: "20261122171702_retire_heyreach_csv_runtime.sql",
+    filename: "20261126060600_retire_heyreach_csv_runtime.sql",
     name: "retire_heyreach_csv_runtime",
     statements: Object.freeze(["select 485"]),
-    version: "20261122171702",
+    version: "20261126060600",
   }),
   Object.freeze({
-    filename: "20261122180000_linkedin_members_facts.sql",
+    filename: "20261126060700_linkedin_members_facts.sql",
     name: "linkedin_members_facts",
     statements: Object.freeze(["select 486"]),
-    version: "20261122180000",
+    version: "20261126060700",
   }),
   Object.freeze({
-    filename: "20261122184024_linkedin_inbox_polling_transport.sql",
+    filename: "20261126060800_linkedin_inbox_polling_transport.sql",
     name: "linkedin_inbox_polling_transport",
     statements: Object.freeze(["select 487"]),
-    version: "20261122184024",
+    version: "20261126060800",
   }),
   Object.freeze({
-    filename: "20261122200259_linkedin_delivery_participation_ledger.sql",
+    filename: "20261126060900_linkedin_delivery_participation_ledger.sql",
     name: "linkedin_delivery_participation_ledger",
     statements: Object.freeze(["select 488"]),
-    version: "20261122200259",
+    version: "20261126060900",
   }),
 ]);
 
@@ -5073,7 +5073,7 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261122200259");
+    assert.equal(MAX_SCHEMA_REVISION, "20261126060900");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117030958");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

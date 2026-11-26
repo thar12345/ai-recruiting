@@ -872,7 +872,7 @@ begin
   if pg_catalog.to_regprocedure('private.admit_linkedin_candidate(uuid,uuid)') is null then raise exception 'LinkedIn admission door missing'; end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261122165739','20261117030958',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261126060400','20261117030958',null);
 reset search_path;
 reset role;
 commit;

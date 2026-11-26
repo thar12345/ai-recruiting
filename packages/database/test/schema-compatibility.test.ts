@@ -1080,10 +1080,10 @@ describe("schema compatibility", () => {
     // ledger floor remain compatible while the worker requires those doors.
     // The delivery ledger adds worker-only bookkeeping doors with no send permit;
     // its worker minimum moves while the web and ledger floor remain compatible.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122200259");
+    expect(MAX_SCHEMA_REVISION).toBe("20261126060900");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122180000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122200259");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126060700");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126060900");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
