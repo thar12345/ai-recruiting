@@ -152,5 +152,6 @@ pending booking, a cancellation or a candidacy at a later stage is recorded on t
 booking and the stage is left alone.
 
 `app.calcom_bookings` holds the uid, previous uid, event type, status, start and
-end, the matched attendee email, the reference, the candidacy, the match method
-and state, and the cancellation time. It holds no names, notes or raw payload.
+end, the matched attendee email, the reference when it made the match, the
+candidacy, the match method and state, and the cancellation time. It holds no
+names, notes or raw payload.
