@@ -128,6 +128,7 @@ export const autonomousSourcingTargetListBuildCycleStartOutcomes = [
   "role_inactive",
   "role_brain_not_approved",
   "company_brain_missing",
+  "seniority_band_missing",
   "cycle_active",
   "sourcing_search_active",
   "monthly_cap_reached",

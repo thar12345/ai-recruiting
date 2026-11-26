@@ -39,6 +39,30 @@ async function newestMigrationContaining(
   throw new Error(`No migration contains ${needles.join(" and ")}.`);
 }
 
+/**
+ * The replacement texts of every in-place patch of one function, in migration order: the migrations
+ * newer than the one that created it which name it in a `$patch$` block.
+ */
+async function patchesOf(signature: string): Promise<readonly string[]> {
+  const names = (await readdir(migrationsUrl))
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  const patches: string[] = [];
+  for (const name of names) {
+    const sql = await readFile(new URL(name, migrationsUrl), "utf8");
+    if (sql.includes(`create function ${signature.split("(")[0]}(`)) continue;
+    for (const patch of sql.matchAll(
+      new RegExp(
+        `'${signature.replaceAll("(", "\\(").replaceAll(")", "\\)")}',\\s*\\$old\\$[\\s\\S]*?\\$old\\$,\\s*\\$new\\$([\\s\\S]*?)\\$new\\$`,
+        "gu",
+      ),
+    )) {
+      patches.push(patch[1]!);
+    }
+  }
+  return patches;
+}
+
 /** The quoted words of the parenthesised list that follows `anchor`. */
 function literalsAfter(sql: string, anchor: string): readonly string[] {
   const start = sql.indexOf(anchor);
@@ -97,15 +121,23 @@ test("a cycle's trigger is one of the domain's three", async () => {
   ]);
 });
 
-test("the state read names exactly the domain's six waits, beside paused and starting", async () => {
+test("the state read names exactly the domain's seven waits, beside paused and starting", async () => {
   const sql = await newestMigrationContaining(
     "create function private.autonomous_sourcing_advance_state(",
   );
   const body = functionBody(sql, "autonomous_sourcing_advance_state");
-  const states = Array.from(
-    body.matchAll(/found_state := '([a-z_]+)'/gu),
-    (match) => match[1]!,
-  );
+  // Later migrations patch the body in place and add a wait, so the states they write count too.
+  const states = [
+    ...Array.from(
+      [
+        body,
+        ...(await patchesOf("private.autonomous_sourcing_advance_state(uuid)")),
+      ]
+        .join("\n")
+        .matchAll(/found_state := '([a-z_]+)'/gu),
+      (match) => match[1]!,
+    ),
+  ];
   assert.deepEqual(
     sorted(new Set(states)),
     sorted([...autonomousSourcingAdvanceWaitStates, "paused", "starting"]),

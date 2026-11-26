@@ -83,8 +83,11 @@ test("the builds table accepts exactly the error codes of the domain", async () 
 });
 
 test("the builds table accepts exactly the cycle start outcomes of the domain", async () => {
-  const [builds] = await tables;
-  assert.deepEqual(literalsAfter(builds, "and cycle_start_outcome in ("), [
+  // A later migration may widen the check, so the newest one that writes it is the one in force.
+  const check = await migrationDefining(
+    "autonomous_sourcing_target_list_builds_outcome_check check (",
+  );
+  assert.deepEqual(literalsAfter(check, "and cycle_start_outcome in ("), [
     ...autonomousSourcingTargetListBuildCycleStartOutcomes,
   ]);
 });
