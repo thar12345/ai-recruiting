@@ -80,7 +80,10 @@ test("every verdict but below is a status reason the table accepts, and the clus
   );
   assert.deepEqual(reasons, [...autonomousSourcingTargetStatusReasons]);
   for (const verdict of autonomousSourcingStageVerdicts) {
-    assert.equal(reasons.includes(verdict), verdict !== "below");
+    assert.equal(
+      (reasons as readonly string[]).includes(verdict),
+      verdict !== "below",
+    );
   }
 });
 
