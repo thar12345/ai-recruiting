@@ -20,6 +20,7 @@ const config = Object.freeze({
   appOrigin: "http://127.0.0.1:3001",
   appVersion: "test",
   contactEnrichmentEnabled: false,
+  marketRefreshEnabled: false,
   healthcheckToken: "fake-local-only",
   inngestDev: true,
   inngestEventKey: "fake-local-only",

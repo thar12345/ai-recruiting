@@ -128,7 +128,9 @@ export interface LocalAiStatusDependencies {
   ) => Promise<LocalSupabaseTopologyVerification>;
 }
 
-function assignments(contents: string | null): ReadonlyMap<string, string> {
+export function parseEnvironmentAssignments(
+  contents: string | null,
+): ReadonlyMap<string, string> {
   const result = new Map<string, string>();
   for (const line of contents?.split(/\r?\n/u) ?? []) {
     const match = /^(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$/u.exec(
@@ -282,8 +284,8 @@ export async function collectLocalAiStatus(
       path.join(repositoryRoot, "apps", "workflows", ".env.local"),
     ),
   ]);
-  const root = assignments(rootText);
-  const workflows = assignments(workflowsText);
+  const root = parseEnvironmentAssignments(rootText);
+  const workflows = parseEnvironmentAssignments(workflowsText);
   const targetName = workflows.get("APP_ENV") ?? root.get("APP_ENV") ?? "local";
   const target: LocalAiStatus["target"] =
     targetName === "local" ? "local" : "unsupported";

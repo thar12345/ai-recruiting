@@ -82,6 +82,7 @@ const firstRow = {
   fullName: "Ada Pipeline",
   linkedinOnly: true,
   lockVersion: "3",
+  origin: "autonomous_sourcing",
   personId: ids.firstPersonId,
   score: "87.5000",
   stateSince: "2026-09-02T13:00:00+00:00",
@@ -97,6 +98,7 @@ const secondRow = {
   fullName: "Bea Pipeline",
   linkedinOnly: false,
   lockVersion: "0",
+  origin: "sourcing",
   personId: ids.secondPersonId,
   score: null,
   tier: null,
@@ -137,6 +139,7 @@ describe("loadRoleCandidates", () => {
           fullName: "Ada Pipeline",
           linkedinOnly: true,
           lockVersion: "3",
+          origin: "autonomous_sourcing",
           personId: ids.firstPersonId,
           score: "87.5000",
           stateSince: new Date("2026-09-02T13:00:00Z"),
@@ -151,6 +154,7 @@ describe("loadRoleCandidates", () => {
           fullName: "Bea Pipeline",
           linkedinOnly: false,
           lockVersion: "0",
+          origin: "sourcing",
           personId: ids.secondPersonId,
           score: null,
           stateSince: new Date("2026-09-02T13:00:00Z"),
@@ -169,7 +173,7 @@ describe("loadRoleCandidates", () => {
     });
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
-      "private.load_role_candidates_v2(",
+      "private.load_role_candidates_v3(",
     );
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.actorMemberId,
@@ -180,6 +184,27 @@ describe("loadRoleCandidates", () => {
       50,
     ]);
   });
+
+  it.each(["sourcing", "autonomous_sourcing"] as const)(
+    "reads the %s origin of a row",
+    async (origin) => {
+      const { port } = repository(
+        loadedResult(
+          summaryJson({
+            filteredTotal: 1,
+            pageCount: 1,
+            stateCounts: counts({ cpl_approved: 1 }),
+            total: 1,
+          }),
+          [{ ...firstRow, origin }],
+        ),
+      );
+
+      await expect(port.loadRoleCandidates(command)).resolves.toMatchObject({
+        rows: [{ origin }],
+      });
+    },
+  );
 
   it("returns the summary alone for a Role with no candidacies", async () => {
     const { port } = repository(
@@ -444,6 +469,11 @@ describe("loadRoleCandidates", () => {
     ["a bad time", { stateSince: "yesterday" }],
     ["a text linkedin flag", { linkedinOnly: "false" }],
     ["an extra key", { extra: true }],
+    ["a missing origin", { origin: undefined }],
+    ["an unknown origin", { origin: "other" }],
+    ["a blank origin", { origin: "" }],
+    ["a null origin", { origin: null }],
+    ["a capitalised origin", { origin: "Sourcing" }],
   ])("refuses a row with %s", async (_name, overrides) => {
     const { port } = repository(
       loadedResult(
@@ -555,6 +585,7 @@ function detailJson(overrides: Record<string, unknown> = {}) {
     headline: "Builds distributed systems",
     history: [openingEvent, approvalEvent],
     linkedinOnly: true,
+    origin: "autonomous_sourcing",
     profile: savedProfile,
     score: "87.5000",
     stateSince: "2026-09-01T11:00:00+00:00",
@@ -606,6 +637,7 @@ describe("loadRoleCandidateDetail", () => {
           },
         ],
         linkedinOnly: true,
+        origin: "autonomous_sourcing",
         profile: {
           profile: expect.objectContaining({ fullName: "Ada Pipeline" }),
           schemaVersion: 2,
@@ -619,7 +651,7 @@ describe("loadRoleCandidateDetail", () => {
     });
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
-      "private.load_role_candidate_detail_v2(",
+      "private.load_role_candidate_detail_v3(",
     );
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.actorMemberId,
@@ -627,6 +659,30 @@ describe("loadRoleCandidateDetail", () => {
       ids.roleId,
       ids.firstCandidacyId,
     ]);
+  });
+
+  it.each(["sourcing", "autonomous_sourcing"] as const)(
+    "reads the %s origin of a detail",
+    async (origin) => {
+      const { port } = repository(detailResult(detailJson({ origin })));
+
+      await expect(
+        port.loadRoleCandidateDetail(detailCommand),
+      ).resolves.toMatchObject({ detail: { origin }, outcome: "loaded" });
+    },
+  );
+
+  it.each([
+    ["a missing origin", { origin: undefined }],
+    ["an unknown origin", { origin: "other" }],
+    ["a null origin", { origin: null }],
+    ["a blank origin", { origin: "" }],
+  ])("refuses a detail with %s", async (_name, overrides) => {
+    const { port } = repository(detailResult(detailJson(overrides)));
+
+    await expect(port.loadRoleCandidateDetail(detailCommand)).rejects.toThrow(
+      safeError,
+    );
   });
 
   it("reads a candidacy no chat found as having no found-by", async () => {

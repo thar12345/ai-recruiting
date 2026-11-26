@@ -1,4 +1,5 @@
 import {
+  candidacyOrigins,
   candidatePipelineStates,
   type CandidatePipelineState,
 } from "@provena/domain";
@@ -58,6 +59,7 @@ export const candidateDetailResponseSchema = z.strictObject({
   headline: rowText.nullable(),
   history: z.array(historyEvent).min(1).max(candidateDetailHistoryLimit),
   linkedinOnly: z.boolean(),
+  origin: z.enum(candidacyOrigins),
   profile: sourcingProfileResponseSchema.nullable(),
   score: z
     .string()

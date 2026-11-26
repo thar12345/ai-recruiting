@@ -65,6 +65,25 @@ describe("Publish selection read boundary", () => {
       expect(JSON.stringify(result)).not.toContain(candidateId(900));
     },
   );
+  it.each(["sourcing", "autonomous_sourcing"] as const)(
+    "maps the %s origin of a pool row",
+    (origin) => {
+      const result = toPublishReadyPool({
+        outcome: "loaded",
+        rows: [readyCandidate(1, { origin })],
+      });
+      expect(result).toMatchObject({ outcome: "loaded", rows: [{ origin }] });
+    },
+  );
+  it.each([
+    { ...candidate(1), origin: "other" },
+    { ...candidate(1), origin: undefined },
+    { ...candidate(1), origin: null },
+  ])("refuses a pool row whose origin is unknown or missing", (row) => {
+    expect(parsePublishReadyPool({ outcome: "loaded", rows: [row] })).toEqual({
+      outcome: "unavailable",
+    });
+  });
   it.each([
     null,
     {},
