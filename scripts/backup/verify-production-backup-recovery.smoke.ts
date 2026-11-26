@@ -35,6 +35,12 @@ import {
 } from "./manifest.js";
 import { provisionBackupDatabaseLogin } from "./provision-database-login.js";
 import {
+  autonomousSourcingPolicyRecoveryFixture,
+  cleanAutonomousSourcingPolicyRecoveryFixture,
+  seedAutonomousSourcingPolicyRecoveryFixture,
+  type AutonomousSourcingPolicyRecoveryExpectation,
+} from "./autonomous-sourcing-policy-recovery-fixture.js";
+import {
   linkedInRecoveryFixture,
   linkedInRecoveryRowIncrements,
   seedLinkedInRecoveryFixture,
@@ -56,8 +62,13 @@ import { verifyRecoverySnapshotTriggers } from "./recovery-snapshot-triggers.smo
 
 const smokeFailure = "Local production backup recovery smoke test failed.";
 
+// This fixture exercises two recovery paths. Contact Enrichment: one synthetic Company, Role and
+// Member carrying its enriched Person, Candidacy, campaign membership and provider connection.
+// Autonomous sourcing settings: the same Member changes one setting, and a market refresh run pins
+// the new version, which the restore has to write again because the version table is not backed up.
 const enrichmentRowIncrements = Object.freeze({
-  "app.audit_events": 1n,
+  "app.audit_events": 2n,
+  "app.autonomous_sourcing_policy_changes": 1n,
   "app.campaigns": 1n,
   "app.campaign_versions": 1n,
   "app.campaign_steps": 2n,
@@ -74,6 +85,7 @@ const enrichmentRowIncrements = Object.freeze({
   "app.provider_connections": 1n,
   "app.companies": 1n,
   "app.idempotency_records": 1n,
+  "app.market_refresh_runs": 1n,
   "app.members": 1n,
   "app.outbox_events": 1n,
   "app.roles": 1n,
@@ -158,6 +170,9 @@ async function runSmoke(): Promise<void> {
   const syntheticRoleId = randomUUID();
   let initialRows: Readonly<Record<string, string>> = Object.freeze({});
   let enrichmentExpectation: EnrichmentRecoveryExpectation | undefined;
+  let policyExpectation:
+    AutonomousSourcingPolicyRecoveryExpectation | undefined;
+  let policySeeded = false;
   let linkedInExpectation: LinkedInRecoveryExpectation | undefined;
   const linkedInFixture = linkedInRecoveryFixture(
     syntheticCompanyId,
@@ -168,6 +183,8 @@ async function runSmoke(): Promise<void> {
     syntheticRoleId,
     syntheticMemberId,
   );
+  const policyFixture =
+    autonomousSourcingPolicyRecoveryFixture(syntheticMemberId);
   try {
     await source.connect();
     sourceConnected = true;
@@ -255,6 +272,29 @@ async function runSmoke(): Promise<void> {
     } catch (error) {
       await source.query("rollback");
       throw error;
+    }
+
+    await source.query("begin");
+    try {
+      policySeeded = true;
+      policyExpectation = await seedAutonomousSourcingPolicyRecoveryFixture(
+        source,
+        policyFixture,
+      );
+      await source.query("commit");
+    } catch (error) {
+      await source.query("rollback").catch(() => undefined);
+      throw error;
+    }
+    if (
+      !database.excludedTables.includes(
+        "app.autonomous_sourcing_policy_versions",
+      ) ||
+      !database.exportedTables.includes(
+        "app.autonomous_sourcing_policy_changes",
+      )
+    ) {
+      fail();
     }
 
     const owner = statSync(root);
@@ -361,6 +401,7 @@ async function runSmoke(): Promise<void> {
       {
         enrichment: enrichmentExpectation,
         linkedin: linkedInExpectation,
+        policy: policyExpectation,
       },
     );
     const restoredFixtureCountsAreExact = Object.entries(
@@ -406,6 +447,11 @@ async function runSmoke(): Promise<void> {
               await cleanEnrichmentRecoveryFixture(source, enrichmentFixture);
             if (linkedInExpectation !== undefined)
               await cleanLinkedInRecoveryFixture(source, linkedInFixture);
+            if (policySeeded)
+              await cleanAutonomousSourcingPolicyRecoveryFixture(
+                source,
+                policyFixture,
+              );
             await source.query(
               "delete from app.crust_token_rate_gate where singleton",
             );

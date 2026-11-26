@@ -129,6 +129,36 @@ import type {
   SourcingAnalysisPort,
   SourcingWorkspacePort,
   RoleActivationPort,
+  AutonomousSourcingActivityPort,
+  AutonomousSourcingAdvancePort,
+  AutonomousSourcingAdvanceWorkerPort,
+  AutonomousSourcingCyclePort,
+  AutonomousSourcingCycleWorkerPort,
+  AutonomousJudgeReplayWorkerPort,
+  AutonomousSourcingJudgementWorkerPort,
+  AutonomousSourcingOutcomeMetricsPort,
+  AutonomousSourcingReviewMetricsPort,
+  AutonomousSourcingReviewPort,
+  AutonomousSourcingPersonaWorkerPort,
+  AutonomousSourcingSearchWorkerPort,
+  AutonomousSourcingSearchesPort,
+  AutonomousSourcingExclusionPort,
+  AutonomousSourcingLearningRunWorkerPort,
+  AutonomousSourcingLearningsPort,
+  AutonomousSourcingRoleBrainSuggestionsPort,
+  AutonomousSourcingRoleBrainSuggestionsWorkerPort,
+  AutonomousSourcingTargetListPort,
+  AutonomousSourcingTargetListBuildWorkerPort,
+  AutonomousSourcingTargetConfirmationWorkerPort,
+  MarketHeadcountBackfillWorkerPort,
+  MarketCompanyRefreshWorkerPort,
+  MarketDataRefreshPort,
+  MarketNewsEnqueuePort,
+  MarketNewsWorkerPort,
+  MarketSignalPort,
+  MarketSignalScreensPort,
+  AutonomousSourcingPolicyPort,
+  AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
   SourcingChatTurnEnvelopeStore,
@@ -257,6 +287,48 @@ import { createCampaignReviewRepository } from "./campaign-review-repository.ts"
 import { createCampaignSendingStateRepository } from "./campaign-sending-state-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
+import {
+  createAutonomousSourcingCycleRepository,
+  createAutonomousSourcingCycleWorkerRepository,
+} from "./autonomous-sourcing-cycle-repository.ts";
+import {
+  createAutonomousSourcingPersonaWorkerRepository,
+  createAutonomousSourcingSearchesRepository,
+} from "./autonomous-sourcing-persona-repository.ts";
+import { createAutonomousSourcingActivityRepository } from "./autonomous-sourcing-activity-repository.ts";
+import { createAutonomousSourcingOutcomeMetricsRepository } from "./autonomous-sourcing-outcome-metrics-repository.ts";
+import { createAutonomousSourcingReviewMetricsRepository } from "./autonomous-sourcing-review-metrics-repository.ts";
+import {
+  createAutonomousSourcingAdvanceRepository,
+  createAutonomousSourcingAdvanceWorkerRepository,
+} from "./autonomous-sourcing-advance-repository.ts";
+import { createAutonomousSourcingExclusionRepository } from "./autonomous-sourcing-exclusion-repository.ts";
+import { createAutonomousSourcingLearningsRepository } from "./autonomous-sourcing-learnings-repository.ts";
+import {
+  createAutonomousSourcingRoleBrainSuggestionsRepository,
+  createAutonomousSourcingRoleBrainSuggestionsWorkerRepository,
+} from "./autonomous-sourcing-role-brain-suggestion-repository.ts";
+import { createAutonomousSourcingTargetConfirmationWorkerRepository } from "./autonomous-sourcing-target-confirmation-repository.ts";
+import { createAutonomousSourcingLearningRunWorkerRepository } from "./autonomous-sourcing-learning-run-repository.ts";
+import { createAutonomousSourcingTargetListBuildWorkerRepository } from "./autonomous-sourcing-target-list-build-repository.ts";
+import { createMarketHeadcountBackfillWorkerRepository } from "./market-headcount-backfill-repository.ts";
+import {
+  createMarketCompanyRefreshWorkerRepository,
+  createMarketDataRefreshRepository,
+} from "./market-company-refresh-repository.ts";
+import {
+  createMarketNewsEnqueueRepository,
+  createMarketNewsResearchWorkerRepository,
+} from "./market-news-research-repository.ts";
+import { createMarketSignalRepository } from "./market-signal-repository.ts";
+import { createMarketSignalsReadRepository } from "./market-signals-read-repository.ts";
+import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
+import { createAutonomousJudgeReplayWorkerRepository } from "./autonomous-sourcing-judge-replay-repository.ts";
+import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
+import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
+import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
+import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
+import { createAutonomousSourcingReviewRepository } from "./autonomous-sourcing-review-repository.ts";
 import { createRoleActivationRepository } from "./role-activation-repository.ts";
 import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
 import { createSourcingChatExaAdmission } from "./sourcing-chat-exa-admission.ts";
@@ -504,6 +576,36 @@ export interface Database
     SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleActivationPort,
+    AutonomousSourcingPort,
+    AutonomousSourcingPolicyPort,
+    AutonomousSourcingActivityPort,
+    AutonomousSourcingReviewMetricsPort,
+    AutonomousSourcingOutcomeMetricsPort,
+    AutonomousSourcingAdvancePort,
+    AutonomousSourcingAdvanceWorkerPort,
+    AutonomousSourcingCyclePort,
+    AutonomousSourcingCycleWorkerPort,
+    AutonomousSourcingReviewPort,
+    AutonomousSourcingSearchesPort,
+    AutonomousSourcingTargetListPort,
+    AutonomousSourcingTargetListBuildWorkerPort,
+    AutonomousSourcingTargetConfirmationWorkerPort,
+    MarketHeadcountBackfillWorkerPort,
+    MarketCompanyRefreshWorkerPort,
+    MarketDataRefreshPort,
+    MarketNewsEnqueuePort,
+    MarketNewsWorkerPort,
+    MarketSignalPort,
+    MarketSignalScreensPort,
+    AutonomousSourcingExclusionPort,
+    AutonomousSourcingLearningRunWorkerPort,
+    AutonomousSourcingLearningsPort,
+    AutonomousSourcingRoleBrainSuggestionsPort,
+    AutonomousSourcingRoleBrainSuggestionsWorkerPort,
+    AutonomousSourcingPersonaWorkerPort,
+    AutonomousSourcingSearchWorkerPort,
+    AutonomousSourcingJudgementWorkerPort,
+    AutonomousJudgeReplayWorkerPort,
     RoleSourcingActivationPort,
     SourcingChatExaAdmission,
     SourcingChatTurnEnvelopeStore,
@@ -1080,6 +1182,142 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const autonomousSourcing = createAutonomousSourcingRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingPolicy = createAutonomousSourcingPolicyRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingCycles = createAutonomousSourcingCycleRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingActivity = createAutonomousSourcingActivityRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingReviewMetrics =
+    createAutonomousSourcingReviewMetricsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingOutcomeMetrics =
+    createAutonomousSourcingOutcomeMetricsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingAdvance = createAutonomousSourcingAdvanceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingAdvanceWorker =
+    createAutonomousSourcingAdvanceWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingReview = createAutonomousSourcingReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingCycleWorker =
+    createAutonomousSourcingCycleWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingSearches = createAutonomousSourcingSearchesRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingTargetList =
+    createAutonomousSourcingTargetListRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingTargetConfirmation =
+    createAutonomousSourcingTargetConfirmationWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingTargetListBuild =
+    createAutonomousSourcingTargetListBuildWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const marketHeadcountBackfill = createMarketHeadcountBackfillWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketCompanyRefresh = createMarketCompanyRefreshWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketDataRefresh = createMarketDataRefreshRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketNewsEnqueue = createMarketNewsEnqueueRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketNewsResearch = createMarketNewsResearchWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketSignal = createMarketSignalRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketSignalsRead = createMarketSignalsReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingLearningRun =
+    createAutonomousSourcingLearningRunWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingExclusion =
+    createAutonomousSourcingExclusionRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingLearnings =
+    createAutonomousSourcingLearningsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRoleBrainSuggestions =
+    createAutonomousSourcingRoleBrainSuggestionsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRoleBrainSuggestionsWorker =
+    createAutonomousSourcingRoleBrainSuggestionsWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingPersonaWorker =
+    createAutonomousSourcingPersonaWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingSearchWorker =
+    createAutonomousSourcingSearchWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingJudgementWorker =
+    createAutonomousSourcingJudgementWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousJudgeReplayWorker =
+    createAutonomousJudgeReplayWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
   const sourcingChatTurn = createSourcingChatTurnRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -2269,6 +2507,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.redactExpiredFilteredProfileSnapshots(...arguments_);
+    },
+    redactExpiredAutonomousRejectProfiles: async (
+      ...arguments_: Parameters<
+        SourcingProfileRedactionStore["redactExpiredAutonomousRejectProfiles"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.redactExpiredAutonomousRejectProfiles(...arguments_);
     },
     drawSourcingLabelSamples: async (
       ...arguments_: Parameters<
@@ -4702,6 +4950,1224 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleActivation.activateRole(...arguments_);
+    },
+    loadAutonomousSourcingHome: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPort["loadAutonomousSourcingHome"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcing.loadAutonomousSourcingHome(...arguments_);
+    },
+    setAutonomousSourcing: async (
+      ...arguments_: Parameters<AutonomousSourcingPort["setAutonomousSourcing"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcing.setAutonomousSourcing(...arguments_);
+    },
+    loadAutonomousSourcingPolicy: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPolicyPort["loadAutonomousSourcingPolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingPolicy.loadAutonomousSourcingPolicy(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingRole: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCyclePort["loadAutonomousSourcingRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingCycles.loadAutonomousSourcingRole(...arguments_);
+    },
+    requestAutonomousSourcingCycle: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCyclePort["requestAutonomousSourcingCycle"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingCycles.requestAutonomousSourcingCycle(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingAdvance: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingAdvancePort["loadAutonomousSourcingAdvance"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingAdvance.loadAutonomousSourcingAdvance(
+        ...arguments_,
+      );
+    },
+    resumeAutonomousSourcing: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingAdvancePort["resumeAutonomousSourcing"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingAdvance.resumeAutonomousSourcing(...arguments_);
+    },
+    loadAutonomousSourcingActivity: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingActivityPort["loadAutonomousSourcingActivity"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingActivity.loadAutonomousSourcingActivity(
+        ...arguments_,
+      );
+    },
+    setAutonomousSourcingMonthlyCap: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingActivityPort["setAutonomousSourcingMonthlyCap"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingActivity.setAutonomousSourcingMonthlyCap(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingReviewMetrics: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewMetricsPort["loadAutonomousSourcingReviewMetrics"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReviewMetrics.loadAutonomousSourcingReviewMetrics(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingOutcomeMetrics: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingOutcomeMetricsPort["loadAutonomousSourcingOutcomeMetrics"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingOutcomeMetrics.loadAutonomousSourcingOutcomeMetrics(
+        ...arguments_,
+      );
+    },
+    listAutonomousSourcingRolesToAdvance: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingAdvanceWorkerPort["listAutonomousSourcingRolesToAdvance"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingAdvanceWorker.listAutonomousSourcingRolesToAdvance(
+        ...arguments_,
+      );
+    },
+    advanceAutonomousSourcingRole: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingAdvanceWorkerPort["advanceAutonomousSourcingRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingAdvanceWorker.advanceAutonomousSourcingRole(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingReviewQueue: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["loadAutonomousSourcingReviewQueue"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.loadAutonomousSourcingReviewQueue(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingResultProfile: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["loadAutonomousSourcingResultProfile"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.loadAutonomousSourcingResultProfile(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingResultShown: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["recordAutonomousSourcingResultShown"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.recordAutonomousSourcingResultShown(
+        ...arguments_,
+      );
+    },
+    approveAutonomousSourcingResult: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["approveAutonomousSourcingResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.approveAutonomousSourcingResult(
+        ...arguments_,
+      );
+    },
+    rejectAutonomousSourcingResult: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["rejectAutonomousSourcingResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.rejectAutonomousSourcingResult(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingCycle: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCycleWorkerPort["claimAutonomousSourcingCycle"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCycleWorker.claimAutonomousSourcingCycle(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingTargetLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCycleWorkerPort["beginAutonomousSourcingTargetLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCycleWorker.beginAutonomousSourcingTargetLookup(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingTargetLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCycleWorkerPort["recordAutonomousSourcingTargetLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCycleWorker.recordAutonomousSourcingTargetLookup(
+        ...arguments_,
+      );
+    },
+    releaseAutonomousSourcingCycle: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCycleWorkerPort["releaseAutonomousSourcingCycle"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCycleWorker.releaseAutonomousSourcingCycle(
+        ...arguments_,
+      );
+    },
+    finalizeAutonomousSourcingCycle: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCycleWorkerPort["finalizeAutonomousSourcingCycle"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCycleWorker.finalizeAutonomousSourcingCycle(
+        ...arguments_,
+      );
+    },
+    failAutonomousSourcingCycle: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCycleWorkerPort["failAutonomousSourcingCycle"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCycleWorker.failAutonomousSourcingCycle(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousSourcingCycle: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingCycleWorkerPort["deadLetterAutonomousSourcingCycle"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCycleWorker.deadLetterAutonomousSourcingCycle(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingSearches: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingSearchesPort["loadAutonomousSourcingSearches"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingSearches.loadAutonomousSourcingSearches(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingTargetList: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["loadAutonomousSourcingTargetList"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.loadAutonomousSourcingTargetList(
+        ...arguments_,
+      );
+    },
+    setAutonomousSourcingTargetPin: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["setAutonomousSourcingTargetPin"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.setAutonomousSourcingTargetPin(
+        ...arguments_,
+      );
+    },
+    removeAutonomousSourcingTarget: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["removeAutonomousSourcingTarget"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.removeAutonomousSourcingTarget(
+        ...arguments_,
+      );
+    },
+    restoreAutonomousSourcingTarget: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["restoreAutonomousSourcingTarget"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.restoreAutonomousSourcingTarget(
+        ...arguments_,
+      );
+    },
+    addAutonomousSourcingTargetCompany: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["addAutonomousSourcingTargetCompany"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.addAutonomousSourcingTargetCompany(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingTargetConfirmation: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetConfirmationWorkerPort["claimAutonomousSourcingTargetConfirmation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetConfirmation.claimAutonomousSourcingTargetConfirmation(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingTargetConfirmation: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetConfirmationWorkerPort["beginAutonomousSourcingTargetConfirmation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetConfirmation.beginAutonomousSourcingTargetConfirmation(
+        ...arguments_,
+      );
+    },
+    settleAutonomousSourcingTargetConfirmation: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetConfirmationWorkerPort["settleAutonomousSourcingTargetConfirmation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetConfirmation.settleAutonomousSourcingTargetConfirmation(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousSourcingTargetConfirmation: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetConfirmationWorkerPort["deadLetterAutonomousSourcingTargetConfirmation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetConfirmation.deadLetterAutonomousSourcingTargetConfirmation(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingTargetListBuild: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["loadAutonomousSourcingTargetListBuild"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.loadAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    requestAutonomousSourcingTargetListBuild: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["requestAutonomousSourcingTargetListBuild"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.requestAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingTargetListBuild: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["claimAutonomousSourcingTargetListBuild"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.claimAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingTargetListResearch: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["beginAutonomousSourcingTargetListResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.beginAutonomousSourcingTargetListResearch(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingTargetListProposals: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["recordAutonomousSourcingTargetListProposals"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.recordAutonomousSourcingTargetListProposals(
+        ...arguments_,
+      );
+    },
+    noteAutonomousSourcingTargetListAnswer: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["noteAutonomousSourcingTargetListAnswer"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.noteAutonomousSourcingTargetListAnswer(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingProposalLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["beginAutonomousSourcingProposalLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.beginAutonomousSourcingProposalLookup(
+        ...arguments_,
+      );
+    },
+    releaseAutonomousSourcingTargetListBuild: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["releaseAutonomousSourcingTargetListBuild"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.releaseAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    completeAutonomousSourcingTargetListBuild: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["completeAutonomousSourcingTargetListBuild"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.completeAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    failAutonomousSourcingTargetListBuild: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["failAutonomousSourcingTargetListBuild"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.failAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousSourcingTargetListBuild: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["deadLetterAutonomousSourcingTargetListBuild"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.deadLetterAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    claimMarketHeadcountBackfill: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["claimMarketHeadcountBackfill"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.claimMarketHeadcountBackfill(
+        ...arguments_,
+      );
+    },
+    admitMarketBackfillFetch: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["admitMarketBackfillFetch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.admitMarketBackfillFetch(...arguments_);
+    },
+    recordMarketCompanyIdentity: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["recordMarketCompanyIdentity"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.recordMarketCompanyIdentity(...arguments_);
+    },
+    settleMarketHeadcountFetch: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["settleMarketHeadcountFetch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.settleMarketHeadcountFetch(...arguments_);
+    },
+    releaseMarketHeadcountBackfill: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["releaseMarketHeadcountBackfill"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.releaseMarketHeadcountBackfill(
+        ...arguments_,
+      );
+    },
+    completeMarketHeadcountBackfill: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["completeMarketHeadcountBackfill"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.completeMarketHeadcountBackfill(
+        ...arguments_,
+      );
+    },
+    deadLetterMarketHeadcountBackfill: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["deadLetterMarketHeadcountBackfill"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.deadLetterMarketHeadcountBackfill(
+        ...arguments_,
+      );
+    },
+    queueMarketHeadcountBackfillRuns: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["queueMarketHeadcountBackfillRuns"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.queueMarketHeadcountBackfillRuns(
+        ...arguments_,
+      );
+    },
+    enqueueMarketDataRefresh: async (
+      ...arguments_: Parameters<
+        MarketDataRefreshPort["enqueueMarketDataRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketDataRefresh.enqueueMarketDataRefresh(...arguments_);
+    },
+    enqueueMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsEnqueuePort["enqueueMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsEnqueue.enqueueMarketNewsResearch(...arguments_);
+    },
+    claimMarketNewsResearch: async (
+      ...arguments_: Parameters<MarketNewsWorkerPort["claimMarketNewsResearch"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.claimMarketNewsResearch(...arguments_);
+    },
+    beginMarketNewsResearch: async (
+      ...arguments_: Parameters<MarketNewsWorkerPort["beginMarketNewsResearch"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.beginMarketNewsResearch(...arguments_);
+    },
+    recordMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["recordMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.recordMarketNewsResearch(...arguments_);
+    },
+    beginMarketNewsCompanyLookup: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["beginMarketNewsCompanyLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.beginMarketNewsCompanyLookup(...arguments_);
+    },
+    settleMarketNewsCompanyLookup: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["settleMarketNewsCompanyLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.settleMarketNewsCompanyLookup(...arguments_);
+    },
+    releaseMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["releaseMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.releaseMarketNewsResearch(...arguments_);
+    },
+    completeMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["completeMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.completeMarketNewsResearch(...arguments_);
+    },
+    failMarketNewsResearch: async (
+      ...arguments_: Parameters<MarketNewsWorkerPort["failMarketNewsResearch"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.failMarketNewsResearch(...arguments_);
+    },
+    deadLetterMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["deadLetterMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.deadLetterMarketNewsResearch(...arguments_);
+    },
+    claimMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["claimMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.claimMarketCompanyRefresh(...arguments_);
+    },
+    beginMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["beginMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.beginMarketCompanyRefresh(...arguments_);
+    },
+    completeMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["completeMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.completeMarketCompanyRefresh(...arguments_);
+    },
+    failMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["failMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.failMarketCompanyRefresh(...arguments_);
+    },
+    deadLetterMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["deadLetterMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.deadLetterMarketCompanyRefresh(...arguments_);
+    },
+    readMarketSignalInputs: async (
+      ...arguments_: Parameters<MarketSignalPort["readMarketSignalInputs"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketSignal.readMarketSignalInputs(...arguments_);
+    },
+    applyMarketCompanySignals: async (
+      ...arguments_: Parameters<MarketSignalPort["applyMarketCompanySignals"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketSignal.applyMarketCompanySignals(...arguments_);
+    },
+    loadMarketSignalsOverview: async (
+      ...arguments_: Parameters<
+        MarketSignalScreensPort["loadMarketSignalsOverview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketSignalsRead.loadMarketSignalsOverview(...arguments_);
+    },
+    loadMarketCompanySignals: async (
+      ...arguments_: Parameters<
+        MarketSignalScreensPort["loadMarketCompanySignals"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketSignalsRead.loadMarketCompanySignals(...arguments_);
+    },
+    loadAutonomousSourcingTargetMarketSignals: async (
+      ...arguments_: Parameters<
+        MarketSignalScreensPort["loadAutonomousSourcingTargetMarketSignals"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketSignalsRead.loadAutonomousSourcingTargetMarketSignals(
+        ...arguments_,
+      );
+    },
+    setMarketCompanyListedOn: async (
+      ...arguments_: Parameters<
+        MarketSignalScreensPort["setMarketCompanyListedOn"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketSignalsRead.setMarketCompanyListedOn(...arguments_);
+    },
+    enqueueDueAutonomousSourcingLearningRuns: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["enqueueDueAutonomousSourcingLearningRuns"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.enqueueDueAutonomousSourcingLearningRuns(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingLearningRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["claimAutonomousSourcingLearningRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.claimAutonomousSourcingLearningRun(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingLearningAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["beginAutonomousSourcingLearningAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.beginAutonomousSourcingLearningAttempt(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingLearningAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["recordAutonomousSourcingLearningAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.recordAutonomousSourcingLearningAttempt(
+        ...arguments_,
+      );
+    },
+    completeAutonomousSourcingLearningRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["completeAutonomousSourcingLearningRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.completeAutonomousSourcingLearningRun(
+        ...arguments_,
+      );
+    },
+    failAutonomousSourcingLearningRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["failAutonomousSourcingLearningRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.failAutonomousSourcingLearningRun(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousSourcingLearningRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["deadLetterAutonomousSourcingLearningRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.deadLetterAutonomousSourcingLearningRun(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingExclusions: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingExclusionPort["loadAutonomousSourcingExclusions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingExclusion.loadAutonomousSourcingExclusions(
+        ...arguments_,
+      );
+    },
+    addAutonomousSourcingExclusion: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingExclusionPort["addAutonomousSourcingExclusion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingExclusion.addAutonomousSourcingExclusion(
+        ...arguments_,
+      );
+    },
+    liftAutonomousSourcingExclusion: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingExclusionPort["liftAutonomousSourcingExclusion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingExclusion.liftAutonomousSourcingExclusion(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingLearnings: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningsPort["loadAutonomousSourcingLearnings"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingLearnings.loadAutonomousSourcingLearnings(
+        ...arguments_,
+      );
+    },
+    editAutonomousSourcingLearnings: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningsPort["editAutonomousSourcingLearnings"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingLearnings.editAutonomousSourcingLearnings(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingRoleBrainSuggestions: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRoleBrainSuggestionsPort["loadAutonomousSourcingRoleBrainSuggestions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRoleBrainSuggestions.loadAutonomousSourcingRoleBrainSuggestions(
+        ...arguments_,
+      );
+    },
+    resolveAutonomousSourcingRoleBrainSuggestion: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRoleBrainSuggestionsPort["resolveAutonomousSourcingRoleBrainSuggestion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRoleBrainSuggestions.resolveAutonomousSourcingRoleBrainSuggestion(
+        ...arguments_,
+      );
+    },
+    raiseAutonomousSourcingRoleBrainSuggestions: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRoleBrainSuggestionsWorkerPort["raiseAutonomousSourcingRoleBrainSuggestions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingRoleBrainSuggestionsWorker.raiseAutonomousSourcingRoleBrainSuggestions(
+        ...arguments_,
+      );
+    },
+    checkAutonomousSourcingPersonaPrompt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWorkerPort["checkAutonomousSourcingPersonaPrompt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWorker.checkAutonomousSourcingPersonaPrompt(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingPersonaStage: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWorkerPort["claimAutonomousSourcingPersonaStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWorker.claimAutonomousSourcingPersonaStage(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingPersona: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWorkerPort["beginAutonomousSourcingPersona"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWorker.beginAutonomousSourcingPersona(
+        ...arguments_,
+      );
+    },
+    completeAutonomousSourcingPersona: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWorkerPort["completeAutonomousSourcingPersona"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWorker.completeAutonomousSourcingPersona(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingSearchStage: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingSearchWorkerPort["claimAutonomousSourcingSearchStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingSearchWorker.claimAutonomousSourcingSearchStage(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingSearch: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingSearchWorkerPort["claimAutonomousSourcingSearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingSearchWorker.claimAutonomousSourcingSearch(
+        ...arguments_,
+      );
+    },
+    markAutonomousSourcingSearchDispatched: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingSearchWorkerPort["markAutonomousSourcingSearchDispatched"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingSearchWorker.markAutonomousSourcingSearchDispatched(
+        ...arguments_,
+      );
+    },
+    persistAutonomousSourcingResults: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingSearchWorkerPort["persistAutonomousSourcingResults"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingSearchWorker.persistAutonomousSourcingResults(
+        ...arguments_,
+      );
+    },
+    settleAutonomousSourcingSearch: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingSearchWorkerPort["settleAutonomousSourcingSearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingSearchWorker.settleAutonomousSourcingSearch(
+        ...arguments_,
+      );
+    },
+    pinAutonomousSourcingJudgementPrompt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingJudgementWorkerPort["pinAutonomousSourcingJudgementPrompt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingJudgementWorker.pinAutonomousSourcingJudgementPrompt(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingJudgementStage: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingJudgementWorkerPort["claimAutonomousSourcingJudgementStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingJudgementWorker.claimAutonomousSourcingJudgementStage(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingJudgementBatch: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingJudgementWorkerPort["beginAutonomousSourcingJudgementBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingJudgementWorker.beginAutonomousSourcingJudgementBatch(
+        ...arguments_,
+      );
+    },
+    settleAutonomousSourcingJudgementBatch: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingJudgementWorkerPort["settleAutonomousSourcingJudgementBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingJudgementWorker.settleAutonomousSourcingJudgementBatch(
+        ...arguments_,
+      );
+    },
+    claimAutonomousJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["claimAutonomousJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.claimAutonomousJudgeReplay(
+        ...arguments_,
+      );
+    },
+    beginAutonomousJudgeReplayBatch: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["beginAutonomousJudgeReplayBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.beginAutonomousJudgeReplayBatch(
+        ...arguments_,
+      );
+    },
+    settleAutonomousJudgeReplayBatch: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["settleAutonomousJudgeReplayBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.settleAutonomousJudgeReplayBatch(
+        ...arguments_,
+      );
+    },
+    releaseAutonomousJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["releaseAutonomousJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.releaseAutonomousJudgeReplay(
+        ...arguments_,
+      );
+    },
+    finalizeAutonomousJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["finalizeAutonomousJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.finalizeAutonomousJudgeReplay(
+        ...arguments_,
+      );
+    },
+    beginAutonomousJudgeReplayLearning: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["beginAutonomousJudgeReplayLearning"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.beginAutonomousJudgeReplayLearning(
+        ...arguments_,
+      );
+    },
+    recordAutonomousJudgeReplayLearningAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["recordAutonomousJudgeReplayLearningAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.recordAutonomousJudgeReplayLearningAttempt(
+        ...arguments_,
+      );
+    },
+    completeAutonomousJudgeReplayLearning: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["completeAutonomousJudgeReplayLearning"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.completeAutonomousJudgeReplayLearning(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousJudgeReplayWorkerPort["deadLetterAutonomousJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousJudgeReplayWorker.deadLetterAutonomousJudgeReplay(
+        ...arguments_,
+      );
     },
     saveSourcingStrategyEdit: async (
       ...arguments_: Parameters<

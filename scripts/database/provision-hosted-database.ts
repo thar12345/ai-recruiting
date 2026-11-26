@@ -415,7 +415,7 @@ export function isReviewedCandidateReviewContractBridge(
   );
 }
 
-const clientMailboxBridgeHead = "20261118221512";
+const clientMailboxBridgeHead = "20261125120319";
 const clientMailboxBridgeFloor = "20261117030958";
 const chatSourceFloor = "20261101021046";
 
@@ -464,6 +464,50 @@ export function isReviewedClientMailboxContractBridge(
     ["20261118022803", clientMailboxBridgeFloor],
     ["20261118161009", clientMailboxBridgeFloor],
     ["20261118161124", clientMailboxBridgeFloor],
+    ["20261118221512", clientMailboxBridgeFloor],
+    ["20261119165636", clientMailboxBridgeFloor],
+    ["20261119192931", clientMailboxBridgeFloor],
+    ["20261119224220", clientMailboxBridgeFloor],
+    ["20261120005345", clientMailboxBridgeFloor],
+    ["20261120034822", clientMailboxBridgeFloor],
+    ["20261120060438", clientMailboxBridgeFloor],
+    ["20261120100743", clientMailboxBridgeFloor],
+    ["20261120105203", clientMailboxBridgeFloor],
+    ["20261120105207", clientMailboxBridgeFloor],
+    ["20261120142206", clientMailboxBridgeFloor],
+    ["20261120180147", clientMailboxBridgeFloor],
+    ["20261120212413", clientMailboxBridgeFloor],
+    ["20261121004532", clientMailboxBridgeFloor],
+    ["20261121065835", clientMailboxBridgeFloor],
+    ["20261121073846", clientMailboxBridgeFloor],
+    ["20261121141532", clientMailboxBridgeFloor],
+    ["20261121160531", clientMailboxBridgeFloor],
+    ["20261121174920", clientMailboxBridgeFloor],
+    ["20261121181806", clientMailboxBridgeFloor],
+    ["20261121201241", clientMailboxBridgeFloor],
+    ["20261121232126", clientMailboxBridgeFloor],
+    ["20261121232130", clientMailboxBridgeFloor],
+    ["20261122023718", clientMailboxBridgeFloor],
+    ["20261122031757", clientMailboxBridgeFloor],
+    ["20261122060829", clientMailboxBridgeFloor],
+    ["20261122093950", clientMailboxBridgeFloor],
+    ["20261122125555", clientMailboxBridgeFloor],
+    ["20261122154202", clientMailboxBridgeFloor],
+    ["20261122204847", clientMailboxBridgeFloor],
+    ["20261123020601", clientMailboxBridgeFloor],
+    ["20261123043434", clientMailboxBridgeFloor],
+    ["20261123072852", clientMailboxBridgeFloor],
+    ["20261123082723", clientMailboxBridgeFloor],
+    ["20261123113000", clientMailboxBridgeFloor],
+    ["20261123132103", clientMailboxBridgeFloor],
+    ["20261123161238", clientMailboxBridgeFloor],
+    ["20261123191615", clientMailboxBridgeFloor],
+    ["20261123224907", clientMailboxBridgeFloor],
+    ["20261124031110", clientMailboxBridgeFloor],
+    ["20261124072003", clientMailboxBridgeFloor],
+    ["20261124163534", clientMailboxBridgeFloor],
+    ["20261125001916", clientMailboxBridgeFloor],
+    ["20261125070945", clientMailboxBridgeFloor],
     [clientMailboxBridgeHead, clientMailboxBridgeFloor],
   ].some(
     ([revision, floor]) =>

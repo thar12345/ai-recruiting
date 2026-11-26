@@ -46,6 +46,134 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_company_lookups",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_cycle_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_cycles",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_exclusions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judge_replay_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judge_replay_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judge_replays",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judgement_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judgements",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_dismissals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_examples",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_line_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_lines",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_run_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learnings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_policy_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_policy_versions",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.autonomous_sourcing_replay_training_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_review_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_brain_suggestion_checks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_brain_suggestion_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_brain_suggestions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_searches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_settings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_company_sources",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_list_builds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_proposals",
+      "disposition": "exported"
+    },
+    {
       "disposition": "exported",
       "name": "app.campaign_batch_dismissals"
     },
@@ -471,6 +599,50 @@
     },
     {
       "name": "app.mailbox_send_ledger",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_headcount_points",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_snapshots",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_headcount_backfill_fetches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_headcount_backfill_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_news_company_candidates",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_news_tasks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_spend_reservations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_signal_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_signals",
       "disposition": "exported"
     },
     {
