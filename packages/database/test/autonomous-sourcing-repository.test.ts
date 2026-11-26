@@ -120,6 +120,9 @@ describe("autonomous sourcing home", () => {
       outcome: "loaded",
     });
     expect(execute.mock.calls[0]!.slice(1)).toEqual([ids.member, ids.user]);
+    expect(
+      (execute.mock.calls[0]![0] as readonly string[]).join("?"),
+    ).toContain("private.load_autonomous_sourcing_home_v2(");
   });
 
   it("reads an empty list and a truncated one", async () => {
@@ -151,6 +154,7 @@ describe("autonomous sourcing home", () => {
     for (const readiness of [
       "role_brain_not_approved",
       "company_brain_missing",
+      "seniority_band_missing",
     ]) {
       await expect(
         repository([
@@ -331,6 +335,7 @@ describe("autonomous sourcing switch", () => {
     "role_inactive",
     "role_brain_not_approved",
     "company_brain_missing",
+    "seniority_band_missing",
     "state_conflict",
     "idempotency_conflict",
   ])(
