@@ -1078,9 +1078,9 @@ describe("schema compatibility", () => {
     // ledger floor stays put; both runtimes call its doors, so both minimums move.
     // Receiving cal.com bookings adds a table and worker-only doors and lets the
     // shared webhook claim admit calcom, so the floor stays put and only the worker minimum moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125075609");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125063039");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125075609");
+    expect(MAX_SCHEMA_REVISION).toBe("20261126213900");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126213800");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126213900");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
