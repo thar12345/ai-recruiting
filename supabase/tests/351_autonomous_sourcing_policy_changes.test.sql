@@ -87,10 +87,11 @@ select is((select pg_catalog.string_agg(constraint_row.conname || ':' || constra
   from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.autonomous_sourcing_policy_changes'::pg_catalog.regclass),
   'autonomous_sourcing_policy_changes_actor_fkey:f:true,autonomous_sourcing_policy_changes_base_check:c:true,'
-  || 'autonomous_sourcing_policy_changes_keys_check:c:true,autonomous_sourcing_policy_changes_pkey:p:true,'
+  || 'autonomous_sourcing_policy_changes_keys_check:c:true,autonomous_sourcing_policy_changes_materialize:t:true,'
+  || 'autonomous_sourcing_policy_changes_pkey:p:true,'
   || 'autonomous_sourcing_policy_changes_reason_check:c:true,autonomous_sourcing_policy_changes_settings_check:c:true,'
   || 'autonomous_sourcing_policy_changes_version_check:c:true,autonomous_sourcing_policy_changes_version_key:u:true',
-  'the table has its key, its unique version, its Member key and five checks, all validated');
+  'the table has its key, its unique version, its Member key, five checks and its mirror constraint trigger, all validated');
 select is((select constraint_row.confdeltype::text from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conname = 'autonomous_sourcing_policy_changes_actor_fkey'), 'r',
   'the Member key restricts a delete');
@@ -988,11 +989,11 @@ select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.tid(910), 9, 'operator'
   'an operator version with no change row is refused with 55000');
 select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.q($q$select id::text from app.autonomous_sourcing_policy_changes
     where version_number = 2$q$)::uuid, 9, 'operator', pg_temp.tid(11))),
-  '55000:An operator policy version needs its change row.',
-  'so is one that has the id of a change row but not its version number');
+  '23505:duplicate key value violates unique constraint "autonomous_sourcing_policy_versions_pkey"',
+  'so is one that has the id of a change row but not its version number, by the key, before the after-insert guard');
 select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.tid(911), 2, 'operator', pg_temp.tid(11))),
-  '55000:An operator policy version needs its change row.',
-  'and one that has the version number of a change row but not its id, before the unique key is read');
+  '23505:duplicate key value violates unique constraint "autonomous_sourcing_policy_versions_version_key"',
+  'and one that has the version number of a change row but not its id, by the unique version, before the guard');
 select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.tid(912), 9, 'operator', null)),
   '23514:new row for relation "autonomous_sourcing_policy_versions" violates check constraint "autonomous_sourcing_policy_versions_operator_check"',
   'an operator version with no creator is still refused by the table check, which names the missing operator');
