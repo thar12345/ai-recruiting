@@ -91,6 +91,7 @@ const detail = {
     },
   ],
   linkedinOnly: false,
+  origin: "sourcing",
   profile: { profile, schemaVersion: 4, status: "loaded" },
   score: "87.5000",
   stateSince: new Date("2026-09-01T11:00:00Z"),
@@ -167,6 +168,32 @@ describe("candidate detail route", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ foundBy: null });
+  });
+
+  it.each(["sourcing", "autonomous_sourcing"] as const)(
+    "answers the %s origin of the candidacy",
+    async (origin) => {
+      mocks.loadRoleCandidateDetail.mockResolvedValue({
+        detail: { ...detail, origin },
+        outcome: "loaded",
+      });
+
+      const response = await get();
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ origin });
+    },
+  );
+
+  it("answers 503 for an origin this build does not know", async () => {
+    mocks.loadRoleCandidateDetail.mockResolvedValue({
+      detail: { ...detail, origin: "other" },
+      outcome: "loaded",
+    });
+
+    const response = await get();
+
+    expect(response.status).toBe(503);
   });
 
   it("answers a candidacy with no saved profile", async () => {

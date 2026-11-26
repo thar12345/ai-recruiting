@@ -268,6 +268,85 @@ describe("ChatShell", () => {
     );
   });
 
+  it("lists a Beta group with Autonomous sourcing and Market signals", () => {
+    render();
+
+    expect(screen.getByText("Beta")).toBeVisible();
+    const beta = screen.getByRole("navigation", { name: "Beta pages" });
+    const links = within(beta).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Autonomous sourcing",
+      "Market signals",
+    ]);
+    expect(links[0]).toHaveAttribute("href", "/beta/autonomous-sourcing");
+    expect(links[0]).not.toHaveAttribute("aria-current");
+    expect(links[1]).toHaveAttribute("href", "/beta/market-signals");
+    expect(links[1]).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks Market signals as the current page, and as the location on a company page, leaving Autonomous sourcing and More as they were", () => {
+    navigation.pathname = "/beta/market-signals";
+    render();
+
+    const beta = within(screen.getByRole("navigation", { name: "Beta pages" }));
+    const link = beta.getByRole("link", { name: "Market signals" });
+    expect(link).toHaveAttribute("aria-current", "page");
+    expect(link).toHaveAttribute("data-active");
+    expect(
+      beta.getByRole("link", { name: "Autonomous sourcing" }),
+    ).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("marks Market signals as the current location on one company's page", () => {
+    navigation.pathname =
+      "/beta/market-signals/00000000-0000-4000-8000-000000000001";
+    render();
+
+    expect(
+      within(screen.getByRole("navigation", { name: "Beta pages" })).getByRole(
+        "link",
+        { name: "Market signals" },
+      ),
+    ).toHaveAttribute("aria-current", "location");
+  });
+
+  it("marks Autonomous sourcing as the current page when it is open and leaves More as it was", () => {
+    navigation.pathname = "/beta/autonomous-sourcing";
+    render();
+
+    const link = within(
+      screen.getByRole("navigation", { name: "Beta pages" }),
+    ).getByRole("link", { name: "Autonomous sourcing" });
+    expect(link).toHaveAttribute("aria-current", "page");
+    expect(link).toHaveAttribute("data-active");
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(
+      within(screen.getByRole("navigation", { name: "More pages" }))
+        .getAllByRole("link")
+        .map((item) => item.textContent),
+    ).toEqual(["Companies", "Roles", "Settings"]);
+  });
+
+  it("does not mark Autonomous sourcing current on another page", () => {
+    navigation.pathname = "/roles";
+    render();
+
+    expect(
+      within(screen.getByRole("navigation", { name: "Beta pages" })).getByRole(
+        "link",
+        { name: "Autonomous sourcing" },
+      ),
+    ).not.toHaveAttribute("data-active");
+  });
+
   it("has the account menu in the footer", () => {
     render();
     expect(screen.getByRole("button", { name: /Ada Lovelace/u })).toBeVisible();

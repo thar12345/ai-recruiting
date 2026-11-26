@@ -48,6 +48,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.autonomous_sourcing_policy_versions",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.chat_rollout_policy",
     },
     {
@@ -67,7 +71,7 @@ test("loads the checked production classification", () => {
       name: "app.slack_client_policy",
     },
   ]);
-  assert.equal(exported.length, 194);
+  assert.equal(exported.length, 236);
   for (const name of [
     "app.calcom_accounts",
     "app.calcom_bookings",

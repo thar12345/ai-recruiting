@@ -137,7 +137,9 @@ const aggregatorDomains: readonly string[] = [
 ];
 
 /** The company's own bare host from a provider result address, or null. */
-function companyDomainOf(website: string | null | undefined): string | null {
+export function providerCompanyDomainOf(
+  website: string | null | undefined,
+): string | null {
   const domain = normalizeCompanyWebsiteDomain(website);
   if (
     domain === null ||
@@ -339,7 +341,7 @@ export async function runAgentCompanyLookup(
     );
     kept.push({
       description,
-      domain: companyDomainOf(row.website),
+      domain: providerCompanyDomainOf(row.website),
       foundedYear:
         row.foundedYear !== null &&
         Number.isInteger(row.foundedYear) &&

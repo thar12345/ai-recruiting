@@ -71,6 +71,35 @@ describe("controlled Publish preparation dialog", () => {
     await waitFor(() => expect(firstCandidate).toHaveFocus());
     expect(screen.getByText(/queues paid contact enrichment/u)).toBeVisible();
   });
+  it("tags an autonomously sourced candidate in words, as part of the row's description, and no other", async () => {
+    renderWithIntl(
+      <PublishDialog
+        {...props({
+          loadPool: vi.fn().mockResolvedValue({
+            outcome: "loaded",
+            rows: [
+              candidate(2, { origin: "autonomous_sourcing" }),
+              candidate(1),
+            ],
+          }),
+        })}
+      />,
+    );
+    const autonomous = await loaded();
+    const plain = screen.getByRole("checkbox", {
+      name: "Synthetic candidate 1",
+    });
+    const tag = screen.getAllByText("Autonomously sourced");
+    expect(tag).toHaveLength(1);
+    expect(tag[0]).toBeVisible();
+    expect(autonomous).toHaveAccessibleDescription(
+      expect.stringContaining("Autonomously sourced"),
+    );
+    expect(plain).not.toHaveAccessibleDescription(
+      expect.stringContaining("Autonomously sourced"),
+    );
+    expect(autonomous).toBeEnabled();
+  });
   it("has only Close actions when the pool is unreadable", async () => {
     renderWithIntl(
       <PublishDialog

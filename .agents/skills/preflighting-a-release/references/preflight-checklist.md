@@ -268,7 +268,7 @@ floor, and `20261019064524`, `20261019162524` and `20261019172537` with floor
 maintenance and recover forward; do not restore the old application onto the new
 floor. This bridge neither enables Sending nor records provider capability proof.
 
-Not release dependencies: `recovery-drills.yml` and `recovery-cleanup.yml` (restore drills against a dedicated recovery project), `bootstrap-production-member.yml` (first Member, after a release), `chat-rollout-production.yml` (chat pilot and everyone switch, after a release) and `scoped-sending-health.yml` (staging health read after a compatible deploy).
+Not release dependencies: `recovery-drills.yml` and `recovery-cleanup.yml` (restore drills against a dedicated recovery project), `bootstrap-production-member.yml` (first Member, after a release), `chat-rollout-production.yml` (chat pilot and everyone switch, after a release), `autonomous-sourcing-policy-production.yml` (autonomous sourcing settings, after a release) and `scoped-sending-health.yml` (staging health read after a compatible deploy).
 
 ## 13 and 14. Rollback and approvals
 

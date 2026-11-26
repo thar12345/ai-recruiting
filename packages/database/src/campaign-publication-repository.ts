@@ -6,6 +6,7 @@ import {
   type PublicationBatchDismissalPort,
 } from "@provena/application";
 import {
+  isCandidacyOrigin,
   parseCampaignPublicationExclusionsV1,
   parseCampaignPublicationRequest,
 } from "@provena/domain";
@@ -34,6 +35,7 @@ function readyMember(value: unknown): ReadyPoolMember {
     "currentCompanyName",
     "currentTier",
     "currentRankingReason",
+    "origin",
     "scoringComplete",
     "updatedAt",
     "suppression",
@@ -42,6 +44,8 @@ function readyMember(value: unknown): ReadyPoolMember {
   const tier = publicationNullable(row.currentTier, publicationCount);
   if (tier !== null && (tier < 1 || tier > 3))
     throw new TypeError("Invalid publication tier.");
+  if (!isCandidacyOrigin(row.origin))
+    throw new TypeError("Invalid candidacy origin.");
   return Object.freeze({
     candidacyId: publicationUuid(row.candidacyId),
     personId: publicationUuid(row.personId),
@@ -56,6 +60,7 @@ function readyMember(value: unknown): ReadyPoolMember {
       row.currentRankingReason,
       publicationString,
     ),
+    origin: row.origin,
     scoringComplete:
       typeof row.scoringComplete === "boolean"
         ? row.scoringComplete
@@ -188,7 +193,7 @@ export function createCampaignPublicationRepository(
         publicationUuid(query.actorAuthUserId);
         publicationUuid(query.roleId);
         const rows = publicationRows(
-          await execute`select outcome, row_json as "row" from private.load_ready_pool(
+          await execute`select outcome, row_json as "row" from private.load_ready_pool_v2(
           ${query.actorMemberId}::uuid, ${query.actorAuthUserId}::uuid, ${query.roleId}::uuid)`,
         );
         const head = publicationKeys(rows[0], ["outcome", "row"]);
