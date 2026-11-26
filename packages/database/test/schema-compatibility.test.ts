@@ -1130,7 +1130,8 @@ describe("schema compatibility", () => {
   });
   it("refuses a web build against a database that lacks the outcome metrics door", () => {
     // The Metrics pages call the door the outcome metrics revision added and decode its document
-    // by exact keys.
+    // by exact keys. The web minimum has moved on since, so the revision they need is named here.
+    const outcomeMetricsRevision = "20261125001916";
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
       ["20261125001916", "compatible"],
@@ -1141,7 +1142,7 @@ describe("schema compatibility", () => {
             currentRevision,
             minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
           },
-          WEB_MIN_SCHEMA_REVISION,
+          outcomeMetricsRevision,
         ).status,
       ).toBe(status);
     }

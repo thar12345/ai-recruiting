@@ -164,6 +164,11 @@ function setup(names: readonly string[], options: Setup = {}) {
   const sleep = vi.fn(async (milliseconds: number) => {
     clock += milliseconds;
   });
+  const stage = {
+    recordAutonomousSourcingStageFacts: vi.fn(async () => ({
+      outcome: "recorded" as const,
+    })),
+  };
   const dependencies: AutonomousSourcingTargetStepDependencies = {
     admission,
     ...(options.budgetMilliseconds === undefined
@@ -171,6 +176,7 @@ function setup(names: readonly string[], options: Setup = {}) {
       : { budgetMilliseconds: options.budgetMilliseconds }),
     doors,
     lookup: { lookup, provider: "exa" },
+    stage,
     now: () => {
       const value = new Date(clock);
       clock += options.clockStepMilliseconds ?? 0;
@@ -178,7 +184,7 @@ function setup(names: readonly string[], options: Setup = {}) {
     },
     sleep,
   };
-  return { admission, dependencies, doors, lookup, sleep };
+  return { admission, dependencies, doors, lookup, sleep, stage };
 }
 
 const run = (dependencies: AutonomousSourcingTargetStepDependencies) =>
