@@ -1,4 +1,4 @@
-import type { CandidatePipelineState } from "@provena/domain";
+import type { CandidacyOrigin, CandidatePipelineState } from "@provena/domain";
 
 import type { CandidateStageActor } from "./candidate-stage.ts";
 import type { SourcingReviewFacetsProfile } from "./sourcing-review-facets.ts";
@@ -50,6 +50,8 @@ export type RoleCandidateRow = Readonly<{
   /** True when a campaign membership of the candidacy is LinkedIn only. */
   linkedinOnly: boolean;
   lockVersion: string;
+  /** How the candidacy entered the pipeline; the Candidates tab tags a non-default one. */
+  origin: CandidacyOrigin;
   personId: string;
   /** Four-decimal score text, for example "87.5000"; null when unscored. */
   score: string | null;
@@ -128,6 +130,8 @@ export type RoleCandidateDetail = Readonly<{
   history: readonly RoleCandidateHistoryEvent[];
   /** True when a campaign membership of the candidacy is LinkedIn only. */
   linkedinOnly: boolean;
+  /** How the candidacy entered the pipeline. */
+  origin: CandidacyOrigin;
   /** The saved profile; null when there is none or it has been redacted. */
   profile: SourcingReviewFacetsProfile | null;
   /** Four-decimal score text, for example "87.5000"; null when unscored. */

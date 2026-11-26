@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "describe": [
+    {
+      "name": "nothing spent",
+      "part": { "chargedMicroUsd": 0, "knownMicroUsd": 0, "unknownCount": 0 },
+      "expected": { "kind": "none" }
+    },
+    {
+      "name": "a cost with no unknown part is the exact amount",
+      "part": {
+        "chargedMicroUsd": 1250000,
+        "knownMicroUsd": 1250000,
+        "unknownCount": 0
+      },
+      "expected": { "kind": "exact", "amountMicroUsd": 1250000 }
+    },
+    {
+      "name": "one unknown cost beside a known one shows the known amount and the count",
+      "part": {
+        "chargedMicroUsd": 400000,
+        "knownMicroUsd": 150000,
+        "unknownCount": 1
+      },
+      "expected": {
+        "kind": "partly_unknown",
+        "knownMicroUsd": 150000,
+        "unknownCount": 1,
+        "countedMicroUsd": 400000
+      }
+    },
+    {
+      "name": "an unknown cost with nothing known is unknown, never zero",
+      "part": {
+        "chargedMicroUsd": 250000,
+        "knownMicroUsd": 0,
+        "unknownCount": 1
+      },
+      "expected": {
+        "kind": "unknown",
+        "unknownCount": 1,
+        "countedMicroUsd": 250000
+      }
+    },
+    {
+      "name": "an unknown cost the cap counted as zero is still unknown",
+      "part": { "chargedMicroUsd": 0, "knownMicroUsd": 0, "unknownCount": 2 },
+      "expected": { "kind": "unknown", "unknownCount": 2, "countedMicroUsd": 0 }
+    },
+    {
+      "name": "a known zero beside an unknown cost is unknown",
+      "part": {
+        "chargedMicroUsd": 80000,
+        "knownMicroUsd": 0,
+        "unknownCount": 3
+      },
+      "expected": {
+        "kind": "unknown",
+        "unknownCount": 3,
+        "countedMicroUsd": 80000
+      }
+    }
+  ],
+  "perApproved": [
+    {
+      "name": "no approvals has no figure",
+      "part": {
+        "chargedMicroUsd": 5000000,
+        "knownMicroUsd": 5000000,
+        "unknownCount": 0
+      },
+      "approved": 0,
+      "expected": { "kind": "none" }
+    },
+    {
+      "name": "an exact cost divides exactly",
+      "part": {
+        "chargedMicroUsd": 6000000,
+        "knownMicroUsd": 6000000,
+        "unknownCount": 0
+      },
+      "approved": 4,
+      "expected": {
+        "kind": "per_approved",
+        "amountMicroUsd": 1500000,
+        "includesUnknown": false
+      }
+    },
+    {
+      "name": "the figure rounds to the nearest micro-dollar",
+      "part": { "chargedMicroUsd": 10, "knownMicroUsd": 10, "unknownCount": 0 },
+      "approved": 4,
+      "expected": {
+        "kind": "per_approved",
+        "amountMicroUsd": 3,
+        "includesUnknown": false
+      }
+    },
+    {
+      "name": "an unknown cost marks the figure as an estimate",
+      "part": {
+        "chargedMicroUsd": 3000000,
+        "knownMicroUsd": 1000000,
+        "unknownCount": 2
+      },
+      "approved": 3,
+      "expected": {
+        "kind": "per_approved",
+        "amountMicroUsd": 1000000,
+        "includesUnknown": true
+      }
+    }
+  ],
+  "capInput": [
+    {
+      "name": "default",
+      "input": "default",
+      "expected": { "kind": "default" }
+    },
+    {
+      "name": "default with spaces",
+      "input": "  default ",
+      "expected": { "kind": "default" }
+    },
+    {
+      "name": "the lowest whole dollar",
+      "input": "1",
+      "expected": { "kind": "usd", "usd": 1, "microUsd": 1000000 }
+    },
+    {
+      "name": "a typical cap",
+      "input": "500",
+      "expected": { "kind": "usd", "usd": 500, "microUsd": 500000000 }
+    },
+    {
+      "name": "the highest whole dollar",
+      "input": "10000",
+      "expected": { "kind": "usd", "usd": 10000, "microUsd": 10000000000 }
+    },
+    {
+      "name": "one above the highest",
+      "input": "10001",
+      "expected": { "kind": "invalid", "reason": "out_of_range" }
+    },
+    {
+      "name": "zero",
+      "input": "0",
+      "expected": { "kind": "invalid", "reason": "out_of_range" }
+    },
+    {
+      "name": "a very long number",
+      "input": "123456789012345",
+      "expected": { "kind": "invalid", "reason": "out_of_range" }
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "expected": { "kind": "invalid", "reason": "empty" }
+    },
+    {
+      "name": "blank",
+      "input": "   ",
+      "expected": { "kind": "invalid", "reason": "empty" }
+    },
+    {
+      "name": "a decimal",
+      "input": "12.5",
+      "expected": { "kind": "invalid", "reason": "not_whole" }
+    },
+    {
+      "name": "a negative number",
+      "input": "-5",
+      "expected": { "kind": "invalid", "reason": "not_whole" }
+    },
+    {
+      "name": "a dollar sign",
+      "input": "$50",
+      "expected": { "kind": "invalid", "reason": "not_whole" }
+    },
+    {
+      "name": "a thousands separator",
+      "input": "1,000",
+      "expected": { "kind": "invalid", "reason": "not_whole" }
+    },
+    {
+      "name": "a sixteenth digit",
+      "input": "1234567890123456",
+      "expected": { "kind": "invalid", "reason": "not_whole" }
+    },
+    {
+      "name": "words",
+      "input": "lots",
+      "expected": { "kind": "invalid", "reason": "not_whole" }
+    },
+    {
+      "name": "an exponent",
+      "input": "1e3",
+      "expected": { "kind": "invalid", "reason": "not_whole" }
+    }
+  ]
+}

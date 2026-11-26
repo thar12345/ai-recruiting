@@ -1,0 +1,113 @@
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { marketSignalKinds } from "@provena/domain";
+
+import englishMessages from "../../../../messages/en.json";
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import type { MarketSignalItemView } from "../market-signals-state";
+import { MarketSignalItem } from "./market-signal-item";
+
+const copy = englishMessages.Product.MarketSignals;
+const news: MarketSignalItemView = {
+  kind: "layoffs",
+  occurredOn: "2026-11-13",
+  signalId: "00000000-0000-4000-8000-000000000101",
+  source: {
+    publisher: "news.example.test",
+    type: "news",
+    url: "https://news.example.test/story-1",
+  },
+  strength: "high",
+};
+
+function show(signal: MarketSignalItemView) {
+  return renderWithIntl(
+    <ul>
+      <MarketSignalItem signal={signal} />
+    </ul>,
+  );
+}
+
+describe("MarketSignalItem", () => {
+  it("says the kind and the strength in words, the day it happened and where the news was read", () => {
+    show(news);
+
+    const item = screen.getByRole("listitem");
+    expect(within(item).getByText("Layoffs")).toBeVisible();
+    expect(within(item).getByText("High strength")).toBeVisible();
+    expect(within(item).getByText("Happened Nov 13, 2026")).toBeVisible();
+    expect(within(item).getByText("Source:")).toBeVisible();
+    expect(
+      within(item).getByRole("link", {
+        name: "Read on news.example.test (opens in a new tab)",
+      }),
+    ).toHaveAttribute("href", "https://news.example.test/story-1");
+  });
+
+  it("shows a rule over the company's data with the history it reads and no link", () => {
+    show({
+      kind: "stalled_funding",
+      occurredOn: "2026-10-01",
+      signalId: "00000000-0000-4000-8000-000000000102",
+      source: { basis: "funding_history", type: "data" },
+      strength: "medium",
+    });
+
+    const item = screen.getByRole("listitem");
+    expect(within(item).getByText("Funding has stalled")).toBeVisible();
+    expect(within(item).getByText("Medium strength")).toBeVisible();
+    expect(within(item).getByText("True since Oct 1, 2026")).toBeVisible();
+    expect(within(item).getByText(copy.origins.funding_history)).toBeVisible();
+    expect(within(item).queryByRole("link")).toBeNull();
+    expect(within(item).queryByText("Source:")).toBeNull();
+  });
+
+  it("says a headcount rule reads the headcount history", () => {
+    show({
+      kind: "headcount_shrinking",
+      occurredOn: "2026-10-01",
+      signalId: "00000000-0000-4000-8000-000000000103",
+      source: { basis: "headcount_history", type: "data" },
+      strength: "low",
+    });
+
+    expect(screen.getByText(copy.origins.headcount_history)).toBeVisible();
+    expect(screen.getByText("Low strength")).toBeVisible();
+  });
+
+  it.each(marketSignalKinds)("has a word for the kind %s", (kind) => {
+    show({ ...news, kind });
+
+    expect(screen.getByText(copy.kinds[kind])).toBeVisible();
+  });
+
+  it.each(["high", "medium", "low"] as const)(
+    "has a word and a decorative icon for the strength %s",
+    (strength) => {
+      const { container } = show({ ...news, strength });
+
+      expect(screen.getByText(copy.strengths[strength])).toBeVisible();
+      const icons = [...container.querySelectorAll("svg")].filter(
+        (icon) =>
+          !icon.closest("a") && icon.getAttribute("aria-hidden") === "true",
+      );
+      expect(icons).toHaveLength(1);
+    },
+  );
+
+  it("formats the day in UTC, so the first moment of a day stays that day", () => {
+    show({ ...news, occurredOn: "2026-01-01" });
+
+    expect(screen.getByText("Happened Jan 1, 2026")).toBeVisible();
+  });
+
+  it("shows no figure of any evidence", () => {
+    show(news);
+
+    expect(screen.getByRole("listitem").textContent).toBe(
+      "LayoffsHigh strengthHappened Nov 13, 2026Source: news.example.test",
+    );
+  });
+});

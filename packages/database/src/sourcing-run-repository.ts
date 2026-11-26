@@ -55,6 +55,14 @@ export interface SourcingProfileRedactionStore {
   readonly redactExpiredFilteredProfileSnapshots: (
     request: Readonly<{ batchSize: number; now: Date }>,
   ) => Promise<number>;
+  /**
+   * PRO-645: the second redaction door, for the profile and the quotes of an
+   * autonomous judge rejection nobody reviewed in 30 days. Returns how many
+   * snapshots it blanked.
+   */
+  readonly redactExpiredAutonomousRejectProfiles: (
+    request: Readonly<{ batchSize: number; now: Date }>,
+  ) => Promise<number>;
 }
 
 /**
@@ -1648,6 +1656,43 @@ export function createSourcingRunRepository(
         ) {
           throw new Error(
             "Invalid filtered profile snapshot redaction result.",
+          );
+        }
+        return parsed[0]!.redactedCount as number;
+      } catch {
+        throw createError();
+      }
+    },
+    async redactExpiredAutonomousRejectProfiles(
+      request: Readonly<{ batchSize: number; now: Date }>,
+    ) {
+      try {
+        if (
+          !Number.isInteger(request.batchSize) ||
+          request.batchSize < 1 ||
+          request.batchSize > 250 ||
+          !(request.now instanceof Date) ||
+          Number.isNaN(request.now.getTime())
+        ) {
+          throw new Error("Invalid autonomous reject profile redaction input.");
+        }
+        const rows = await execute`
+          select redacted_count as "redactedCount"
+          from private.redact_expired_autonomous_reject_profiles(
+            ${request.batchSize}::pg_catalog.int4,
+            ${request.now}::pg_catalog.timestamptz
+          )
+        `;
+        const parsed = exactRows(rows, ["redactedCount"]);
+        if (
+          parsed === null ||
+          parsed.length !== 1 ||
+          !Number.isInteger(parsed[0]!.redactedCount) ||
+          (parsed[0]!.redactedCount as number) < 0 ||
+          (parsed[0]!.redactedCount as number) > request.batchSize
+        ) {
+          throw new Error(
+            "Invalid autonomous reject profile redaction result.",
           );
         }
         return parsed[0]!.redactedCount as number;

@@ -25,6 +25,7 @@ const workflowsConfigKeys = [
   "instantlyWebhookSecret",
   "internalServiceToken",
   "logLevel",
+  "marketRefreshEnabled",
   "otelExporterOtlpTracesEndpoint",
   "otelExporterOtlpHeaders",
   "otelServiceName",
@@ -644,6 +645,33 @@ describe("workflows environment", () => {
       }),
     ).toThrow(/OTEL_EXPORTER_OTLP_TRACES_ENDPOINT/);
   });
+});
+
+describe("market refresh workflows-only configuration", () => {
+  it("defaults the daily market refresh off and enables only the exact literal", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).marketRefreshEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, MARKET_REFRESH_ENABLED: "" })
+        .marketRefreshEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, MARKET_REFRESH_ENABLED: "1" })
+        .marketRefreshEnabled,
+    ).toBe(true);
+  });
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects non-literal market refresh gate %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          MARKET_REFRESH_ENABLED: value,
+        }),
+      ).toThrow(/MARKET_REFRESH_ENABLED/u);
+    },
+  );
 });
 
 describe("Crust workflows-only configuration", () => {

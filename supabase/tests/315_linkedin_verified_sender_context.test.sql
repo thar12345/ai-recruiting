@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261122071919'),'verified context bridge revision');
+select ok(exists(select 1 from app.schema_revisions where revision='20261126060300'),'verified context bridge revision');
 select ok(not exists(select 1 from (values ('anon'),('authenticated'),('service_role'),('provena_web'),('provena_worker'),('provena_backup'),('provena_release_operator')) runtime(name)
  where pg_catalog.has_function_privilege(runtime.name,'private.sync_verified_linkedin_sequence_context(uuid)','EXECUTE')),'context installer stays internal');
 select ok(not pg_catalog.has_function_privilege('provena_web','private.attach_client_linkedin_sender_without_context(uuid,uuid,uuid,uuid,uuid,text,bigint,text,uuid)','EXECUTE'),'base assignment cannot bypass context installation');

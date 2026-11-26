@@ -1,0 +1,3828 @@
+{
+  "schemaVersion": 1,
+  "mustHaveKeys": ["must_have:1", "must_have:2"],
+  "cases": [
+    {
+      "name": "five approvals of a person read not_met on one must-have open a suggestion",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "four approvals are one short of the default threshold",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d04"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "an approval with two not_met must-haves counts on each",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "not_met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "not_met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "not_met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "not_met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "not_met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d05"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "a cant_tell reading is not a disagreement",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [],
+      "plans": []
+    },
+    {
+      "name": "an approval the judge agreed with counts for nothing",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [],
+      "plans": []
+    },
+    {
+      "name": "a superseded approval does not count",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": true,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "a judgement on an older Role Brain version does not count",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": false
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "a reading for a key the approved version does not hold counts for nothing",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:9",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:9",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:9",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:9",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:9",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [],
+      "plans": []
+    },
+    {
+      "name": "a policy threshold of three opens at three",
+      "minDisagreements": 3,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d03"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d01", "d02", "d03"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "six approvals open one suggestion with six decisions",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d06",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d05"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d06"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05", "d06"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "five rejections of an all met strong person with one pick open a suggestion",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "a maybe with every must-have met counts like a strong",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "picks split three and two raise nothing",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["location"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["location"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "a rejection with two picks counts on both",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level", "location"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level", "location"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level", "location"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level", "location"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level", "location"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "decisionId": "d05"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "wrong_level",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "other is never a subject",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["other"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["other"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["other"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["other"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["other"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [],
+      "plans": []
+    },
+    {
+      "name": "a rejection of a no verdict with every must-have met does not count",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["wrong_level"],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [],
+      "plans": []
+    },
+    {
+      "name": "a rejection with one must-have cant_tell does not count",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["location"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["location"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["location"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["location"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["location"],
+          "judgeVerdict": "maybe",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [],
+      "plans": []
+    },
+    {
+      "name": "a superseded rejection does not count",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": true,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "a rejection judged on an older Role Brain version does not count",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": false
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "both kinds on one Role are planned side by side, kind first",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "rejected",
+          "quickPicks": ["job_hopper"],
+          "judgeVerdict": "strong",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d06",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d07",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d08",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d09",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d10",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d06"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d07"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d08"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d09"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d10"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d06", "d07", "d08", "d09", "d10"],
+          "action": "raise"
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "job_hopper",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "an open suggestion takes a later decision however few",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d06",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "status": "open",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        }
+      ],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d06"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d06"],
+          "action": "add"
+        }
+      ]
+    },
+    {
+      "name": "an open suggestion on one subject leaves another to the threshold",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d06",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d07",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "not_met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d08",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "cant_tell"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "not_met"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "status": "open",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        }
+      ],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d06"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "decisionId": "d07"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "decisionId": "d08"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d06"],
+          "action": "add"
+        }
+      ]
+    },
+    {
+      "name": "the decisions of a dismissed suggestion never raise it again",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "status": "dismissed",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        }
+      ],
+      "disagreements": [],
+      "plans": []
+    },
+    {
+      "name": "five new decisions after a dismissal raise a new suggestion",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d06",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d07",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d08",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d09",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d10",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "status": "dismissed",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        }
+      ],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d06"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d07"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d08"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d09"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d10"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d06", "d07", "d08", "d09", "d10"],
+          "action": "raise"
+        }
+      ]
+    },
+    {
+      "name": "four new decisions after a dismissal raise nothing",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d06",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d07",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d08",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d09",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "status": "dismissed",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        }
+      ],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d06"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d07"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d08"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d09"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "the evidence of a suggestion marked done stays cited",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d06",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d07",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "status": "done",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        }
+      ],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d06"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d07"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "the evidence of an out of date suggestion stays cited",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d06",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d07",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "status": "out_of_date",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        }
+      ],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d06"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d07"
+        }
+      ],
+      "plans": []
+    },
+    {
+      "name": "a citation on another kind or subject does not hide a decision",
+      "minDisagreements": 5,
+      "decisions": [
+        {
+          "decisionId": "d01",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d02",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d03",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d04",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        },
+        {
+          "decisionId": "d05",
+          "decision": "approved",
+          "quickPicks": [],
+          "judgeVerdict": "no",
+          "readings": [
+            {
+              "stableKey": "must_have:1",
+              "reading": "not_met"
+            },
+            {
+              "stableKey": "must_have:2",
+              "reading": "cant_tell"
+            }
+          ],
+          "superseded": false,
+          "onApprovedVersion": true
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:2",
+          "status": "dismissed",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        },
+        {
+          "kind": "rejected_meeting_all",
+          "subjectKey": "location",
+          "status": "dismissed",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"]
+        }
+      ],
+      "disagreements": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d01"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d02"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d03"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d04"
+        },
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionId": "d05"
+        }
+      ],
+      "plans": [
+        {
+          "kind": "approved_missing_must_have",
+          "subjectKey": "must_have:1",
+          "decisionIds": ["d01", "d02", "d03", "d04", "d05"],
+          "action": "raise"
+        }
+      ]
+    }
+  ]
+}

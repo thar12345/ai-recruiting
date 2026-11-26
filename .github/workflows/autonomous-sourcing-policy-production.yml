@@ -1,0 +1,135 @@
+name: Autonomous sourcing policy in production
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: show reads the settings and the history of changes. set changes the settings named in changes_json, by column name with money in whole micro-dollars, from the version in expected_version, with the reason, for the Member in actor_member_id.
+        required: true
+        type: choice
+        options:
+          - show
+          - set
+      expected_version:
+        description: set only. The version number the settings had when you read them.
+        required: false
+        type: string
+        default: ""
+      actor_member_id:
+        description: set only. The id of the active Member who answers for the change.
+        required: false
+        type: string
+        default: ""
+      changes_json:
+        description: set only. One JSON object of settings, such as {"profiles_per_company":20}. Inputs are visible in the run, so it holds numbers only.
+        required: false
+        type: string
+        default: ""
+      reason:
+        description: set only. Why, in 1 to 1000 characters. Inputs are visible in the run, so it names no person and no personal data.
+        required: false
+        type: string
+        default: ""
+      confirm_production_project_ref:
+        description: Type the production Supabase project ref to confirm the target
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-autonomous-sourcing-policy
+  cancel-in-progress: false
+
+jobs:
+  policy:
+    name: Autonomous sourcing policy in production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authorize the exact production target
+        env:
+          CONFIRM_PRODUCTION_PROJECT_REF: ${{ inputs.confirm_production_project_ref }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/production-release"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          test "${GITHUB_REPOSITORY}" = "provena-eng/provena-os"
+          [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
+          [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
+          test "${PRODUCTION_SUPABASE_PROJECT_REF}" != "${STAGING_SUPABASE_PROJECT_REF}"
+          test "${SUPABASE_PROJECT_REF}" = "${PRODUCTION_SUPABASE_PROJECT_REF}"
+          test "${CONFIRM_PRODUCTION_PROJECT_REF}" = "${PRODUCTION_SUPABASE_PROJECT_REF}"
+          test "${SUPABASE_REGION}" = "us-east-1"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Enable repository-pinned pnpm
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+
+      - name: Restore pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the chosen policy action
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          POLICY_ACTION: ${{ inputs.action }}
+          POLICY_ACTOR_MEMBER_ID: ${{ inputs.actor_member_id }}
+          POLICY_CHANGES_JSON: ${{ inputs.changes_json }}
+          POLICY_EXPECTED_VERSION: ${{ inputs.expected_version }}
+          POLICY_REASON: ${{ inputs.reason }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          PROVENA_GITHUB_ENVIRONMENT: production
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+        run: |
+          set -euo pipefail
+          case "${POLICY_ACTION}" in
+            show)
+              pnpm --silent autonomous-sourcing:policy show --environment production
+              ;;
+            set)
+              # pnpm prints a script's command line, so the reason travels in a file, never in argv.
+              reason_file="$(mktemp)"
+              trap 'rm -f "${reason_file}"' EXIT
+              printf '%s' "${POLICY_REASON}" > "${reason_file}"
+              pnpm --silent autonomous-sourcing:policy set \
+                --environment production \
+                --expected-version "${POLICY_EXPECTED_VERSION}" \
+                --actor-member-id "${POLICY_ACTOR_MEMBER_ID}" \
+                --reason-file "${reason_file}" \
+                --changes "${POLICY_CHANGES_JSON}"
+              ;;
+            *)
+              exit 1
+              ;;
+          esac
