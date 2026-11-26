@@ -924,6 +924,9 @@ insert into stage_vectors values ($stage_vectors$
 }
 $stage_vectors$::jsonb);
 
+-- The rule helpers are granted to no runtime, so the vectors are read as their owner.
+grant select on stage_vectors to provena_migrator;
+set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer
   from stage_vectors, pg_catalog.jsonb_to_recordset(v -> 'verdicts') as vector(name text,
     client jsonb, target jsonb, expected text)
@@ -956,6 +959,7 @@ select is((select pg_catalog.count(*)::integer
       or (vector.client ->> 'fundingTotalUsd') is not null)
     is distinct from vector.expected), 0,
   'the known-stage rule of SQL, a headcount or a round or a funding, agrees with every shared vector');
+reset role;
 
 -- ---------------------------------------------------------------------------
 -- Fixtures: ids 357xxxx. Members 11 and 12, Companies 21 (a known client) and 22 (none),
@@ -1015,6 +1019,17 @@ begin
 end
 $function$;
 grant execute on function pg_temp.q(text), pg_temp.x(text), pg_temp.trap(text) to public;
+create function pg_temp.as_role(p_role text, p_sql text) returns text language plpgsql
+as $function$
+declare found_value text; caller text := current_user;
+begin
+  execute pg_catalog.format('set local role %I', p_role);
+  execute p_sql into found_value;
+  execute pg_catalog.format('set local role %I', caller);
+  return found_value;
+end
+$function$;
+grant execute on function pg_temp.as_role(text, text) to public;
 create function pg_temp.void(anyelement) returns void language sql as 'select';
 grant execute on function pg_temp.void(anyelement) to public;
 
@@ -1248,9 +1263,9 @@ select is(pg_temp.q($q$select pg_catalog.count(*)::text || ':' || (select pg_cat
   where scope like 'autonomous\_sourcing.cycle:%')::text
   from app.autonomous_sourcing_cycles$q$), '0:0:0:0',
   'and the refusals wrote no cycle, job run, event or idempotency record');
-select is((select pg_catalog.count(*)::integer from private.open_autonomous_sourcing_cycle(
-  pg_temp.tid(200), pg_catalog.gen_random_uuid(), 'switch_on') as opened
-  where opened.outcome = 'client_stage_unknown' and opened.opened_cycle_id is null), 1,
+select is(pg_temp.q($q$select pg_catalog.count(*)::text from private.open_autonomous_sourcing_cycle(
+  '00000000-0000-4000-8000-000003570200'::uuid, pg_catalog.gen_random_uuid(), 'switch_on') as opened
+  where opened.outcome = 'client_stage_unknown' and opened.opened_cycle_id is null$q$), '1',
   'a build that ends cannot open the first cycle either');
 select is(pg_temp.q($q$select pg_catalog.count(*)::text from app.autonomous_sourcing_cycles$q$), '0',
   'and writes no cycle');
@@ -1954,10 +1969,10 @@ select is(pg_temp.claim_stage(pg_temp.cyc(5), 'targets'),
   'claimed:exa_company/exa-lookup-co-a,exa_company/exa-lookup-co-b,exa_company/exa-lookup-co-c,exa_company/exa-lookup-co-d,exa_company/exa-lookup-co-e,exa_company/exa-lookup-co-f',
   'the claim lists every target with no facts, in the list''s order, each for an Exa lookup');
 select is(pg_temp.claim_stage(pg_temp.cyc(5), 'employers'), 'busy:-', 'a second claim while the lease is live is busy');
-select is((select pg_catalog.count(*)::integer from private.claim_autonomous_sourcing_stage_lookups(
-  pg_catalog.gen_random_uuid(), 'targets') as r where r.outcome = 'not_found'), 1, 'an unknown cycle is not found');
-select is((select pg_catalog.count(*)::integer from private.claim_autonomous_sourcing_stage_lookups(
-  pg_temp.cyc(5), 'sideways') as r where r.outcome = 'not_found'), 1, 'an unknown group is not found');
+select is(pg_temp.as_role('provena_worker', $q$select pg_catalog.count(*)::text from private.claim_autonomous_sourcing_stage_lookups(
+  pg_catalog.gen_random_uuid(), 'targets') as r where r.outcome = 'not_found'$q$), '1', 'an unknown cycle is not found');
+select is(pg_temp.as_role('provena_worker', $q$select pg_catalog.count(*)::text from private.claim_autonomous_sourcing_stage_lookups(
+  pg_temp.cyc(5), 'sideways') as r where r.outcome = 'not_found'$q$), '1', 'an unknown group is not found');
 select is(pg_temp.begin_stage('a', pg_temp.cyc(5), 'exa_company', 'exa-lookup-co-a'),
   'admitted:Lookup Co A:lookupcoa.example.test', 'a pending company is admitted, with its name and its domain');
 select is(pg_temp.q(pg_catalog.format($q$select (select pg_catalog.count(*) from app.autonomous_sourcing_stage_lookups
@@ -1969,8 +1984,8 @@ select is(pg_temp.begin_stage('x', pg_temp.cyc(5), 'exa_company', 'exa-not-liste
   'already_resolved:-:-', 'a company no list holds is not pending');
 select is(pg_temp.begin_stage('x', pg_temp.cyc(5), 'sideways', 'exa-lookup-co-b'),
   'invalid_request:-:-', 'an unknown kind is refused');
-select is((select pg_catalog.count(*)::integer from private.begin_autonomous_sourcing_stage_lookup(
-  pg_temp.cyc(5), pg_catalog.gen_random_uuid(), 'exa_company', 'exa-lookup-co-b') as r where r.outcome = 'stale'), 1,
+select is(pg_temp.as_role('provena_worker', $q$select pg_catalog.count(*)::text from private.begin_autonomous_sourcing_stage_lookup(
+  pg_temp.cyc(5), pg_catalog.gen_random_uuid(), 'exa_company', 'exa-lookup-co-b') as r where r.outcome = 'stale'$q$), '1',
   'a claim token that is not the job''s is stale');
 select is(pg_temp.record_stage('a', 'found', 'exa-lookup-co-a', 900, 90000000, 'series_c'), 'recorded',
   'the answer is recorded');
@@ -2156,10 +2171,10 @@ select pg_temp.void(pg_temp.mk_job(4, 23));
 select is(pg_temp.client_row(23), 'none', 'a Company the Company Brain job has not captured has no row');
 select is(pg_temp.begin_client('c0', pg_temp.tid(701), 'crust_growth'), 'not_needed:-:-',
   'a growth read waits for the capture''s headcount');
-select is((select pg_catalog.count(*)::integer from private.begin_client_company_stage_lookup(
-  pg_catalog.gen_random_uuid(), 'exa_company') as r where r.outcome = 'not_found'), 1, 'an unknown job is not found');
-select is((select pg_catalog.count(*)::integer from private.begin_client_company_stage_lookup(
-  pg_temp.tid(701), 'sideways') as r where r.outcome = 'invalid_request'), 1, 'an unknown kind is refused');
+select is(pg_temp.as_role('provena_worker', $q$select pg_catalog.count(*)::text from private.begin_client_company_stage_lookup(
+  pg_catalog.gen_random_uuid(), 'exa_company') as r where r.outcome = 'not_found'$q$), '1', 'an unknown job is not found');
+select is(pg_temp.as_role('provena_worker', $q$select pg_catalog.count(*)::text from private.begin_client_company_stage_lookup(
+  pg_temp.tid(701), 'sideways') as r where r.outcome = 'invalid_request'$q$), '1', 'an unknown kind is refused');
 select is(pg_temp.begin_client('c1', pg_temp.tid(701), 'exa_company'), 'admitted:Switch Client:switch.example.test',
   'the capture of the job is admitted with the Company''s name and website');
 select is(pg_temp.begin_client('c1b', pg_temp.tid(701), 'exa_company'), 'already_dispatched:-:-',
@@ -2305,22 +2320,22 @@ select is(pg_temp.build_read(7, 1), 'loaded:company_brain_missing', 'and a deplo
 select is(pg_temp.q($q$select pg_catalog.count(*)::text from app.autonomous_sourcing_cycles
   where role_id in ('00000000-0000-4000-8000-000003570700', '00000000-0000-4000-8000-000003570800')$q$), '0',
   'and no cycle was opened');
-select is((select r.outcome from private.complete_autonomous_sourcing_target_list_build(
-  pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()) as r), (select r.outcome
-  from private.complete_autonomous_sourcing_target_list_build_v2(pg_catalog.gen_random_uuid(),
-  pg_catalog.gen_random_uuid()) as r), 'the completing door and its wrapper answer a build they do not know alike');
+select is(pg_temp.as_role('provena_worker', $q$select r.outcome from private.complete_autonomous_sourcing_target_list_build(
+  pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()) as r$q$), pg_temp.as_role('provena_worker',
+  $q$select r.outcome from private.complete_autonomous_sourcing_target_list_build_v2(pg_catalog.gen_random_uuid(),
+  pg_catalog.gen_random_uuid()) as r$q$), 'the completing door and its wrapper answer a build they do not know alike');
 
 -- ---------------------------------------------------------------------------
 -- The new quick pick.
 -- ---------------------------------------------------------------------------
 
-select is(private.autonomous_sourcing_review_picks_valid('rejected', array['company_too_strong']), true,
+select is(pg_temp.q($q$select private.autonomous_sourcing_review_picks_valid('rejected', array['company_too_strong'])::text$q$), 'true',
   'a Member can reject with the pick that the company is too strong');
-select is(private.autonomous_sourcing_review_picks_valid('rejected', array['company_too_strong', 'wrong_level']), true,
+select is(pg_temp.q($q$select private.autonomous_sourcing_review_picks_valid('rejected', array['company_too_strong', 'wrong_level'])::text$q$), 'true',
   'beside another pick');
-select is(private.autonomous_sourcing_review_picks_valid('rejected', array['company_too_strong', 'company_too_strong']), false,
+select is(pg_temp.q($q$select private.autonomous_sourcing_review_picks_valid('rejected', array['company_too_strong', 'company_too_strong'])::text$q$), 'false',
   'but not twice');
-select is(private.autonomous_sourcing_review_picks_valid('approved', array['company_too_strong']), false,
+select is(pg_temp.q($q$select private.autonomous_sourcing_review_picks_valid('approved', array['company_too_strong'])::text$q$), 'false',
   'and an approval cannot carry it');
 select is(pg_temp.trap($q$insert into app.autonomous_sourcing_review_decisions (role_id, result_id, person_id, cycle_id,
     judgement_id, decision, quick_picks, decided_by_member_id)
