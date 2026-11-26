@@ -415,7 +415,7 @@ export function isReviewedCandidateReviewContractBridge(
   );
 }
 
-const clientMailboxBridgeHead = "20261125084659";
+const clientMailboxBridgeHead = "20261126214000";
 const clientMailboxBridgeFloor = "20261117030958";
 const chatSourceFloor = "20261101021046";
 

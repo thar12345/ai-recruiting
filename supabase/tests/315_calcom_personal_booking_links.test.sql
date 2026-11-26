@@ -17,7 +17,7 @@ returns jsonb language sql immutable as $fn$
     'providerUpdatedAt', '2026-11-25T10:00:00Z');
 $fn$;
 
-select ok(exists(select 1 from app.schema_revisions where revision = '20261125084659'
+select ok(exists(select 1 from app.schema_revisions where revision = '20261126214000'
   and minimum_runtime_revision = '20261117030958' and release_sha is null),
   'the personal link revision keeps the runtime floor');
 select ok((select relrowsecurity from pg_catalog.pg_class where oid = 'app.candidacy_booking_refs'::regclass)
