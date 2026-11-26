@@ -45,6 +45,7 @@ describe("provider-free test environment", () => {
       INSTANTLY_WEBHOOK_SECRET: "",
       CRUSTDATA_API_KEY: "",
       EXA_API_KEY: "",
+      MARKET_REFRESH_ENABLED: "",
       OPENAI_API_KEY: "",
       SLACK_CLIENT_APPROVAL_ENABLED: "",
       SLACK_SIGNING_SECRET: "",
@@ -66,6 +67,7 @@ describe("provider-free test environment", () => {
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
       CRUSTDATA_API_KEY: "synthetic-crust-key",
       EXA_API_KEY: "synthetic-exa-key",
+      MARKET_REFRESH_ENABLED: "1",
       OPENAI_API_KEY: "synthetic-openai-key",
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
@@ -94,6 +96,7 @@ describe("provider-free test environment", () => {
     expect(parsed.contactEnrichmentEnabled).toBe(false);
     expect(parsed.triageClassifierEnabled).toBe(false);
     expect(parsed.triageReplySendEnabled).toBe(false);
+    expect(parsed.marketRefreshEnabled).toBe(false);
     expect(parsed.slackClientApprovalEnabled).toBe(false);
     expect(parsed.slackBotToken).toBeUndefined();
     expect(parsed.slackCoreMemberUserIds).toEqual([]);

@@ -137,8 +137,9 @@ model campaign_versions {
 }
 
 model roles {
-  campaigns     campaigns?
-  sourcing_runs sourcing_runs?
+  campaigns                      campaigns?
+  sourcing_runs                  sourcing_runs?
+  autonomous_sourcing_exclusions autonomous_sourcing_exclusions?
 
   @@schema("app")
 }
@@ -243,6 +244,38 @@ model companies {
   slack_channels         slack_channels?
 
   @@schema("app")
+}
+
+model autonomous_sourcing_results {
+  autonomous_sourcing_review_decisions_autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results   autonomous_sourcing_review_decisions?
+  autonomous_sourcing_review_decisions_autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results autonomous_sourcing_review_decisions?
+
+  @@schema("app")
+}
+
+model autonomous_sourcing_judgements {
+  autonomous_sourcing_review_decisions autonomous_sourcing_review_decisions?
+
+  @@schema("app")
+}
+
+model autonomous_sourcing_review_decisions {
+  other_autonomous_sourcing_review_decisions autonomous_sourcing_review_decisions?
+
+  @@schema("app")
+}
+
+model autonomous_sourcing_target_companies {
+  autonomous_sourcing_exclusions autonomous_sourcing_exclusions?
+
+  @@schema("app")
+}
+
+model autonomous_sourcing_learning_versions {
+  autonomous_sourcing_cycles    autonomous_sourcing_cycles?
+  autonomous_sourcing_learnings autonomous_sourcing_learnings?
+
+  @@schema("app")
 }`;
 
 function schema(...blocks: readonly string[]): string {
@@ -333,6 +366,22 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /slack_channels\s+slack_channels\[\]/u);
   assert.match(
     sanitized,
+    /result_id_role_idToautonomous_sourcing_results\s+autonomous_sourcing_review_decisions\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /other_autonomous_sourcing_review_decisions\s+autonomous_sourcing_review_decisions\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /model autonomous_sourcing_target_companies \{\n\s+autonomous_sourcing_exclusions\s+autonomous_sourcing_exclusions\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /model autonomous_sourcing_learning_versions \{\n\s+autonomous_sourcing_cycles\s+autonomous_sourcing_cycles\[\]\n\s+autonomous_sourcing_learnings\s+autonomous_sourcing_learnings\[\]/u,
+  );
+  assert.match(
+    sanitized,
     /model sourcing_run_results \{\n\s+id\s+String\s+@id/u,
   );
   assert.match(
@@ -343,7 +392,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    24,
+    32,
   );
   const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
   assert.doesNotThrow(() => verify(checked, sanitized, sanitized));

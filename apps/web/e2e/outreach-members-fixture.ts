@@ -120,6 +120,8 @@ export async function createMembersFixture(
     paused?: boolean;
     excludedName?: string;
     readyNames?: readonly string[];
+    /** Ready candidates whose stored origin is the autonomous engine's. */
+    autonomousReadyNames?: readonly string[];
     /**
      * The Role's sending state. `ready` gives it a warmed mailbox; `warming`
      * gives it a domain still warming and no mailbox that can send, which is
@@ -188,6 +190,13 @@ export async function createMembersFixture(
         : await candidate(options.excludedName, false);
     for (const readyName of options.readyNames ?? [])
       await candidate(readyName, true);
+    for (const autonomousName of options.autonomousReadyNames ?? []) {
+      const autonomous = await candidate(autonomousName, true);
+      await owner.query(
+        "update app.candidacies set origin='autonomous_sourcing' where id=$1::uuid",
+        [autonomous.candidacyId],
+      );
+    }
     const batchSlots = [
       ...new Set(candidates.map((person) => person.batch ?? 0)),
     ];

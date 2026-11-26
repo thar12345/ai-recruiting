@@ -85,3 +85,27 @@ export function normalizePublicSourceUrl(value: string): string | null {
     return null;
   }
 }
+
+const trackingParameters = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "utm_id",
+  "gclid",
+  "fbclid",
+  "msclkid",
+  "trk",
+] as const;
+
+/** A normalized public address with the analytics query parameters removed, so a
+ * citation that differs from a provider-reported page only by tracking resolves
+ * to that page. Content parameters are kept. */
+export function pageWithoutTracking(url: string): string {
+  const page = new URL(url);
+  for (const name of trackingParameters) {
+    page.searchParams.delete(name);
+  }
+  return page.toString();
+}

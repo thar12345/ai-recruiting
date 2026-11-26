@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "clusters": [
+    {
+      "name": "3 rejects with 2 job_hopper is a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [["job_hopper"], ["job_hopper"], ["location"]],
+      "expected": [
+        {
+          "code": "job_hopper",
+          "rejects": 2,
+          "ofRejects": 3
+        }
+      ]
+    },
+    {
+      "name": "2 rejects are below the minimum",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [["job_hopper"], ["job_hopper"]],
+      "expected": []
+    },
+    {
+      "name": "4 rejects with 1 each share nothing",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [
+        ["wrong_level"],
+        ["wrong_background"],
+        ["job_hopper"],
+        ["location"]
+      ],
+      "expected": []
+    },
+    {
+      "name": "3 other picks are no cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [["other"], ["other"], ["other"]],
+      "expected": []
+    },
+    {
+      "name": "a company type pick is no cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [
+        ["wrong_company_type"],
+        ["wrong_company_type"],
+        ["wrong_company_type"]
+      ],
+      "expected": []
+    },
+    {
+      "name": "exactly half is a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [
+        ["wrong_level", "job_hopper"],
+        ["wrong_level"],
+        ["job_hopper"],
+        ["location"]
+      ],
+      "expected": [
+        {
+          "code": "wrong_level",
+          "rejects": 2,
+          "ofRejects": 4
+        },
+        {
+          "code": "job_hopper",
+          "rejects": 2,
+          "ofRejects": 4
+        }
+      ]
+    },
+    {
+      "name": "a reject with no pick counts in the total",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [["job_hopper"], [], []],
+      "expected": []
+    },
+    {
+      "name": "a reject with no pick can still sit beside a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [["location"], ["location"], []],
+      "expected": [
+        {
+          "code": "location",
+          "rejects": 2,
+          "ofRejects": 3
+        }
+      ]
+    },
+    {
+      "name": "the most frequent code comes first",
+      "minRejects": 3,
+      "sharePercent": 30,
+      "rejects": [
+        ["location"],
+        ["location"],
+        ["location"],
+        ["job_hopper"],
+        ["job_hopper"]
+      ],
+      "expected": [
+        {
+          "code": "location",
+          "rejects": 3,
+          "ofRejects": 5
+        },
+        {
+          "code": "job_hopper",
+          "rejects": 2,
+          "ofRejects": 5
+        }
+      ]
+    },
+    {
+      "name": "a policy minimum of 1 clusters a single reject",
+      "minRejects": 1,
+      "sharePercent": 50,
+      "rejects": [["location"]],
+      "expected": [
+        {
+          "code": "location",
+          "rejects": 1,
+          "ofRejects": 1
+        }
+      ]
+    },
+    {
+      "name": "no rejects is no cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "rejects": [],
+      "expected": []
+    }
+  ]
+}

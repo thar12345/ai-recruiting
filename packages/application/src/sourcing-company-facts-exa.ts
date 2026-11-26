@@ -101,7 +101,7 @@ function emptySnapshot(
   });
 }
 
-function snapshotFromEntity(
+export function snapshotFromEntity(
   providerCompanyId: string,
   entity: SourcingCompanyLookupCompany,
   fallbackName: string | null,

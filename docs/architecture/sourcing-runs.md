@@ -65,15 +65,15 @@ lock across threads.
 
 ## Execution
 
-| Function                                | File                                                              | Retries and concurrency              | Notes                                                                                                                                                                   |
-| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                                                |
-| `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page, Crust or Exa by the claim. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
-| `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.                                  |
-| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. 4 steps per Role.   | Judgement batches in waves, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.                         |
-| `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                                               |
-| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.                             |
-| `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                                                        |
+| Function                                | File                                                              | Retries and concurrency              | Notes                                                                                                                                                                                      |
+| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                                                                   |
+| `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page, Crust or Exa by the claim. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`.                    |
+| `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.                                                     |
+| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. 4 steps per Role.   | Judgement batches in waves, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.                                            |
+| `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                                                                  |
+| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it or an autonomous sourcing result references it. |
+| `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                                                                           |
 
 Every door above that writes `sourcing_runs.status` fires the trigger
 `sourcing_runs_notify_agent_job_watch`, which tells the chats watching the run in
@@ -282,6 +282,10 @@ Tables `app.company_facts` (key `provider_company_id`),
   `profileSchemaVersion`; evaluator version 4 reads both Crust profiles (schemas
   3 and 4) and Exa profiles (schema 5). A version 1 spec still evaluates over
   either.
+- The market tables `app.market_companies`, `app.market_refresh_runs` and
+  `app.market_refresh_spend_reservations` are separate. They neither read nor are read by
+  these three tables, because a miss here overwrites a row with nulls. See
+  [market-signals.md](market-signals.md).
 
 ## Scoring and judgement
 
@@ -809,7 +813,12 @@ random sample from every completed run, and redaction honours it.
   and a second label, and recomputes `retain_until`, which can only shrink.
 - `private.redact_expired_filtered_profile_snapshots` skips a snapshot while any
   sample for it has `retain_until` after the clock it was given. Redaction
-  resumes after that instant. Labels (verdicts, no profile text) are kept.
+  resumes after that instant. It also skips a snapshot an
+  `autonomous_sourcing_results` row references, with no end: the autonomous
+  persist door reads the snapshot `for share`, so a redaction that has not claimed
+  it yet skips it. Labels (verdicts, no profile text) are kept. An autonomous
+  result nobody reviewed is redacted by the second door of the same step; see
+  [autonomous-sourcing-review.md](autonomous-sourcing-review.md).
 
 ### Labelling a sample
 
@@ -882,8 +891,8 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
   an evaluation job holds no job-level claim token.
 - A failed run's Candidacies are never taken over by the next search, and the
   Candidates tab keeps listing them. Only the Candidacies a stopped run opened
-  are taken over and hidden from `private.load_role_candidates_v2` and
-  `private.load_role_candidate_detail_v2` until then.
+  are taken over and hidden from `private.load_role_candidates_v3` and
+  `private.load_role_candidate_detail_v3` until then.
 - `company-facts.ts` in `packages/integrations/src/crust/` is exported and
   composed nowhere in `apps/`.
 - Crust sourcing has no execution flag beyond `CRUSTDATA_API_KEY`. Spend control

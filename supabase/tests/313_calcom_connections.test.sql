@@ -12,7 +12,7 @@ create function pg_temp.hash(value text) returns text language sql immutable as 
   select pg_catalog.encode(extensions.digest(value, 'sha256'), 'hex');
 $fn$;
 
-select ok(exists(select 1 from app.schema_revisions where revision = '20261125063039'
+select ok(exists(select 1 from app.schema_revisions where revision = '20261126213800'
   and minimum_runtime_revision = '20261117030958' and release_sha is null),
   'the cal.com connection revision keeps the runtime floor');
 

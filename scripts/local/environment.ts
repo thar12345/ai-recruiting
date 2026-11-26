@@ -81,6 +81,7 @@ export function createLocalEnvironmentBundle(
     INSTANTLY_API_KEY: "",
     INSTANTLY_WEBHOOK_SECRET: "",
     EXA_API_KEY: "",
+    MARKET_REFRESH_ENABLED: "",
     SLACK_CLIENT_APPROVAL_ENABLED: "",
     SLACK_BOT_TOKEN: "",
     SLACK_SIGNING_SECRET: "",
