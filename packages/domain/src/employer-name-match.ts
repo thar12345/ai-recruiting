@@ -13,7 +13,12 @@
  * only "Google", and "Apple Bank for Savings" does not select "Apple Inc.".
  */
 
-const legalSuffixes: ReadonlySet<string> = new Set([
+/**
+ * Words a company name may end in that a Member leaves out when writing it. The
+ * Role exclusion list reads the same words, in SQL and in TypeScript, so the
+ * list is exported in the order the SQL literal keeps.
+ */
+export const employerLegalSuffixes: readonly string[] = [
   "ag",
   "co",
   "company",
@@ -31,7 +36,9 @@ const legalSuffixes: ReadonlySet<string> = new Set([
   "nv",
   "plc",
   "sa",
-]);
+];
+
+const legalSuffixes: ReadonlySet<string> = new Set(employerLegalSuffixes);
 
 const minimumNameLength = 2;
 

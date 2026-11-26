@@ -34,10 +34,31 @@ import {
   unavailableSourcingChatAgent,
 } from "@provena/integrations/sourcing-chat/openai";
 import {
+  unavailableSourcingCompanyLookup,
   unavailableSourcingProfileJudge,
   type SourcingEvidenceWarningSink,
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
+import {
+  createOpenAIAutonomousSourcingPersonaAgent,
+  unavailableAutonomousSourcingPersonaAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-persona-agent";
+import {
+  createOpenAIAutonomousSourcingProfileJudge,
+  unavailableAutonomousSourcingProfileJudge,
+} from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
+import {
+  createOpenAIAutonomousTargetCompanyAgent,
+  unavailableAutonomousTargetCompanyAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-target-company-agent";
+import {
+  createOpenAIAutonomousSourcingLearningAgent,
+  unavailableAutonomousSourcingLearningAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-learning-agent";
+import {
+  createOpenAIMarketNewsResearch,
+  unavailableMarketNewsResearch,
+} from "@provena/integrations/market-news/openai";
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { workflowsLogger } from "../../../observability";
@@ -53,6 +74,17 @@ import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run"
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
 import { createImportLinkedInProfiles } from "../../../inngest/import-linkedin-profiles";
 import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
+import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
+import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
+import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
+import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
+import { createResearchMarketNews } from "../../../inngest/research-market-news";
+import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
+import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
+import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
+import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
+import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
@@ -121,6 +153,11 @@ import {
 } from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
+import { createMarketHeadcountHistory } from "../../../lib/market-headcount-history";
+import {
+  isMarketNewsAvailable,
+  isMarketRefreshAvailable,
+} from "../../../lib/market-refresh";
 import { createSourcingCompanyFacts } from "../../../lib/sourcing-company-facts";
 import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import { createSourcingChatPreview } from "../../../lib/sourcing-chat-preview";
@@ -189,6 +226,37 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableSourcingProfileJudge
       : createOpenAISourcingProfileJudge(config.openAiApiKey);
+  // The persona prompt ships inactive, so a cycle ends as not available at its
+  // gate before this agent is ever called.
+  const autonomousSourcingPersonaAgent =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingPersonaAgent
+      : createOpenAIAutonomousSourcingPersonaAgent(config.openAiApiKey);
+  // The judge prompt ships inactive, so a cycle ends as not available at its
+  // gate before this judge is ever called.
+  const autonomousSourcingProfileJudge =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingProfileJudge
+      : createOpenAIAutonomousSourcingProfileJudge(config.openAiApiKey);
+  // The target company prompt ships inactive, so a build ends as not available at
+  // its begin door before this agent is ever called.
+  const autonomousTargetCompanyAgent =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousTargetCompanyAgent
+      : createOpenAIAutonomousTargetCompanyAgent(config.openAiApiKey);
+  // Without the key every queued learning run ends configuration_unavailable at no
+  // cost, and the Role is not queued again for six hours. A learning replay uses the
+  // same agent, so without the key its learning step stops as agent unavailable.
+  const autonomousSourcingLearningAgent =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingLearningAgent
+      : createOpenAIAutonomousSourcingLearningAgent(config.openAiApiKey);
+  // The market news prompt ships inactive, so the daily function queues no task and no task
+  // reaches this adapter until the prompt is activated.
+  const marketNewsResearch =
+    config.openAiApiKey === undefined
+      ? unavailableMarketNewsResearch
+      : createOpenAIMarketNewsResearch(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
   // The scan takes the people search and the company lookup; the chat agent
@@ -229,6 +297,12 @@ function createHandlers(config: WorkflowsConfig) {
         database.reserveSnapshots(...arguments_),
     },
   };
+  const marketHeadcountHistory = createMarketHeadcountHistory(config);
+  // The daily market refresh spends money unattended, so it needs its own gate on top
+  // of the shared Exa key; without both, every job it queues ends unavailable.
+  const marketRefreshAvailable = isMarketRefreshAvailable(config);
+  // The daily market news research spends money unattended too: the same gate and the OpenAI key.
+  const marketNewsAvailable = isMarketNewsAvailable(config);
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
   const sourcingChatExplore = createSourcingChatExplore(config);
@@ -508,6 +582,61 @@ function createHandlers(config: WorkflowsConfig) {
           warnSourcingEvidence,
         ),
         createRescoreSourcingRun(client, database, sourcingCompanyFacts),
+        createRunAutonomousSourcingCycle(
+          client,
+          database,
+          exaSourcing.companyLookup,
+          autonomousSourcingPersonaAgent,
+          exaSourcing.peopleSearch,
+          autonomousSourcingProfileJudge,
+        ),
+        createConfirmAutonomousSourcingTargetCompany(
+          client,
+          database,
+          exaSourcing.companyLookup,
+        ),
+        createBuildAutonomousSourcingTargetList(
+          client,
+          database,
+          autonomousTargetCompanyAgent,
+          exaSourcing.companyLookup,
+        ),
+        createBackfillMarketHeadcount(client, database, marketHeadcountHistory),
+        createEnqueueMarketDataRefresh(
+          client,
+          database,
+          marketRefreshAvailable,
+        ),
+        createRefreshMarketCompany(
+          client,
+          database,
+          marketRefreshAvailable
+            ? exaSourcing.companyLookup
+            : unavailableSourcingCompanyLookup,
+          marketRefreshAvailable,
+        ),
+        createEnqueueMarketNewsResearch(client, database, marketNewsAvailable),
+        createResearchMarketNews(
+          client,
+          database,
+          marketNewsResearch,
+          marketNewsAvailable
+            ? exaSourcing.companyLookup
+            : unavailableSourcingCompanyLookup,
+          marketNewsAvailable,
+        ),
+        createAdvanceAutonomousSourcing(client, database),
+        createUpdateAutonomousSourcingLearnings(
+          client,
+          database,
+          autonomousSourcingLearningAgent,
+        ),
+        createReplayAutonomousSourcingJudgement(
+          client,
+          database,
+          autonomousSourcingProfileJudge,
+          autonomousSourcingLearningAgent,
+        ),
         createAcceptReply(
           client,
           database,

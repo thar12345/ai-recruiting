@@ -9,6 +9,7 @@ import {
   createExaCompanyFactsProvider,
   exaCompanyLookupPriceMicroUsd,
   exaRoundToken,
+  snapshotFromEntity,
 } from "../src/sourcing-company-facts-exa.ts";
 import type {
   SourcingCompanyLookupCompany,
@@ -905,5 +906,45 @@ describe("ensureCompanyFacts for Exa, with lookups in flight together", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("snapshotFromEntity", () => {
+  it("reads the figures of a matched entity and falls back to the given name", () => {
+    expect(
+      snapshotFromEntity(
+        "synthetic-company-1",
+        company({ name: null, providerCompanyId: "synthetic-company-1" }),
+        "Fallback Synthetic",
+      ),
+    ).toMatchObject({
+      headcountTotal: 120,
+      lastFundraiseOn: "2026-09-01",
+      lastRoundType: "series_b",
+      matched: true,
+      name: "Fallback Synthetic",
+      provider: "exa",
+      providerCompanyId: "synthetic-company-1",
+      totalInvestmentUsd: 4_717_125_000,
+    });
+  });
+
+  it("leaves out a figure that is no day, token or count", () => {
+    expect(
+      snapshotFromEntity(
+        "synthetic-company-1",
+        company({
+          fundingTotalUsd: -1,
+          headcount: 1.5,
+          latestRound: { amountUsd: null, date: "2026-13-45", name: "???" },
+        }),
+        null,
+      ),
+    ).toMatchObject({
+      headcountTotal: null,
+      lastFundraiseOn: null,
+      lastRoundType: null,
+      totalInvestmentUsd: null,
+    });
   });
 });

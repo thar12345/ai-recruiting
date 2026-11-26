@@ -15,6 +15,7 @@ import {
   type RefObject,
 } from "react";
 
+import { CandidacyOriginBadge } from "@/components/product/candidacy-origin-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -524,6 +525,7 @@ const CandidateRow = memo(function CandidateRow({
                 : (row.title ?? row.company)}
             </p>
           ) : null}
+          <CandidacyOriginBadge origin={row.origin} />
           {row.tier !== null ? (
             <Badge
               variant="secondary"

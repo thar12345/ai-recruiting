@@ -79,6 +79,7 @@ export async function GET(
           toState: event.toState,
         })),
         linkedinOnly: detail.linkedinOnly,
+        origin: detail.origin,
         profile: detail.profile,
         score: detail.score,
         stateSince: detail.stateSince.toISOString(),
