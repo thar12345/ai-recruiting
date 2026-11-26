@@ -47,7 +47,7 @@ described in [linkedin-outreach.md](linkedin-outreach.md).
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `linkedin_stage_participations`     | Original enrollment/stage lineage, full rendering fingerprint, provider resources and separately observed campaign-lead and member IDs. |
 | `linkedin_delivery_effect_subjects` | Immutable import or Start request scope, revision and sticky dispatch-risk, acknowledgment and uncertainty facts.                       |
-| `linkedin_delivery_effect_members`  | Frozen subject-to-participation recipient scope and membership observation time.                                                        |
+| `linkedin_delivery_effect_members`  | Frozen subject-to-participation recipient scope, list and membership observation times.                                                 |
 
 The ledger stores provider identities and fingerprints rather than message
 bodies. Campaign-lead IDs and LinkedIn-member IDs are separate values. Neither

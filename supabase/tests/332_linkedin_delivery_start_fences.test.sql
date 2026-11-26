@@ -141,6 +141,12 @@ create function pg_temp.full_import(p_claim jsonb,p_lead text) returns text lang
  select pg_temp.admit(p_claim)->>'outcome'||':'||(pg_temp.mark(p_claim)->>'outcome')||':'
    ||(pg_temp.record(p_claim,'{"kind":"acknowledged","importCounts":null}')->>'state')||':'||(pg_temp.record(p_claim,pg_temp.lead(p_lead))->>'state');
 $f$;
+-- HeyReach enrolls list leads only at Start, so a list readback is all an
+-- import can show before it.
+create function pg_temp.list_import(p_claim jsonb) returns text language sql as $f$
+ select pg_temp.admit(p_claim)->>'outcome'||':'||(pg_temp.mark(p_claim)->>'outcome')||':'
+   ||(pg_temp.record(p_claim,'{"kind":"acknowledged","importCounts":null}')->>'state')||':'||(pg_temp.record(p_claim,'{"kind":"list_membership"}')->>'state');
+$f$;
 create function pg_temp.started(p_claim jsonb) returns text language sql as $f$
  select pg_temp.admit(p_claim)->>'outcome'||':'||(pg_temp.mark(p_claim)->>'outcome')||':'
    ||(pg_temp.record(p_claim,'{"kind":"acknowledged","importCounts":null}')->>'state')||':'||(pg_temp.record(p_claim,'{"kind":"campaign_readback","status":"IN_PROGRESS"}')->>'state');
@@ -160,16 +166,28 @@ create function pg_temp.reply(p_slot integer) returns void language sql as $f$
  update app.candidacies set current_pipeline_state='replied',lock_version=lock_version+1
  where id=(select enrollment.candidacy_id from app.sequence_enrollments enrollment where enrollment.id=pg_temp.enrollment(p_slot));
 $f$;
-grant execute on function pg_temp.risk(text),pg_temp.full_import(jsonb,text),pg_temp.started(jsonb),pg_temp.start_for(text,integer) to provena_worker;
+grant execute on function pg_temp.risk(text),pg_temp.full_import(jsonb,text),pg_temp.list_import(jsonb),pg_temp.started(jsonb),pg_temp.start_for(text,integer) to provena_worker;
 grant execute on function pg_temp.suppress_url(integer,integer),pg_temp.reply(integer),pg_temp.import_subject(integer),pg_temp.note(text,uuid) to provena_migrator;
 
--- Base: A1, A2, B7 and B8 are imported and observed; A3 and B9 stay claimed.
+-- Base: A1 and A2 are imported and observed in the campaign; B7 and B8 are
+-- imported and seen only on the stage's list; A3 and B9 stay claimed.
 set local role provena_worker;
 insert into results values('claim-base',private.claim_linkedin_delivery_slots(5,pg_temp.lid(801),120,repeat('a',64))),
 ('claim-base-2',private.claim_linkedin_delivery_slots(1,pg_temp.lid(802),120,repeat('a',64)));
 select is((select pg_catalog.array_agg(full_import order by slot) from (select slot,pg_temp.full_import(pg_temp.claim_for('claim-base',slot),'7'||slot) as full_import
-  from pg_catalog.unnest(array[1,2,7,8]) slot) imported),array['admitted:dispatching:acknowledged:observed','admitted:dispatching:acknowledged:observed',
-  'admitted:dispatching:acknowledged:observed','admitted:dispatching:acknowledged:observed'],'four imports are in their provider campaigns');
+  from pg_catalog.unnest(array[1,2]) slot) imported),array['admitted:dispatching:acknowledged:observed','admitted:dispatching:acknowledged:observed'],
+  'two Role A imports are in their provider campaign');
+select is((select pg_catalog.array_agg(list_import order by slot) from (select slot,pg_temp.list_import(pg_temp.claim_for('claim-base',slot)) as list_import
+  from pg_catalog.unnest(array[7,8]) slot) imported),array['admitted:dispatching:acknowledged:acknowledged','admitted:dispatching:acknowledged:acknowledged'],
+  'two Role B imports are seen on the list and stay acknowledged');
+select is(pg_temp.record(pg_temp.claim_for('claim-base',7),'{"kind":"list_membership"}')->>'outcome','stale','a list readback releases the claim, so it is recorded once');
+reset role;
+set local role provena_migrator;
+select is((select pg_catalog.count(*)::integer from app.linkedin_delivery_effect_members member join app.linkedin_delivery_effect_subjects subject on subject.id=member.subject_id
+  where subject.operation='import' and subject.stage_id=pg_temp.invite_stage(32) and member.list_observed_at is not null and member.membership_observed_at is null),2,
+  'Role B imports carry list evidence and no campaign membership');
+select throws_ok($t$update app.linkedin_delivery_effect_members set list_observed_at=list_observed_at+interval '1 second' where list_observed_at is not null$t$,
+  '55000','LinkedIn effect membership is immutable','list evidence is set once');
 select ok(pg_catalog.jsonb_typeof(pg_temp.claim_for('claim-base',3))='object' and pg_catalog.jsonb_typeof(pg_temp.claim_for('claim-base-2',9))='object','A3 and B9 are claimed');
 reset role;
 select pg_temp.note('subject-a3',pg_temp.import_subject(3));

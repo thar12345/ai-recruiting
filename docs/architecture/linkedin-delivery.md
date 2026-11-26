@@ -1,7 +1,8 @@
 # LinkedIn delivery
 
 Positive LinkedIn delivery imports one admitted lead into a prepared HeyReach
-campaign, starts that campaign once, and reads the result back. Three
+stage's lead list, starts that stage's campaign once, and reads the result
+back. Three
 independent locks keep it dark: the workflows gate, operator-recorded
 authority, and capability evidence for the provider facts each grant needs. No
 capability evidence proves those facts yet, so no positive effect can be
@@ -45,7 +46,12 @@ are in [linkedin-remote-controls.md](linkedin-remote-controls.md).
    sticky possible dispatch on the ledger subject. HTTP starts only after it
    commits.
 5. One `addLead` or `startCampaign` runs as a claimed provider effect outside
-   every transaction, with a 20 second call deadline.
+   every transaction, with a 20 second call deadline. `addLead` calls
+   `list/AddLeadsToListV2` on the stage's own list: HeyReach answers
+   `AddLeadsToCampaignV2` on a `DRAFT` campaign with HTTP 400 and enrolls list
+   leads only at Start. An answer that neither added nor updated the lead is a
+   definite rejection (`heyreach_import_not_added`); HeyReach returns that when
+   it skips a lead, for example one held by another campaign.
 6. `private.record_linkedin_delivery_result` records the outcome under the
    claim fence. An ambiguous result settles `unknown` and is never retried. A
    429 cools the workspace gate and requeues. Five definite rejections need an
@@ -60,6 +66,13 @@ the mark. No restart path exists, so the refusal holds.
 The claim JSON carries a first name only when the frozen enrollment inputs
 hold one. Without it the processor settles the import `operator_required`
 with `spec_unbuildable` before the mark, and the reservation is refunded.
+
+After an acknowledged import the processor reads the stage's list. One lead
+with the frozen profile and first name records `list_membership`, which sets
+`list_observed_at` on the import's effect member and admits the Start. Campaign
+membership, with HeyReach's lead and member ids, is observed only after the
+Start, by the observation sweep. An import not yet seen on the list stays
+`acknowledged` and holds the Start.
 
 Before a Start the processor reads the campaign and refuses unless it is
 `DRAFT` with matched settings and schedule. This check lives in

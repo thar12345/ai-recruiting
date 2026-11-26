@@ -389,6 +389,9 @@ function resultPayload(result: LinkedInDeliveryDispatchResult): string {
     case "membership":
       exact(result, ["kind", "lead"]);
       return JSON.stringify({ kind: "membership", lead: lead(result.lead) });
+    case "list_membership":
+      exact(result, ["kind"]);
+      return JSON.stringify({ kind: "list_membership" });
     case "campaign_readback":
       exact(result, ["kind", "status"]);
       return JSON.stringify({

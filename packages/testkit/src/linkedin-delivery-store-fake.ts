@@ -25,6 +25,7 @@ function stateFor(
     case "retryable":
       return "queued";
     case "acknowledged":
+    case "list_membership":
     case "campaign_readback":
       return "acknowledged";
     case "membership":

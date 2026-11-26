@@ -49,11 +49,7 @@ export type LinkedInDeliveryProcessorPorts = Readonly<{
    * Resume is unproven, so no restart path exists. */
   provider: Pick<
     HeyReachDeliveryPort,
-    | "addLead"
-    | "startCampaign"
-    | "readCampaign"
-    | "readListLead"
-    | "readCampaignLeadPage"
+    "addLead" | "startCampaign" | "readCampaign" | "readListLead"
   >;
   /** The configured HeyReach workspace; a claim for another is never sent. */
   workspaceId: string;
@@ -381,20 +377,24 @@ async function processSlot(
     if (observed.outcome !== "observed") return afterMutation;
     return record({ kind: "campaign_readback", status: observed.status });
   }
-  const lead = await findLead(
-    ports.provider,
-    target,
-    claim.profileUrl ?? "",
-    () => context(`read|${claim.dispatchId}`, specification.externalReference),
-    hasTime,
+  // The import adds the lead to the draft's own list; HeyReach shows it as a
+  // campaign lead only after Start, so the list read is what admits Start.
+  // Campaign membership is left to the observation sweep.
+  const listed = await ports.provider.readListLead(
+    {
+      ...target,
+      profileUrl: claim.profileUrl ?? "",
+      firstName: claim.firstName ?? "",
+    },
+    context(`read|${claim.dispatchId}`, specification.externalReference),
   );
-  // Absent or unreadable membership is left to the observation sweep.
   if (
-    lead.outcome !== "found" ||
-    lead.lead.senderAccountId !== claim.providerAccountId
+    listed.outcome !== "observed" ||
+    listed.matchingLeads !== 1 ||
+    listed.firstNameVerification !== "matched"
   )
     return afterMutation;
-  return record({ kind: "membership", lead: toLeadReadback(lead.lead) });
+  return record({ kind: "list_membership" });
 }
 
 type LeadLookup =

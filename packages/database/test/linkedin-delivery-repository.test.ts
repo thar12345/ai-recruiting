@@ -215,6 +215,7 @@ describe("LinkedIn delivery repository", () => {
       "operator_required",
     ],
     [{ kind: "membership", lead }, "observed"],
+    [{ kind: "list_membership" }, "acknowledged"],
     [{ kind: "campaign_readback", status: "IN_PROGRESS" }, "observed"],
   ] as const)("records %j as exact JSON", async (result, state) => {
     const { execute, repository } = setup({ outcome: "recorded", state });

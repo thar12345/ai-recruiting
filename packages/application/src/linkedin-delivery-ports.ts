@@ -226,6 +226,10 @@ export type LinkedInDeliveryDispatchResult =
     }>
   /** After an acknowledged import: the lead seen in the campaign. */
   | Readonly<{ kind: "membership"; lead: LinkedInDeliveryLeadReadback }>
+  /** After an acknowledged import: the lead seen on the stage's own list,
+   * which HeyReach enrolls at Start. Admits the Start; campaign membership is
+   * observed after it. */
+  | Readonly<{ kind: "list_membership" }>
   /** After an acknowledged start: the campaign status seen. */
   | Readonly<{
       kind: "campaign_readback";

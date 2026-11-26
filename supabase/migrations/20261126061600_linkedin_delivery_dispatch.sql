@@ -78,6 +78,37 @@ comment on column app.linkedin_campaign_stages.delivery_start_held_code is 'The 
 comment on column app.linkedin_campaign_stages.delivery_start_checked_at is 'Database time delivery_start_held_code was last confirmed.';
 comment on column app.linkedin_campaign_stages.delivery_start_blocked_at is 'Database time the current Start-blocked reason was first recorded.';
 
+alter table app.linkedin_delivery_effect_members add column list_observed_at timestamptz;
+comment on column app.linkedin_delivery_effect_members.list_observed_at is 'Database time of the first fenced readback that found this import''s recipient on the stage''s own HeyReach list. HeyReach refuses leads on a DRAFT campaign and enrolls list leads only at Start, so this, not campaign membership, admits the Start. Set once; not membership, contact or send proof.';
+
+create or replace function private.guard_linkedin_delivery_ledger() returns trigger
+language plpgsql security definer set search_path='' as $function$
+begin
+  if tg_op='DELETE' then raise exception using errcode='55000',message='LinkedIn delivery lineage is retained'; end if;
+  if tg_table_name='linkedin_stage_participations' then
+    if (pg_catalog.to_jsonb(new)-array['provider_list_id','provider_campaign_id','campaign_lead_id','member_id','membership_observed_at'])
+      is distinct from (pg_catalog.to_jsonb(old)-array['provider_list_id','provider_campaign_id','campaign_lead_id','member_id','membership_observed_at'])
+      or (old.provider_list_id is not null and new.provider_list_id is distinct from old.provider_list_id)
+      or (old.provider_campaign_id is not null and new.provider_campaign_id is distinct from old.provider_campaign_id)
+      or (old.membership_observed_at is not null and (new.campaign_lead_id,new.member_id,new.membership_observed_at) is distinct from (old.campaign_lead_id,old.member_id,old.membership_observed_at))
+    then raise exception using errcode='55000',message='LinkedIn participation identity is immutable'; end if;
+  elsif tg_table_name='linkedin_delivery_effect_subjects' then
+    if (pg_catalog.to_jsonb(new)-array['revision','possible_dispatch_at','acknowledged_at','unknown_at','unknown_reason'])
+      is distinct from (pg_catalog.to_jsonb(old)-array['revision','possible_dispatch_at','acknowledged_at','unknown_at','unknown_reason'])
+      or new.revision<old.revision
+      or (old.possible_dispatch_at is not null and new.possible_dispatch_at is distinct from old.possible_dispatch_at)
+      or (old.acknowledged_at is not null and new.acknowledged_at is distinct from old.acknowledged_at)
+      or (old.unknown_at is not null and (new.unknown_at,new.unknown_reason) is distinct from (old.unknown_at,old.unknown_reason))
+    then raise exception using errcode='55000',message='LinkedIn effect scope and uncertainty are immutable'; end if;
+  elsif (new.subject_id,new.participation_id) is distinct from (old.subject_id,old.participation_id)
+    or (old.membership_observed_at is not null and new.membership_observed_at is distinct from old.membership_observed_at)
+    or (old.list_observed_at is not null and new.list_observed_at is distinct from old.list_observed_at) then
+    raise exception using errcode='55000',message='LinkedIn effect membership is immutable';
+  end if;
+  return new;
+end
+$function$;
+
 create table app.linkedin_delivery_dispatches (
   id uuid not null default pg_catalog.gen_random_uuid(),
   operation text not null,
@@ -774,7 +805,7 @@ begin
           where participant.stage_id=stage.id
             and not exists(select 1 from app.linkedin_delivery_dispatches dispatch where dispatch.participation_id=participant.id and dispatch.state<>'refused'))
         or (exists(select 1 from app.linkedin_delivery_effect_subjects subject join app.linkedin_delivery_effect_members member on member.subject_id=subject.id
-            where subject.stage_id=stage.id and subject.operation='import' and subject.acknowledged_at is not null and member.membership_observed_at is not null)
+            where subject.stage_id=stage.id and subject.operation='import' and subject.acknowledged_at is not null and coalesce(member.membership_observed_at,member.list_observed_at) is not null)
           and not exists(select 1 from app.linkedin_delivery_dispatches dispatch where dispatch.stage_id=stage.id and dispatch.operation='start' and dispatch.state<>'refused'
             and not (dispatch.state='operator_required' and dispatch.possible_dispatch_at is null))))) fenced;
   foreach role_value in array coalesce(fenced_roles,'{}'::uuid[]) loop
@@ -920,7 +951,7 @@ begin
         and stage.status='prepared' and stage.provider_campaign_id is not null
         and private.linkedin_provider_gate_retry_at(stage.provider_connection_id,stage.provider_workspace_id,false) is null
         and exists(select 1 from app.linkedin_delivery_effect_subjects subject join app.linkedin_delivery_effect_members member on member.subject_id=subject.id
-          where subject.stage_id=stage.id and subject.operation='import' and subject.acknowledged_at is not null and member.membership_observed_at is not null)
+          where subject.stage_id=stage.id and subject.operation='import' and subject.acknowledged_at is not null and coalesce(member.membership_observed_at,member.list_observed_at) is not null)
         and not exists(select 1 from app.linkedin_delivery_effect_subjects subject where subject.stage_id=stage.id and subject.operation='start'
           and (subject.possible_dispatch_at is not null or subject.unknown_at is not null))
         and not exists(select 1 from app.linkedin_delivery_dispatches dispatch where dispatch.stage_id=stage.id
@@ -1289,7 +1320,7 @@ begin
     or not private.linkedin_delivery_json_keys(p_result,case kind_value
       when 'not_dispatched' then array['kind','errorCode'] when 'acknowledged' then array['kind','importCounts'] when 'unknown' then array['kind','reason']
       when 'rate_limited' then array['kind'] when 'retryable' then array['kind','errorCode'] when 'operator_required' then array['kind','reason']
-      when 'membership' then array['kind','lead'] when 'campaign_readback' then array['kind','status'] else array['kind','unsupported'] end)
+      when 'membership' then array['kind','lead'] when 'list_membership' then array['kind'] when 'campaign_readback' then array['kind','status'] else array['kind','unsupported'] end)
     or (kind_value in ('not_dispatched','retryable') and coalesce(p_result->>'errorCode','') !~ '^[a-z_]{1,60}$')
     or (kind_value='acknowledged' and pg_catalog.jsonb_typeof(p_result->'importCounts') not in ('null','object'))
     or (kind_value='unknown' and coalesce(p_result->>'reason','') not in ('mutation_unresolved','lease_lapsed'))
@@ -1360,6 +1391,12 @@ begin
     update app.linkedin_delivery_dispatches set state='operator_required',operator_reason=p_result->>'reason',last_result='operator_required',claim_token=null,lease_expires_at=null,updated_at=now_value where id=dispatch_row.id;
     next_state:='operator_required';
     if dispatch_row.operation='start' then perform private.note_linkedin_start_blocked(dispatch_row.stage_id,'start_operator_required'); end if;
+  elsif kind_value='list_membership' then
+    if dispatch_row.state<>'acknowledged' or dispatch_row.operation<>'import' then return '{"outcome":"invalid_request"}'::jsonb; end if;
+    update app.linkedin_delivery_effect_members set list_observed_at=now_value
+      where subject_id=dispatch_row.subject_id and participation_id=dispatch_row.participation_id and list_observed_at is null;
+    update app.linkedin_delivery_dispatches set claim_token=null,lease_expires_at=null,updated_at=now_value where id=dispatch_row.id;
+    next_state:='acknowledged';
   elsif kind_value='membership' then
     if dispatch_row.state<>'acknowledged' or dispatch_row.operation<>'import' then return '{"outcome":"invalid_request"}'::jsonb; end if;
     readback:=private.apply_linkedin_lead_readback(dispatch_row.participation_id,p_result->'lead',pg_catalog.gen_random_uuid());

@@ -62,6 +62,12 @@ function claim(
     ...overrides,
   };
 }
+const listed = {
+  outcome: "observed",
+  matchingLeads: 1,
+  firstNameVerification: "matched",
+  absenceProof: false,
+} as const;
 const acknowledged = {
   outcome: "acknowledged" as const,
   campaignId: "222",
@@ -133,12 +139,12 @@ describe("processLinkedInDeliverySlots", () => {
     const h = harness();
     h.store.claims = [claim()];
     h.provider.mutationResult = acknowledged;
-    h.provider.campaignLeadPageResult = page([lead()]);
+    h.provider.listLeadResult = listed;
     await expect(
       processLinkedInDeliverySlots(h.ports, command),
     ).resolves.toEqual({
       outcome: "processed",
-      slots: [{ dispatchId: ids[0], outcome: "observed" }],
+      slots: [{ dispatchId: ids[0], outcome: "acknowledged" }],
     });
     expect(h.store.lastClaimCommand).toEqual({
       limit: 5,
@@ -168,18 +174,62 @@ describe("processLinkedInDeliverySlots", () => {
         kind: "acknowledged",
         importCounts: { added: 1, updated: 0, failed: 0 },
       },
-      {
-        kind: "membership",
-        lead: {
-          campaignLeadId: "999",
-          memberId: "ACoSyntheticMember",
-          campaignStatus: "InSequence",
-          connectionStatus: "ConnectionSent",
-          messageStatus: "None",
-        },
-      },
+      { kind: "list_membership" },
     ]);
+    const reads = h.provider.requests.filter(
+      (r) => r.operation === "readListLead",
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.input).toMatchObject({
+      profileUrl,
+      firstName: "Synthetic",
+    });
+    expect(
+      h.provider.requests.some((r) => r.operation === "readCampaignLeadPage"),
+    ).toBe(false);
   });
+
+  it.each([
+    [
+      "absent from the list",
+      {
+        outcome: "observed",
+        matchingLeads: 0,
+        firstNameVerification: "unavailable",
+        absenceProof: false,
+      },
+    ],
+    [
+      "listed under another first name",
+      {
+        outcome: "observed",
+        matchingLeads: 1,
+        firstNameVerification: "mismatch",
+        absenceProof: false,
+      },
+    ],
+    ["unreadable", { outcome: "unavailable", errorCode: "read_failed" }],
+  ] as const)(
+    "leaves an acknowledged import %s to the observation sweep",
+    async (_name, observation) => {
+      const h = harness();
+      h.store.claims = [claim()];
+      h.provider.mutationResult = acknowledged;
+      h.provider.listLeadResult = observation;
+      await expect(
+        processLinkedInDeliverySlots(h.ports, command),
+      ).resolves.toEqual({
+        outcome: "processed",
+        slots: [{ dispatchId: ids[0], outcome: "acknowledged" }],
+      });
+      expect(results(h.store)).toEqual([
+        {
+          kind: "acknowledged",
+          importCounts: { added: 1, updated: 0, failed: 0 },
+        },
+      ]);
+    },
+  );
 
   it("clamps the run to five slots", async () => {
     const h = harness();
