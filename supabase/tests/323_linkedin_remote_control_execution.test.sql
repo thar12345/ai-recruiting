@@ -506,6 +506,6 @@ select is((select pg_catalog.count(*)::integer from (values('app.linkedin_contro
 select is((select pg_catalog.array_agg(distinct policy.polname::text) from pg_catalog.pg_policy policy
   where policy.polrelid in ('app.linkedin_control_executions'::pg_catalog.regclass,'app.linkedin_control_execution_intents'::pg_catalog.regclass,'app.linkedin_control_observations'::pg_catalog.regclass,'app.linkedin_role_resumes'::pg_catalog.regclass)),
   array['backup_select'],'only the backup read policy exists');
-select ok(exists(select 1 from app.schema_revisions where revision='20261123005603' and minimum_runtime_revision='20261117030958' and release_sha is null),'the remote control revision keeps the ledger floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261126061100' and minimum_runtime_revision='20261117030958' and release_sha is null),'the remote control revision keeps the ledger floor');
 select * from finish();
 rollback;
