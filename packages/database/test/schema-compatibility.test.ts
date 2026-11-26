@@ -1130,7 +1130,9 @@ describe("schema compatibility", () => {
     // by exact keys.
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
-      ["20261125001916", "compatible"],
+      // The LinkedIn Members facts revision later raised the web minimum past
+      // the outcome metrics one, so a compatible database is at that minimum.
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
