@@ -1124,10 +1124,11 @@ describe("schema compatibility", () => {
   });
   it("refuses a web build against a database that lacks the outcome metrics door", () => {
     // The Metrics pages call the door the outcome metrics revision added and decode its document
-    // by exact keys.
+    // by exact keys. A later head may raise the web minimum past that revision.
+    expect(WEB_MIN_SCHEMA_REVISION >= "20261125001916").toBe(true);
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
-      ["20261125001916", "compatible"],
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
