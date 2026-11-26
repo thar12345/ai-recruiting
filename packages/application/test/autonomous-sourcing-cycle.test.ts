@@ -517,6 +517,45 @@ describe("runAutonomousSourcingTargetStep", () => {
     },
   );
 
+  it("does not let a refused or failed keep of a confirmed company's figures fail or skip the step", async () => {
+    for (const failure of ["throws", "refuses"] as const) {
+      const { dependencies, doors, lookup, stage } = setup(
+        ["Stripe", "Quill"],
+        {
+          lookups: [
+            accepted([company({ headcount: 900, providerCompanyId: "exa-s" })]),
+            accepted([
+              company({
+                headcount: 40,
+                name: "Quill",
+                providerCompanyId: "exa-q",
+                website: null,
+              }),
+            ]),
+          ],
+        },
+      );
+      if (failure === "throws") {
+        stage.recordAutonomousSourcingStageFacts.mockRejectedValue(
+          new Error("database unavailable"),
+        );
+      } else {
+        stage.recordAutonomousSourcingStageFacts.mockResolvedValue({
+          outcome: "not_found",
+        } as never);
+      }
+      const result = await run(dependencies);
+      // Both companies are still looked up and recorded, and the claim is released.
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(doors.recordAutonomousSourcingTargetLookup).toHaveBeenCalledTimes(
+        2,
+      );
+      expect(stage.recordAutonomousSourcingStageFacts).toHaveBeenCalledTimes(2);
+      expect(doors.releaseAutonomousSourcingCycle).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ outcome: "targets_done", resolved: 2 });
+    }
+  });
+
   it("refuses a protected-attribute query without calling the gate or the provider", async () => {
     const { admission, dependencies, doors, lookup } = setup([
       "Acme, ideally under 35 years old",

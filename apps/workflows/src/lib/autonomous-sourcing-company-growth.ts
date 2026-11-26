@@ -20,9 +20,9 @@ import {
  * execution flag, like every other Crust composition in this app. Without the key
  * every call fails closed as `provider_not_configured` and nothing is sent.
  *
- * The search adapter settles a failed call as an empty answer, so an empty answer
- * that carries no credit receipt is a failed call and one that does is a miss: the
- * provider was reached and had no growth to give.
+ * The search adapter says whether its answer was well-formed and successful. Only such an
+ * answer without the company is a miss, which is kept for every Role; every other path is a
+ * failed call, retried by a later cycle, whatever receipt it carried.
  */
 export function createAutonomousSourcingCompanyGrowth(
   config: Pick<WorkflowsConfig, "crustDataApiKey">,
@@ -64,20 +64,24 @@ export function createAutonomousSourcingCompanyGrowth(
       context,
     ): Promise<CompanyGrowthReadOutcome> => {
       const searched = await searchPort.searchByIds([crustCompanyId], context);
+      // Only a well-formed successful answer can say the provider has nothing for the company.
+      // Every other path, an error status, a body that is not JSON or is malformed, a timeout,
+      // is a failed call that waits for a later cycle, charged what its receipt says.
+      if (!searched.answered) {
+        return {
+          creditsUsedMilli: searched.creditsUsedMilli,
+          errorCode: "provider_unavailable",
+          outcome: "failed",
+        };
+      }
       const row = searched.results.find(
         (result) => result.providerCompanyId === crustCompanyId,
       );
       if (row === undefined) {
-        return searched.creditsUsedMilli === null
-          ? {
-              creditsUsedMilli: null,
-              errorCode: "provider_unavailable",
-              outcome: "failed",
-            }
-          : {
-              creditsUsedMilli: searched.creditsUsedMilli,
-              outcome: "not_returned",
-            };
+        return {
+          creditsUsedMilli: searched.creditsUsedMilli,
+          outcome: "not_returned",
+        };
       }
       if (row.growthPctTwelveMonthToday === null) {
         return {

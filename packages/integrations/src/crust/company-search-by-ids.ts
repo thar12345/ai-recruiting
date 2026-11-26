@@ -189,6 +189,12 @@ export type CrustCompanySearchByIdsOptions = Readonly<{
 export type CrustCompanySearchByIdsResult = Readonly<{
   creditsUsedMilli: number | null;
   results: readonly CompanySearchByIdsObservation[];
+  /**
+   * True only for a well-formed successful answer, which may carry no company: the
+   * provider was reached and had nothing to give. False for every other path, where the
+   * empty `results` stands for a call that failed, whatever receipt it carried.
+   */
+  answered: boolean;
 }>;
 
 export interface CrustCompanySearchByIdsPort {
@@ -201,7 +207,7 @@ export interface CrustCompanySearchByIdsPort {
 export const unavailableCompanySearchByIds: CrustCompanySearchByIdsPort =
   Object.freeze({
     searchByIds: async () =>
-      Object.freeze({ creditsUsedMilli: null, results: [] }),
+      Object.freeze({ answered: false, creditsUsedMilli: null, results: [] }),
   });
 
 /**
@@ -222,7 +228,11 @@ export function createCrustCompanySearchByIds(
         providerCompanyIds.length === 0 ||
         providerCompanyIds.length > crustCompanySearchByIdsMaximum
       ) {
-        return Object.freeze({ creditsUsedMilli: null, results: [] });
+        return Object.freeze({
+          answered: false,
+          creditsUsedMilli: null,
+          results: [],
+        });
       }
       const now = options.now ?? Date.now;
       const startedAt = now();
@@ -237,7 +247,11 @@ export function createCrustCompanySearchByIds(
         !Number.isFinite(duration) ||
         duration <= 0
       ) {
-        return Object.freeze({ creditsUsedMilli: null, results: [] });
+        return Object.freeze({
+          answered: false,
+          creditsUsedMilli: null,
+          results: [],
+        });
       }
       const random = (options.random ?? Math.random)();
       const jitterMs =
@@ -307,7 +321,11 @@ export function createCrustCompanySearchByIds(
               ))
           ) {
             void response.body?.cancel().catch(() => undefined);
-            return Object.freeze({ creditsUsedMilli, results: [] });
+            return Object.freeze({
+              answered: false,
+              creditsUsedMilli,
+              results: [],
+            });
           }
           try {
             body = await Promise.race([
@@ -330,19 +348,32 @@ export function createCrustCompanySearchByIds(
           body,
         );
         if (httpFailure)
-          return Object.freeze({ creditsUsedMilli, results: [] });
+          return Object.freeze({
+            answered: false,
+            creditsUsedMilli,
+            results: [],
+          });
         const companies = path(body, ["companies"]);
         if (!Array.isArray(companies)) {
-          return Object.freeze({ creditsUsedMilli, results: [] });
+          return Object.freeze({
+            answered: false,
+            creditsUsedMilli,
+            results: [],
+          });
         }
         const projected = projectObservations(companies, providerCompanyIds);
         return Object.freeze({
+          answered: projected !== null && response.ok,
           creditsUsedMilli,
           results: projected ?? [],
         });
       } catch (error) {
         void error;
-        return Object.freeze({ creditsUsedMilli, results: [] });
+        return Object.freeze({
+          answered: false,
+          creditsUsedMilli,
+          results: [],
+        });
       } finally {
         clearTimeout(timer);
         controller.abort();

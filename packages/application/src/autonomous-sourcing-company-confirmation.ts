@@ -111,17 +111,26 @@ export interface AutonomousSourcingStageFactsPort {
 /**
  * Keeps the figures a confirmed company's Exa answer carried. A confirmation that
  * resolved nothing carries none. The record door has already settled the lookup, so a
- * refusal here costs one later lookup at most, and never fails the step that confirmed.
+ * refusal or a thrown error here costs one later lookup at most: it is answered as
+ * `failed`, a closed code, and never raised, so it cannot fail or skip the step that
+ * confirmed.
  */
 export async function keepConfirmedCompanyFacts(
   port: AutonomousSourcingStageFactsPort,
   record: Pick<AutonomousSourcingLookupRecord, "facts" | "providerCompanyId">,
-): Promise<void> {
-  if (record.facts === null || record.providerCompanyId === null) return;
-  await port.recordAutonomousSourcingStageFacts({
-    ...record.facts,
-    providerCompanyId: record.providerCompanyId,
-  });
+): Promise<"kept" | "nothing_to_keep" | "failed"> {
+  if (record.facts === null || record.providerCompanyId === null) {
+    return "nothing_to_keep";
+  }
+  try {
+    const kept = await port.recordAutonomousSourcingStageFacts({
+      ...record.facts,
+      providerCompanyId: record.providerCompanyId,
+    });
+    return kept.outcome === "recorded" ? "kept" : "failed";
+  } catch {
+    return "failed";
+  }
 }
 
 export type AutonomousSourcingConfirmationDependencies = Readonly<{

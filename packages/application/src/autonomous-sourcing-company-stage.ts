@@ -412,10 +412,17 @@ export async function readCompanyGrowth(
       providerCompanyId: null,
     });
   }
+  // The search was dispatched, so an answer or a failure that reports no receipt may still have
+  // been charged: the reserve stands for it, as the Exa lookup's does for an ambiguous call.
+  // Only a call that never left the process, which the adapter says by its code, costs nothing.
+  const neverDispatched =
+    read.outcome === "failed" &&
+    (read.errorCode === "provider_not_configured" ||
+      read.errorCode === "provider_invalid_request");
   const cost = growthCostMicroUsd(
     read.creditsUsedMilli,
     input.creditPriceMicroUsd,
-    read.outcome === "failed" && read.creditsUsedMilli !== null,
+    !neverDispatched,
   );
   return Object.freeze({
     ...cost,
@@ -656,9 +663,29 @@ export async function runAutonomousSourcingStageStep(
         {
           acceptedProviderCompanyId: pending.providerCompanyId,
           begin: async (skipReason) => {
-            // A name that mentions a protected attribute is never sent. Nothing was
-            // written, so the company stays unlooked-up and the rule holds it.
+            // A name that mentions a protected attribute is never sent. It is settled as a
+            // miss at no cost, so the company is held by the rule and not asked about again
+            // by every cycle after.
             if (skipReason !== null) {
+              const skipped = await doors.beginAutonomousSourcingStageLookup({
+                claimToken: claim.claimToken,
+                cycleId: command.cycleId,
+                kind: "exa_company",
+                providerCompanyId: pending.providerCompanyId,
+              });
+              if (skipped.outcome !== "admitted") {
+                return { admitted: false as const, refusal: skipped };
+              }
+              await record(skipped.lookupId, {
+                costMicroUsd: 0,
+                costReported: false,
+                crustCompanyId: null,
+                errorCode: null,
+                facts: null,
+                growthBasisPoints: null,
+                outcome: "not_returned",
+                providerCompanyId: null,
+              });
               return {
                 admitted: false as const,
                 refusal: { outcome: "query_refused" as const },

@@ -12,13 +12,13 @@ const context = () =>
     deadline: new Date(Date.now() + 10_000),
   });
 
-function json(body: unknown, credits: string | null = "0.05") {
+function json(body: unknown, credits: string | null = "0.05", status = 200) {
   return new Response(JSON.stringify(body), {
     headers: {
       "content-type": "application/json",
       ...(credits === null ? {} : { "x-credits-used": credits }),
     },
-    status: 200,
+    status,
   });
 }
 
@@ -187,6 +187,33 @@ describe("createAutonomousSourcingCompanyGrowth", () => {
       outcome: "failed",
     });
   });
+
+  it.each([
+    ["an error status", () => json({ error: "down" }, "0.05", 503)],
+    ["a forbidden answer", () => json({ error: "no" }, "0.05", 403)],
+    [
+      "a body that is not JSON",
+      () =>
+        new Response("<html></html>", {
+          headers: { "content-type": "text/html", "x-credits-used": "0.05" },
+          status: 200,
+        }),
+    ],
+    ["a malformed body", () => json({ companies: "none" })],
+  ])(
+    "keeps %s that carries a receipt as a failed call, never as a miss",
+    async (_name, respond) => {
+      const port = createAutonomousSourcingCompanyGrowth(
+        { crustDataApiKey: "test-key" },
+        { fetchApi: vi.fn().mockImplementation(async () => respond()) },
+      );
+      expect(await port.read(5, context())).toEqual({
+        creditsUsedMilli: 50,
+        errorCode: "provider_unavailable",
+        outcome: "failed",
+      });
+    },
+  );
 
   it("does not read the growth of a company it did not ask for", async () => {
     const fetchApi = vi.fn().mockResolvedValue(json(searchBody(6, 10)));

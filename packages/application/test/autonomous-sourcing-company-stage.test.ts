@@ -321,6 +321,45 @@ describe("keepConfirmedCompanyFacts", () => {
     });
     expect(port.recordAutonomousSourcingStageFacts).not.toHaveBeenCalled();
   });
+
+  it("answers with a closed code and never raises, so it cannot fail the step that confirmed", async () => {
+    const kept = {
+      recordAutonomousSourcingStageFacts: vi.fn(async () => ({
+        outcome: "recorded" as const,
+      })),
+    };
+    expect(
+      await keepConfirmedCompanyFacts(kept, {
+        facts,
+        providerCompanyId: "exa-x",
+      }),
+    ).toBe("kept");
+    expect(
+      await keepConfirmedCompanyFacts(kept, {
+        facts: null,
+        providerCompanyId: null,
+      }),
+    ).toBe("nothing_to_keep");
+    const refused = {
+      recordAutonomousSourcingStageFacts: vi.fn(async () => ({
+        outcome: "not_found" as const,
+      })),
+    };
+    expect(
+      await keepConfirmedCompanyFacts(refused, {
+        facts,
+        providerCompanyId: "exa-x",
+      }),
+    ).toBe("failed");
+    const thrown = {
+      recordAutonomousSourcingStageFacts: vi.fn(async () => {
+        throw new Error("database unavailable");
+      }),
+    };
+    await expect(
+      keepConfirmedCompanyFacts(thrown, { facts, providerCompanyId: "exa-x" }),
+    ).resolves.toBe("failed");
+  });
 });
 
 describe("matchCrustCompanyCandidate", () => {
@@ -510,10 +549,69 @@ describe("readCompanyGrowth", () => {
         }),
       },
     });
+    // A search that was dispatched and answered nothing, such as one that timed out, may still
+    // have been charged, so the reserve stands for it and is not reported as the provider's.
     expect(
       await readCompanyGrowth(none.growthDependencies, input),
-    ).toMatchObject({ costMicroUsd: 0, outcome: "failed" });
+    ).toMatchObject({
+      costMicroUsd: 15_000,
+      costReported: false,
+      outcome: "failed",
+    });
   });
+
+  it("charges the reserve for a dispatched search that timed out with no receipt", async () => {
+    const timedOut = dependencies({
+      growth: {
+        read: async () => ({
+          creditsUsedMilli: null,
+          errorCode: "provider_timeout",
+          outcome: "failed",
+        }),
+      },
+    });
+    expect(
+      await readCompanyGrowth(timedOut.growthDependencies, input),
+    ).toMatchObject({
+      costMicroUsd: 15_000,
+      costReported: false,
+      errorCode: "provider_timeout",
+      outcome: "failed",
+    });
+  });
+
+  it("charges a search that answered without the company and reported no receipt", async () => {
+    const miss = dependencies({
+      growth: {
+        read: async () => ({ creditsUsedMilli: null, outcome: "not_returned" }),
+      },
+    });
+    expect(
+      await readCompanyGrowth(miss.growthDependencies, input),
+    ).toMatchObject({
+      costMicroUsd: 15_000,
+      costReported: false,
+      outcome: "not_returned",
+    });
+  });
+
+  it.each(["provider_not_configured", "provider_invalid_request"] as const)(
+    "charges nothing for a search that never left the process (%s)",
+    async (errorCode) => {
+      const refused = dependencies({
+        growth: {
+          read: async () => ({
+            creditsUsedMilli: null,
+            errorCode,
+            outcome: "failed",
+          }),
+        },
+      });
+      expect(
+        await readCompanyGrowth(refused.growthDependencies, input),
+      ).toMatchObject({ costMicroUsd: 0, outcome: "failed" });
+    },
+  );
 });
 
 describe("runAutonomousSourcingStageStep", () => {
@@ -692,7 +790,20 @@ describe("runAutonomousSourcingStageStep", () => {
       pending: 0,
     });
     expect(lookup).not.toHaveBeenCalled();
-    expect(doors.beginAutonomousSourcingStageLookup).not.toHaveBeenCalled();
+    // The name is settled as a miss at no cost, so the company is held and never asked about
+    // again by every cycle after, and the intent it wrote is the only one.
+    expect(doors.beginAutonomousSourcingStageLookup).toHaveBeenCalledOnce();
+    expect(
+      doors.recordAutonomousSourcingStageLookup,
+    ).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        costMicroUsd: 0,
+        costReported: false,
+        facts: null,
+        outcome: "not_returned",
+        providerCompanyId: null,
+      }),
+    );
   });
 
   it("throws when the record door refuses, so the intent is never sent again", async () => {
