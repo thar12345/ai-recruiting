@@ -17,7 +17,8 @@ cleared together and `succeeded` to coincide with `published_at`. The trigger
 Producers are `private.*` doors that insert the row in the same transaction as
 the state change. Examples are `private.request_sourcing_run`,
 `private.request_campaign_copy_draft`, `private.setup_role_sending`,
-`private.record_reply` and `private.accept_webhook_event`.
+`private.record_reply`, `private.accept_webhook_event` and
+`private.request_autonomous_sourcing_cycle`.
 
 ### Envelope and registry
 
@@ -140,6 +141,9 @@ The full inventory by subsystem is in
 unique `(job_type, idempotency_key, attempt_number)`, `heartbeat_at`, `error_code`
 and `correlation_id`. Claim token and lease columns are paired by a check.
 Terminal status coincides with `completed_at`.
+`refresh_bucket` is the period a refresh job is for: the first day of a month for a Company Brain refresh and
+the UTC day for a market company lookup, which has a unique job per company and bucket, and for a market news
+research task.
 
 Lifecycle, as implemented for Company Brain in
 `packages/application/src/company-brain-generation.ts`:

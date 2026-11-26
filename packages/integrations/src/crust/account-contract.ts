@@ -249,6 +249,41 @@ export function parseCrustCompanyEndpointGrants(
     : { ok: true, value: Object.freeze({ search, enrich }) };
 }
 
+export type CrustCompanyHistoryEndpointAccess =
+  "granted" | "denied" | "unknown";
+
+export type CrustCompanyHistoryEndpointGrants = Readonly<{
+  identify: CrustCompanyHistoryEndpointAccess;
+  enrich: CrustCompanyHistoryEndpointAccess;
+}>;
+
+/**
+ * The two company endpoints the headcount-history probe needs. A row counts as
+ * granted only when its status is `enabled`; an absent row is unknown, never
+ * granted, and a repeated row is malformed.
+ */
+export function parseCrustCompanyHistoryEndpointGrants(
+  body: unknown,
+): CrustCapabilityParseResult<CrustCompanyHistoryEndpointGrants> {
+  const parsed = permissions.safeParse(body);
+  if (!parsed.success)
+    return { ok: false, errorCode: "provider_response_malformed" };
+  const access = (path: string): CrustCompanyHistoryEndpointAccess | null => {
+    const rows = parsed.data.endpoints.filter(
+      (endpoint) => endpoint.path === path,
+    );
+    if (rows.length > 1) return null;
+    const row = rows[0];
+    if (row === undefined) return "unknown";
+    return row.status === "enabled" ? "granted" : "denied";
+  };
+  const identify = access("/company/identify");
+  const enrich = access("/company/enrich");
+  return identify === null || enrich === null
+    ? { ok: false, errorCode: "provider_response_malformed" }
+    : { ok: true, value: Object.freeze({ identify, enrich }) };
+}
+
 /** Compatibility projection for B's exact contact admission contract. */
 export { projectContactEnrichmentAccountAccess };
 

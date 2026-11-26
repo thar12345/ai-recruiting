@@ -148,6 +148,7 @@ describe("loadRoleCandidateDetail", () => {
           }),
         ]),
         linkedinOnly: false,
+        origin: "autonomous_sourcing",
         profile: null,
         score: null,
         stateSince: new Date("2026-09-01T10:00:00Z"),

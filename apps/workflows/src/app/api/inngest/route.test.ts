@@ -7,8 +7,27 @@ import { loadWorkflowsConfig } from "@provena/config/workflows";
 import { createDatabase } from "@provena/database";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
+import { unavailableSourcingCompanyLookup } from "@provena/application";
+import { unavailableMarketHeadcountHistory } from "@provena/integrations/crust";
+import { unavailableMarketNewsResearch } from "@provena/integrations/market-news/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
+import {
+  createOpenAIAutonomousSourcingPersonaAgent,
+  unavailableAutonomousSourcingPersonaAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-persona-agent";
+import {
+  createOpenAIAutonomousTargetCompanyAgent,
+  unavailableAutonomousTargetCompanyAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-target-company-agent";
+import {
+  createOpenAIAutonomousSourcingLearningAgent,
+  unavailableAutonomousSourcingLearningAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-learning-agent";
+import {
+  createOpenAIAutonomousSourcingProfileJudge,
+  unavailableAutonomousSourcingProfileJudge,
+} from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
 import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
 import { createOpenAIMessageDrafter } from "@provena/integrations/triage/openai-message-drafter";
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
@@ -23,6 +42,7 @@ vi.mock("@provena/config/workflows", () => ({
       sendingReleaseEnabled: false,
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
+      marketRefreshEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -56,6 +76,57 @@ vi.mock("@provena/database", () => ({
     loadSendingDayControlRecovery: vi.fn(),
     claim: vi.fn(),
     claimCampaignCopyDraft: vi.fn(),
+    admitExaCompanyLookup: vi.fn(),
+    recordExaCompanyLookupCooldown: vi.fn(),
+    claimAutonomousSourcingCycle: vi.fn(),
+    beginAutonomousSourcingTargetLookup: vi.fn(),
+    recordAutonomousSourcingTargetLookup: vi.fn(),
+    releaseAutonomousSourcingCycle: vi.fn(),
+    finalizeAutonomousSourcingCycle: vi.fn(),
+    failAutonomousSourcingCycle: vi.fn(),
+    deadLetterAutonomousSourcingCycle: vi.fn(),
+    claimAutonomousSourcingTargetConfirmation: vi.fn(),
+    beginAutonomousSourcingTargetConfirmation: vi.fn(),
+    settleAutonomousSourcingTargetConfirmation: vi.fn(),
+    deadLetterAutonomousSourcingTargetConfirmation: vi.fn(),
+    claimAutonomousSourcingTargetListBuild: vi.fn(),
+    beginAutonomousSourcingTargetListResearch: vi.fn(),
+    noteAutonomousSourcingTargetListAnswer: vi.fn(),
+    recordAutonomousSourcingTargetListProposals: vi.fn(),
+    beginAutonomousSourcingProposalLookup: vi.fn(),
+    releaseAutonomousSourcingTargetListBuild: vi.fn(),
+    completeAutonomousSourcingTargetListBuild: vi.fn(),
+    failAutonomousSourcingTargetListBuild: vi.fn(),
+    deadLetterAutonomousSourcingTargetListBuild: vi.fn(),
+    enqueueDueAutonomousSourcingLearningRuns: vi.fn(),
+    claimAutonomousSourcingLearningRun: vi.fn(),
+    beginAutonomousSourcingLearningAttempt: vi.fn(),
+    recordAutonomousSourcingLearningAttempt: vi.fn(),
+    completeAutonomousSourcingLearningRun: vi.fn(),
+    failAutonomousSourcingLearningRun: vi.fn(),
+    deadLetterAutonomousSourcingLearningRun: vi.fn(),
+    checkAutonomousSourcingPersonaPrompt: vi.fn(),
+    claimAutonomousSourcingPersonaStage: vi.fn(),
+    beginAutonomousSourcingPersona: vi.fn(),
+    completeAutonomousSourcingPersona: vi.fn(),
+    claimAutonomousSourcingSearchStage: vi.fn(),
+    claimAutonomousSourcingSearch: vi.fn(),
+    markAutonomousSourcingSearchDispatched: vi.fn(),
+    persistAutonomousSourcingResults: vi.fn(),
+    settleAutonomousSourcingSearch: vi.fn(),
+    pinAutonomousSourcingJudgementPrompt: vi.fn(),
+    claimAutonomousSourcingJudgementStage: vi.fn(),
+    beginAutonomousSourcingJudgementBatch: vi.fn(),
+    settleAutonomousSourcingJudgementBatch: vi.fn(),
+    claimAutonomousJudgeReplay: vi.fn(),
+    beginAutonomousJudgeReplayLearning: vi.fn(),
+    recordAutonomousJudgeReplayLearningAttempt: vi.fn(),
+    completeAutonomousJudgeReplayLearning: vi.fn(),
+    beginAutonomousJudgeReplayBatch: vi.fn(),
+    settleAutonomousJudgeReplayBatch: vi.fn(),
+    releaseAutonomousJudgeReplay: vi.fn(),
+    finalizeAutonomousJudgeReplay: vi.fn(),
+    deadLetterAutonomousJudgeReplay: vi.fn(),
     claimRoleBrainGeneration: vi.fn(),
     claimRoleBrainDiff: vi.fn(),
     claimCompanyBrainGeneration: vi.fn(),
@@ -138,6 +209,46 @@ vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
   unavailableSourcingChatAgent: { respond: vi.fn() },
 }));
 
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-profile-judge",
+  () => ({
+    createOpenAIAutonomousSourcingProfileJudge: vi.fn(() => ({
+      judge: vi.fn(),
+    })),
+    unavailableAutonomousSourcingProfileJudge: { judge: vi.fn() },
+  }),
+);
+
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-persona-agent",
+  () => ({
+    createOpenAIAutonomousSourcingPersonaAgent: vi.fn(() => ({
+      draftPersona: vi.fn(),
+    })),
+    unavailableAutonomousSourcingPersonaAgent: { draftPersona: vi.fn() },
+  }),
+);
+
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-target-company-agent",
+  () => ({
+    createOpenAIAutonomousTargetCompanyAgent: vi.fn(() => ({
+      recommend: vi.fn(),
+    })),
+    unavailableAutonomousTargetCompanyAgent: { recommend: vi.fn() },
+  }),
+);
+
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-learning-agent",
+  () => ({
+    createOpenAIAutonomousSourcingLearningAgent: vi.fn(() => ({
+      draftLearnings: vi.fn(),
+    })),
+    unavailableAutonomousSourcingLearningAgent: { draftLearnings: vi.fn() },
+  }),
+);
+
 vi.mock("@provena/integrations/triage/openai-message-drafter", () => ({
   createOpenAIMessageDrafter: vi.fn(),
   unavailableMessageDrafter: { draft: vi.fn() },
@@ -193,6 +304,156 @@ vi.mock("../../../inngest/execute-sourcing-scan", async (importOriginal) => {
   };
 });
 
+vi.mock(
+  "../../../inngest/run-autonomous-sourcing-cycle",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/run-autonomous-sourcing-cycle")
+      >();
+    return {
+      ...actual,
+      createRunAutonomousSourcingCycle: vi.fn(
+        actual.createRunAutonomousSourcingCycle,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/backfill-market-headcount",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/backfill-market-headcount")
+      >();
+    return {
+      ...actual,
+      createBackfillMarketHeadcount: vi.fn(
+        actual.createBackfillMarketHeadcount,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/enqueue-market-data-refresh",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/enqueue-market-data-refresh")
+      >();
+    return {
+      ...actual,
+      createEnqueueMarketDataRefresh: vi.fn(
+        actual.createEnqueueMarketDataRefresh,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/enqueue-market-news-research",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/enqueue-market-news-research")
+      >();
+    return {
+      ...actual,
+      createEnqueueMarketNewsResearch: vi.fn(
+        actual.createEnqueueMarketNewsResearch,
+      ),
+    };
+  },
+);
+
+vi.mock("../../../inngest/research-market-news", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/research-market-news")
+    >();
+  return {
+    ...actual,
+    createResearchMarketNews: vi.fn(actual.createResearchMarketNews),
+  };
+});
+
+vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/refresh-market-company")
+    >();
+  return {
+    ...actual,
+    createRefreshMarketCompany: vi.fn(actual.createRefreshMarketCompany),
+  };
+});
+
+vi.mock(
+  "../../../inngest/build-autonomous-sourcing-target-list",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/build-autonomous-sourcing-target-list")
+      >();
+    return {
+      ...actual,
+      createBuildAutonomousSourcingTargetList: vi.fn(
+        actual.createBuildAutonomousSourcingTargetList,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/replay-autonomous-sourcing-judgement",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/replay-autonomous-sourcing-judgement")
+      >();
+    return {
+      ...actual,
+      createReplayAutonomousSourcingJudgement: vi.fn(
+        actual.createReplayAutonomousSourcingJudgement,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/update-autonomous-sourcing-learnings",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/update-autonomous-sourcing-learnings")
+      >();
+    return {
+      ...actual,
+      createUpdateAutonomousSourcingLearnings: vi.fn(
+        actual.createUpdateAutonomousSourcingLearnings,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/confirm-autonomous-sourcing-target-company",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/confirm-autonomous-sourcing-target-company")
+      >();
+    return {
+      ...actual,
+      createConfirmAutonomousSourcingTargetCompany: vi.fn(
+        actual.createConfirmAutonomousSourcingTargetCompany,
+      ),
+    };
+  },
+);
+
 vi.mock("../../../inngest/send-triage-reply", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../inngest/send-triage-reply")>();
@@ -220,9 +481,19 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
+import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
+import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
+import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createResearchMarketNews } from "../../../inngest/research-market-news";
+import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
+import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
+import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
+import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
+import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { GET, PUT } from "./route";
@@ -244,7 +515,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 70,
+      function_count: 89,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -303,6 +574,70 @@ describe("Inngest serve route", () => {
     expect(createOpenAIReplyClassifier).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIMessageDrafter).toHaveBeenCalledWith(sharedKey);
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(true);
+  });
+
+  it("gives the autonomous sourcing cycle the persona agent only with the shared key", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingPersonaAgent).not.toHaveBeenCalled();
+    expect(vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![3]).toBe(
+      unavailableAutonomousSourcingPersonaAgent,
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingPersonaAgent).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![3],
+    ).not.toBe(unavailableAutonomousSourcingPersonaAgent);
+  });
+
+  it("gives the autonomous sourcing cycle the judge only with the shared key", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingProfileJudge).not.toHaveBeenCalled();
+    expect(vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![5]).toBe(
+      unavailableAutonomousSourcingProfileJudge,
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingProfileJudge).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![5],
+    ).not.toBe(unavailableAutonomousSourcingProfileJudge);
   });
 
   it("hands the judge evaluation the company facts store and a warning sink, and the scan the same sink", async () => {
@@ -421,6 +756,139 @@ describe("Inngest serve route", () => {
     });
   });
 
+  it("gives the market headcount backfill the Crustdata calls only with the Crustdata key", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+
+    expect((await get()).status).toBe(200);
+    expect(vi.mocked(createBackfillMarketHeadcount).mock.lastCall![2]).toBe(
+      unavailableMarketHeadcountHistory,
+    );
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        crustDataApiKey: "synthetic-crust-key",
+      }),
+    );
+    expect((await get()).status).toBe(200);
+    expect(vi.mocked(createBackfillMarketHeadcount).mock.lastCall![2]).not.toBe(
+      unavailableMarketHeadcountHistory,
+    );
+  });
+
+  it("selects the market refresh only with the exact gate and the Exa key together", async () => {
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const composed = () =>
+      vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+        companyLookup: lookup,
+        peopleSearch: { provider: "exa", search: vi.fn() },
+      });
+    const configured = (
+      change: Partial<{ exaApiKey: string; marketRefreshEnabled: boolean }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      cron: vi.mocked(createEnqueueMarketDataRefresh).mock.lastCall![2],
+      job: vi.mocked(createRefreshMarketCompany).mock.lastCall![3],
+      lookup: vi.mocked(createRefreshMarketCompany).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().job).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ exaApiKey: "synthetic-exa-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ exaApiKey: "synthetic-exa-key", marketRefreshEnabled: true });
+    composed();
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({ cron: true, job: true, lookup });
+    expect(selected().lookup).toBe(lookup);
+  });
+
+  it("selects the market news research only with the exact gate and the OpenAI key together", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{ marketRefreshEnabled: boolean; openAiApiKey: string }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      cron: vi.mocked(createEnqueueMarketNewsResearch).mock.lastCall![2],
+      job: vi.mocked(createResearchMarketNews).mock.lastCall![4],
+      lookup: vi.mocked(createResearchMarketNews).mock.lastCall![3],
+      research: vi.mocked(createResearchMarketNews).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().job).toBe(false);
+    expect(selected().research).toBe(unavailableMarketNewsResearch);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().job).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ openAiApiKey: "synthetic-openai-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().job).toBe(false);
+    expect(selected().research).not.toBe(unavailableMarketNewsResearch);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: { provider: "exa", search: vi.fn() },
+    });
+    configured({
+      marketRefreshEnabled: true,
+      openAiApiKey: "synthetic-openai-key",
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(true);
+    expect(selected().job).toBe(true);
+    expect(selected().lookup).toBe(lookup);
+  });
+
   it("hands the chat agent the company lookup the Exa ports composed", async () => {
     const lookup = { lookup: vi.fn(), provider: "exa" as const };
     vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
@@ -436,6 +904,240 @@ describe("Inngest serve route", () => {
     expect(response.status).toBe(200);
     const tools = vi.mocked(createRespondSourcingChat).mock.lastCall?.[3];
     expect(tools?.companyLookup).toBe(lookup);
+  });
+
+  it("hands the autonomous sourcing cycle the worker database, the company lookup and the people search the Exa ports composed", async () => {
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    const peopleSearch = { provider: "exa" as const, search: vi.fn() };
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch,
+    });
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const [, database, companyLookup, personaAgent, searchPort] = vi.mocked(
+      createRunAutonomousSourcingCycle,
+    ).mock.lastCall!;
+    expect(companyLookup).toBe(lookup);
+    expect(searchPort).toBe(peopleSearch);
+    expect(database).toEqual(
+      expect.objectContaining({
+        admitExaCompanyLookup: expect.anything(),
+        beginAutonomousSourcingPersona: expect.anything(),
+        checkAutonomousSourcingPersonaPrompt: expect.anything(),
+        claimAutonomousSourcingCycle: expect.anything(),
+        claimAutonomousSourcingPersonaStage: expect.anything(),
+        completeAutonomousSourcingPersona: expect.anything(),
+        claimAutonomousSourcingSearchStage: expect.anything(),
+        persistAutonomousSourcingResults: expect.anything(),
+        settleAutonomousSourcingSearch: expect.anything(),
+        pinAutonomousSourcingJudgementPrompt: expect.anything(),
+        claimAutonomousSourcingJudgementStage: expect.anything(),
+        beginAutonomousSourcingJudgementBatch: expect.anything(),
+        settleAutonomousSourcingJudgementBatch: expect.anything(),
+      }),
+    );
+    expect(personaAgent).toEqual(
+      expect.objectContaining({ draftPersona: expect.anything() }),
+    );
+  });
+
+  it("gives the target list build the target company agent only with the shared key", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousTargetCompanyAgent).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(createBuildAutonomousSourcingTargetList).mock.lastCall![2],
+    ).toBe(unavailableAutonomousTargetCompanyAgent);
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousTargetCompanyAgent).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createBuildAutonomousSourcingTargetList).mock.lastCall![2],
+    ).not.toBe(unavailableAutonomousTargetCompanyAgent);
+  });
+
+  it("gives the learnings worker the learning agent only with the shared key, and the doors it calls", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingLearningAgent).not.toHaveBeenCalled();
+    const [, keylessDatabase, keylessAgent] = vi.mocked(
+      createUpdateAutonomousSourcingLearnings,
+    ).mock.lastCall!;
+    expect(keylessAgent).toBe(unavailableAutonomousSourcingLearningAgent);
+    expect(keylessDatabase).toEqual(
+      expect.objectContaining({
+        beginAutonomousSourcingLearningAttempt: expect.anything(),
+        claimAutonomousSourcingLearningRun: expect.anything(),
+        completeAutonomousSourcingLearningRun: expect.anything(),
+        deadLetterAutonomousSourcingLearningRun: expect.anything(),
+        enqueueDueAutonomousSourcingLearningRuns: expect.anything(),
+        failAutonomousSourcingLearningRun: expect.anything(),
+        recordAutonomousSourcingLearningAttempt: expect.anything(),
+      }),
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingLearningAgent).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createUpdateAutonomousSourcingLearnings).mock.lastCall![2],
+    ).not.toBe(unavailableAutonomousSourcingLearningAgent);
+  });
+
+  it("gives the judge replay the learning agent only with the shared key, and the learning doors it calls", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    const [, keylessDatabase, , keylessAgent] = vi.mocked(
+      createReplayAutonomousSourcingJudgement,
+    ).mock.lastCall!;
+    expect(keylessAgent).toBe(unavailableAutonomousSourcingLearningAgent);
+    expect(keylessDatabase).toEqual(
+      expect.objectContaining({
+        beginAutonomousJudgeReplayLearning: expect.anything(),
+        claimAutonomousJudgeReplay: expect.anything(),
+        completeAutonomousJudgeReplayLearning: expect.anything(),
+        recordAutonomousJudgeReplayLearningAttempt: expect.anything(),
+        releaseAutonomousJudgeReplay: expect.anything(),
+      }),
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingLearningAgent).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createReplayAutonomousSourcingJudgement).mock.lastCall![3],
+    ).not.toBe(unavailableAutonomousSourcingLearningAgent);
+  });
+
+  it("gives the target list build the same company lookup as the cycle, and the doors it calls", async () => {
+    const lookup = {
+      lookup: vi.fn(),
+      provider: "exa" as const,
+    } as unknown as ReturnType<typeof createExaSourcingPorts>["companyLookup"];
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: {
+        provider: "exa",
+        search: vi.fn(),
+      } as unknown as ReturnType<typeof createExaSourcingPorts>["peopleSearch"],
+    });
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const [, database, , companyLookup] = vi.mocked(
+      createBuildAutonomousSourcingTargetList,
+    ).mock.lastCall!;
+    expect(companyLookup).toBe(lookup);
+    expect(database).toEqual(
+      expect.objectContaining({
+        admitExaCompanyLookup: expect.anything(),
+        beginAutonomousSourcingProposalLookup: expect.anything(),
+        beginAutonomousSourcingTargetListResearch: expect.anything(),
+        claimAutonomousSourcingTargetListBuild: expect.anything(),
+        completeAutonomousSourcingTargetListBuild: expect.anything(),
+        deadLetterAutonomousSourcingTargetListBuild: expect.anything(),
+        failAutonomousSourcingTargetListBuild: expect.anything(),
+        noteAutonomousSourcingTargetListAnswer: expect.anything(),
+        recordAutonomousSourcingTargetListProposals: expect.anything(),
+        recordAutonomousSourcingTargetLookup: expect.anything(),
+        recordExaCompanyLookupCooldown: expect.anything(),
+        releaseAutonomousSourcingTargetListBuild: expect.anything(),
+      }),
+    );
+  });
+
+  it("gives the Member company check the same company lookup as the cycle, and the doors it calls", async () => {
+    const lookup = {
+      lookup: vi.fn(),
+      provider: "exa" as const,
+    } as unknown as ReturnType<typeof createExaSourcingPorts>["companyLookup"];
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: {
+        provider: "exa",
+        search: vi.fn(),
+      } as unknown as ReturnType<typeof createExaSourcingPorts>["peopleSearch"],
+    });
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const [, database, companyLookup] = vi.mocked(
+      createConfirmAutonomousSourcingTargetCompany,
+    ).mock.lastCall!;
+    expect(companyLookup).toBe(lookup);
+    expect(database).toEqual(
+      expect.objectContaining({
+        admitExaCompanyLookup: expect.anything(),
+        beginAutonomousSourcingTargetConfirmation: expect.anything(),
+        claimAutonomousSourcingTargetConfirmation: expect.anything(),
+        deadLetterAutonomousSourcingTargetConfirmation: expect.anything(),
+        recordExaCompanyLookupCooldown: expect.anything(),
+        settleAutonomousSourcingTargetConfirmation: expect.anything(),
+      }),
+    );
   });
 
   it("registers exactly the function ids the deploy workflows assert", async () => {
@@ -469,9 +1171,22 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
+        ["provena-workflows-advance-autonomous-sourcing-v1", 1],
+        ["provena-workflows-backfill-market-headcount-v1", 2],
+        ["provena-workflows-backfill-market-headcount-v1-failure", 1],
+        ["provena-workflows-build-autonomous-sourcing-target-list-v1", 1],
+        [
+          "provena-workflows-build-autonomous-sourcing-target-list-v1-failure",
+          1,
+        ],
         ["provena-workflows-check-slack-channels-v1", 2],
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],
+        ["provena-workflows-confirm-autonomous-sourcing-target-company-v1", 1],
+        [
+          "provena-workflows-confirm-autonomous-sourcing-target-company-v1-failure",
+          1,
+        ],
         ["provena-workflows-connect-client-mailboxes-v1", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
@@ -480,6 +1195,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-draft-campaign-copy-v1-failure", 1],
         ["provena-workflows-draw-sourcing-label-samples-v1", 1],
         ["provena-workflows-enqueue-due-company-brain-refreshes-v1", 1],
+        ["provena-workflows-enqueue-market-data-refresh-v1", 1],
+        ["provena-workflows-enqueue-market-news-research-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
@@ -525,17 +1242,33 @@ describe("Inngest serve route", () => {
         ["provena-workflows-redact-agent-transcripts-v1", 1],
         ["provena-workflows-redact-filtered-profile-snapshots-v1", 1],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
+        ["provena-workflows-refresh-market-company-v1", 1],
+        ["provena-workflows-refresh-market-company-v1-failure", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
+        ["provena-workflows-replay-autonomous-sourcing-judgement-v1", 1],
+        [
+          "provena-workflows-replay-autonomous-sourcing-judgement-v1-failure",
+          1,
+        ],
         ["provena-workflows-rescore-sourcing-run-v1", 1],
         ["provena-workflows-rescore-sourcing-run-v1-failure", 1],
+        ["provena-workflows-research-market-news-v1", 1],
+        ["provena-workflows-research-market-news-v1-failure", 1],
         ["provena-workflows-respond-sourcing-chat-v1", 1],
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
+        ["provena-workflows-run-autonomous-sourcing-cycle-v1", 1],
+        ["provena-workflows-run-autonomous-sourcing-cycle-v1-failure", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-setup-calcom-connection-v1", 2],
         ["provena-workflows-stop-enrollment-v1", 2],
         ["provena-workflows-sync-slack-threads-v1", 1],
+        ["provena-workflows-update-autonomous-sourcing-learnings-v1", 1],
+        [
+          "provena-workflows-update-autonomous-sourcing-learnings-v1-failure",
+          1,
+        ],
         ["provena-workflows-update-submission-card-v1", 1],
       ]);
     } finally {

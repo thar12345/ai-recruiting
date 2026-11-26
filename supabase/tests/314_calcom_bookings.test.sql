@@ -17,7 +17,7 @@ returns jsonb language sql immutable as $fn$
     'providerUpdatedAt', updated);
 $fn$;
 
-select ok(exists(select 1 from app.schema_revisions where revision = '20261125075609'
+select ok(exists(select 1 from app.schema_revisions where revision = '20261126213900'
   and minimum_runtime_revision = '20261117030958' and release_sha is null),
   'the cal.com bookings revision keeps the runtime floor');
 select ok(not exists(
