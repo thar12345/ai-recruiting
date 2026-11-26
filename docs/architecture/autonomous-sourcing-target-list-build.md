@@ -175,11 +175,15 @@ unpaid work. See [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusi
 | `private.dead_letter_autonomous_sourcing_target_list_build` | Retries exhausted: `failed` with `workflow_retries_exhausted`. A live lease answers `busy` with its end.             |
 | `private.release_autonomous_sourcing_target_list_build`     | Returns the job run to `pending` between rounds.                                                                     |
 
+Each confirmed proposal keeps the size and funding its Exa answer carried, so the lookup a
+company passes is not paid for twice. See
+[autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
+
 A `switch_on` build opens the first cycle when it ends, whether it completed or failed.
 `private.open_autonomous_sourcing_cycle` applies the cycle gate and records
 `opened` or the reason: `not_enabled`, `paused`, `role_inactive`, `role_brain_not_approved`,
-`company_brain_missing`, `cycle_active`, `sourcing_search_active`, `monthly_cap_reached`
-or `no_target_companies`. The cycle's trigger is `switch_on`, attributed to the Member who switched on.
+`company_brain_missing`, `client_stage_unknown`, `cycle_active`, `sourcing_search_active`,
+`monthly_cap_reached` or `no_target_companies`. The cycle's trigger is `switch_on`, attributed to the Member who switched on.
 A cycle that finds stale inputs queues an `inputs_changed` build and runs on the list it has.
 
 ## Doors and authority
