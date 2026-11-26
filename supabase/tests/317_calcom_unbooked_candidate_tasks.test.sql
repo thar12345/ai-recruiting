@@ -15,7 +15,7 @@ create function pg_temp.booking(uid text, email text, status text) returns jsonb
     'providerUpdatedAt', '2026-11-25T10:00:00Z');
 $fn$;
 
-select ok(exists(select 1 from app.schema_revisions where revision = '20261125105707'
+select ok(exists(select 1 from app.schema_revisions where revision = '20261126214200'
   and minimum_runtime_revision = '20261117030958'), 'the not-booked revision keeps the runtime floor');
 select ok(pg_catalog.has_function_privilege('provena_worker', 'private.raise_unbooked_candidate_tasks(timestamptz,integer)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_web', 'private.raise_unbooked_candidate_tasks(timestamptz,integer)', 'EXECUTE')
