@@ -259,6 +259,41 @@ export async function createAutonomousSourcingFixture(
 }
 
 /**
+ * The Roles a seniority band story needs: one active Role whose approved Role Brain has no
+ * band and one that has a band, in a single Company with a Company Brain. The Role Brains
+ * record complete coverage, so the Role page can open them.
+ */
+export async function createSeniorityBandFixture(memberId: string): Promise<
+  Readonly<{
+    noBandRole: AutonomousSourcingRole;
+    readyRole: AutonomousSourcingRole;
+  }>
+> {
+  return withMigrator(async (owner) => {
+    const company = await insertCompany(owner, memberId, true);
+    return Object.freeze({
+      noBandRole: await insertRole(
+        owner,
+        memberId,
+        company.companyId,
+        "No Band Role",
+        "active",
+        "approved",
+        "none",
+      ),
+      readyRole: await insertRole(
+        owner,
+        memberId,
+        company.companyId,
+        "Ready Role",
+        "active",
+        "approved",
+      ),
+    });
+  });
+}
+
+/**
  * A queued company the market group added to a Role's list, with the one market source the
  * claim writes for it: the industries the company shares with the Role's companies. Written
  * directly, as the other rows of the list are, so a browser story can read the reason a Member

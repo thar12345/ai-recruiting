@@ -8,6 +8,7 @@ import {
   archiveRole,
   clearCompanyBrainVersion,
   createAutonomousSourcingFixture,
+  createSeniorityBandFixture,
   readAutonomousSourcingEvidence,
   replaceRoleBrainWithBandlessVersion,
   withdrawRoleBrainApproval,
@@ -28,7 +29,15 @@ const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const shell = englishMessages.Product.Shell;
 const route = "/beta/autonomous-sourcing";
 
-const test = authenticatedTest.extend<{ fixture: AutonomousSourcingFixture }>({
+const test = authenticatedTest.extend<{
+  bandFixture: Awaited<ReturnType<typeof createSeniorityBandFixture>>;
+  fixture: AutonomousSourcingFixture;
+}>({
+  bandFixture: async ({ syntheticSession }, provide) => {
+    await provide(
+      await createSeniorityBandFixture(syntheticSession.ids.memberId),
+    );
+  },
   fixture: async ({ syntheticSession }, provide) => {
     await provide(
       await createAutonomousSourcingFixture(syntheticSession.ids.memberId),
@@ -216,11 +225,12 @@ test.describe("autonomous sourcing under Beta", () => {
   });
 
   test("switches a Role on once its Role Brain has a seniority band saved and approved", async ({
-    fixture,
+    bandFixture,
     page,
-  }) => {
-    const { roleId } = fixture.noBandRole;
-    const blocked = await openPage(page, fixture.noBandRole);
+  }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { roleId } = bandFixture.noBandRole;
+    const blocked = await openPage(page, bandFixture.noBandRole);
     await expect(blocked).toHaveAttribute("aria-disabled", "true");
 
     await page.goto(`/roles/${roleId}`);
@@ -250,6 +260,20 @@ test.describe("autonomous sourcing under Beta", () => {
       await editor.getByRole("combobox", { name: label }).click();
       await page.getByRole("option", { exact: true, name: level }).click();
     };
+    // A band with only some of its values cannot be saved, and says what is missing.
+    await editor.getByLabel(brain.band.edit.yearsMin).fill("3");
+    await expect(
+      editor.getByText(brain.band.edit.problems.incomplete),
+    ).toBeVisible();
+    await expect(
+      editor.getByRole("button", { name: brain.saveSection }),
+    ).toBeDisabled();
+    await attachScreenshot(page, testInfo, "seniority-band-editor-phone");
+    await expectNoAccessibilityViolations({
+      attachmentName: "seniority-band-editor-phone-axe-results",
+      page,
+      testInfo,
+    });
     await chooseLevel(brain.band.edit.levelMin, brain.band.levels.mid);
     await chooseLevel(brain.band.edit.levelMax, brain.band.levels.senior);
     await editor.getByLabel(brain.band.edit.yearsMin).fill("3");
@@ -276,7 +300,7 @@ test.describe("autonomous sourcing under Beta", () => {
     );
     await expect(brainCard.getByText("Approved (v2)")).toBeVisible();
 
-    const control = await openPage(page, fixture.noBandRole);
+    const control = await openPage(page, bandFixture.noBandRole);
     await expect(control).toBeEnabled();
     await toggle(page, control);
     await expect(control).toBeChecked();
@@ -284,49 +308,6 @@ test.describe("autonomous sourcing under Beta", () => {
       auditActions: ["autonomous_sourcing.enabled"],
       enabled: true,
       lockVersion: 1,
-    });
-  });
-
-  test("blocks saving a seniority band that is only partly set", async ({
-    fixture,
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width: 320, height: 800 });
-    await page.goto(`/roles/${fixture.noBandRole.roleId}`);
-    await waitForLandmark(roleOverview(page));
-    const brainCard = roleOverview(page)
-      .locator('[data-slot="card"]')
-      .filter({ hasText: brain.title });
-    await expectHydrated(
-      brainCard.getByRole("button", {
-        name: brain.editSection.replace("{section}", brain.sections.seniority),
-      }),
-    );
-    await brainCard
-      .getByRole("button", {
-        name: brain.editSection.replace("{section}", brain.sections.seniority),
-      })
-      .click();
-    const editor = page.getByRole("dialog", {
-      name: brain.review.editDialog.title.replace(
-        "{section}",
-        brain.sections.seniority,
-      ),
-    });
-
-    await editor.getByLabel(brain.band.edit.yearsMin).fill("3");
-
-    await expect(
-      editor.getByText(brain.band.edit.problems.incomplete),
-    ).toBeVisible();
-    await expect(
-      editor.getByRole("button", { name: brain.saveSection }),
-    ).toBeDisabled();
-    await attachScreenshot(page, testInfo, "seniority-band-editor-phone");
-    await expectNoAccessibilityViolations({
-      attachmentName: "seniority-band-editor-phone-axe-results",
-      page,
-      testInfo,
     });
   });
 
@@ -409,26 +390,26 @@ test.describe("autonomous sourcing under Beta", () => {
   });
 
   test("refuses to switch on a Role whose Role Brain lost its band after the page loaded", async ({
-    fixture,
+    bandFixture,
     page,
     syntheticSession,
   }) => {
-    const control = await openPage(page, fixture.readyRole);
+    const control = await openPage(page, bandFixture.readyRole);
     await replaceRoleBrainWithBandlessVersion(
-      fixture.readyRole.roleId,
+      bandFixture.readyRole.roleId,
       syntheticSession.ids.memberId,
     );
 
     await control.click();
 
-    const row = rowOf(page, fixture.readyRole);
+    const row = rowOf(page, bandFixture.readyRole);
     await expect(
       row.getByText(copy.errors.seniority_band_missing),
     ).toBeVisible();
     await expect(control).not.toBeChecked();
     await expect(control).toHaveAttribute("aria-disabled", "true");
     expect(
-      await readAutonomousSourcingEvidence(fixture.readyRole.roleId),
+      await readAutonomousSourcingEvidence(bandFixture.readyRole.roleId),
     ).toMatchObject({ auditActions: [], enabled: null });
   });
 
