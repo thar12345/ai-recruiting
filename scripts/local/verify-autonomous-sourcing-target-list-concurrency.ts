@@ -163,6 +163,10 @@ async function createWorld(owner: Client): Promise<World> {
     "update app.company_brains set current_version_id=$1::uuid where id=$2::uuid",
     [version, brain],
   );
+  await owner.query(
+    "insert into app.client_company_stages(company_id,headcount,source,observed_at) values($1::uuid,50,'provider',pg_catalog.now())",
+    [company],
+  );
   await owner.query("commit");
   return { company, first: people[0]!, second: people[1]! };
 }
@@ -269,6 +273,14 @@ async function createCycle(
             domain='company-'||rank::text||'.example.test'
       where role_id=$1::uuid and status='pending_lookup'`,
     [roleId, label],
+  );
+  await owner.query(
+    `insert into app.autonomous_sourcing_company_stages(provider_company_id,lookup_status,headcount,facts_observed_at)
+     select target_row.provider_company_id, 'found', 10, pg_catalog.now()
+       from app.autonomous_sourcing_target_companies as target_row
+      where target_row.role_id=$1::uuid and target_row.provider_company_id is not null
+     on conflict do nothing`,
+    [roleId],
   );
   if (stage === "plan") {
     // The persona stage has not claimed the cycle: its companies are queued and

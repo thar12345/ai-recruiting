@@ -17,15 +17,19 @@ import type {
 
 /**
  * How a company reads in the list. The first that applies wins: a company a
- * Member removed, then one an exclusion covers, then one the engine dropped
- * because the Members approved too few of its people, then one the provider could
- * not identify, then one still waiting for its lookup, then what its newest search
- * did.
+ * Member removed, then one an exclusion covers, then one the engine dropped (the
+ * Members approved too few of its people, rejected them as too strong, or the
+ * company is stronger than the client), then one held until its size is known,
+ * then one the provider could not identify, then one still waiting for its lookup,
+ * then what its newest search did.
  */
 export type AutonomousSourcingCompanyStatusKey =
   | "removed"
   | "excludedByRule"
   | "droppedLowApproval"
+  | "droppedTooStrong"
+  | "droppedAboveClient"
+  | "droppedStageUnknown"
   | "notIdentified"
   | "awaitingLookup"
   | "notSearched"
@@ -33,14 +37,53 @@ export type AutonomousSourcingCompanyStatusKey =
   | "searched"
   | "searchFailed";
 
+/** The reasons a company is not identified: the ones the lookup and the merge write. */
+export type AutonomousSourcingCompanyNotIdentifiedReason = Exclude<
+  AutonomousSourcingTargetStatusReason,
+  | "low_approval"
+  | "too_strong_rejects"
+  | "above_client"
+  | "above_client_growth_unknown"
+  | "above_client_by_funding"
+  | "stage_unknown"
+>;
+
+/** How a company is stronger than the client, which decides the sentence that says why. */
+export type AutonomousSourcingCompanyAboveReason = Extract<
+  AutonomousSourcingTargetStatusReason,
+  "above_client" | "above_client_growth_unknown" | "above_client_by_funding"
+>;
+
 export type AutonomousSourcingCompanyStatusView = Readonly<{
   key: AutonomousSourcingCompanyStatusKey;
   /** Why the provider could not identify the company; set for `notIdentified` only. */
-  reason: Exclude<AutonomousSourcingTargetStatusReason, "low_approval"> | null;
+  reason: AutonomousSourcingCompanyNotIdentifiedReason | null;
+  /** How the company is stronger than the client; set for `droppedAboveClient` only. */
+  aboveReason: AutonomousSourcingCompanyAboveReason | null;
   /** The cycle of the newest search; set for `searching`, `searched` and `searchFailed`. */
   cycleNumber: number | null;
   /** Set for `searched` only. */
   profilesFound: number | null;
+}>;
+
+/**
+ * What is known of a company's size and funding, as the sentences word it. Every
+ * figure may be missing.
+ */
+export type AutonomousSourcingStageFiguresView = Readonly<{
+  headcount: number | null;
+  /** Twelve-month headcount growth as a ratio: 180% is 1.8. */
+  growthRatio: number | null;
+  /** A round token such as `series_b`. */
+  round: string | null;
+  fundingUsd: number | null;
+}>;
+
+/** The client the Role hires for, and what is known of its size and funding. */
+export type AutonomousSourcingCompaniesClientView = Readonly<{
+  name: string;
+  /** Null while the client's stage is unknown, which also stops every cycle. */
+  stage: AutonomousSourcingStageFiguresView | null;
 }>;
 
 /**
@@ -82,6 +125,13 @@ export type AutonomousSourcingListedCompanyView = Readonly<{
   domain: string | null;
   pinned: boolean;
   approval: AutonomousSourcingCompanyApprovalView;
+  /** What is known of its size and funding; null when nothing is. */
+  stage: AutonomousSourcingStageFiguresView | null;
+  /**
+   * A Member pinned a company the stage rule finds stronger than the client, so it is
+   * searched anyway, and the row says so.
+   */
+  pinnedAboveClient: boolean;
   /** A Member removed it: it stays listed, last, and can be restored. */
   removed: boolean;
   /**
@@ -119,7 +169,8 @@ export type AutonomousSourcingAddedCompanyOutcomeKey =
   | "refused"
   | "duplicate"
   | "removed"
-  | "excluded";
+  | "excluded"
+  | "aboveClient";
 
 /**
  * How the Role's latest build of the list reads. A build that is queued,
@@ -182,6 +233,8 @@ export type AutonomousSourcingCompaniesView = Readonly<{
   enabled: boolean;
   /** Null when the Role has never run a cycle. */
   cycleNumber: number | null;
+  /** The client the Role hires for: every company is judged against it. */
+  client: AutonomousSourcingCompaniesClientView;
   /** Null when there are companies to list. */
   emptyKey: AutonomousSourcingCompaniesEmptyKey | null;
   companies: readonly AutonomousSourcingListedCompanyView[];
