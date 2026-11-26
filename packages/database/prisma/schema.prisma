@@ -3292,7 +3292,6 @@ model members {
   agent_sourcing_briefs                                                                                   agent_sourcing_briefs[]
   agent_turns                                                                                             agent_turns[]
   audit_events                                                                                            audit_events[]
-  calcom_connect_invitations                                                                              calcom_connect_invitations[]
   autonomous_sourcing_cycles                                                                              autonomous_sourcing_cycles[]
   autonomous_sourcing_exclusions_autonomous_sourcing_exclusions_created_by_member_idTomembers             autonomous_sourcing_exclusions[]             @relation("autonomous_sourcing_exclusions_created_by_member_idTomembers")
   autonomous_sourcing_exclusions_autonomous_sourcing_exclusions_lifted_by_member_idTomembers              autonomous_sourcing_exclusions[]             @relation("autonomous_sourcing_exclusions_lifted_by_member_idTomembers")
@@ -3310,6 +3309,7 @@ model members {
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_pinned_by_member_idTomembers  autonomous_sourcing_target_companies[]       @relation("autonomous_sourcing_target_companies_pinned_by_member_idTomembers")
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_removed_by_member_idTomembers autonomous_sourcing_target_companies[]       @relation("autonomous_sourcing_target_companies_removed_by_member_idTomembers")
   autonomous_sourcing_target_list_builds                                                                  autonomous_sourcing_target_list_builds[]
+  calcom_connect_invitations                                                                              calcom_connect_invitations[]
   campaign_batch_dismissals                                                                               campaign_batch_dismissals[]
   campaign_bounce_acknowledgements                                                                        campaign_bounce_acknowledgements[]
   campaign_copy_drafts                                                                                    campaign_copy_drafts[]
