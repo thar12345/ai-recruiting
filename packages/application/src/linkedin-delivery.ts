@@ -192,7 +192,8 @@ async function processSlot(
     claim.operation === "import" &&
     (claim.enrollmentId === null ||
       claim.profileUrl === null ||
-      claim.firstName === null)
+      claim.firstName === null ||
+      !claim.lastName)
   )
     return record({ kind: "operator_required", reason: "spec_unbuildable" });
 
@@ -293,6 +294,7 @@ async function processSlot(
                   ...target,
                   profileUrl: claim.profileUrl ?? "",
                   firstName: claim.firstName ?? "",
+                  lastName: claim.lastName ?? "",
                 },
                 callContext,
               )
@@ -385,6 +387,7 @@ async function processSlot(
       ...target,
       profileUrl: claim.profileUrl ?? "",
       firstName: claim.firstName ?? "",
+      lastName: claim.lastName ?? "",
     },
     context(`read|${claim.dispatchId}`, specification.externalReference),
   );

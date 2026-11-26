@@ -621,6 +621,7 @@ language sql stable security definer set search_path='' as $function$
     'providerAccountId',coalesce(participant.provider_account_id,account.provider_account_id),'providerCampaignId',dispatch.provider_campaign_id,
     'enrollmentId',dispatch.enrollment_id,'profileUrl',participant.profile_url,
     'firstName',case when dispatch.operation='import' then (enrollment.linkedin_rendering_json->'inputs')->>'{first_name}' end,
+    'lastName',case when dispatch.operation='import' then (select nullif(pg_catalog.btrim(person.last_name),'') from app.people person where person.id=enrollment.person_id) end,
     'participationIds',coalesce((select pg_catalog.jsonb_agg(member.participation_id order by member.participation_id) from app.linkedin_delivery_effect_members member
       where member.subject_id=dispatch.subject_id and dispatch.operation='start'),'[]'::jsonb),
     'specification',pg_catalog.jsonb_build_object('stage',stage.stage,'campaignName','pv-li-'||stage.stage||'-'||stage.id::text,'providerListId',stage.provider_list_id,
@@ -635,7 +636,7 @@ language sql stable security definer set search_path='' as $function$
   left join app.sequence_enrollments enrollment on enrollment.id=dispatch.enrollment_id
   where dispatch.id=p_dispatch_id;
 $function$;
-comment on function private.linkedin_delivery_claim_json(uuid) is 'Protected private-step claim from the immutable original stage, version and participation. Profile URL and first name appear only for imports; a missing frozen first name stays null so the worker refuses an unbuildable specification before the mark.';
+comment on function private.linkedin_delivery_claim_json(uuid) is 'Protected private-step claim from the immutable original stage, version and participation. Profile URL, first name and the person''s current last name appear only for imports; a missing frozen first name or a blank last name (HeyReach skips a lead without one) stays null so the worker refuses an unbuildable specification before the mark.';
 
 create function private.release_lapsed_linkedin_delivery_dispatches(p_dispatch_ids uuid[]) returns integer
 language plpgsql volatile security definer set search_path='' as $function$

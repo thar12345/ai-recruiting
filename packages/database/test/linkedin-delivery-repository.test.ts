@@ -40,6 +40,7 @@ const importClaim = {
   enrollmentId: id(10),
   profileUrl: "https://www.linkedin.com/in/ada-example/",
   firstName: "Ada",
+  lastName: "Lovelace",
   participationIds: [],
   specification,
 };
@@ -122,6 +123,18 @@ describe("LinkedIn delivery repository", () => {
         }),
       ).rejects.toBeInstanceOf(SyntheticError);
     }
+  });
+  it("keeps a blank last name null on an import claim", async () => {
+    const claim = { ...importClaim, lastName: null };
+    const { repository } = setup({ outcome: "claimed", claims: [claim] });
+    await expect(
+      repository.claimLinkedInDeliverySlots({
+        limit: 1,
+        claimToken: id(2),
+        leaseSeconds: 120,
+        credentialSha256: "a".repeat(64),
+      }),
+    ).resolves.toEqual({ outcome: "claimed", claims: [claim] });
   });
   it("keeps a missing frozen first name null on an import claim", async () => {
     const claim = { ...importClaim, firstName: null };

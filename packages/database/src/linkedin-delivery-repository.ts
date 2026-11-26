@@ -237,6 +237,7 @@ const dispatchClaimKeys = [
   "enrollmentId",
   "profileUrl",
   "firstName",
+  "lastName",
   "participationIds",
   "specification",
 ];
@@ -269,6 +270,7 @@ function dispatchClaim(
     enrollmentId: nullable(r.enrollmentId, rowUuid),
     profileUrl: nullable(r.profileUrl, profileUrl),
     firstName: nullable(r.firstName, text),
+    lastName: nullable(r.lastName, text),
     participationIds: r.participationIds.map(rowUuid),
     specification: specification(r.specification),
   };
@@ -278,6 +280,7 @@ function dispatchClaim(
     isImport !== (parsed.enrollmentId !== null) ||
     isImport !== (parsed.profileUrl !== null) ||
     (!isImport && parsed.firstName !== null) ||
+    (!isImport && parsed.lastName !== null) ||
     isImport !== (parsed.participationIds.length === 0) ||
     parsed.specification.stage !== parsed.stage ||
     parsed.specification.externalReference !== parsed.stageId

@@ -408,7 +408,7 @@ export function createHeyReachDelivery(
           leads: [
             {
               firstName: input.firstName,
-              lastName: "",
+              lastName: input.lastName,
               location: "",
               summary: "",
               companyName: "",

@@ -38,6 +38,7 @@ const lead: HeyReachDeliveryLead = {
   ...target,
   profileUrl,
   firstName: "Synthetic",
+  lastName: "Candidate",
 };
 const context = (): ProviderCallContext => ({
   correlationId: "synthetic-correlation",
@@ -131,7 +132,7 @@ describe("HeyReach delivery mutations", () => {
       leads: [
         {
           firstName: "Synthetic",
-          lastName: "",
+          lastName: "Candidate",
           location: "",
           summary: "",
           companyName: "",
@@ -472,6 +473,13 @@ describe("HeyReach delivery admission boundaries", () => {
       ).toBe(firstName);
     },
   );
+  it("makes no import call without a last name, which HeyReach requires", async () => {
+    const { port, fetchApi } = setup();
+    expect(
+      await port.addLead({ ...lead, lastName: "" }, context()),
+    ).toMatchObject({ outcome: "rejected", retryable: false });
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
   it("makes no call for a deadline already expired or invalid", async () => {
     const { port, fetchApi } = setup();
     for (const deadline of [new Date(0), new Date(Number.NaN)]) {

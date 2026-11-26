@@ -122,6 +122,9 @@ select ok((select bool_and(claim->>'operation'='import' and claim->>'stage'='inv
 reset role;
 set local role provena_migrator;
 select is((select consumed from app.linkedin_sender_action_budgets where physical_sender_id=pg_temp.lid(51) and action_kind='invite'),5,'each import claim spent one invite before any HTTP');
+select ok((select bool_and(claim->>'lastName'=person.last_name) from pg_catalog.jsonb_array_elements(pg_temp.claims('claim-1')) claim
+  join app.sequence_enrollments enrollment on enrollment.id=(claim->>'enrollmentId')::uuid join app.people person on person.id=enrollment.person_id),
+  'import claims carry the person''s last name, which HeyReach requires');
 reset role;
 
 -- Happy path through acknowledgement, membership and acceptance.

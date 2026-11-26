@@ -162,6 +162,8 @@ export type LinkedInDeliveryDispatchClaim = LinkedInDeliveryDispatchFence &
     /** Import only. Frozen enrollment values. */
     profileUrl: string | null;
     firstName: string | null;
+    /** Import only. The person's current last name, which HeyReach requires. */
+    lastName: string | null;
     /** Start only: participations with an acknowledged import and observed
      * membership. Empty for an import. */
     participationIds: readonly string[];

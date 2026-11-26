@@ -49,9 +49,11 @@ are in [linkedin-remote-controls.md](linkedin-remote-controls.md).
    every transaction, with a 20 second call deadline. `addLead` calls
    `list/AddLeadsToListV2` on the stage's own list: HeyReach answers
    `AddLeadsToCampaignV2` on a `DRAFT` campaign with HTTP 400 and enrolls list
-   leads only at Start. An answer that neither added nor updated the lead is a
-   definite rejection (`heyreach_import_not_added`); HeyReach returns that when
-   it skips a lead, for example one held by another campaign.
+   leads only at Start. The lead carries the person's current last name:
+   HeyReach skips a lead without one. An answer that neither added nor updated
+   the lead is a definite rejection (`heyreach_import_not_added`); HeyReach
+   returns that when it skips a lead, for example one held by another
+   campaign.
 6. `private.record_linkedin_delivery_result` records the outcome under the
    claim fence. An ambiguous result settles `unknown` and is never retried. A
    429 cools the workspace gate and requeues. Five definite rejections need an
@@ -64,8 +66,9 @@ closed by a Resume is refused with `provider_campaign_paused` at claim and at
 the mark. No restart path exists, so the refusal holds.
 
 The claim JSON carries a first name only when the frozen enrollment inputs
-hold one. Without it the processor settles the import `operator_required`
-with `spec_unbuildable` before the mark, and the reservation is refunded.
+hold one, and the person's current last name only when it is not blank.
+Without either the processor settles the import `operator_required` with
+`spec_unbuildable` before the mark, and the reservation is refunded.
 
 After an acknowledged import the processor reads the stage's list. One lead
 with the frozen profile and first name records `list_membership`, which sets

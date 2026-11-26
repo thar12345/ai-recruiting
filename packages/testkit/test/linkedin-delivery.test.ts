@@ -57,6 +57,7 @@ function claim(
     enrollmentId: ids[8]!,
     profileUrl,
     firstName: "Synthetic",
+    lastName: "Candidate",
     participationIds: [],
     specification,
     ...overrides,
@@ -289,6 +290,25 @@ describe("processLinkedInDeliverySlots", () => {
     },
   );
 
+  it.each([null, ""])(
+    "refuses an import whose last name is %j before admission",
+    async (lastName) => {
+      const h = harness();
+      h.store.claims = [claim({ lastName })];
+      h.provider.mutationResult = acknowledged;
+      await expect(
+        processLinkedInDeliverySlots(h.ports, command),
+      ).resolves.toEqual({
+        outcome: "processed",
+        slots: [{ dispatchId: ids[0], outcome: "operator_required" }],
+      });
+      expect(results(h.store)).toEqual([
+        { kind: "operator_required", reason: "spec_unbuildable" },
+      ]);
+      expect(h.provider.requests).toHaveLength(0);
+    },
+  );
+
   it("refuses an import without a frozen first name before admission", async () => {
     const h = harness();
     h.store.claims = [claim({ firstName: null })];
@@ -385,6 +405,7 @@ describe("processLinkedInDeliverySlots", () => {
         enrollmentId: null,
         profileUrl: null,
         firstName: null,
+        lastName: null,
         participationIds: [ids[8]!],
       }),
     ];
@@ -407,6 +428,7 @@ describe("processLinkedInDeliverySlots", () => {
         enrollmentId: null,
         profileUrl: null,
         firstName: null,
+        lastName: null,
         participationIds: [ids[8]!],
       }),
     ];
@@ -433,7 +455,12 @@ describe("processLinkedInDeliverySlots", () => {
   ] as const)("refuses to start from %o", async (observed, reason) => {
     const h = harness();
     h.store.claims = [
-      claim({ operation: "start", profileUrl: null, firstName: null }),
+      claim({
+        operation: "start",
+        profileUrl: null,
+        firstName: null,
+        lastName: null,
+      }),
     ];
     h.provider.campaignResult = observed;
     h.provider.mutationResult = acknowledged;
