@@ -76,7 +76,15 @@ function startingValues(view: CompanyClientStageCardView) {
         ? ""
         : String(stage.growthBasisPoints / 100),
     headcount: stage?.headcount == null ? "" : String(stage.headcount),
-    latestRound: stage?.latestRound ?? noRound,
+    // A round outside the order, such as a grant or an IPO, is not one the form can send, so it
+    // starts as not known instead of a hidden value the select does not show.
+    latestRound:
+      stage?.latestRound != null &&
+      (autonomousSourcingStageRoundOrder as readonly string[]).includes(
+        stage.latestRound,
+      )
+        ? stage.latestRound
+        : noRound,
   };
 }
 

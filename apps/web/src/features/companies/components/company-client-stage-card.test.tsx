@@ -233,6 +233,38 @@ describe("CompanyClientStageCard", () => {
     ).toHaveTextContent(rounds.series_a);
   });
 
+  it.each(["series_unknown", "private_equity", "grant"])(
+    "starts a stored %s round as not known and saves it without the hidden value",
+    async (round) => {
+      mocks.save.mockResolvedValue({ status: "success", wasReplayed: false });
+      renderWithIntl(
+        <CompanyClientStageCard
+          view={view({
+            lockVersion: "3",
+            stage: { ...known, latestRound: round },
+          })}
+          defaultOpen
+        />,
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByRole("combobox", { name: copy.edit.round.label }),
+      ).toHaveTextContent(copy.edit.round.none);
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: copy.edit.submit }),
+      );
+
+      await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+      const posted = mocks.save.mock.calls[0]?.[1] as FormData;
+      expect(posted.get("latestRound")).toBe("");
+      expect(posted.get("headcount")).toBe("20");
+      expect(
+        screen.queryByText(copy.edit.errors.latestRound),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("asks for a headcount, a round or a total raised before anything is sent", async () => {
     renderWithIntl(<CompanyClientStageCard view={view()} defaultOpen />);
     const dialog = await screen.findByRole("dialog");
