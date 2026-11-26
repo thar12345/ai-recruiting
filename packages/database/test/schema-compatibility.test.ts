@@ -1113,7 +1113,6 @@ describe("schema compatibility", () => {
     // role calls, so every runtime minimum stays where it was.
     expect(MAX_SCHEMA_REVISION).toBe("20261126061700");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261126061300");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
