@@ -19,14 +19,18 @@ import {
 } from "@provena/application";
 import {
   candidatePipelineStates,
+  isCandidacyOrigin,
   replayCandidateHistory,
+  type CandidacyOrigin,
   type CandidatePipelineState,
 } from "@provena/domain";
 
 /**
- * Adapts `private.load_role_candidates_v2` and
- * `private.load_role_candidate_detail_v2` to the application port. For the page read, the first row is the summary and
- * the rest are one page of candidacies. Every key and value is checked, and
+ * Adapts `private.load_role_candidates_v3` and
+ * `private.load_role_candidate_detail_v3` to the application port. They return
+ * the v2 keys plus `origin`; the v2 doors stay for web builds that predate it.
+ * For the page read, the first row is the summary and the rest are one page of
+ * candidacies. Every key and value is checked, and
  * the counts must agree with each other and with the page, so a database
  * revision this adapter was not written for is refused rather than half-read.
  */
@@ -84,6 +88,7 @@ const rowKeys = [
   "fullName",
   "linkedinOnly",
   "lockVersion",
+  "origin",
   "personId",
   "score",
   "stateSince",
@@ -103,6 +108,7 @@ const detailKeys = [
   "headline",
   "history",
   "linkedinOnly",
+  "origin",
   "profile",
   "score",
   "stateSince",
@@ -199,6 +205,14 @@ function readLockVersion(value: unknown): string {
   return value;
 }
 
+/** An origin this build does not know is refused, so a later origin needs a new door. */
+function readOrigin(value: unknown): CandidacyOrigin {
+  if (!isCandidacyOrigin(value)) {
+    throw new Error("Invalid role candidate origin.");
+  }
+  return value;
+}
+
 /** The four found-by keys are all null or all present; a mix is refused. */
 function readFoundBy(
   value: Record<string, unknown>,
@@ -247,6 +261,7 @@ function readRow(value: unknown): RoleCandidateRow {
     fullName: readText(value.fullName),
     linkedinOnly: value.linkedinOnly,
     lockVersion: readLockVersion(value.lockVersion),
+    origin: readOrigin(value.origin),
     personId: readUuid(value.personId),
     score: readScore(value.score),
     stateSince: readInstant(value.stateSince),
@@ -418,6 +433,7 @@ function readDetail(
     headline: readBlankableText(value.headline),
     history: readHistory(value.history, currentState, stateSince),
     linkedinOnly: value.linkedinOnly,
+    origin: readOrigin(value.origin),
     profile: readProfile(value.profile),
     score: readScore(value.score),
     stateSince,
@@ -464,7 +480,7 @@ export function createRoleCandidatesRepository(
         }
         const rows = await execute`
           select outcome, row_json as "rowJson", summary_json as "summaryJson"
-          from private.load_role_candidates_v2(
+          from private.load_role_candidates_v3(
             ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
             ${command.roleId}::uuid, ${command.state}::text,
             ${command.offset}::integer, ${command.limit}::integer)`;
@@ -537,7 +553,7 @@ export function createRoleCandidatesRepository(
         }
         const rows = await execute`
           select outcome, detail_json as "detailJson"
-          from private.load_role_candidate_detail_v2(
+          from private.load_role_candidate_detail_v3(
             ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
             ${command.roleId}::uuid, ${command.candidacyId}::uuid)`;
         const [row, ...rest] = Array.isArray(rows) ? (rows as unknown[]) : [];

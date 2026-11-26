@@ -583,7 +583,7 @@ test.describe("live Roles register", () => {
     );
     await expect(brainCard.getByText("Approved (v2)")).toBeVisible();
     await expect(
-      page.getByRole("link", { name: role.header.tabs.sourcing }),
+      page.getByRole("link", { exact: true, name: role.header.tabs.sourcing }),
     ).toHaveAttribute("href", `/roles/${fixture.draftRoleId}/sourcing`);
 
     await brainCard
@@ -755,7 +755,7 @@ test.describe("live Roles register", () => {
     );
     await expect(brainCard.getByText("Approved (v1)")).toBeVisible();
     await expect(
-      page.getByRole("link", { name: role.header.tabs.sourcing }),
+      page.getByRole("link", { exact: true, name: role.header.tabs.sourcing }),
     ).toHaveAttribute("href", `/roles/${fixture.draftRoleId}/sourcing`);
   });
 

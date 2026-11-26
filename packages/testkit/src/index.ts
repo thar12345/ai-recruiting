@@ -116,6 +116,17 @@ export {
   FakeSourcingResolve,
 } from "./sourcing-resolve-fakes.ts";
 export {
+  FakeMarketHeadcountHistory,
+  unscriptedMarketHeadcountFetch,
+  unscriptedMarketHeadcountIdentify,
+  type MarketHeadcountHistoryFakeScenario,
+} from "./market-headcount-history-fake.ts";
+export {
+  FakeMarketSignalStore,
+  type FakeMarketSignalChange,
+  type FakeMarketSignalCompanySeed,
+} from "./market-signal-fake.ts";
+export {
   FakeSourcingPeoplePreview,
   sourcingPeoplePreviewFakeRow,
   type SourcingPeoplePreviewFakeScenario,
@@ -234,3 +245,21 @@ export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";
 export { FakeHeyReachCampaigns } from "./heyreach-campaign-fake.ts";
 export { FakeHeyReachInbox } from "./heyreach-inbox-fake.ts";
 export { FakeHeyReachDelivery } from "./heyreach-delivery-fake.ts";
+export {
+  FakeAutonomousSourcingLearningAgent,
+  FakeAutonomousSourcingPersonaAgent,
+  FakeAutonomousSourcingProfileJudge,
+  FakeAutonomousTargetCompanyAgent,
+  syntheticPersonaAgentOutput,
+  syntheticTargetCompanyAgentOutput,
+  type AutonomousSourcingLearningAgentFakeScenario,
+  type AutonomousSourcingPersonaAgentFakeScenario,
+  type AutonomousSourcingProfileJudgeFakeScenario,
+  type AutonomousTargetCompanyAgentFakeScenario,
+} from "./autonomous-sourcing-fakes.ts";
+export {
+  FakeMarketNewsResearch,
+  fakeMarketNewsAnswer,
+  type MarketNewsResearchFakeAnswer,
+  type MarketNewsResearchFakeScenario,
+} from "./market-signals-fakes.ts";

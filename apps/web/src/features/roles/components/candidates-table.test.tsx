@@ -182,6 +182,26 @@ describe("CandidatesTable", () => {
     expect(within(fourth).queryByRole("link")).toBeNull();
   });
 
+  it("tags an autonomously sourced candidate in words and no other row", () => {
+    renderTable(
+      ready({
+        rows: [row(1, { foundBy: { kind: "autonomous" } }), row(2)],
+      }),
+    );
+
+    const table = screen.getByRole("table");
+    const first = within(table).getByRole("row", { name: /Candidate 1/u });
+    expect(
+      within(first).getByText(copy.origin.autonomousSourcing),
+    ).toBeVisible();
+    expect(within(first).queryByText(copy.foundBy.none)).toBeNull();
+    const second = within(table).getByRole("row", { name: /Candidate 2/u });
+    expect(
+      within(second).queryByText(copy.origin.autonomousSourcing),
+    ).toBeNull();
+    expect(within(second).getByText(copy.foundBy.none)).toBeVisible();
+  });
+
   it("shows no sample candidate or count it was not given", () => {
     renderTable(ready({ rows: [row(1)] }));
 
@@ -491,6 +511,7 @@ const detailBody = (overrides: Partial<DetailBody> = {}): DetailBody => ({
     },
   ],
   linkedinOnly: false,
+  origin: "sourcing",
   profile: { profile: riverProfile, schemaVersion: 4, status: "loaded" },
   score: "87.5000",
   stateSince: "2026-09-01T11:00:00.000Z",

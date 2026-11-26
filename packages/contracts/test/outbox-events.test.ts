@@ -3,8 +3,16 @@ import { describe, expect, it } from "vitest";
 import {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
+  autonomousSourcingCycleRequestedEventName,
+  autonomousSourcingJudgeReplayRequestedEventName,
+  autonomousSourcingLearningsUpdateRequestedEventName,
+  autonomousSourcingTargetCompanyConfirmRequestedEventName,
+  autonomousSourcingTargetListBuildRequestedEventName,
   genericOutboxEventNames,
   interestedReplyNotifyRequestedEventName,
+  marketCompanyRefreshRequestedEventName,
+  marketHeadcountBackfillRequestedEventName,
+  marketNewsResearchRequestedEventName,
   messageDraftGenerateRequestedEventName,
   outboxEventNames,
   outboxEventRegistry,
@@ -39,6 +47,11 @@ function envelope(
 describe("outbox event registry", () => {
   it("registers the events checked slices produce or consume, and Triage's pinned names", () => {
     expect(outboxEventNames).toEqual([
+      "provena/autonomous-sourcing-cycle.requested.v1",
+      "provena/autonomous-sourcing-judge-replay.requested.v1",
+      "provena/autonomous-sourcing-learnings.update.requested.v1",
+      "provena/autonomous-sourcing-target-company.confirm.requested.v1",
+      "provena/autonomous-sourcing-target-list.build.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
       "provena/enrollment.resume.requested.v1",
@@ -48,6 +61,9 @@ describe("outbox event registry", () => {
       "provena/linkedin.admission.requested.v1",
       "provena/linkedin.enrollment.admitted.v1",
       "provena/linkedin.stage.prepare.requested.v1",
+      "provena/market-company.refresh.requested.v1",
+      "provena/market-headcount.backfill.requested.v1",
+      "provena/market-news.research.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
@@ -97,6 +113,441 @@ describe("outbox event registry", () => {
         validateOutboxEvent("provena/linkedin-import.requested.v1", 1, invalid),
       ).toMatchObject({ ok: false });
     }
+  });
+
+  it("routes an autonomous sourcing cycle through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(autonomousSourcingCycleRequestedEventName).toBe(
+      "provena/autonomous-sourcing-cycle.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingCycleRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      autonomousSourcingCycleRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      autonomousSourcingCycleRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      autonomousSourcingCycleRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // The company names, the Role Brain version and the policy are reloaded in
+      // the claim; a strict envelope is what keeps them out.
+      { ...payload, targetCompanies: ["Stripe"] },
+      {
+        ...payload,
+        roleBrainVersionId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10",
+      },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          autonomousSourcingCycleRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingCycleRequestedEventName,
+        2,
+        payload,
+      ),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a Member company check through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(autonomousSourcingTargetCompanyConfirmRequestedEventName).toBe(
+      "provena/autonomous-sourcing-target-company.confirm.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingTargetCompanyConfirmRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(
+      autonomousSourcingTargetCompanyConfirmRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      autonomousSourcingTargetCompanyConfirmRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      autonomousSourcingTargetCompanyConfirmRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // The name and website a Member typed are reloaded in the claim; a strict
+      // envelope is what keeps them out.
+      { ...payload, name: "Stripe" },
+      { ...payload, website: "stripe.com" },
+      { ...payload, targetCompanyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          autonomousSourcingTargetCompanyConfirmRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingTargetCompanyConfirmRequestedEventName,
+        2,
+        payload,
+      ),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a judge replay through the generic bulk lane on identifiers alone, with no Company or Role", () => {
+    const payload = envelope({ companyId: null });
+    expect(autonomousSourcingJudgeReplayRequestedEventName).toBe(
+      "provena/autonomous-sourcing-judge-replay.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingJudgeReplayRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      autonomousSourcingJudgeReplayRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      autonomousSourcingJudgeReplayRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      autonomousSourcingJudgeReplayRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // No decision, profile, prompt or verdict travels in the event: a strict
+      // envelope keeps them out.
+      { ...payload, promptVersionId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, decisionIds: ["fd0a73dc-cc7d-4648-981c-eb279c2c0a10"] },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          autonomousSourcingJudgeReplayRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+  });
+
+  it("routes a learnings update through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(autonomousSourcingLearningsUpdateRequestedEventName).toBe(
+      "provena/autonomous-sourcing-learnings.update.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingLearningsUpdateRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      autonomousSourcingLearningsUpdateRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      autonomousSourcingLearningsUpdateRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      autonomousSourcingLearningsUpdateRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // No decision, note or learning travels in the event: a strict envelope
+      // keeps them out.
+      { ...payload, note: "Wrong company type." },
+      { ...payload, decisionIds: ["fd0a73dc-cc7d-4648-981c-eb279c2c0a10"] },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          autonomousSourcingLearningsUpdateRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingLearningsUpdateRequestedEventName,
+        2,
+        payload,
+      ),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a target list build through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(autonomousSourcingTargetListBuildRequestedEventName).toBe(
+      "provena/autonomous-sourcing-target-list.build.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingTargetListBuildRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      autonomousSourcingTargetListBuildRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      autonomousSourcingTargetListBuildRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      autonomousSourcingTargetListBuildRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // Nothing the build reads travels in the event: a strict envelope keeps it out.
+      { ...payload, name: "Stripe" },
+      { ...payload, reason: "Builds card rails." },
+      {
+        ...payload,
+        roleBrainVersionId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10",
+      },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          autonomousSourcingTargetListBuildRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingTargetListBuildRequestedEventName,
+        2,
+        payload,
+      ),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a market company refresh through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(marketCompanyRefreshRequestedEventName).toBe(
+      "provena/market-company.refresh.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(marketCompanyRefreshRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      marketCompanyRefreshRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      marketCompanyRefreshRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      marketCompanyRefreshRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // Nothing the refresh reads travels in the event: a strict envelope keeps it out.
+      { ...payload, marketCompanyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, name: "Example Company" },
+      { ...payload, headcount: 120 },
+    ]) {
+      expect(
+        validateOutboxEvent(marketCompanyRefreshRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(marketCompanyRefreshRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a market news research through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(marketNewsResearchRequestedEventName).toBe(
+      "provena/market-news.research.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(marketNewsResearchRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      marketNewsResearchRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      marketNewsResearchRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      marketNewsResearchRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // Nothing the research reads or returns travels in the event.
+      { ...payload, industry: "Example Industry" },
+      { ...payload, name: "Example Company" },
+      { ...payload, sourceUrl: "https://news.example.test/story" },
+    ]) {
+      expect(
+        validateOutboxEvent(marketNewsResearchRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(marketNewsResearchRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a headcount backfill through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(marketHeadcountBackfillRequestedEventName).toBe(
+      "provena/market-headcount.backfill.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        marketHeadcountBackfillRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    // A continuation names the event of the job it follows.
+    expect(
+      validateOutboxEvent(
+        marketHeadcountBackfillRequestedEventName,
+        1,
+        envelope({
+          candidacyId: null,
+          causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10",
+          companyId: null,
+          roleId: null,
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(genericOutboxEventNames).toContain(
+      marketHeadcountBackfillRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      marketHeadcountBackfillRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      marketHeadcountBackfillRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, outboxEventId: null },
+      // Nothing the backfill reads travels in the event: a strict envelope keeps it out.
+      { ...payload, requestId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, creditCeiling: 20 },
+      { ...payload, industries: ["Software"] },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          marketHeadcountBackfillRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(
+        marketHeadcountBackfillRequestedEventName,
+        2,
+        payload,
+      ),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
   });
 
   it("routes campaign copy drafting through the generic lane on identifiers alone", () => {
@@ -412,6 +863,11 @@ describe("outbox event registry", () => {
       "provena/company-brain.generate.requested.v1",
     ]);
     expect(genericOutboxEventNames).toEqual([
+      "provena/autonomous-sourcing-cycle.requested.v1",
+      "provena/autonomous-sourcing-judge-replay.requested.v1",
+      "provena/autonomous-sourcing-learnings.update.requested.v1",
+      "provena/autonomous-sourcing-target-company.confirm.requested.v1",
+      "provena/autonomous-sourcing-target-list.build.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
@@ -420,6 +876,9 @@ describe("outbox event registry", () => {
       "provena/linkedin.admission.requested.v1",
       "provena/linkedin.enrollment.admitted.v1",
       "provena/linkedin.stage.prepare.requested.v1",
+      "provena/market-company.refresh.requested.v1",
+      "provena/market-headcount.backfill.requested.v1",
+      "provena/market-news.research.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
@@ -465,6 +924,11 @@ describe("outbox event registry", () => {
     // `Object.freeze`'s return value, which is not fresh, so both Triage names
     // were registered outside the union and only this shape notices.
     const everyName = {
+      "provena/autonomous-sourcing-cycle.requested.v1": true,
+      "provena/autonomous-sourcing-judge-replay.requested.v1": true,
+      "provena/autonomous-sourcing-learnings.update.requested.v1": true,
+      "provena/autonomous-sourcing-target-company.confirm.requested.v1": true,
+      "provena/autonomous-sourcing-target-list.build.requested.v1": true,
       "provena/campaign-copy.draft.requested.v1": true,
       "provena/company-brain.generate.requested.v1": true,
       "provena/enrollment.resume.requested.v1": true,
@@ -474,6 +938,9 @@ describe("outbox event registry", () => {
       "provena/linkedin.admission.requested.v1": true,
       "provena/linkedin.enrollment.admitted.v1": true,
       "provena/linkedin.stage.prepare.requested.v1": true,
+      "provena/market-company.refresh.requested.v1": true,
+      "provena/market-headcount.backfill.requested.v1": true,
+      "provena/market-news.research.requested.v1": true,
       "provena/message-draft.generate.requested.v1": true,
       "provena/outbox.scan.requested.v1": true,
       "provena/provider-campaign.launch.requested.v1": true,
