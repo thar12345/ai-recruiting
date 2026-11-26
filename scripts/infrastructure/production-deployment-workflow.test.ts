@@ -1440,8 +1440,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
   );
   assert.match(
     verification,
-    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=70[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["admit-linkedin-candidates-v1",2\],\["check-slack-channels-v1",2\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["connect-client-mailboxes-v1",1\],\["dispatch-a2-outbox-v1",2\]/u,
-    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=85[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["advance-autonomous-sourcing-v1",1\],\["backfill-market-headcount-v1",2\],\["backfill-market-headcount-v1-failure",1\],\["build-autonomous-sourcing-target-list-v1",1\],\["build-autonomous-sourcing-target-list-v1-failure",1\],\["check-slack-channels-v1",2\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["confirm-autonomous-sourcing-target-company-v1",1\],\["confirm-autonomous-sourcing-target-company-v1-failure",1\],\["connect-client-mailboxes-v1",1\],\["dispatch-a2-outbox-v1",2\]/u,
+    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=89[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["admit-linkedin-candidates-v1",2\],\["advance-autonomous-sourcing-v1",1\],\["backfill-market-headcount-v1",2\],\["backfill-market-headcount-v1-failure",1\],\["build-autonomous-sourcing-target-list-v1",1\],\["build-autonomous-sourcing-target-list-v1-failure",1\],\["check-slack-channels-v1",2\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["confirm-autonomous-sourcing-target-company-v1",1\],\["confirm-autonomous-sourcing-target-company-v1-failure",1\],\["connect-client-mailboxes-v1",1\],\["dispatch-a2-outbox-v1",2\]/u,
   );
   const retainedManifestMatch = verification.match(
     /recovered_workflow_registry_manifest='([^']+)'/u,
@@ -1451,7 +1450,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     string,
     number,
   ][];
-  assert.equal(retainedManifest.length, 70);
+  assert.equal(retainedManifest.length, 89);
   assert.deepEqual(
     retainedManifest.find(([name]) => name === "poll-linkedin-inbox-v1"),
     ["poll-linkedin-inbox-v1", 1],
@@ -1467,7 +1466,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     );
   }
 
-  assert.equal(retainedManifest.length, 85);
+  assert.equal(retainedManifest.length, 89);
   for (const id of [
     "evaluate-sourcing-run-v1",
     "evaluate-sourcing-run-v1-failure",
