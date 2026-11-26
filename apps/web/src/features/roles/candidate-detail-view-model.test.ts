@@ -7,7 +7,10 @@ import {
   type CandidatePipelineState,
 } from "@provena/domain";
 
-import type { CandidateDetailResponse } from "./candidate-detail-contract";
+import {
+  candidateDetailResponseSchema,
+  type CandidateDetailResponse,
+} from "./candidate-detail-contract";
 import {
   candidateAddress,
   candidateDetailPath,
@@ -402,6 +405,7 @@ const response: CandidateDetailResponse = {
     },
   ],
   linkedinOnly: true,
+  origin: "sourcing",
   profile: null,
   score: "87.5000",
   stateSince: "2026-09-01T12:00:00.000Z",
@@ -468,6 +472,16 @@ describe("toCandidateDetailView", () => {
     });
     expect(view.stateSince).toEqual(new Date("2026-09-01T12:00:00Z"));
     expect(view.candidacyId).toBe(candidacyId);
+  });
+
+  it("tells an autonomous candidacy's header from its origin, not its chat", () => {
+    expect(
+      toCandidateDetailView({ ...response, origin: "autonomous_sourcing" }, now)
+        .header.foundBy,
+    ).toEqual({ kind: "autonomous" });
+    expect(toCandidateDetailView(response, now).header.foundBy).toMatchObject({
+      kind: "chat",
+    });
   });
 
   it("reads today's UTC day once from the clock it is given", () => {
@@ -633,6 +647,23 @@ describe("toCandidateDetailView", () => {
       toCandidateDetailView({ ...response, score: null, tier: null }, now)
         .header,
     ).toMatchObject({ score: null, tier: null });
+  });
+});
+
+describe("the candidate detail contract", () => {
+  it("refuses an origin it does not know and one that is missing", () => {
+    expect(candidateDetailResponseSchema.safeParse(response).success).toBe(
+      true,
+    );
+    expect(
+      candidateDetailResponseSchema.safeParse({ ...response, origin: "other" })
+        .success,
+    ).toBe(false);
+    const withoutOrigin: Partial<CandidateDetailResponse> = { ...response };
+    delete withoutOrigin.origin;
+    expect(candidateDetailResponseSchema.safeParse(withoutOrigin).success).toBe(
+      false,
+    );
   });
 });
 

@@ -1,0 +1,270 @@
+{
+  "schemaVersion": 1,
+  "lowApproval": [
+    {
+      "name": "0 of 10 is below the bar",
+      "decided": 10,
+      "approved": 0,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": true
+    },
+    {
+      "name": "0 of 9 is too few decisions",
+      "decided": 9,
+      "approved": 0,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": false
+    },
+    {
+      "name": "1 of 10 is exactly 10 percent and kept",
+      "decided": 10,
+      "approved": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": false
+    },
+    {
+      "name": "1 of 11 is just under 10 percent",
+      "decided": 11,
+      "approved": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": true
+    },
+    {
+      "name": "2 of 12 is kept",
+      "decided": 12,
+      "approved": 2,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": false
+    },
+    {
+      "name": "2 of 20 is exactly 10 percent and kept",
+      "decided": 20,
+      "approved": 2,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": false
+    },
+    {
+      "name": "1 of 20 is 5 percent",
+      "decided": 20,
+      "approved": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": true
+    },
+    {
+      "name": "no decisions is never dropped",
+      "decided": 0,
+      "approved": 0,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": false
+    },
+    {
+      "name": "a policy minimum of 3 drops 0 of 3",
+      "decided": 3,
+      "approved": 0,
+      "minDecisions": 3,
+      "maxApprovalPercent": 10,
+      "expected": true
+    },
+    {
+      "name": "a policy minimum of 3 keeps 0 of 2",
+      "decided": 2,
+      "approved": 0,
+      "minDecisions": 3,
+      "maxApprovalPercent": 10,
+      "expected": false
+    },
+    {
+      "name": "a bar of 0 percent never drops",
+      "decided": 50,
+      "approved": 0,
+      "minDecisions": 10,
+      "maxApprovalPercent": 0,
+      "expected": false
+    },
+    {
+      "name": "a bar of 100 percent drops anything under all approved",
+      "decided": 5,
+      "approved": 4,
+      "minDecisions": 1,
+      "maxApprovalPercent": 100,
+      "expected": true
+    },
+    {
+      "name": "a bar of 100 percent keeps all approved",
+      "decided": 5,
+      "approved": 5,
+      "minDecisions": 1,
+      "maxApprovalPercent": 100,
+      "expected": false
+    },
+    {
+      "name": "a large count drops at 9 of 100",
+      "decided": 100,
+      "approved": 9,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": true
+    },
+    {
+      "name": "a large count keeps 10 of 100",
+      "decided": 100,
+      "approved": 10,
+      "minDecisions": 10,
+      "maxApprovalPercent": 10,
+      "expected": false
+    }
+  ],
+  "order": [
+    {
+      "name": "no decisions keeps the list order",
+      "targets": [
+        {
+          "key": "a",
+          "decided": 0,
+          "approved": 0
+        },
+        {
+          "key": "b",
+          "decided": 0,
+          "approved": 0
+        },
+        {
+          "key": "c",
+          "decided": 0,
+          "approved": 0
+        }
+      ],
+      "expected": ["a", "b", "c"]
+    },
+    {
+      "name": "an approved company moves above an untried one",
+      "targets": [
+        {
+          "key": "a",
+          "decided": 0,
+          "approved": 0
+        },
+        {
+          "key": "b",
+          "decided": 3,
+          "approved": 3
+        }
+      ],
+      "expected": ["b", "a"]
+    },
+    {
+      "name": "a rejected company moves below an untried one",
+      "targets": [
+        {
+          "key": "a",
+          "decided": 2,
+          "approved": 0
+        },
+        {
+          "key": "b",
+          "decided": 0,
+          "approved": 0
+        }
+      ],
+      "expected": ["b", "a"]
+    },
+    {
+      "name": "untried sits between a good and a poor company",
+      "targets": [
+        {
+          "key": "a",
+          "decided": 4,
+          "approved": 0
+        },
+        {
+          "key": "b",
+          "decided": 0,
+          "approved": 0
+        },
+        {
+          "key": "c",
+          "decided": 4,
+          "approved": 4
+        }
+      ],
+      "expected": ["c", "b", "a"]
+    },
+    {
+      "name": "equal scores keep the list order",
+      "targets": [
+        {
+          "key": "a",
+          "decided": 2,
+          "approved": 1
+        },
+        {
+          "key": "b",
+          "decided": 0,
+          "approved": 0
+        },
+        {
+          "key": "c",
+          "decided": 4,
+          "approved": 2
+        }
+      ],
+      "expected": ["a", "b", "c"]
+    },
+    {
+      "name": "more evidence at a higher score wins",
+      "targets": [
+        {
+          "key": "a",
+          "decided": 1,
+          "approved": 1
+        },
+        {
+          "key": "b",
+          "decided": 2,
+          "approved": 2
+        }
+      ],
+      "expected": ["b", "a"]
+    },
+    {
+      "name": "1 of 10 ties with 0 of 4 and keeps the list order",
+      "targets": [
+        {
+          "key": "a",
+          "decided": 10,
+          "approved": 1
+        },
+        {
+          "key": "b",
+          "decided": 4,
+          "approved": 0
+        }
+      ],
+      "expected": ["a", "b"]
+    },
+    {
+      "name": "0 of 4 and 1 of 10 tie whichever is listed first",
+      "targets": [
+        {
+          "key": "a",
+          "decided": 4,
+          "approved": 0
+        },
+        {
+          "key": "b",
+          "decided": 10,
+          "approved": 1
+        }
+      ],
+      "expected": ["a", "b"]
+    }
+  ]
+}

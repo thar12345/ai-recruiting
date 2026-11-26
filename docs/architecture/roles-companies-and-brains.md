@@ -74,7 +74,8 @@
 - A Company with no policy row is `unknown`, and `unknown` is not allowed.
   `private.company_training_use_allowed_at(company_id, at)` returns true only
   when the policy in force at `at` is `allowed`. It never returns null and has
-  no runtime grant, so only security definer doors call it.
+  no runtime grant, so only security definer doors call it. The training dataset reader
+  and the judge replay read it, see [autonomous-sourcing-judge-replay.md](autonomous-sourcing-judge-replay.md).
 - A new Company records its required opt-in, `allowed` or `denied` with basis
   `onboarding_clause`, in the creation transaction. An existing Company that
   predates the policy history starts `unknown`.
@@ -224,20 +225,24 @@ None has a UI. They are migration-recreated in backups.
   records the next stage or the final outcome (hired, offer declined, rejected
   by client) through `recordCandidateStageAction`. A candidate at an outcome
   shows a caption and no action. Below it, the pipeline table lists every
-  candidacy of the Role from `private.load_role_candidates_v2`
+  candidacy of the Role from `private.load_role_candidates_v3`
   (`apps/web/src/features/roles/role-candidates-data.ts`). One read returns the
   count of each of the 16 pipeline states and one page of 50 rows, so the
   filter chips and the rows cannot disagree. The state filter and the page live
   in the address (`state`, `candidatesPage`). A Found by column names the chat
   that found each candidate as text, never as a link. An import with no chat title
-  reads "Import" and a candidacy no chat names reads "Not from a search". Rows are ordered by when the
+  reads "Import" and a candidacy no chat names reads "Not from a search". A
+  candidacy whose stored `origin` is `autonomous_sourcing` shows the text tag
+  "Autonomously sourced" in that column instead, whatever search holds it, and a
+  candidacy of the default origin shows no tag
+  (`apps/web/src/components/product/candidacy-origin-badge.tsx`). Rows are ordered by when the
   current state began, newest first. A refused read answers not found, and a
   failed read shows an unavailable notice, never an empty table. A candidate's
   name opens a read-only slide-over with the saved profile as the Sourcing card
   draws it and the candidacy's place in the pipeline: the stages in order with
   the current one marked, or the stages up to the ending that replaced the rest,
   and the state history. A stage the history shows the candidacy never entered,
-  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail_v2`
+  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail_v3`
   through `GET /api/roles/[roleId]/candidates/detail` when it opens, and the open
   candidate lives in the address (`candidate`), so a link reopens it. A candidate
   of another Role reads as not found.
@@ -309,6 +314,13 @@ transcript. Every AI item cites transcript lines. Sections are in
 | Worker             | `generate-role-brain-v1` and the `claim_`, `complete_`, `fail_`, `dead_letter_role_brain_generation` doors                           | `groundRoleBrainGeneration` resolves line numbers to evidence ids.                                                                                                                   |
 | Review and approve | `edit_role_brain`, `approve_role_brain`, `load_role_brain_approval`                                                                  | An edit writes a `human_edit` version. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
 | Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                       |
+
+Autonomous sourcing suggests changes to the Role Brain and never makes them. A sweep raises
+a suggestion when the Members keep disagreeing with the judge in one way. A Member acts on it
+by editing the Role Brain through `edit_role_brain` and approving the version, which are
+unchanged and web only. The worker cannot call either door, and no suggestion door writes a
+Role Brain table. See
+[autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
 
 The Role page records a transcript and requests extraction as two Member actions.
 The chat's transcript card is a second caller of the same doors:

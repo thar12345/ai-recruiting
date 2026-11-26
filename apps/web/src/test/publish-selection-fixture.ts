@@ -23,6 +23,7 @@ export function readyCandidate(
     currentCompanyName: "Synthetic Company",
     currentTier: 2,
     currentRankingReason: "Synthetic reason from the Ready pool",
+    origin: "sourcing",
     scoringComplete: true,
     updatedAt: new Date("2026-09-07T10:00:00Z"),
     suppression: null,

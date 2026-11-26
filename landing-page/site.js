@@ -159,17 +159,45 @@ function rotateAssistant() {
   }, 180);
 }
 
+// The first swap lands within a second of load so visitors see the names change before they scroll.
+const assistantFirstSwap = 900;
+const assistantHold = 1300;
+
 function resetAssistantRotation() {
+  clearTimeout(assistantTimer);
   clearInterval(assistantTimer);
   clearTimeout(assistantSwapTimer);
   assistantCurrent.classList.remove("is-swapping");
   if (!reducedMotion.matches) {
-    assistantTimer = setInterval(rotateAssistant, 3400);
+    assistantTimer = setTimeout(() => {
+      rotateAssistant();
+      assistantTimer = setInterval(rotateAssistant, assistantHold);
+    }, assistantFirstSwap);
   }
 }
 
 reducedMotion.addEventListener("change", resetAssistantRotation);
 resetAssistantRotation();
+
+const logoBanner = document.querySelector(".logo-banner");
+const logoMarqueeToggle = logoBanner.querySelector(".logo-marquee-toggle");
+
+function syncLogoMarqueeToggle() {
+  logoMarqueeToggle.hidden = reducedMotion.matches;
+  logoMarqueeToggle.setAttribute(
+    "aria-label",
+    logoBanner.classList.contains("is-paused")
+      ? "Play logo animation"
+      : "Pause logo animation",
+  );
+}
+
+logoMarqueeToggle.addEventListener("click", () => {
+  logoBanner.classList.toggle("is-paused");
+  syncLogoMarqueeToggle();
+});
+reducedMotion.addEventListener("change", syncLogoMarqueeToggle);
+syncLogoMarqueeToggle();
 
 function mountLaunchFilm() {
   const film = document.querySelector("#candidate-evaluation-demo");
@@ -278,10 +306,11 @@ function mountLaunchFilm() {
   document.addEventListener("visibilitychange", sync);
   new IntersectionObserver(
     ([entry]) => {
-      visible = entry.isIntersecting && entry.intersectionRatio >= 0.22;
+      // Wait until most of the film is on screen so visitors see it from its opening shot.
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.6;
       sync();
     },
-    { threshold: [0, 0.22] },
+    { threshold: [0, 0.6] },
   ).observe(film);
   document.querySelector(".prompt-send").addEventListener("click", (event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)

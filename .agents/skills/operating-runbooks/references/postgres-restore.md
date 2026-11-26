@@ -75,6 +75,7 @@ Auth providers, redirects and hooks; Storage bucket settings; Vault and root-key
 - `heyreach-exports` is an exported private bucket. Restore its exact bytes together with `file_artifacts`, `exports` and `export_rows`. An orphan upload is retained and unreadable; never delete it because a commit response was lost.
 - `app.contact_bounce_applications` is exported and is the only record of which observation applied which membership projection. Never regenerate it by replaying delivery events against restored memberships.
 - `app.enrichment_policy`, `app.ai_prompt_versions` and `app.schema_revisions` are migration-recreated. After restore, re-review any policy tuning and credit price before activating enrichment. Missing price is unknown cost, not zero.
+- `app.autonomous_sourcing_policy_changes` is exported and `app.autonomous_sourcing_policy_versions` is migration-recreated. The restore's data load writes each operator version again from its change row through an insert trigger, so no restore step may disable triggers (`--disable-triggers`). After a restore run `pnpm --silent autonomous-sourcing:policy show` and compare the version with the one on record (`autonomous-sourcing-policy.md`, "After a restore").
 - Authority for classification is `infrastructure/backups/production-classification.json`.
 
 ## Drift notes

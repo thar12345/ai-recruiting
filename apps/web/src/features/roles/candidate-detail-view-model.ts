@@ -210,7 +210,7 @@ export function toCandidateDetailView(
     header: Object.freeze({
       currentCompanyName: response.currentCompanyName,
       currentTitle: response.currentTitle,
-      foundBy: toCandidateFoundByView(response.foundBy),
+      foundBy: toCandidateFoundByView(response.foundBy, response.origin),
       fullName: response.fullName,
       headline: response.headline,
       linkedinOnly: response.linkedinOnly,

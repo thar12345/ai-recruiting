@@ -97,6 +97,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INSTANTLY_WEBHOOK_SECRET",
   "CRUSTDATA_API_KEY",
   "EXA_API_KEY",
+  "MARKET_REFRESH_ENABLED",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "HEYREACH_WORKSPACE_ID",
   "HEYREACH_API_KEY",
@@ -183,6 +184,7 @@ const workflowsSchema = z.object({
   INSTANTLY_WEBHOOK_SECRET: optionalStringSchema,
   CRUSTDATA_API_KEY: optionalStringSchema,
   EXA_API_KEY: optionalStringSchema,
+  MARKET_REFRESH_ENABLED: optionalEnabledSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   HEYREACH_WORKSPACE_ID: z.preprocess(
     (value) => (value === "" ? undefined : value),
@@ -319,9 +321,17 @@ export interface WorkflowsConfig
   readonly crustDataApiKey?: string;
   /**
    * `EXA_API_KEY` alone selects the Exa people and company search adapters;
-   * there is no separate gate. Unset, both answer `provider_not_configured`.
+   * they have no separate gate. Unset, both answer `provider_not_configured`.
+   * Only the daily market refresh also needs `MARKET_REFRESH_ENABLED`.
    */
   readonly exaApiKey?: string;
+  /**
+   * Exact-`1` `MARKET_REFRESH_ENABLED`. With `EXA_API_KEY` it lets the daily
+   * market refresh queue and send Exa company lookups, which spend money
+   * unattended against the market's daily cap; otherwise the refresh ends as
+   * `configuration_unavailable` and sends nothing.
+   */
+  readonly marketRefreshEnabled: boolean;
   /**
    * Exact-`1` `SLACK_CLIENT_APPROVAL_ENABLED`. With `SLACK_BOT_TOKEN` it
    * selects the Slack Web API client for the Slack workers; otherwise every
@@ -705,6 +715,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INSTANTLY_WEBHOOK_SECRET: environment.INSTANTLY_WEBHOOK_SECRET,
     CRUSTDATA_API_KEY: environment.CRUSTDATA_API_KEY,
     EXA_API_KEY: environment.EXA_API_KEY,
+    MARKET_REFRESH_ENABLED: environment.MARKET_REFRESH_ENABLED,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     HEYREACH_WORKSPACE_ID: environment.HEYREACH_WORKSPACE_ID,
     HEYREACH_API_KEY: environment.HEYREACH_API_KEY,
@@ -962,6 +973,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.EXA_API_KEY === undefined
       ? {}
       : { exaApiKey: parsed.EXA_API_KEY }),
+    marketRefreshEnabled: parsed.MARKET_REFRESH_ENABLED === "1",
     slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
     slackCoreMemberUserIds: Object.freeze(slackCoreMemberUserIds),
     ...(parsed.SLACK_INTERESTED_REPLY_CHANNEL_ID === undefined

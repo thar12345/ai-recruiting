@@ -48,6 +48,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.autonomous_sourcing_policy_versions",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.chat_rollout_policy",
     },
     {
@@ -67,7 +71,7 @@ test("loads the checked production classification", () => {
       name: "app.slack_client_policy",
     },
   ]);
-  assert.equal(exported.length, 224);
+  assert.equal(exported.length, 266);
   for (const name of [
     "app.linkedin_admission_observations",
     "app.linkedin_campaign_stage_effects",

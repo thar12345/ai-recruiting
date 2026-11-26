@@ -68,6 +68,7 @@ const body = (overrides: Partial<DetailBody> = {}): DetailBody => ({
     }),
   ],
   linkedinOnly: false,
+  origin: "sourcing",
   profile: { profile: riverProfile, schemaVersion: 4, status: "loaded" },
   score: "87.5000",
   stateSince: "2026-09-01T11:00:00.000Z",
@@ -214,6 +215,37 @@ describe("CandidateDetailSheet", () => {
       ).toHaveLength(0);
     },
   );
+
+  it("tags an autonomously sourced candidate in words before the detail loads", async () => {
+    fetchMock.mockImplementation(() => new Promise(() => undefined));
+    const { dialog } = await renderSheet({
+      row: { ...row, foundBy: { kind: "autonomous" } },
+    });
+
+    expect(
+      within(dialog).getByText(copy.origin.autonomousSourcing),
+    ).toBeVisible();
+    expect(within(dialog).queryByText(copy.foundBy.none)).toBeNull();
+  });
+
+  it("tags an autonomously sourced candidate once the detail loads, whatever chat the row named", async () => {
+    respondWith(body({ foundBy: null, origin: "autonomous_sourcing" }));
+    const { dialog } = await renderSheet();
+
+    expect(
+      await within(dialog).findByText(copy.origin.autonomousSourcing),
+    ).toBeVisible();
+    expect(within(dialog).queryByText("SDRs from competitors")).toBeNull();
+    expect(within(dialog).queryByText(copy.foundBy.none)).toBeNull();
+  });
+
+  it("shows no tag for a candidate of the default origin", async () => {
+    const { dialog } = await renderSheet();
+
+    expect(
+      within(dialog).queryByText(copy.origin.autonomousSourcing),
+    ).toBeNull();
+  });
 
   it("has only a generic title while a candidate that is not on the page loads", async () => {
     fetchMock.mockImplementation(() => new Promise(() => undefined));

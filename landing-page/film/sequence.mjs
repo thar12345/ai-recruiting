@@ -9,8 +9,14 @@ const lengths = {
   review: 2.9,
   calendar: 2.2,
 };
+// Every shot is authored at its original pace and played back this many times slower, so typing, holds and transitions stretch together and stay readable.
+const pace = 1.7;
 export const duration =
-  Math.round(Object.values(lengths).reduce((sum, n) => sum + n, 0) * 100) / 100;
+  Math.round(
+    Object.values(lengths).reduce((sum, n) => sum + n, 0) * pace * 100,
+  ) / 100;
+// The still shows the opening prompt fully typed, so the film continues from it instead of revealing the ending before it plays.
+export const posterTime = Math.round(1.1 * pace * 100) / 100;
 export const roles = {
   engineer: {
     prompt: "Find me a founding engineer.",
@@ -986,7 +992,8 @@ export function createFilm(ctx, assets, story) {
     review,
     calendar,
   });
-  return function render(time) {
+  return function render(playback) {
+    let time = playback / pace;
     ctx.setTransform(U, 0, 0, U, 0, 0);
     ctx.globalAlpha = 1;
     ctx.textBaseline = "alphabetic";

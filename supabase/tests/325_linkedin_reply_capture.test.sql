@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261123050942' and minimum_runtime_revision='20261123050942' and release_sha is null),'LinkedIn reply capture revision recorded with its own runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261126061300' and minimum_runtime_revision='20261126061300' and release_sha is null),'LinkedIn reply capture revision recorded with its own runtime floor');
 grant provena_web,provena_worker to postgres with inherit false,set true;
 create function pg_temp.lid(n integer) returns uuid language sql immutable as $function$
 select ('32500000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
