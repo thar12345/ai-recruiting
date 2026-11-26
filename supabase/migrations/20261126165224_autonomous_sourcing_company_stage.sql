@@ -1427,7 +1427,8 @@ begin
     or p_outcome not in ('found', 'not_returned', 'failed', 'ambiguous', 'not_sent')
     or p_cost_micro_usd is null or p_cost_micro_usd not between 0 and 1000000000
     or p_cost_reported is null
-    or (p_outcome in ('failed', 'ambiguous')) <> (p_error_code is not null)
+    or (p_outcome in ('failed', 'ambiguous') and p_error_code is null)
+    or (p_outcome in ('found', 'not_returned') and p_error_code is not null)
     or (p_error_code is not null and p_error_code not in (
       'provider_not_configured', 'provider_invalid_request',
       'provider_authentication_failed', 'provider_credits_exhausted',
