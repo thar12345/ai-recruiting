@@ -817,7 +817,7 @@ begin
   then raise exception 'LinkedIn reply capture objects or grants invalid'; end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261123050942','20261123050942',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261126061300','20261126061300',null);
 reset search_path;
 reset role;
 commit;

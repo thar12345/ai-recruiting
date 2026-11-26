@@ -1093,11 +1093,11 @@ describe("schema compatibility", () => {
     // thread document, a review count to counts and badge, and reply facts to
     // Members; strict older web readers would refuse them, and the worker now
     // calls the reducer door, so the ledger floor and both minimums move.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123050942");
+    expect(MAX_SCHEMA_REVISION).toBe("20261126061300");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123050942");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123050942");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261123050942");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126061300");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126061300");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261126061300");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
