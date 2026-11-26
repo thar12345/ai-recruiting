@@ -307,18 +307,18 @@ transcript. Every AI item cites transcript lines. Sections are in
 `anti_pattern`, `target_company`, `target_background`, `salary_band`,
 `location_rule`, `seniority`, `selling_point`.
 
-| Stage              | Door or function                                                                                                                     | Notes                                                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Transcript intake  | `private.record_role_transcript`, `authorize_intake_transcript_object`                                                               | Paste or upload to the private `intake-transcripts` bucket. Parser `packages/domain/src/role-brain-transcript.ts`.                                                                   |
-| Generation request | `private.request_role_brain_generation`                                                                                              | Explicit Member action in `apps/web/src/features/roles/role-brain/generation-actions.ts`.                                                                                            |
-| Worker             | `generate-role-brain-v1` and the `claim_`, `complete_`, `fail_`, `dead_letter_role_brain_generation` doors                           | `groundRoleBrainGeneration` resolves line numbers to evidence ids.                                                                                                                   |
-| Review and approve | `edit_role_brain`, `approve_role_brain`, `load_role_brain_approval`                                                                  | An edit writes a `human_edit` version. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
-| Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                       |
+| Stage              | Door or function                                                                                                                     | Notes                                                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Transcript intake  | `private.record_role_transcript`, `authorize_intake_transcript_object`                                                               | Paste or upload to the private `intake-transcripts` bucket. Parser `packages/domain/src/role-brain-transcript.ts`.                                                                                           |
+| Generation request | `private.request_role_brain_generation`                                                                                              | Explicit Member action in `apps/web/src/features/roles/role-brain/generation-actions.ts`.                                                                                                                    |
+| Worker             | `generate-role-brain-v1` and the `claim_`, `complete_`, `fail_`, `dead_letter_role_brain_generation` doors                           | `groundRoleBrainGeneration` resolves line numbers to evidence ids.                                                                                                                                           |
+| Review and approve | `edit_role_brain_v2`, `approve_role_brain`, `load_role_brain_approval_v2`                                                            | An edit writes a `human_edit` version with its seniority band. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
+| Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                                               |
 
 Autonomous sourcing suggests changes to the Role Brain and never makes them. A sweep raises
 a suggestion when the Members keep disagreeing with the judge in one way. A Member acts on it
-by editing the Role Brain through `edit_role_brain` and approving the version, which are
-unchanged and web only. The worker cannot call either door, and no suggestion door writes a
+by editing the Role Brain through `edit_role_brain_v2` and approving the version, which are
+web only. The worker cannot call either door, and no suggestion door writes a
 Role Brain table. See
 [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
 
@@ -333,6 +333,36 @@ callers share the paste and upload parsing in
 `apps/web/src/features/roles/role-brain/transcript-submission.ts`. The chat path
 is described in [agent-chat.md](agent-chat.md#tools); approval stays on the
 Role's page.
+
+### Seniority band
+
+A version carries a seniority band in `role_brain_versions.seniority_band_json`. It is a
+column of the immutable version and not a section, so the Seniority section stays free text
+with evidence. The column is null or exactly four keys.
+
+| Key                    | Value                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `levelMin`, `levelMax` | `junior`, `mid`, `senior`, `lead`, `manager`, `director` or `executive`, min not above max |
+| `yearsMin`, `yearsMax` | Whole years from 0 to 50, min not above max                                                |
+
+The domain type and check are in `packages/domain/src/role-brain-seniority-band.ts`. The form
+schema is `roleBrainSeniorityBandSchema` in `packages/contracts/src/role-brain-generation.ts`.
+`private.role_brain_seniority_band_is_valid` backs the column's check and has no runtime
+grant. Staff and principal titles are not levels; code that compares a title with a band reads
+them as lead. The card shows the years as years of experience.
+
+- `private.edit_role_brain_v2` takes the band beside the nine-section snapshot. A change of
+  the band alone creates a version, and the request hash and the version's checksum cover the
+  band. The audit row records whether the band changed.
+- `private.edit_role_brain` stays as a wrapper that carries the band of the version being
+  edited, for a build that does not send one.
+- `private.apply_role_brain_diff` copies the base version's band into the new version.
+- The generation writes none, so a regenerated draft has no band until a Member sets one.
+- `private.load_role_brain_approval_v2` returns the band of the current version.
+- The Seniority section's edit dialog sets the band, all four values or none, and the card
+  shows it under the section or says that none is set.
+- Autonomous sourcing is not switched on while the current version has none. See
+  [autonomous-sourcing.md](autonomous-sourcing.md#readiness-rule).
 
 Storage: `role_brains` (pointers), `role_brain_versions`, `role_brain_items`
 (`origin_kind` `ai_extracted` or `human_authored`), `role_brain_item_evidence`,

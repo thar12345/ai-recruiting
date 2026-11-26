@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  loadRoleBrainApproval,
   loadRoleBrainDiffWorkspace,
   loadRoleBrainWorkspace,
   type RoleBrainDiffWorkspaceSnapshot,
@@ -8,6 +9,7 @@ import {
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
+import type { RoleBrainSeniorityBand } from "@provena/domain";
 import { redirect } from "next/navigation";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -15,6 +17,8 @@ import { requireActiveMember } from "@/lib/auth/require-member";
 export type RoleBrainWorkspaceDataState =
   | Readonly<{
       diffWorkspace: RoleBrainDiffWorkspaceSnapshot;
+      /** The band of the current version, read with its approval state. */
+      seniorityBand: RoleBrainSeniorityBand | null;
       status: "ready";
       workspace: RoleBrainWorkspaceSnapshot;
     }>
@@ -29,6 +33,7 @@ export async function loadRoleBrainWorkspaceData(
   let database: Database | undefined;
   let result: Awaited<ReturnType<typeof loadRoleBrainWorkspace>>;
   let diffResult: Awaited<ReturnType<typeof loadRoleBrainDiffWorkspace>>;
+  let approvalResult: Awaited<ReturnType<typeof loadRoleBrainApproval>>;
 
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
@@ -39,9 +44,10 @@ export async function loadRoleBrainWorkspaceData(
       actorMemberId: actor.id,
       roleId,
     };
-    [result, diffResult] = await Promise.all([
+    [result, diffResult, approvalResult] = await Promise.all([
       loadRoleBrainWorkspace(database, query),
       loadRoleBrainDiffWorkspace(database, query),
+      loadRoleBrainApproval(database, query),
     ]);
     await database.close();
   } catch {
@@ -49,10 +55,11 @@ export async function loadRoleBrainWorkspaceData(
     return Object.freeze({ status: "unavailable" });
   }
 
-  if (!result.ok || !diffResult.ok) {
+  if (!result.ok || !diffResult.ok || !approvalResult.ok) {
     if (
       (!result.ok && result.error.kind === "forbidden") ||
-      (!diffResult.ok && diffResult.error.kind === "forbidden")
+      (!diffResult.ok && diffResult.error.kind === "forbidden") ||
+      (!approvalResult.ok && approvalResult.error.kind === "forbidden")
     ) {
       redirect("/not-authorized");
     }
@@ -61,6 +68,7 @@ export async function loadRoleBrainWorkspaceData(
 
   return Object.freeze({
     diffWorkspace: diffResult.workspace,
+    seniorityBand: approvalResult.approval.seniorityBand,
     status: "ready",
     workspace: result.workspace,
   });

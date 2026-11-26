@@ -86,6 +86,7 @@ export default async function RoleOverviewPage(
         latestApprovedVersionId:
           roleBrainState.workspace.latestApprovedVersionId,
         lockVersion: roleBrainState.workspace.lockVersion,
+        seniorityBand: roleBrainState.seniorityBand,
         diff: Object.freeze({
           ...roleBrainState.diffWorkspace,
           latestChangeSet:

@@ -86,7 +86,7 @@ code-kept `reading` and never its `evidence`, which is a profile excerpt and can
 | `private.resolve_autonomous_sourcing_role_brain_suggestion` | web     | Dismiss or Mark done. Ten outcomes, see below.                           |
 
 The helper `private.autonomous_sourcing_role_brain_disagreements` and the guard function have
-no grant. The worker cannot execute `private.edit_role_brain` or `private.approve_role_brain`,
+no grant. The worker cannot execute `private.edit_role_brain_v2` or `private.approve_role_brain`,
 and the sweep writes no Role Brain table.
 
 `resolve` checks the Member, the shape and the Role, then locks the suggestion by id and Role
