@@ -2915,19 +2915,19 @@ const inventory: readonly MigrationFile[] = Object.freeze([
   Object.freeze({
     filename: "20261119192931_autonomous_sourcing_cycle_targets.sql",
     name: "autonomous_sourcing_cycle_targets",
-    statements: Object.freeze(["select 481"]),
+    statements: Object.freeze(["select 437"]),
     version: "20261119192931",
   }),
   Object.freeze({
     filename: "20261119224220_autonomous_sourcing_personas.sql",
     name: "autonomous_sourcing_personas",
-    statements: Object.freeze(["select 482"]),
+    statements: Object.freeze(["select 438"]),
     version: "20261119224220",
   }),
   Object.freeze({
     filename: "20261120005345_autonomous_sourcing_searches.sql",
     name: "autonomous_sourcing_searches",
-    statements: Object.freeze(["select 483"]),
+    statements: Object.freeze(["select 439"]),
     version: "20261120005345",
   }),
   Object.freeze({
