@@ -1101,7 +1101,7 @@ describe("schema compatibility", () => {
     // dispatch, record, sweep and poll doors; both runtimes call them, so both
     // minimums move, while the additive table and the same-signature inbox
     // settlement keep the ledger floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123055810");
+    expect(MAX_SCHEMA_REVISION).toBe("20261126061400");
     // The web build calls the new reject and switch doors, so its minimum moves.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261126061300");
   });
@@ -1174,8 +1174,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123055810");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123055810");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126061400");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126061400");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
