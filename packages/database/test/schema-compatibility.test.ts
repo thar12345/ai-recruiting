@@ -1089,10 +1089,10 @@ describe("schema compatibility", () => {
     // the worker's health settlement keeps its signature and only gains an
     // internal trigger, so the web minimum moves while the worker minimum and
     // ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123035723");
+    expect(MAX_SCHEMA_REVISION).toBe("20261126061200");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123035723");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123005603");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126061200");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126061100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {

@@ -37,7 +37,7 @@ create function pg_temp.keys(p_document jsonb) returns text[] language sql immut
 select pg_catalog.array_agg(key order by key collate "C") from pg_catalog.jsonb_object_keys(p_document) key;
 $function$;
 
-select ok(exists(select 1 from app.schema_revisions where revision='20261123035723' and minimum_runtime_revision='20261117030958' and release_sha is null),
+select ok(exists(select 1 from app.schema_revisions where revision='20261126061200' and minimum_runtime_revision='20261117030958' and release_sha is null),
   'the sender incident revision keeps the ledger floor');
 
 select has_function('private','load_linkedin_sender_tasks',array['uuid','uuid','integer'],'the task page door exists');
