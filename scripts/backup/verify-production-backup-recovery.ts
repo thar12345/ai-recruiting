@@ -58,6 +58,7 @@ import {
   verifyLinkedInRecoveryFixture,
   type LinkedInRecoveryExpectation,
 } from "./linkedin-recovery-fixture.js";
+import {
   verifyAutonomousSourcingPolicyRecoveryFixture,
   type AutonomousSourcingPolicyRecoveryExpectation,
 } from "./autonomous-sourcing-policy-recovery-fixture.js";

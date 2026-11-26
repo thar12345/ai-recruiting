@@ -927,6 +927,8 @@ const outboxEventRegistrySource = {
   [linkedInStagePrepareRequestedEventName]: Object.freeze({
     lane: "integration",
     schema: linkedInStagePrepareRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   [marketCompanyRefreshRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: marketCompanyRefreshRequestedEnvelopeSchema,
