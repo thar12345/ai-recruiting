@@ -238,6 +238,7 @@ export type AutonomousSourcingTargetListRefreshBlocker =
   | "role_inactive"
   | "role_brain_not_approved"
   | "company_brain_missing"
+  | "seniority_band_missing"
   | "monthly_cap_reached";
 
 export type LoadAutonomousSourcingTargetListBuildPortResult =

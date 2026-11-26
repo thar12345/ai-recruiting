@@ -1475,6 +1475,7 @@ describe("autonomous sourcing target list build", () => {
       "role_inactive",
       "role_brain_not_approved",
       "company_brain_missing",
+      "seniority_band_missing",
       "monthly_cap_reached",
     ] as const) {
       expect(
