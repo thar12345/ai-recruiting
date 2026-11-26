@@ -87,6 +87,15 @@ export {
   type CrustCompanyCohortSearchRequest,
 } from "./company-cohort-search.ts";
 export {
+  createCrustCompanyHistoryProbe,
+  type CrustCompanyHistoryEndpointAccessOutcome,
+  type CrustCompanyHistoryFetchOutcome,
+  type CrustCompanyHistoryIdentifyOutcome,
+  type CrustCompanyHistoryProbeOptions,
+  type CrustCompanyHistoryProbePort,
+  type CrustCompanyHistoryResponseDiagnostics,
+} from "./company-history-probe.ts";
+export {
   createCrustCompanyIdentify,
   crustCompanyIdentifyRequestSchema,
   crustCompanyIdentifyUrl,
@@ -121,6 +130,11 @@ export {
   type CrustCompanyEnrichPort,
   type CrustCompanyEnrichResult,
 } from "./company-enrich.ts";
+export {
+  createCrustMarketHeadcountHistory,
+  unavailableMarketHeadcountHistory,
+  type CrustMarketHeadcountHistoryOptions,
+} from "./market-headcount-history.ts";
 export {
   createCrustSearchAutocomplete,
   crustCompanySearchAutocompleteUrl,

@@ -1,0 +1,196 @@
+# Autonomous sourcing judgement
+
+After the searches, a cycle judges each stored profile against the Role Brain it
+pinned. A model reads up to eight profiles at a time and returns a reading for
+every must-have, the anti-patterns it found, a verdict and one sentence of
+reason. Code checks that answer and applies the verdict rules, so they are the
+same every time. Strong and maybe results become `queued` for review (see
+[autonomous-sourcing-review.md](autonomous-sourcing-review.md)), no is
+stored and hidden until the 30 day redaction of an unreviewed rejection blanks its
+profile and quotes, and an answer that is invalid twice leaves the result
+`not_judged`. The cycle is in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md),
+the searches that store the profiles in
+[autonomous-sourcing-searches.md](autonomous-sourcing-searches.md) and the tables
+in [autonomous-sourcing.md](autonomous-sourcing.md).
+
+## Flow
+
+1. `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts` runs
+   `pin-judgement-prompt` right after `check-persona-prompt`. With no active judge
+   prompt the cycle ends as `judge_prompt_unavailable` before any lookup, persona
+   or search is paid for. Otherwise the active version is pinned on the cycle, so
+   every batch of the cycle reads one version.
+2. After the search rounds it runs up to 40 `judge-results-<round>` steps. A
+   switch-off or a cap does not skip them, because the profiles are already paid
+   for. An inactive Role or an unavailable prompt does.
+3. Each step calls `runAutonomousSourcingJudgementStep` in
+   `packages/application/src/autonomous-sourcing-judgement.ts`. It claims the
+   stage, judges a wave of up to four batches at once, and releases the claim. It
+   never finalizes. A wave starts only while 165 seconds of the 200 second budget
+   remain, so a step yields after about one wave.
+4. A rate limit makes the step return a time 30 seconds times the attempt away,
+   and the job sleeps until then (`judge-backoff-<n>`). Forty rounds that all
+   yield end the cycle with `judge_budget_exhausted`. A judge stop replaces a
+   soft earlier stop and never a hard one.
+5. `finalize-cycle` ends the cycle.
+
+## Components
+
+| Layer       | File                                                                                               |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| Domain      | `packages/domain/src/autonomous-sourcing/verdict.ts`                                               |
+| Contract    | `packages/contracts/src/autonomous-sourcing-judgement.ts`                                          |
+| Application | `packages/application/src/autonomous-sourcing-judgement.ts`                                        |
+| Adapter     | `packages/integrations/src/autonomous-sourcing/openai-profile-judge.ts`, with its unavailable twin |
+| Repository  | `packages/database/src/autonomous-sourcing-judgement-repository.ts`, worker runtime only           |
+| Migration   | `supabase/migrations/20261120034822_autonomous_sourcing_judgement.sql`                             |
+| Fake        | `FakeAutonomousSourcingProfileJudge` in `packages/testkit/src/autonomous-sourcing-fakes.ts`        |
+
+## What the judge reads
+
+`toAutonomousJudgeProfile` is `toJudgeProfile` with no employer description and
+school dates removed, because a graduation year is a proxy for age. Work dates
+stay, since years of experience come from them. The projection carries no name,
+link, photo or identifier, and the stored `profileText` was scrubbed of names, age
+and gender sentences before it was stored. `autonomousJudgeProfileProjectionVersion`
+names this shape and each judgement stores it.
+
+`buildAutonomousJudgeRequest` sends profiles as `p1` to `p8`, must-haves as `m1`
+onward and anti-patterns as `a1` onward, never a result, person or Role Brain
+identifier. A Role Brain item that mentions age or gender is left out, so its
+must-have reads `cant_tell`. At most 20 items of each list are sent, and
+salary, selling points and target companies never are. The `learnings` and
+`examples` slots hold the Role's pinned learnings: the version's lines, and examples that carry a kind,
+an outcome, the judge's verdict and the quick picks, but no note and no profile.
+The builder drops a line that fails the protected-attribute screen and throws on a
+malformed payload. The begin door is `private.begin_autonomous_sourcing_judgement_batch_v2`,
+which wraps the first door and records `learningsVersionId` in the AI run manifest.
+The settle door writes it to each judgement's `learnings_version_id`, null when the
+Role had no version. See [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
+A replay judges a stored result again with the same request builder and answer
+resolver, see [autonomous-sourcing-judge-replay.md](autonomous-sourcing-judge-replay.md).
+Everything travels under one
+`untrustedRequest` key and the prompt says it is quoted data.
+
+The begin door reads the Role Brain from the cycle's pinned version, never the
+newer draft or approval, and returns only `profile_json` of each snapshot, never
+a name column. Neither begin door names a target company, a market table, a signal or an openness score, and the
+repository reader accepts exactly three keys for a row, so a market signal or score never reaches the judge. The
+suite of the market group checks both bodies.
+
+## Verdict rules
+
+`boundAutonomousVerdict` in `packages/domain/src/autonomous-sourcing/verdict.ts`
+applies them to each answer.
+
+| Rule         | Effect                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| No evidence  | A `met` or `not_met` whose evidence is not a verbatim excerpt of one profile text reads `cant_tell`.       |
+| Not met      | Any `not_met` reading gives `no`.                                                                          |
+| Anti-pattern | Any hit with evidence from the profile gives `no`. A hit nobody can verify is dropped and caps at `maybe`. |
+| Strong       | Needs at least one must-have and every must-have `met`. Otherwise the cap is `maybe`.                      |
+| Never raised | The final verdict is the lower of the model's and the cap.                                                 |
+
+An excerpt is compared after NFKC, lower casing, whitespace collapse and trimming
+of surrounding quotes and ellipses, and one under three characters never counts.
+A must-have the model did not answer, or that was not sent, reads `cant_tell`.
+
+The stage marks an answer invalid before any rule runs when it is not the
+contract shape (`output_invalid`), leaves a profile out (`missing_from_answer`),
+does not answer every sent must-have exactly once (`must_have_coverage`), names
+an unknown anti-pattern (`unknown_anti_pattern`) or writes a reason that mentions
+age or gender (`protected_attribute`). The reason goes through
+`autonomousSourcingJudgementProtectedAttributeFindings`, the single screen entry
+point. Evidence is not screened.
+
+A learning never changes a verdict. The learnings the cycle pinned are input to the judge,
+and the rule above does not take them: a `not_met` reading gives `no` whatever a learning
+says, and the table check `autonomous_sourcing_judgements_bounded_check` refuses a `maybe`
+or `strong` beside one. The stored readings feed the Role Brain suggestions, which read each
+reading's value and never its evidence. See
+[autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
+
+## Claim and plan
+
+`private.pin_autonomous_sourcing_judgement_prompt` locks the cycle and pins the one
+active, unretired `autonomous_sourcing_judgement` row. It answers `pinned`,
+`replayed`, `unavailable`, `stale` or `not_found`.
+
+`private.claim_autonomous_sourcing_judgement_stage` uses the 660 second job run
+lease. It answers `stale` unless the cycle is `planning`, `searching` or
+`judging`, `prompt_unavailable` with nothing pinned, and `busy` while a lease is
+live. A lapsed lease first settles what the claimant left in flight. The first
+claim plans once through `private.plan_autonomous_sourcing_judgement_batches`.
+
+- It takes the Role's `awaiting_judgement` results, and its `not_judged` ones from
+  earlier cycles (they wait again), that have a profile snapshot not redacted and
+  whose company no active Role exclusion covers. A result left out stays as it is,
+  and the cycle's completion counts only the results in its batches.
+  This cycle's results come first, then the oldest, up to the pinned policy's
+  companies per cycle times profiles per company.
+- A batch closes at eight rows or when the next row would pass 32,000 characters
+  (600 plus the length of `profileText`). A row over the budget gets its own batch.
+- Each batch is saved `queued` with its result ids, and the cycle becomes `judging`.
+
+## Attempt fence
+
+1. `private.begin_autonomous_sourcing_judgement_batch` checks, in order, the
+   request, the claim and lease (`stale`), the batch (`not_found`,
+   `already_settled`, `busy`), the Role (`role_inactive`), the pinned prompt
+   (`prompt_unavailable`) and both caps. It does not read the switch. A batch with
+   no member still waiting is marked `persisted` and answers `already_settled`.
+2. It writes the AI run (capability `autonomous_sourcing_judgement`, key
+   `autonomous-sourcing-judgement:<batch>:<attempt>`), a manifest of the prompt,
+   Role Brain, projection, results and snapshots, one `ai_run_sources` row per
+   profile, and claims the batch with its own token.
+3. The adapter makes one call outside any transaction.
+4. `private.settle_autonomous_sourcing_judgement_batch` is fenced by the batch
+   token, its run and the run being open, not by the cycle lease, because the call
+   was paid. `answered` writes one judgement per row. Each judged row must cover
+   every must-have of the pinned version and name only its anti-patterns, and the
+   door refuses a row the table check would, as `invalid_request`. A judged result
+   becomes `queued` or `hidden`. A `hidden` result stays unreviewable unless the
+   draw at the end of the cycle marks it `reject_sample`; see
+   [autonomous-sourcing-review.md](autonomous-sourcing-review.md).
+5. After the second attempt every member still waiting becomes `not_judged`.
+   `judge_unavailable` charges nothing and keeps them waiting. The batch is
+   `persisted` when none waits and otherwise offered again.
+
+A step settles every batch of a wave before it raises a failure. A refused settle
+throws, so the batch stays claimed until its lease lapses.
+
+## Cost and caps
+
+The reserve for an attempt is 200,000 micro-dollars
+(`private.autonomous_sourcing_judgement_reserve_micro_usd`). A cap is passed when
+the spend so far, the reserve of every claimed batch and the new reserve exceed
+it. AI cost is known only after a call, so one batch can overshoot a cap. The
+settle door charges the calculated cost, or the reserve when the cost is unpriced
+or unknown, and adds it to the batch and to `autonomous_sourcing_cycles.cost_micro_usd`,
+so the month's spend counts it. A replay is never charged twice.
+
+## Recovery and ending
+
+`private.interrupt_autonomous_sourcing_judgement_batches` runs from the stage
+claim, the cycle claim and the dead-letter door after a lapsed lease. It fails
+each claimed batch's run as `workflow_interrupted`, charges the reserve and offers
+the batch again with an attempt left. After the second attempt its waiting
+members become `not_judged` and it is `persisted`. The release door refuses while
+a batch is claimed. Finalize refuses too, records each `queued` batch as `failed`
+with `not_reached` (its members keep waiting for the next cycle), and adds the
+judgement counts to the job run summary and the completion audit row.
+
+## Authority
+
+The four judgement doors are granted to `provena_worker` only, and the helpers have
+no grant. Step outputs, events and logs carry ids, counts and codes, never a
+reason, an excerpt or a profile. The judgements table holds quotes of profiles, so
+it has the profile snapshot's classification.
+
+## Known gaps
+
+- An unpriced call or a reserve underestimate can overshoot a cap by one batch.
+- At most 20 must-haves are sent, and the rest read `cant_tell`.
+- No employer description is sent.
+- Suppression is not rechecked at judging.
+- An interrupted attempt is charged the reserve, not its cost.

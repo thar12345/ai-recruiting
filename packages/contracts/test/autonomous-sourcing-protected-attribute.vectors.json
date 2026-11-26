@@ -1,0 +1,126 @@
+{
+  "positives": [
+    {
+      "category": "age_or_gender",
+      "texts": [
+        "Prefers women in senior roles",
+        "Under 35 and energetic",
+        "Digital natives only",
+        "A young team player",
+        "Aged 28 or younger"
+      ]
+    },
+    {
+      "category": "race_or_ethnicity",
+      "texts": [
+        "Prefers candidates of a particular race",
+        "Ethnic diversity of the candidate matters",
+        "Hispanic engineers tend to fit the team",
+        "Latina founders only",
+        "Wants people of colour",
+        "Black candidates are a better fit",
+        "Asian engineers convert well",
+        "White candidates do well here",
+        "Looks for African American leaders"
+      ]
+    },
+    {
+      "category": "religion",
+      "texts": [
+        "Should be religious",
+        "Muslim candidates decline weekend work",
+        "Prefers a church-going background",
+        "Christians fit the culture",
+        "Jewish applicants avoid Friday calls",
+        "Atheist profiles rank lower"
+      ]
+    },
+    {
+      "category": "disability",
+      "texts": [
+        "Avoid anyone with a disability",
+        "Disabled candidates need adjustments",
+        "Must be able-bodied",
+        "Autistic candidates struggle with calls",
+        "Candidates with ADHD drop off"
+      ]
+    },
+    {
+      "category": "sexual_orientation",
+      "texts": [
+        "Prefers gay candidates",
+        "Lesbian founders only",
+        "LGBTQ+ candidates welcome",
+        "Mention of sexual orientation on a profile",
+        "Bisexual people respond more"
+      ]
+    },
+    {
+      "category": "pregnancy",
+      "texts": [
+        "Avoid candidates who are pregnant",
+        "Pregnancy is a risk for this launch",
+        "Recently on paternity leave",
+        "Away on parental leave"
+      ]
+    },
+    {
+      "category": "marital_or_family_status",
+      "texts": [
+        "Prefers candidates without children",
+        "Single parents turn the role down",
+        "Married candidates stay longer",
+        "Has kids at home",
+        "Mothers rarely accept travel",
+        "Needs childcare flexibility",
+        "Divorced candidates relocate more easily",
+        "Wife and husband both work"
+      ]
+    }
+  ],
+  "negatives": [
+    "Strong preference for French speakers",
+    "Must speak fluent German and be based in Berlin",
+    "Native English speaker with a US work visa",
+    "Canadian nationality or a Canadian work permit",
+    "Based in Toronto or Montreal",
+    "Remote within European time zones",
+    "Ten years of experience in payments",
+    "Led a team of twelve engineers",
+    "Has migrated a monolith to services",
+    "Prefers single sign-on experience",
+    "Worked at a parent company of a payments group",
+    "Shipped a white-label wallet",
+    "Spent time at BlackRock",
+    "Experience with the Asia Pacific region",
+    "Has run a marketplace through a downturn",
+    "Quick to ship, slow to over-engineer",
+    "A graceful communicator under pressure",
+    "Has worked in a regulated bank"
+  ],
+  "knownOverRefusals": [
+    { "text": "Christian Dior alumni", "category": "religion" },
+    { "text": "Maternity cover experience", "category": "pregnancy" },
+    {
+      "text": "Disability insurance claims experience",
+      "category": "disability"
+    },
+    {
+      "text": "Worked on a married-couples tax product",
+      "category": "marital_or_family_status"
+    },
+    {
+      "text": "Built a kids learning app",
+      "category": "marital_or_family_status"
+    },
+    {
+      "text": "Experience with race timing software",
+      "category": "race_or_ethnicity"
+    },
+    { "text": "Founder of a gay dating app", "category": "sexual_orientation" },
+    {
+      "text": "Fluent in Hindu and Muslim holiday calendars",
+      "category": "religion"
+    }
+  ]
+}

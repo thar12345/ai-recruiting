@@ -734,6 +734,346 @@ describe("schema compatibility", () => {
     // rejecting through the wrappers it leaves.
     // Attributing late send callbacks by email id keeps every existing door's
     // shape, so the floor stays put; the worker reads the new lookup.
+    // The autonomous sourcing foundation adds ten tables and two web-only doors,
+    // so the ledger floor and worker minimum stay put; the web build calls the
+    // doors, so its minimum moves.
+    // The persona migration adds a table, a prompt seeded inactive and doors for
+    // both runtimes: the web build reads the Searches section, and the worker
+    // checks the prompt and writes the personas. It also replaces the cycle doors
+    // with the same signatures and shapes. An older build never calls the new
+    // doors and the prompt is inactive, so the ledger floor stays put, and both
+    // runtime minimums move to this head.
+    // The search migration adds columns, checks and doors for both runtimes and
+    // replaces cycle doors with the same signatures and shapes. The worker calls
+    // the new doors, and both readers learn two new stop reasons and the
+    // searching status counts, which an older build would refuse. An older build
+    // never calls the new doors, so the ledger floor stays put, and both runtime
+    // minimums move to this head.
+    // The judgement migration adds columns, checks and doors for the worker,
+    // replaces cycle doors with the same signatures and shapes, and seeds the
+    // judge prompt inactive. The worker calls the new doors, and both readers
+    // learn three new stop reasons and the judging status, which an older build
+    // would refuse. An older build never calls the new doors, so the ledger
+    // floor stays put, and both runtime minimums move to this head.
+    // The review migration adds a defaulted candidacy column, a nullable result
+    // column, a wider result status check and five web doors over an empty
+    // decision table. Only the web build calls the doors and reads the two new
+    // result statuses, so the head and the web minimum move to this revision. No
+    // worker build writes a decision or reads a result status it did not already
+    // know, and an older build never calls the doors, so the worker minimum and
+    // the ledger floor stay put.
+    // The candidacy origin reads add three web-only doors that copy the
+    // Candidates list, the candidate detail and the Ready pool reads with an
+    // `origin` key. The older doors keep their shape, so deployed builds still
+    // read them and the ledger floor stays. The new web build calls the new
+    // doors, so its minimum moves; the worker calls none.
+    // Activating the reviewed persona prompt changes data only: one lifecycle
+    // timestamp on a row an earlier migration seeded inactive. No door, table,
+    // column or grant changes and no build reads anything new, so the ledger
+    // floor and both runtime minimums stay put and only the head moves.
+    // Activating the reviewed judge prompt changes data only, like the persona
+    // prompt's activation before it. Both runtimes already read the active
+    // prompts through doors an earlier head added, and neither reads anything
+    // new, so the ledger floor and both runtime minimums stay put and only the
+    // head moves.
+    // The target list adds a source table, helpers no runtime calls, one web-only
+    // read door the new web build calls, and two worker doors replaced with their
+    // signatures and result shapes unchanged. The worker behaves the same against
+    // the earlier schema, so its minimum and the ledger floor stay put. The web
+    // minimum moves because the new web build needs the read door.
+    // The target list edits add nullable columns and checks no deployed writer can
+    // violate (no runtime wrote either flag), one reason on a closed list, a helper
+    // replaced with its signature and shape unchanged, a cycle claim that only
+    // filters its lookup queue, and three web-only doors the new web build calls.
+    // The worker behaves the same against the earlier schema, so its minimum and
+    // the ledger floor stay put. The web minimum moves because the new web build
+    // needs the doors.
+    // The Role exclusion list adds a table, three web-only doors the new web build
+    // calls, helpers no runtime calls, one reason on a closed list, and replaced
+    // bodies that keep every signature, result shape and outcome set: the review
+    // queue keeps its keys and lists fewer cards, and begin-lookup answers
+    // not_found, which the worker already treats as handled. The worker behaves the
+    // same against the earlier schema, so its minimum and the ledger floor stay
+    // put. The web minimum moves because the new web build needs the doors.
+    // The Member company check adds a web door the new web build calls, four worker
+    // doors the new confirmation function calls, helpers no runtime calls, a value
+    // on two closed group lists, and replaced bodies that keep every signature,
+    // result shape and outcome set (the record door and the month spend also count
+    // a lookup with no cycle, and the target list door lists a Role with no cycle).
+    // The one loosened column is the lookup's cycle, the one new check binds a
+    // column no deployed writer sets, and a member company exists only after the new
+    // web build writes one, so the ledger floor stays put. Both runtime minimums move
+    // because each runtime now calls a door that exists only from this revision.
+    // The target company prompt migration changes data only: one prompt row
+    // seeded inactive that no build reads. No door, table, column, check or grant
+    // changes and no build reads anything new, so the ledger floor and both
+    // runtime minimums stay at the member company head and only the head moves.
+    // The target list build migration adds two web doors and eight worker doors and
+    // the new web and worker builds call them, so both runtime minimums move to it;
+    // an older web build would show no build and an older worker would never claim
+    // the build event. Replaced bodies keep every signature, result shape and outcome
+    // set, the one loosened column is the lookup's target (every row a deployed build
+    // writes still has one), the new checks bind columns no deployed writer sets, and
+    // no stored value becomes unreadable, so the ledger floor stays put.
+    // Activating the reviewed target company prompt changes data only: one
+    // lifecycle timestamp on a row an earlier migration seeded inactive. Both
+    // runtimes already read that row through doors the build head added, and
+    // neither reads anything new, so the ledger floor and both runtime minimums
+    // stay at the build head and only the head moves.
+    // The answer detail migration adds one worker door and one helper no runtime
+    // calls, and one nullable column no deployed reader selects. A deployed worker
+    // never calls the door and a deployed web build never reads the column, so the
+    // ledger floor and the web minimum stay put. The new worker calls the door, so
+    // only its minimum moves to this revision.
+    // The reject sample adds a web read the new web build calls, two defaulted
+    // columns on the immutable policy row, a nullable cycle column, three checks
+    // that hold over every existing row (no deployed writer sets the marker), and
+    // replaced bodies that keep every signature, result shape and outcome set:
+    // the review queue keeps its keys and lists no drawn result, and the cycle
+    // end doors also draw the sample. The only dropped function is a helper no
+    // runtime calls. A deployed worker behaves the same against the earlier
+    // schema, so its minimum and the ledger floor stay put. The web minimum moves
+    // because the new web build needs the read.
+    // The unreviewed rejection redaction adds one worker door and one helper no
+    // runtime calls, and changes no table, column or existing body. A deployed
+    // worker never calls the door and no web build reads what it writes, so the
+    // ledger floor and the web minimum stay put. The new worker calls the door, so
+    // only its minimum moves to this revision.
+    // The learnings add six tables, two defaulted columns on the immutable policy
+    // row that no deployed door lists or returns, a unique key that holds because
+    // ids are already unique, two foreign keys on columns every deployed writer
+    // leaves null, and two web doors. A deployed worker never calls the doors and
+    // no deployed build reads the new tables, so the ledger floor and the worker
+    // minimum stay put. The new web build calls the doors, so only its minimum
+    // moves to this revision.
+    // The learning agent prompt migration changes data only: one prompt row seeded
+    // inactive that no build reads. No door, table, column, check or grant changes
+    // and no build reads anything new, so the ledger floor and both runtime
+    // minimums stay and only the head moves.
+    // The learning runs add two tables, three defaulted columns on the immutable
+    // policy row that no deployed door lists or returns, one check on a job type no
+    // deployed build writes, bodies replaced or patched with every signature, result
+    // shape and outcome kept (a deployed build's cycles and judgements take the
+    // learnings version the database stamps and an old judge door still writes
+    // null), and eight worker doors. No deployed build calls a door that is new and
+    // nothing is dropped or tightened for one, so the ledger floor and the web
+    // minimum stay put. The new worker calls the doors, so only its minimum moves to
+    // this revision.
+    // The approval learning adds four defaulted columns on the immutable policy row
+    // that no deployed door lists or returns, a status reason the first Companies and
+    // Role doors never return, a nullable column no deployed door reads, a plan that
+    // only writes the new reason, a changed order and pin that keep every signature,
+    // result shape and outcome, and three doors that wrap the first ones. The first
+    // begin doors are unchanged and nothing is dropped or tightened, so the ledger
+    // floor stays put. The new web build reads the second Companies door and the new
+    // worker calls the second begin doors, so both minimums move to this revision.
+    // The feedback prompts change data only: two prompt rows seeded inactive that no
+    // build reads. No door, table, column, check or grant changes and no build reads
+    // anything new, so the ledger floor and both runtime minimums stay and only the
+    // head moves.
+    // The advance adds three defaulted columns on the immutable policy row and two
+    // nullable columns on the settings row that no deployed door lists or returns,
+    // one body patched to clear the two new columns that keeps its signature, result
+    // shape and outcomes, a share helper replaced with its signature and shape kept,
+    // and five new doors. The first request door is unchanged, so a deployed web
+    // build still starts a cycle, and nothing is dropped or tightened, so the ledger
+    // floor stays put. The new web build reads the advance door, requests a cycle
+    // through the second door and resumes, and the new worker calls the cron's two
+    // doors, so both minimums move to this revision.
+    // The Role Brain suggestions add three tables, one defaulted column on the
+    // immutable policy row that no deployed door lists or returns, a function nothing
+    // deployed calls, and three new doors. Nothing is dropped, renamed, re-signed or
+    // tightened, so the ledger floor stays put. The new web build reads and resolves
+    // through two of the doors and the new worker calls the sweep, so both minimums
+    // move to this revision.
+    // The activity adds four helpers and two web doors and touches no table, column,
+    // constraint or existing function, so nothing a deployed build calls changes and
+    // the ledger floor stays put. A deployed web build reads the effective cap through
+    // the unchanged Role door; only the new web build calls the two new doors, so the
+    // web minimum moves to this revision. The worker calls neither, so its minimum
+    // stays at the Role Brain suggestions.
+    // The market company tracking adds three tables, seven defaulted columns on the
+    // immutable policy row that no deployed door lists or returns, eight functions
+    // nothing deployed calls, and replaces three bodies (the lookup record door, the
+    // target list merge and the switch) with their signatures, result shapes and
+    // outcomes kept. The tracking they gain never raises and writes only the new
+    // tables, so a deployed web or worker build that reaches them is served as before.
+    // No build calls anything new yet, so the ledger floor and both runtime minimums
+    // stay and only the head moves.
+    // The market headcount backfill adds three tables, one defaulted column on the
+    // immutable policy row and four on the market table that no deployed door lists,
+    // returns or writes, a status check that only gains a value, a job shape check on a
+    // job type no deployed build creates, and thirteen functions nothing deployed calls.
+    // Nothing is dropped, renamed, re-signed or tightened for a deployed writer, and a
+    // deployed worker never claims the new event because its own registry lacks it, so
+    // the ledger floor stays. No web or worker code calls the new doors yet, so both
+    // runtime minimums stay too and only the head moves; the function that calls the
+    // worker doors raises the worker minimum when it ships.
+    // The function that calls them ships now, and a worker that claims
+    // `backfill-market-headcount-v1` calls the claim, admit, record, settle, release,
+    // complete, dead letter and queue doors, which exist from that migration on, so
+    // only the worker minimum moves to it: a database older than that head would fail
+    // the worker's readiness instead of the first company's claim. The web build calls
+    // none of them, so its minimum stays. The ledger floor stays too: no door, column
+    // or check a deployed build uses was dropped, re-signed or tightened, so a build
+    // older than this one is still served by the newer database, and raising the floor
+    // would have refused it for nothing. No migration is added, so the head stays.
+    // The market company snapshots add one table, four nullable or defaulted columns on
+    // the run row that every deployed door that inserts a run row leaves out of its
+    // column list, a nullable column and a widened provider check on the headcount
+    // points that the Crustdata doors still satisfy, a job shape check and a unique
+    // index that bind only a job type no deployed build creates, and nine functions
+    // nothing deployed calls. Nothing is dropped, renamed, re-signed or tightened for a
+    // deployed writer, and a deployed worker never claims the new event because its own
+    // registry lacks it, so the ledger floor and the web minimum stay and only the head
+    // moves. The functions that call them ship now: the daily one calls the queue door,
+    // and a worker that claims `refresh-market-company-v1` calls the claim, begin,
+    // complete, fail and dead letter doors, which exist from that migration on, so
+    // only the worker minimum moves to it. A database older than that head would fail
+    // the worker's readiness instead of the first company's claim. The web build calls
+    // none of them, so its minimum stays, and so does the ledger floor: no door,
+    // column or check a deployed build uses was dropped, re-signed or tightened.
+    // The market signals add two tables, a policy column with a default and a shape
+    // check that no deployed reader selects by name, three nullable columns on the market
+    // companies, and seven functions nothing deployed calls. The openness check on the
+    // market companies widens from two columns null together to four, and no deployed
+    // build writes an openness column (the dormancy pass only reads the score), so no
+    // row a deployed writer can produce is refused. Nothing is dropped, renamed,
+    // re-signed or tightened for a deployed writer, so the ledger floor and the web
+    // minimum stay. The function that calls the two new doors ships now: a worker that
+    // runs the daily recompute or the recompute after a recorded snapshot calls them,
+    // and they exist from that migration on, so only the worker minimum moves to it. A
+    // database older than that head would fail the worker's readiness instead of the
+    // first company's recompute. The web build calls neither door, so its minimum stays.
+    // The market news research prompt migration changes data only: one prompt row seeded
+    // inactive that no build reads, because every reader takes only an active row and no
+    // door, table, column, check or grant changes. No build reads anything new, so the
+    // ledger floor and both runtime minimums stay, the worker minimum on the market
+    // signals head, and only the head moves.
+    // The market news research migration adds two tables, four defaulted policy columns, four
+    // defaulted or nullable run row columns, two nullable market company columns, a job shape
+    // check that constrains only a job type no deployed writer writes, and twenty-one functions
+    // nothing deployed calls. Every table a deployed door writes keeps accepting what it wrote
+    // (each door lists its own columns), nothing is dropped, renamed, re-signed or tightened for
+    // a deployed writer, and a deployed build reads none of the new objects, so the ledger floor,
+    // the web minimum and the runtime floor stay. The worker now calls ten doors that exist only
+    // from this migration on: a worker that runs the daily news queue or a research task calls
+    // them, and a database older than this head would fail the worker's readiness instead of the
+    // first task's claim. Only the worker minimum moves, to this head, and the web build calls
+    // none of them.
+    // Activating the reviewed market news research prompt changes data only: one lifecycle
+    // timestamp on a row an earlier migration seeded inactive. The worker reads that row through
+    // doors the news head added and the web build reads nothing new, so the ledger floor and both
+    // runtime minimums stay, the worker minimum on the news head, and only the head moves.
+    // Activating the reviewed feedback prompts changes data only: it retires version 1 of the
+    // persona and target company prompts and activates version 2, rows the approval learning and
+    // feedback prompt heads seeded or activated earlier. Both minimum builds already call the
+    // second begin and read doors that read the active version, a worker at the news head
+    // included, and no function, table or grant changes, so the ledger floor and both runtime
+    // minimums stay and only the head moves.
+    // Activating the reviewed learning prompt changes data only: one lifecycle timestamp on
+    // the row the learning prompt migration seeded inactive. Both minimum builds carry the
+    // code that handles a run. The worker at the news head has the cron step that calls the
+    // enqueue door and the function and repository that call the claim, begin, record,
+    // complete, fail and dead-letter doors, all of which the learning runs head added below
+    // that minimum, and it takes the adapter from the OpenAI key alone. The web build at the
+    // activity head reads what a run leaves behind: agent versions and agent lines on the
+    // learnings page, learning runs and their costs in the activity read, and the
+    // waiting_for_learning answer of the start doors. A worker that predates the function
+    // never calls the enqueue door, so no run is queued for it.
+    // One case is not covered by a build at the minimum. Its begin reader refuses a
+    // decision's target company name of more than 200 code points, which the table allows up
+    // to 300 and the begin door sends as stored; the reader was widened afterwards. If the
+    // migration is applied before the new worker is deployed, a run that holds such a name
+    // is interrupted and charged its reserve with no provider call, and its Role backs off
+    // for 6 hours. The release order, migrations and then runtimes, keeps that window short,
+    // and raising the worker minimum would only turn it into a readiness failure for a case
+    // that needs a long company name. No function, table, column, check or grant changes and
+    // nothing is dropped, renamed, re-signed or tightened for a deployed writer, so the
+    // ledger floor and both runtime minimums stay and only the head moves.
+    // The market group changes no door a deployed build calls by a shape it reads. The claim
+    // that opens a cycle, the cycle blocker, the exhaustion check, the signals apply door and the
+    // search dispatch door keep their signatures, result shapes and outcomes, and the order
+    // helper returns the same two columns. A market company a claim adds is a queued target with
+    // a market source, a group every decoder of the Companies list and the review card already
+    // knew. The four policy numbers, the stamp on a market company and the snapshot on a search
+    // are defaulted or nullable columns no deployed door lists or returns, and the eight helpers
+    // are called by nothing deployed. A deployed worker at its minimum therefore runs every
+    // cycle as it did, the new claim adding companies it reads like any other, and neither
+    // runtime calls a door that exists only here, so the ledger floor and both runtime minimums
+    // stay and only the head moves.
+    // The market signal reads add four web doors, three that read the signals and one that sets
+    // a company's listing day, so the new web build calls doors that exist only here and its
+    // minimum moves to this revision: an older database fails its readiness, not a Member's
+    // click. No existing read door changes a key. The worker keeps its minimum because every
+    // object it calls keeps its signature, result shape and outcomes: the news record door is
+    // replaced in the same migration by a body that writes the new listing origin with the day,
+    // the signals apply door is replaced by a body that also stamps when it evaluated a company,
+    // and no worker or other runtime writes a listing day any other way (no runtime holds a table
+    // privilege, and the record door is the only door that ever wrote one), so the origin check
+    // that pairs the day with its source is satisfied by every write a worker at its minimum can
+    // make. The input fingerprint keeps its text shape and now covers the origin, so an apply
+    // that a worker read before the migration is answered stale once, and the worker reads again
+    // as it does for any input that moved. The check it replaces is tightened, because a day
+    // without an origin is now refused, but every row that exists satisfies it (every day was a
+    // news day and is backfilled) and no deployed writer can store a day without one, so the
+    // ledger floor stays. The evaluation stamp is a nullable column no deployed door lists.
+    // The policy changes add a table, two triggers on it and the function of one, four helpers, an
+    // operator door and an operator read that no runtime role can run, and one web read that no deployed build calls,
+    // so neither runtime depends on the revision yet and the ledger floor and both runtime
+    // minimums stay and only the head moves. The web minimum moves with the build that calls the
+    // read. The current policy function keeps its signature and its row, and only raises when a
+    // change row has no version row, a state no deployed build can reach because nothing but the
+    // operator door and a restore writes a change row. Nothing is dropped, renamed, re-signed or
+    // tightened for a deployed writer.
+    // The remaining limits add a defaulted column to the policy table, make the sweep's
+    // low approval rule read it where it wrote a literal 2, and lower two operator limits that
+    // only the operator doors read. The sweep's function keeps its signature and its result, no
+    // deployed build reads the new column (the one web read of the settings has no caller yet), and every
+    // stored version reads 2, the number the sweep always used, so the ledger floor and both
+    // runtime minimums stay and only the head moves. The web banner copy no longer states a
+    // number, so no read door gains a key.
+    // The Beta home's current settings panel is the first caller of the web read of the policy,
+    // and it reads the settings document by exact keys, so it needs the revision whose document
+    // holds all 37: the read exists from the policy changes (20261124031110), and the remaining
+    // limits added the setting low_approval_cycle_count to the document, so a build that decodes
+    // 37 keys fails closed against a database one revision behind. The web minimum moves to that
+    // revision, which is also the head, so an older database fails the web build's readiness and
+    // not a Member's page. There is no new migration: the head, the worker minimum (no worker
+    // calls the read) and the ledger floor (no object an older build uses changes) stay.
+    // The review metrics add one web read and one helper that no runtime role can run, and no
+    // table, column, constraint or existing function is touched, so nothing is dropped, renamed,
+    // re-signed or tightened for a deployed writer and no existing read gains a key: the ledger
+    // floor stays. No worker calls the read, so the worker minimum stays. The Role Metrics tab
+    // and the cross-Role page call the read and decode it by exact keys, so the web minimum
+    // moves to the revision that adds it, which is also the head: an older database fails the
+    // web build's readiness and not a Member's page.
+    // The outcome metrics add one web read and six helpers that no runtime role can run (one of
+    // them a stub PRO-662 fills), and no table, column, constraint or existing function is
+    // touched, so the ledger floor stays and no existing read gains a key. No worker calls the
+    // read, so the worker minimum stays. The two Metrics pages call the read beside the review
+    // metrics read and decode it by exact keys, so the web minimum moves to the revision that
+    // adds it, which is also the head.
+    // The judge replay adds three tables, a check on a job type no deployed build writes, eight
+    // doors and ten helpers, and replaces one helper (the outcome metrics' replay spend, a stub
+    // that answered zeros) with the same signature and result shape, so nothing is dropped,
+    // renamed, re-signed or tightened for a deployed writer and no existing read gains a key:
+    // the ledger floor stays. The two operator doors are run by a script that is not a runtime.
+    // The six worker doors exist only in this revision and only the new replay worker calls
+    // them, so an older database must fail that worker's readiness and not a replay: the worker
+    // minimum moves to this revision, which is also the head. No web build calls anything new,
+    // and the web minimum stays at the outcome metrics revision whose door it decodes.
+    // The learning replay adds one table, new nullable or defaulted columns on the replay row and a widened
+    // kind check and stop reason check, one operator door, three worker doors and six helpers, and
+    // replaces four door bodies and one helper (the replay spend) with the same signatures and result
+    // shapes. Nothing is dropped, renamed, re-signed or tightened for a deployed writer: no deployed
+    // build writes a learning replay, the only new outcomes of a replaced door are reached by that kind,
+    // and only the new operator door creates one. The report door gains one key inside its replay
+    // document, which the operator script decodes and no deployed runtime reads, so the ledger floor
+    // stays. The three worker doors exist only in this revision and only the replay worker that
+    // learns calls them, so an older database must fail that worker's readiness and not a replay: the
+    // worker minimum moves to this revision, which is also the head. No web build calls anything new,
+    // and the web minimum stays at the outcome metrics revision whose door it decodes.
     // LinkedIn Members adds versioned web read doors; legacy readers and the
     // worker contract remain compatible, so only the web minimum and maximum move.
     // Polling transport adds worker-only fenced doors; the web minimum and
@@ -750,6 +1090,76 @@ describe("schema compatibility", () => {
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123005603");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123005603");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
+  });
+  it("refuses a web build against a database that lacks the settings read's last key", () => {
+    // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
+    // revision added to the settings document the web read returns. The web minimum has moved
+    // on since, so the revision this decoder needs is named here.
+    const settingsReadRevision = "20261124072003";
+    for (const [currentRevision, status] of [
+      ["20261124031110", "incompatible"],
+      ["20261124072003", "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          settingsReadRevision,
+        ).status,
+      ).toBe(status);
+    }
+  });
+  it("refuses a web build against a database that lacks the review metrics door", () => {
+    // The Metrics pages call the door the review metrics revision added and decode its document
+    // by exact keys. The web minimum has moved on since, so the revision they need is named here.
+    const reviewMetricsRevision = "20261124163534";
+    for (const [currentRevision, status] of [
+      ["20261124072003", "incompatible"],
+      ["20261124163534", "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          reviewMetricsRevision,
+        ).status,
+      ).toBe(status);
+    }
+  });
+  it("refuses a web build against a database that lacks the outcome metrics door", () => {
+    // The Metrics pages call the door the outcome metrics revision added and decode its document
+    // by exact keys.
+    for (const [currentRevision, status] of [
+      ["20261124163534", "incompatible"],
+      // The LinkedIn Members facts revision later raised the web minimum past
+      // the outcome metrics one, so a compatible database is at that minimum.
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          WEB_MIN_SCHEMA_REVISION,
+        ).status,
+      ).toBe(status);
+    }
+  });
+  it("keeps a worker at its minimum compatible with the judge replay head", () => {
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: MAX_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ).status,
+    ).toBe("compatible");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

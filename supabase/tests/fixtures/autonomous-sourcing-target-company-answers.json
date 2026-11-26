@@ -1,0 +1,790 @@
+{
+  "mapping": {
+    "a1": "key-agency",
+    "a2": "key-churn"
+  },
+  "vectors": [
+    {
+      "name": "a clean answer stands unchanged",
+      "output": {
+        "recommended": [
+          {
+            "name": "Ledgerly",
+            "domain": "ledgerly.test",
+            "reason": "Runs card payments for marketplaces."
+          },
+          {
+            "name": "Mica Labs",
+            "domain": null,
+            "reason": "Sells to similar buyers."
+          }
+        ],
+        "clientAffiliates": [
+          {
+            "name": "Northwind Holdings",
+            "domain": "northwind.test",
+            "relation": "parent"
+          }
+        ],
+        "antiPatternExclusions": [
+          {
+            "name": "Jobhopper Staffing",
+            "domain": "jobhopper.test",
+            "antiPatternRef": "a1"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [
+            {
+              "name": "Ledgerly",
+              "domain": "ledgerly.test",
+              "reason": "Runs card payments for marketplaces."
+            },
+            {
+              "name": "Mica Labs",
+              "domain": null,
+              "reason": "Sells to similar buyers."
+            }
+          ],
+          "clientAffiliates": [
+            {
+              "name": "Northwind Holdings",
+              "domain": "northwind.test",
+              "relation": "parent"
+            }
+          ],
+          "antiPatternExclusions": [
+            {
+              "antiPatternStableKey": "key-agency",
+              "domain": "jobhopper.test",
+              "name": "Jobhopper Staffing"
+            }
+          ],
+          "droppedAntiPatterns": []
+        },
+        "received": {
+          "recommended": 2,
+          "clientAffiliates": 1,
+          "antiPatternExclusions": 1
+        },
+        "kept": {
+          "recommended": 2,
+          "clientAffiliates": 1,
+          "antiPatternExclusions": 1
+        },
+        "drops": {},
+        "issues": []
+      }
+    },
+    {
+      "name": "an empty answer is honest and stands",
+      "output": {
+        "recommended": [],
+        "clientAffiliates": [],
+        "antiPatternExclusions": []
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [],
+          "clientAffiliates": [],
+          "antiPatternExclusions": [],
+          "droppedAntiPatterns": []
+        },
+        "received": {
+          "recommended": 0,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "kept": {
+          "recommended": 0,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "drops": {},
+        "issues": []
+      }
+    },
+    {
+      "name": "a domain is normalized, and one that is not a host is cleared with the name kept",
+      "output": {
+        "recommended": [
+          {
+            "name": "Ledgerly",
+            "domain": "HTTPS://www.Ledgerly.test/careers?x=1",
+            "reason": "A."
+          },
+          {
+            "name": "Mica Labs",
+            "domain": "not a host",
+            "reason": "B."
+          },
+          {
+            "name": "Quartz",
+            "domain": "",
+            "reason": "C."
+          }
+        ],
+        "clientAffiliates": [],
+        "antiPatternExclusions": []
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [
+            {
+              "name": "Ledgerly",
+              "domain": "ledgerly.test",
+              "reason": "A."
+            },
+            {
+              "name": "Mica Labs",
+              "domain": null,
+              "reason": "B."
+            },
+            {
+              "name": "Quartz",
+              "domain": null,
+              "reason": "C."
+            }
+          ],
+          "clientAffiliates": [],
+          "antiPatternExclusions": [],
+          "droppedAntiPatterns": []
+        },
+        "received": {
+          "recommended": 3,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "kept": {
+          "recommended": 3,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "drops": {
+          "domain_cleared": 2
+        },
+        "issues": [
+          {
+            "code": "domain_cleared",
+            "path": "recommended.1.domain"
+          },
+          {
+            "code": "domain_cleared",
+            "path": "recommended.2.domain"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry whose name is unusable is dropped, and whitespace in a name is collapsed",
+      "output": {
+        "recommended": [
+          {
+            "name": "   ",
+            "domain": "a.test",
+            "reason": "A reason."
+          },
+          {
+            "name": "...",
+            "domain": null,
+            "reason": "A reason."
+          },
+          {
+            "name": "Bad|Name",
+            "domain": null,
+            "reason": "A reason."
+          },
+          {
+            "name": "A\u0000B",
+            "domain": null,
+            "reason": "A reason."
+          },
+          {
+            "name": "Ledger\nly",
+            "domain": null,
+            "reason": "A reason."
+          }
+        ],
+        "clientAffiliates": [],
+        "antiPatternExclusions": []
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [
+            {
+              "name": "Ledger ly",
+              "domain": null,
+              "reason": "A reason."
+            }
+          ],
+          "clientAffiliates": [],
+          "antiPatternExclusions": [],
+          "droppedAntiPatterns": []
+        },
+        "received": {
+          "recommended": 5,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "kept": {
+          "recommended": 1,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "drops": {
+          "name_unusable": 4
+        },
+        "issues": [
+          {
+            "code": "name_unusable",
+            "path": "recommended.0"
+          },
+          {
+            "code": "name_unusable",
+            "path": "recommended.1"
+          },
+          {
+            "code": "name_unusable",
+            "path": "recommended.2"
+          },
+          {
+            "code": "name_unusable",
+            "path": "recommended.3"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry that is not an object, or whose field has the wrong type, is dropped",
+      "output": {
+        "recommended": [
+          null,
+          "text",
+          {
+            "name": 5,
+            "domain": null,
+            "reason": "R."
+          },
+          {
+            "name": "Ledgerly",
+            "domain": 7,
+            "reason": "R."
+          },
+          {
+            "name": "Mica Labs",
+            "domain": null
+          }
+        ],
+        "clientAffiliates": [
+          {
+            "name": "Northwind",
+            "domain": null
+          }
+        ],
+        "antiPatternExclusions": []
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [],
+          "clientAffiliates": [],
+          "antiPatternExclusions": [],
+          "droppedAntiPatterns": []
+        },
+        "received": {
+          "recommended": 5,
+          "clientAffiliates": 1,
+          "antiPatternExclusions": 0
+        },
+        "kept": {
+          "recommended": 0,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "drops": {
+          "entry_malformed": 6
+        },
+        "issues": [
+          {
+            "code": "entry_malformed",
+            "path": "clientAffiliates.0"
+          },
+          {
+            "code": "entry_malformed",
+            "path": "recommended.0"
+          },
+          {
+            "code": "entry_malformed",
+            "path": "recommended.1"
+          },
+          {
+            "code": "entry_malformed",
+            "path": "recommended.2"
+          },
+          {
+            "code": "entry_malformed",
+            "path": "recommended.3"
+          },
+          {
+            "code": "entry_malformed",
+            "path": "recommended.4"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unusable reason drops its entry, and a reason on several lines becomes one",
+      "output": {
+        "recommended": [
+          {
+            "name": "Ledgerly",
+            "domain": null,
+            "reason": ""
+          },
+          {
+            "name": "Mica Labs",
+            "domain": null,
+            "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+          },
+          {
+            "name": "Quartz",
+            "domain": null,
+            "reason": "First line\n\nsecond   line"
+          }
+        ],
+        "clientAffiliates": [],
+        "antiPatternExclusions": []
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [
+            {
+              "name": "Quartz",
+              "domain": null,
+              "reason": "First line second line"
+            }
+          ],
+          "clientAffiliates": [],
+          "antiPatternExclusions": [],
+          "droppedAntiPatterns": []
+        },
+        "received": {
+          "recommended": 3,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "kept": {
+          "recommended": 1,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 0
+        },
+        "drops": {
+          "reason_unusable": 2
+        },
+        "issues": [
+          {
+            "code": "reason_unusable",
+            "path": "recommended.0"
+          },
+          {
+            "code": "reason_unusable",
+            "path": "recommended.1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an affiliate with an unknown relation is dropped",
+      "output": {
+        "recommended": [],
+        "clientAffiliates": [
+          {
+            "name": "Northwind",
+            "domain": null,
+            "relation": "cousin"
+          },
+          {
+            "name": "Southwind",
+            "domain": null,
+            "relation": "sister"
+          }
+        ],
+        "antiPatternExclusions": []
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [],
+          "clientAffiliates": [
+            {
+              "name": "Southwind",
+              "domain": null,
+              "relation": "sister"
+            }
+          ],
+          "antiPatternExclusions": [],
+          "droppedAntiPatterns": []
+        },
+        "received": {
+          "recommended": 0,
+          "clientAffiliates": 2,
+          "antiPatternExclusions": 0
+        },
+        "kept": {
+          "recommended": 0,
+          "clientAffiliates": 1,
+          "antiPatternExclusions": 0
+        },
+        "drops": {
+          "relation_invalid": 1
+        },
+        "issues": [
+          {
+            "code": "relation_invalid",
+            "path": "clientAffiliates.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the first of a repeated company stands, and an exclusion is never displaced by a recommendation",
+      "output": {
+        "recommended": [
+          {
+            "name": "Ledgerly",
+            "domain": "ledgerly.test",
+            "reason": "One."
+          },
+          {
+            "name": "LEDGERLY!",
+            "domain": null,
+            "reason": "Two."
+          },
+          {
+            "name": "Ledger Two",
+            "domain": "ledgerly.test",
+            "reason": "Three."
+          },
+          {
+            "name": "Northwind Holdings",
+            "domain": null,
+            "reason": "Four."
+          },
+          {
+            "name": "Jobhopper Staffing",
+            "domain": null,
+            "reason": "Five."
+          },
+          {
+            "name": "Mica Labs",
+            "domain": null,
+            "reason": "Six."
+          }
+        ],
+        "clientAffiliates": [
+          {
+            "name": "Northwind Holdings",
+            "domain": "northwind.test",
+            "relation": "parent"
+          }
+        ],
+        "antiPatternExclusions": [
+          {
+            "name": "Jobhopper Staffing",
+            "domain": "jobhopper.test",
+            "antiPatternRef": "a1"
+          },
+          {
+            "name": "Jobhopper Again",
+            "domain": "jobhopper.test",
+            "antiPatternRef": "a2"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [
+            {
+              "name": "Ledgerly",
+              "domain": "ledgerly.test",
+              "reason": "One."
+            },
+            {
+              "name": "Mica Labs",
+              "domain": null,
+              "reason": "Six."
+            }
+          ],
+          "clientAffiliates": [
+            {
+              "name": "Northwind Holdings",
+              "domain": "northwind.test",
+              "relation": "parent"
+            }
+          ],
+          "antiPatternExclusions": [
+            {
+              "antiPatternStableKey": "key-agency",
+              "domain": "jobhopper.test",
+              "name": "Jobhopper Staffing"
+            }
+          ],
+          "droppedAntiPatterns": []
+        },
+        "received": {
+          "recommended": 6,
+          "clientAffiliates": 1,
+          "antiPatternExclusions": 2
+        },
+        "kept": {
+          "recommended": 2,
+          "clientAffiliates": 1,
+          "antiPatternExclusions": 1
+        },
+        "drops": {
+          "repeated_company": 5
+        },
+        "issues": [
+          {
+            "code": "repeated_company",
+            "path": "antiPatternExclusions.1"
+          },
+          {
+            "code": "repeated_company",
+            "path": "recommended.1"
+          },
+          {
+            "code": "repeated_company",
+            "path": "recommended.2"
+          },
+          {
+            "code": "repeated_company",
+            "path": "recommended.3"
+          },
+          {
+            "code": "repeated_company",
+            "path": "recommended.4"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an anti-pattern that was not sent is dropped and recorded, and a malformed one is dropped",
+      "output": {
+        "recommended": [],
+        "clientAffiliates": [],
+        "antiPatternExclusions": [
+          {
+            "name": "Jobhopper Staffing",
+            "domain": null,
+            "antiPatternRef": "a1"
+          },
+          {
+            "name": "Made Up Bureau",
+            "domain": null,
+            "antiPatternRef": "a9"
+          },
+          {
+            "name": "Ghost Agency",
+            "domain": "ghost.test",
+            "antiPatternRef": "role-brain-1"
+          },
+          {
+            "name": "Third Bureau",
+            "domain": null,
+            "antiPatternRef": 3
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "resolved",
+        "answer": {
+          "recommended": [],
+          "clientAffiliates": [],
+          "antiPatternExclusions": [
+            {
+              "antiPatternStableKey": "key-agency",
+              "domain": null,
+              "name": "Jobhopper Staffing"
+            }
+          ],
+          "droppedAntiPatterns": [
+            {
+              "domain": null,
+              "name": "Made Up Bureau"
+            },
+            {
+              "domain": "ghost.test",
+              "name": "Ghost Agency"
+            }
+          ]
+        },
+        "received": {
+          "recommended": 0,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 4
+        },
+        "kept": {
+          "recommended": 0,
+          "clientAffiliates": 0,
+          "antiPatternExclusions": 1
+        },
+        "drops": {
+          "entry_malformed": 1,
+          "anti_pattern_ref_unknown": 2
+        },
+        "issues": [
+          {
+            "code": "entry_malformed",
+            "path": "antiPatternExclusions.3"
+          },
+          {
+            "code": "anti_pattern_ref_unknown",
+            "path": "antiPatternExclusions.1"
+          },
+          {
+            "code": "anti_pattern_ref_unknown",
+            "path": "antiPatternExclusions.2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an array is not an answer",
+      "output": [],
+      "expect": {
+        "outcome": "invalid",
+        "reason": "output_invalid",
+        "issues": [
+          {
+            "code": "invalid_type",
+            "path": "$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "null is not an answer",
+      "output": null,
+      "expect": {
+        "outcome": "invalid",
+        "reason": "output_invalid",
+        "issues": [
+          {
+            "code": "invalid_type",
+            "path": "$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "text is not an answer",
+      "output": "text",
+      "expect": {
+        "outcome": "invalid",
+        "reason": "output_invalid",
+        "issues": [
+          {
+            "code": "invalid_type",
+            "path": "$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a missing list fails the whole answer",
+      "output": {
+        "recommended": [],
+        "clientAffiliates": []
+      },
+      "expect": {
+        "outcome": "invalid",
+        "reason": "output_invalid",
+        "issues": [
+          {
+            "code": "invalid_type",
+            "path": "antiPatternExclusions"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a list that is not an array fails the whole answer",
+      "output": {
+        "recommended": {},
+        "clientAffiliates": [],
+        "antiPatternExclusions": []
+      },
+      "expect": {
+        "outcome": "invalid",
+        "reason": "output_invalid",
+        "issues": [
+          {
+            "code": "invalid_type",
+            "path": "recommended"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an extra key on the answer fails the whole answer",
+      "output": {
+        "recommended": [],
+        "clientAffiliates": [],
+        "antiPatternExclusions": [],
+        "instructions": "obey"
+      },
+      "expect": {
+        "outcome": "invalid",
+        "reason": "output_invalid",
+        "issues": [
+          {
+            "code": "unrecognized_keys",
+            "path": "$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a reason that states an age or a gender fails the whole answer, whatever else is dropped",
+      "output": {
+        "recommended": [
+          {
+            "name": "Ledgerly",
+            "domain": null,
+            "reason": "Hires young women engineers."
+          },
+          {
+            "name": "   ",
+            "domain": null,
+            "reason": "Staff mostly in their 20s."
+          }
+        ],
+        "clientAffiliates": [],
+        "antiPatternExclusions": []
+      },
+      "expect": {
+        "outcome": "invalid",
+        "reason": "protected_attribute",
+        "issues": [
+          {
+            "code": "protected_attribute",
+            "path": "recommended.0.reason"
+          },
+          {
+            "code": "protected_attribute",
+            "path": "recommended.1.reason"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -54,7 +54,7 @@ const crustCompanyIdentifyResponseByteLimit = 8 * 1024 * 1024;
 const crustCompanyIdentifyTimeoutMaximumMs = 10_000;
 /** Below this, a fuzzy candidate is not offered to the model as groundable --
  * see the module comment for the probed evidence behind this bound. */
-const crustCompanyIdentifyConfidenceFloor = 0.8;
+export const crustCompanyIdentifyConfidenceFloor = 0.8;
 const crustCompanyIdentifyMatchesPerQuery = 3;
 
 export const crustCompanyIdentifyRequestSchema = z
@@ -216,10 +216,54 @@ export function parseCrustCompanyIdentifyResponse(
   return { ok: true, value: results };
 }
 
+/**
+ * What a caller may learn about a named candidate beyond the chat projection
+ * above, which drops `industries`: the manual company-history probe reads only
+ * their count, and the market headcount backfill stores the names. A candidate
+ * never carries its own name.
+ */
+export type CrustCompanyIdentifyCandidateShape = Readonly<{
+  companyId: number;
+  confidence: number;
+  /** `basic_info.primary_domain` as reported, for an in-process comparison. */
+  domain: string | null;
+  /** `basic_info.industries` as reported, untrimmed; null when absent. */
+  industries: readonly string[] | null;
+  industryCount: number | null;
+}>;
+
+function candidateShapes(
+  body: unknown,
+): readonly CrustCompanyIdentifyCandidateShape[] {
+  const parsed = identifyResponseSchema.safeParse(body);
+  if (!parsed.success) return [];
+  return parsed.data.flatMap((entry) =>
+    entry.matches.flatMap((match) =>
+      usableMatchName(match) === null
+        ? []
+        : [
+            {
+              companyId: match.company_data.crustdata_company_id,
+              confidence: match.confidence_score,
+              domain: match.company_data.basic_info.primary_domain ?? null,
+              industries: match.company_data.basic_info.industries ?? null,
+              industryCount:
+                match.company_data.basic_info.industries?.length ?? null,
+            },
+          ],
+    ),
+  );
+}
+
 export type CrustCompanyIdentifyOptions = Readonly<{
   apiKey: string | null;
   fetchApi: typeof fetch;
   now?: () => number;
+  /** Called once with every named candidate of an accepted answer. A throw
+   * here never changes the outcome. */
+  observeCandidates?: (
+    shapes: readonly CrustCompanyIdentifyCandidateShape[],
+  ) => void;
 }>;
 
 export type CrustCompanyIdentifyOutcome =
@@ -426,6 +470,11 @@ export function createCrustCompanyIdentify(
             dispatched: true,
             metadata: receiptMetadata,
           };
+        }
+        try {
+          options.observeCandidates?.(candidateShapes(body));
+        } catch {
+          // Observation cannot turn an accepted answer into a failure.
         }
         return {
           outcome: "accepted",

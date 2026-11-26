@@ -125,6 +125,24 @@ jobs:
       - name: Verify full Company Brain regeneration concurrency
         run: pnpm test:company-brain-regeneration-concurrency
 
+      - name: Verify autonomous sourcing search concurrency
+        run: pnpm test:autonomous-sourcing-search-concurrency
+
+      - name: Verify autonomous sourcing target list concurrency
+        run: pnpm test:autonomous-sourcing-target-list-concurrency
+
+      - name: Verify autonomous reject redaction concurrency
+        run: pnpm test:autonomous-reject-redaction-concurrency
+
+      - name: Verify autonomous sourcing learnings concurrency
+        run: pnpm test:autonomous-sourcing-learnings-concurrency
+
+      - name: Verify autonomous sourcing advance concurrency
+        run: pnpm test:autonomous-sourcing-advance-concurrency
+
+      - name: Verify autonomous sourcing judge replay concurrency
+        run: pnpm test:autonomous-sourcing-judge-replay-concurrency
+
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup
 
