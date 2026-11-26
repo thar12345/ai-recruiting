@@ -22,6 +22,7 @@ function waitingLineKey(
   state: AutonomousSourcingAdvanceView["state"],
 ):
   | "company_brain_missing"
+  | "seniority_band_missing"
   | "starting"
   | "waiting_for_cycle"
   | "waiting_for_decisions"

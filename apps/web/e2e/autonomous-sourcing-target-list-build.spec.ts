@@ -398,6 +398,31 @@ test.describe("the target list build of a Role", () => {
     await expect(refreshButton(page)).toBeEnabled();
   });
 
+  test("Refresh is disabled with its reason for a Role whose approved Role Brain has no seniority band", async ({
+    fixture,
+    page,
+  }) => {
+    const target = await fixture.noBand();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${listRoute}/${target.roleId}/companies`);
+    await waitForLandmark(
+      page.getByRole("heading", { level: 1, name: target.roleTitle }),
+    );
+
+    await expect(refreshButton(page)).toBeDisabled();
+    await expect(refreshButton(page)).toHaveAccessibleDescription(
+      companies.refresh.blockers.seniority_band_missing,
+    );
+    await expect(
+      page.getByText(companies.refresh.blockers.seniority_band_missing),
+    ).toBeVisible();
+    const evidence = await readAutonomousSourcingTargetListBuildEvidence(
+      target.roleId,
+    );
+    expect(evidence.builds).toEqual([]);
+    expect(evidence.auditActions).toEqual([]);
+  });
+
   test("a rebuild leaves a pinned company pinned and a removed company removed", async ({
     fixture,
     page,

@@ -218,6 +218,7 @@ describe("startAutonomousSourcingCycleAction", () => {
     ["role_inactive", "role_inactive", true],
     ["role_brain_not_approved", "role_brain_not_approved", true],
     ["company_brain_missing", "company_brain_missing", true],
+    ["seniority_band_missing", "seniority_band_missing", true],
     ["cycle_active", "cycle_active", true],
     ["sourcing_search_active", "sourcing_search_active", true],
     ["monthly_cap_reached", "monthly_cap_reached", true],
