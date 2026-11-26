@@ -12,6 +12,10 @@ import {
 /** One revision past what this build knows how to talk to. */
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
+// The ledger floor a database at an autonomous sourcing revision recorded. Reply
+// capture later raised the floor, which those databases never applied.
+const autonomousSourcingLedgerFloor = "20261117030958";
+
 describe("schema compatibility", () => {
   it("requires the combined Sourcing and Sending runtime floor", () => {
     // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
@@ -1112,7 +1116,7 @@ describe("schema compatibility", () => {
         evaluateSchemaCompatibility(
           {
             currentRevision,
-            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            minimumRuntimeRevision: autonomousSourcingLedgerFloor,
           },
           settingsReadRevision,
         ).status,
@@ -1131,7 +1135,7 @@ describe("schema compatibility", () => {
         evaluateSchemaCompatibility(
           {
             currentRevision,
-            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            minimumRuntimeRevision: autonomousSourcingLedgerFloor,
           },
           reviewMetricsRevision,
         ).status,
@@ -1151,7 +1155,7 @@ describe("schema compatibility", () => {
         evaluateSchemaCompatibility(
           {
             currentRevision,
-            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            minimumRuntimeRevision: autonomousSourcingLedgerFloor,
           },
           WEB_MIN_SCHEMA_REVISION,
         ).status,
