@@ -1074,9 +1074,19 @@ describe("schema compatibility", () => {
     // learns calls them, so an older database must fail that worker's readiness and not a replay: the
     // worker minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125120319");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125001916");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125120319");
+    // The company stage adds three tables, nine worker doors, two web doors, a third target list door
+    // and fourteen helpers, and replaces a score of bodies with the same signatures and shapes. The
+    // one change a deployed build could meet is a new value from a door it calls, the cycle start gate
+    // saying client_stage_unknown and the target list showing five new status reasons. Each such door
+    // is renamed to a new-build name and the old name is a wrapper that reads the code as the nearest
+    // one the old build knows, and the first target list doors leave the reasons out, so the ledger
+    // floor stays. The new web build calls the Company stage doors and the third list door, and the
+    // new worker calls the lookup doors and the doors the wrappers now hold under a new name, so each
+    // must fail readiness against a database without them: both minimums move to this revision,
+    // which is also the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261126165224");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126165224");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126165224");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {

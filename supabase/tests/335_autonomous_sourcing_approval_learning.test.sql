@@ -6,7 +6,7 @@
 -- reject sample counts on neither side. The agents' new begin doors add the feedback
 -- the active prompt reads, and the Companies read adds each company's approval.
 begin;
-select plan(198);
+select plan(200);
 
 -- Migration 20261123132103 retires version 1 of the persona and target company prompts and
 -- activates version 2 (suite 347). The story below starts from the lifecycle before it, so
@@ -217,6 +217,34 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
   (pg_temp.tid(12), pg_temp.au(2), 'appr-revoked@example.test', 'Revoked Member', 'revoked',
    pg_catalog.now()),
   (pg_temp.tid(13), pg_temp.au(3), 'appr-second@example.test', 'Second Member', 'active', null);
+-- A cycle needs the client's own stage and the stage rule reads the size of every company it plans, so each
+-- Company gets a stage and each target company a smaller one, whichever way it is inserted.
+create function pg_temp.seed_client_stage() returns trigger language plpgsql
+as $function$
+begin
+  insert into app.client_company_stages (company_id, headcount, source)
+  values (new.id, 50, 'provider')
+  on conflict do nothing;
+  return new;
+end
+$function$;
+create trigger seed_client_stage after insert on app.companies
+  for each row execute function pg_temp.seed_client_stage();
+create function pg_temp.seed_target_stage() returns trigger language plpgsql
+as $function$
+begin
+  if new.provider_company_id is not null then
+    insert into app.autonomous_sourcing_company_stages (
+      provider_company_id, lookup_status, headcount, facts_observed_at)
+    values (new.provider_company_id, 'found', 10, pg_catalog.now())
+    on conflict do nothing;
+  end if;
+  return new;
+end
+$function$;
+create trigger seed_target_stage
+  after insert or update of provider_company_id on app.autonomous_sourcing_target_companies
+  for each row execute function pg_temp.seed_target_stage();
 insert into app.companies (id, name, slug, primary_domain, created_by_member_id) values
   (pg_temp.tid(21), 'Appr Alpha', 'appr-alpha', 'apprlalpha.example.test', pg_temp.tid(11));
 insert into app.company_brains (id, company_id) values (pg_temp.tid(41), pg_temp.tid(21));
@@ -1052,6 +1080,125 @@ $approval_vectors$::jsonb),
       "rejects": [],
       "expected": []
     }
+  ],
+  "tooStrong": [
+    {
+      "name": "3 rejects with 2 too strong is a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [["company_too_strong"], ["company_too_strong"], ["location"]],
+      "expected": true
+    },
+    {
+      "name": "2 rejects are below the minimum",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [["company_too_strong"], ["company_too_strong"]],
+      "expected": false
+    },
+    {
+      "name": "3 rejects with 1 too strong is under half",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [["company_too_strong"], ["location"], ["other"]],
+      "expected": false
+    },
+    {
+      "name": "half of 4 is enough",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [
+        ["company_too_strong"],
+        ["company_too_strong"],
+        ["location"],
+        ["other"]
+      ],
+      "expected": true
+    },
+    {
+      "name": "a pick that sits beside others still counts",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [
+        ["company_too_strong", "wrong_level"],
+        ["company_too_strong", "other"],
+        ["job_hopper"]
+      ],
+      "expected": true
+    },
+    {
+      "name": "rejects with no pick count in the total",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [[], [], ["company_too_strong"]],
+      "expected": false
+    },
+    {
+      "name": "3 of 3 is a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [
+        ["company_too_strong"],
+        ["company_too_strong"],
+        ["company_too_strong"]
+      ],
+      "expected": true
+    },
+    {
+      "name": "a pinned company is never a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": true,
+      "rejects": [
+        ["company_too_strong"],
+        ["company_too_strong"],
+        ["company_too_strong"]
+      ],
+      "expected": false
+    },
+    {
+      "name": "a policy minimum of 1 drops after one reject",
+      "minRejects": 1,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [["company_too_strong"]],
+      "expected": true
+    },
+    {
+      "name": "a share of 100 needs every reject",
+      "minRejects": 3,
+      "sharePercent": 100,
+      "pinned": false,
+      "rejects": [["company_too_strong"], ["company_too_strong"], ["location"]],
+      "expected": false
+    },
+    {
+      "name": "no rejects is no cluster",
+      "minRejects": 1,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [],
+      "expected": false
+    },
+    {
+      "name": "a company type pick is not too strong",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [
+        ["wrong_company_type"],
+        ["wrong_company_type"],
+        ["wrong_company_type"]
+      ],
+      "expected": false
+    }
   ]
 }
 $cluster_vectors$::jsonb);
@@ -1212,6 +1359,34 @@ select is(pg_temp.cluster_mismatches((select v from appr_vectors where name = 'c
   'the cluster helper reads every shared case as TypeScript does');
 select is((select pg_catalog.jsonb_array_length(v -> 'clusters') from appr_vectors where name = 'cluster'),
   11, 'there are 11 shared cluster cases');
+
+-- The company cluster vectors: the same rule over the quick picks of one company's current rejects,
+-- already limited to the people who work at the searched company.
+create function pg_temp.too_strong_mismatches(p_vectors jsonb) returns text language plpgsql
+as $function$
+declare caller text := current_user; found_value text;
+begin
+  set local role provena_migrator;
+  select coalesce(pg_catalog.string_agg(vector.name, '; ' order by vector.name), '')
+  into found_value
+  from pg_catalog.jsonb_to_recordset(p_vectors -> 'tooStrong') as vector(name text,
+    "minRejects" integer, "sharePercent" integer, pinned boolean, rejects jsonb, expected boolean)
+  where private.autonomous_sourcing_company_too_strong(
+      pg_catalog.jsonb_array_length(vector.rejects),
+      (select pg_catalog.count(*)::integer
+        from pg_catalog.jsonb_array_elements(vector.rejects) as reject(picks)
+        where reject.picks ? 'company_too_strong'),
+      vector."minRejects", vector."sharePercent", vector.pinned)
+    is distinct from vector.expected;
+  execute pg_catalog.format('set local role %I', caller);
+  return found_value;
+end
+$function$;
+grant execute on function pg_temp.too_strong_mismatches(jsonb) to public;
+select is(pg_temp.too_strong_mismatches((select v from appr_vectors where name = 'cluster')), '',
+  'SQL reads every shared company too strong vector as TypeScript does');
+select is((select pg_catalog.jsonb_array_length(v -> 'tooStrong') from appr_vectors where name = 'cluster'),
+  12, 'there are 12 shared company too strong cases');
 
 -- ---------------------------------------------------------------------------
 -- Role 1: the drop rule, one company for each side of every edge.
