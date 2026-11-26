@@ -3,6 +3,7 @@ import { eventType, RetryAfterError, type Inngest } from "inngest";
 import {
   deadLetterAutonomousSourcingTargetConfirmation,
   runAutonomousSourcingTargetConfirmationStep,
+  type AutonomousSourcingStageFactsPort,
   type AutonomousSourcingTargetConfirmationWorkerPort,
   type SourcingChatExaAdmission,
   type SourcingCompanyLookupPort,
@@ -24,7 +25,9 @@ export const autonomousSourcingTargetCompanyConfirmRequestedEvent = eventType(
 );
 
 type AutonomousSourcingTargetConfirmationStore =
-  AutonomousSourcingTargetConfirmationWorkerPort & SourcingChatExaAdmission;
+  AutonomousSourcingTargetConfirmationWorkerPort &
+    AutonomousSourcingStageFactsPort &
+    SourcingChatExaAdmission;
 
 /**
  * A company the provider rate-limits is checked again after its cooldown, at
@@ -108,6 +111,7 @@ export function createConfirmAutonomousSourcingTargetCompany(
                 admission: database,
                 doors: database,
                 lookup: companyLookup,
+                stage: database,
               },
               {
                 correlationId: event.data.correlationId,
