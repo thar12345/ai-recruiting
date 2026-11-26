@@ -196,10 +196,11 @@ begin
   end if;
   insert into app.calcom_bookings (
     provider_connection_id, company_id, booking_uid, previous_uid, event_type_id, status,
-    start_at, end_at, attendee_email, candidacy_id, match_method, match_state,
+    start_at, end_at, attendee_email, provena_ref, candidacy_id, match_method, match_state,
     provider_updated_at, cancelled_at, correlation_id)
   values (p_connection_id, account.company_id, uid_value, previous_value, event_type_value, status_value,
     start_value, end_value, matched_email,
+    case when match_method_value = 'ref' then ref_value else null end,
     case when match_count = 1 then matched_candidacy else null end, match_method_value,
     case when match_count = 1 then 'matched' else 'ambiguous' end,
     updated_value, case when status_value = 'cancelled' then now_value else null end, p_correlation_id)

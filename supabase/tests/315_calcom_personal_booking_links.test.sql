@@ -115,6 +115,10 @@ select is((select pg_catalog.jsonb_build_object('state', c.current_pipeline_stat
   '{"state":"scheduled","actor":"provider","source":"calcom_booking","connection":true}'::jsonb,
   'the move is recorded as the provider from the booking');
 select is((select match_method from app.calcom_bookings where booking_uid = 'ref2'), 'ref', 'the match records its method');
+select is((select provena_ref from app.calcom_bookings where booking_uid = 'ref2'),
+  (select ref from refs where name = 'ada'), 'a reference match stores the reference');
+select is((select pg_catalog.count(*)::integer from app.calcom_bookings
+  where match_method = 'email' and provena_ref is not null), 0, 'an email match stores no reference');
 select is((select attendee_email from app.calcom_bookings where booking_uid = 'ref2'), null,
   'an attendee address that is not the candidate''s is not stored');
 
