@@ -100,7 +100,7 @@ describe("the Warp Role", () => {
 
   it("leaves out Anthropic, Cursor and Cognition and keeps the other four", () => {
     const verdicts = Object.fromEntries(
-      candidates.map(([name, headcount, growthBasisPoints, _expected]) => [
+      candidates.map(([name, headcount, growthBasisPoints]) => [
         name,
         autonomousSourcingStageVerdict(warp, {
           fundingTotalUsd: null,
