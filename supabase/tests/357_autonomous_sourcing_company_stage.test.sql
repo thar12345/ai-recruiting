@@ -5,7 +5,7 @@
 -- too strong takes a company off a Role's list. The doors a deployed build calls keep their names and read
 -- the new code as the nearest one that build knows.
 begin;
-select plan(223);
+select plan(259);
 
 select ok(exists (select 1 from app.schema_revisions as revision
   where revision.revision = '20261126165224'
@@ -2359,6 +2359,203 @@ select is(pg_temp.trap($q$update app.autonomous_sourcing_target_companies set st
 select is(pg_temp.trap($q$update app.autonomous_sourcing_target_companies set status = 'dropped', status_reason = 'too_weak'
   where id = (select id from app.autonomous_sourcing_target_companies limit 1)$q$),
   'autonomous_sourcing_target_companies_status_reason_check', 'and no other reason');
+
+-- ---------------------------------------------------------------------------
+-- A cycle that was queued when the client's stage was lost, and a client with no stage at all, plan and
+-- search nothing.
+-- ---------------------------------------------------------------------------
+
+set local role provena_migrator;
+insert into app.companies (id, name, slug, primary_domain, created_by_member_id) values
+  (pg_temp.tid(24), 'Lost Stage Client', 'stage-lost', 'lost.example.test', pg_temp.tid(11));
+insert into app.client_company_stages (company_id, headcount, source, observed_at)
+values (pg_temp.tid(24), 60, 'provider', pg_catalog.now());
+insert into app.company_brains (id, company_id) values (pg_temp.tid(44), pg_temp.tid(24));
+insert into app.company_brain_versions (id, company_brain_id, version_number, source,
+  schema_version, content_checksum, section_coverage_json, created_by_member_id) values
+  (pg_temp.tid(54), pg_temp.tid(44), 1, 'human_edit', 1, 'stage-fixture-4', '{}'::jsonb,
+   pg_temp.tid(11));
+update app.company_brains set current_version_id = pg_temp.tid(54) where id = pg_temp.tid(44);
+select pg_temp.mk_role(9, 24, array['Quiet Co A', 'Quiet Co B']);
+select pg_temp.mk_role(10, 21, array['Failing Co', 'Unsent Co', 'Refused Co']);
+select pg_temp.mk_role(11, 21, array['Older Co']);
+reset role;
+
+select pg_temp.void(pg_temp.open_cycle(9));
+select is(pg_temp.states(9), 'Quiet Co A=queued:-,Quiet Co B=queued:-',
+  'a cycle is open with its companies queued while the client has a stage');
+select pg_temp.x(pg_catalog.format($q$delete from app.client_company_stages where company_id = %L$q$,
+  pg_temp.tid(24)));
+select is(pg_temp.pclaim(pg_temp.cyc(9)), 'claimed', 'the persona claim of that cycle runs');
+select is(pg_temp.states(9),
+  'Quiet Co A=dropped:stage_unknown,Quiet Co B=dropped:stage_unknown',
+  'and holds every company that is not pinned, because nothing can be shown to be weaker');
+select is(pg_temp.plan(pg_temp.cyc(9)), '-', 'so no company is planned for a persona');
+select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text
+  from app.autonomous_sourcing_searches where cycle_id = %L$q$, pg_temp.cyc(9))), '0',
+  'and no search is planned, so nothing is paid for');
+select is(pg_temp.aud(pg_temp.tgn(9, 'Quiet Co A'), 'autonomous_sourcing.target_dropped'), 1,
+  'one audit row records each hold');
+select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text
+  from private.autonomous_sourcing_stage_pending(%L)$q$, pg_temp.cyc(9))), '0',
+  'and nothing is looked up while the client has no stage');
+select pg_temp.x(pg_catalog.format($q$insert into app.client_company_stages (company_id, headcount, source,
+  observed_at) values (%L, 60, 'provider', pg_catalog.now())$q$, pg_temp.tid(24)));
+select is(pg_temp.q(pg_catalog.format('select private.apply_autonomous_sourcing_company_stage(%L)::text',
+  pg_temp.tid(900))), '0', 'once the stage is known the held companies are read against it again');
+select is(pg_temp.states(9), 'Quiet Co A=dropped:stage_unknown,Quiet Co B=dropped:stage_unknown',
+  'and, with no size known for them yet, stay held until a lookup answers');
+
+-- ---------------------------------------------------------------------------
+-- What the cycle gate waits for is what a cycle can fetch.
+-- ---------------------------------------------------------------------------
+
+create function pg_temp.pending(p_cycle uuid) returns text language sql as $function$
+  select coalesce(pg_temp.q(pg_catalog.format($q$select pg_catalog.string_agg(pending.kind || '/'
+      || pending.provider_company_id, ',' order by pending.list_position)
+    from private.autonomous_sourcing_stage_pending(%L) as pending$q$, p_cycle)), '-')
+$function$;
+create function pg_temp.awaiting(p_role integer) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format('select private.autonomous_sourcing_targets_awaiting_stage(%L)::text',
+    pg_temp.tid(p_role * 100)))
+$function$;
+-- Settled lookups of one company by the cycles of other Roles, as a run of cycles would have left them.
+create function pg_temp.settle_lookups(p_company text, p_status text, p_skip integer, p_count integer)
+returns void language sql as $function$
+  select pg_temp.x(pg_catalog.format($q$insert into app.autonomous_sourcing_stage_lookups (scope, kind,
+      company_id, role_id, cycle_id, job_run_id, provider_company_id, query_text, status, error_code,
+      reserved_micro_usd, settled_at)
+    select 'cycle', 'exa_company', role_row.company_id, cycle_row.role_id, cycle_row.id,
+      cycle_row.job_run_id, %L, 'Lookup', %L,
+      case %L when 'failed' then 'provider_unavailable' else null end, 7000, pg_catalog.now()
+    from (select cycle_row.* from app.autonomous_sourcing_cycles as cycle_row
+      where cycle_row.role_id not in (%L, %L, %L)
+      order by cycle_row.id offset %s limit %s) as cycle_row
+    join app.roles as role_row on role_row.id = cycle_row.role_id$q$,
+    p_company, p_status, p_status, pg_temp.tid(900), pg_temp.tid(1000), pg_temp.tid(1100), p_skip, p_count))
+$function$;
+grant execute on function pg_temp.pending(uuid), pg_temp.awaiting(integer),
+  pg_temp.settle_lookups(text, text, integer, integer) to public;
+
+select pg_temp.void(pg_temp.open_cycle(10));
+select is(pg_temp.claim_stage(pg_temp.cyc(10), 'targets'),
+  'claimed:exa_company/exa-failing-co,exa_company/exa-unsent-co,exa_company/exa-refused-co',
+  'a cycle looks up each company that has no facts');
+select is(pg_temp.awaiting(10), 'true', 'and the gate waits for them');
+-- A name the code refuses to send is settled as a miss at no cost.
+select is(pg_temp.begin_stage('refused', pg_temp.cyc(10), 'exa_company', 'exa-refused-co'),
+  'admitted:Refused Co:refusedco.example.test', 'the intent for the refused name is written');
+select is(pg_temp.record_stage('refused', 'not_returned', null, null, null, null, null, null, 0, false),
+  'recorded', 'and settled as a miss that cost nothing');
+select is(pg_temp.stage_row('exa-refused-co'), 'not_returned:-:-:none:-', 'the miss is the company''s stage row');
+select is(pg_temp.pending(pg_temp.cyc(10)), 'exa_company/exa-failing-co,exa_company/exa-unsent-co',
+  'so the refused name is no longer fetched');
+select is(pg_temp.awaiting(10), 'true', 'while the other two can still be fetched the gate waits');
+-- Failed lookups are tried again by the next cycle, but not for ever.
+select pg_temp.settle_lookups('exa-failing-co', 'failed', 0, 2);
+select is(pg_temp.pending(pg_temp.cyc(10)), 'exa_company/exa-failing-co,exa_company/exa-unsent-co',
+  'two failed lookups of a company are tried a third time');
+select pg_temp.settle_lookups('exa-failing-co', 'failed', 2, 1);
+select is(pg_temp.pending(pg_temp.cyc(10)), 'exa_company/exa-unsent-co',
+  'a company whose lookups failed three times is given up on, held as unknown');
+select pg_temp.settle_lookups('exa-unsent-co', 'not_sent', 0, 2);
+select is(pg_temp.pending(pg_temp.cyc(10)), 'exa_company/exa-unsent-co',
+  'two lookups that were never sent are tried again');
+select pg_temp.settle_lookups('exa-unsent-co', 'not_sent', 2, 1);
+select is(pg_temp.pending(pg_temp.cyc(10)), '-', 'and three that were never sent are given up on too');
+select is(pg_temp.awaiting(10), 'false',
+  'so the gate no longer waits for companies a cycle cannot fetch, and the Role''s targets can be exhausted');
+select is(pg_temp.q(pg_catalog.format('select private.autonomous_sourcing_targets_exhausted(%L)::text',
+  pg_temp.tid(1000))), 'false',
+  'the targets are not exhausted while the companies are still queued for the plan');
+
+-- A company only an older Role Brain version named is not planned, so it is not waited for.
+select pg_temp.void(pg_temp.open_cycle(11));
+select is(pg_temp.awaiting(11), 'true', 'a company the approved version named is waited for');
+select pg_temp.x(pg_catalog.format($q$with new_version as (
+    insert into app.role_brain_versions (id, role_brain_id, version_number, source, schema_version,
+      content_checksum, section_coverage_json, created_by_member_id)
+    select pg_catalog.gen_random_uuid(), brain_row.id, 2, 'human_edit', 1, 'stage-role-11-v2',
+      '{}'::jsonb, %L
+    from app.role_brains as brain_row where brain_row.role_id = %L
+    returning id, role_brain_id)
+  update app.role_brains as brain_row set current_version_id = new_version.id,
+    latest_approved_version_id = new_version.id
+  from new_version where brain_row.id = new_version.role_brain_id$q$,
+  pg_temp.tid(11), pg_temp.tid(1100)));
+select is(pg_temp.awaiting(11), 'false',
+  'once a newer version is approved, the older version''s company is not waited for');
+select is(pg_temp.pending(pg_temp.cyc(11)), 'exa_company/exa-older-co',
+  'while the cycle pinned to the older version still looks it up');
+
+-- ---------------------------------------------------------------------------
+-- The quick pick as a deployed build reads it.
+-- ---------------------------------------------------------------------------
+
+select is(pg_temp.q($q$select private.autonomous_sourcing_pick_codes_for_deployed_build(
+  '["company_too_strong"]'::jsonb)::text$q$), '["wrong_company_type"]',
+  'a rejection that carried only the new pick keeps a pick the old build knows');
+select is(pg_temp.q($q$select private.autonomous_sourcing_pick_codes_for_deployed_build(
+  '["wrong_level", "company_too_strong", "wrong_company_type"]'::jsonb)::text$q$),
+  '["wrong_level", "wrong_company_type"]', 'a person is never given the same pick twice');
+select is(pg_temp.q($q$select private.autonomous_sourcing_pick_codes_for_deployed_build(
+  '["location", "other"]'::jsonb)::text$q$), '["location", "other"]', 'and the other picks are as they were');
+select is(pg_temp.q($q$select private.autonomous_sourcing_document_for_deployed_build(
+  '{"examples": [{"kind": "rejected", "quickPicks": ["company_too_strong"]}],
+    "decisions": [{"decision": "rejected", "quickPicks": ["company_too_strong", "job_hopper"],
+      "note": "company_too_strong stays in a note"}], "lines": ["company_too_strong"]}'::jsonb)::text$q$),
+  '{"lines": ["company_too_strong"], "examples": [{"kind": "rejected", "quickPicks": ["wrong_company_type"]}], "decisions": [{"note": "company_too_strong stays in a note", "decision": "rejected", "quickPicks": ["wrong_company_type", "job_hopper"]}]}',
+  'a document is mapped in every quickPicks list at any depth and nowhere else');
+select is(pg_temp.q($q$select private.autonomous_sourcing_document_for_deployed_build('null'::jsonb)::text$q$),
+  'null', 'a document that is JSON null stays null');
+select is(pg_temp.q($q$select coalesce(private.autonomous_sourcing_document_for_deployed_build(null)::text, 'none')$q$),
+  'none', 'and one that is no document stays none');
+
+create function pg_temp.queue_picks(p_door text) returns text language plpgsql as $function$
+declare caller text := current_user; r record;
+begin
+  set local role provena_web;
+  if p_door = 'old' then
+    select * into r from private.load_autonomous_sourcing_review_queue_v2(pg_temp.tid(11), pg_temp.au(11),
+      pg_temp.tid(400));
+  else
+    select * into r from private.load_autonomous_sourcing_review_queue_v3(pg_temp.tid(11), pg_temp.au(11),
+      pg_temp.tid(400));
+  end if;
+  execute pg_catalog.format('set local role %I', caller);
+  return (select coalesce(pg_catalog.string_agg(pick.code, ',' order by pick.code), '-')
+    from pg_catalog.jsonb_array_elements(r.decided_json) as decided(entry)
+    cross join lateral pg_catalog.jsonb_array_elements_text(decided.entry -> 'quickPicks') as pick(code));
+end
+$function$;
+grant execute on function pg_temp.queue_picks(text) to public;
+select is(pg_temp.q($q$select pg_catalog.count(*)::text from app.autonomous_sourcing_review_decisions
+  where 'company_too_strong' = any (quick_picks)$q$), '3',
+  'three stored decisions carry the new pick');
+select ok(pg_temp.queue_picks('new') like '%company_too_strong%',
+  'the review queue of the new build reads the pick as stored');
+select ok(pg_temp.queue_picks('old') is not null and pg_temp.queue_picks('old') not like '%company_too_strong%'
+  and pg_temp.queue_picks('old') like '%wrong_company_type%',
+  'the review queue a deployed build calls never returns it, and says wrong_company_type instead');
+select is((select pg_catalog.count(*)::integer
+  from pg_catalog.pg_proc as proc_row
+  join pg_catalog.pg_namespace as namespace_row on namespace_row.oid = proc_row.pronamespace
+  where namespace_row.nspname = 'private'
+    and proc_row.proname in ('begin_autonomous_sourcing_judgement_batch_v2',
+      'begin_autonomous_sourcing_learning_attempt', 'load_autonomous_sourcing_learnings',
+      'load_autonomous_sourcing_review_queue_v2', 'load_autonomous_sourcing_role_brain_suggestions')
+    and proc_row.prosrc like '%autonomous_sourcing_document_for_deployed_build%'
+    and proc_row.prosrc not like '%quick_picks%'), 5,
+  'each of the five doors a deployed build reads picks from maps its document and holds no picks of its own');
+select is((select pg_catalog.count(*)::integer
+  from pg_catalog.pg_proc as proc_row
+  join pg_catalog.pg_namespace as namespace_row on namespace_row.oid = proc_row.pronamespace
+  where namespace_row.nspname = 'private'
+    and proc_row.proname in ('begin_autonomous_sourcing_judgement_batch_v3',
+      'begin_autonomous_sourcing_learning_attempt_v2', 'load_autonomous_sourcing_learnings_v2',
+      'load_autonomous_sourcing_review_queue_v3', 'load_autonomous_sourcing_role_brain_suggestions_v2')
+    and proc_row.prosrc not like '%autonomous_sourcing_document_for_deployed_build%'), 5,
+  'and the five doors the new build calls do not map it');
 
 select * from finish();
 rollback;

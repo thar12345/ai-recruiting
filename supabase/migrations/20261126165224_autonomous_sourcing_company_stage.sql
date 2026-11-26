@@ -27,7 +27,10 @@ set search_path = '';
 -- build cannot read exists under a new name for the new build, and the old name maps the value to the nearest
 -- code it knows: client_stage_unknown reads as company_brain_missing and the five new status reasons read as
 -- none, as low_approval already does for the first target list door. The new quick pick company_too_strong
--- is written only by the new web build and is read by builds that deploy after the migration.
+-- reaches a deployed build through five doors that return the picks of decisions (the judgement batch, the
+-- learning attempt, the Learnings read, the review queue and the Role Brain suggestions), so each is renamed
+-- and its old name maps the pick to wrong_company_type, the nearest one that build knows, once per person.
+-- Only the new web build writes the pick, and only builds that deploy after the migration read it as stored.
 --
 -- Lock order: a stage row is the last lock a door takes, after the cycle, its job run, the Role, targets
 -- and market rows. The rule reads stage rows without a lock.
@@ -632,9 +635,51 @@ as $function$
     where result_row.id = p_result_id and result_row.role_id = p_role_id), 'clear');
 $function$;
 
--- Whether a target company the rule holds still has something to look up: it has no facts and no lookup
--- by name has settled, or its growth is the one fact that would change the verdict. A settled miss does not
--- count, so a company nothing can be learned about leaves the cycle's work instead of keeping it open.
+-- The target companies a lookup can still make progress on, for one Role Brain version: identified, queued
+-- or held by the rule, not pinned and not excluded, of the version's own mentions or of another group, with
+-- no facts or with growth as the one fact that would change the verdict, and not given up on. A company is
+-- given up on after three settled lookups of the same kind that failed, were ambiguous, were interrupted or
+-- were never sent, which are one a cycle at most: it stays held as stage_unknown until a Member pins it,
+-- instead of being paid for again every cycle. The persona plan's lookups and the cycle gate both read this,
+-- so what the gate waits for is exactly what a cycle can fetch.
+create function private.autonomous_sourcing_stage_target_candidates(
+  p_role_id uuid, p_role_brain_version_id uuid)
+returns table (
+  target_company_id uuid, provider_company_id text, kind text, query_text text, domain text,
+  order_position integer)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select target_row.id, target_row.provider_company_id,
+    case when not verdict_row.has_facts then 'exa_company' else 'crust_growth' end,
+    pg_catalog.left(target_row.name, 200), target_row.domain, ordered.list_position::integer
+  from private.autonomous_sourcing_target_stage_verdicts(p_role_id) as verdict_row
+  join app.autonomous_sourcing_target_companies as target_row
+    on target_row.id = verdict_row.target_company_id
+  join private.autonomous_sourcing_target_order(p_role_id) as ordered
+    on ordered.target_company_id = target_row.id
+  where (target_row.status = 'queued'
+      or (target_row.status = 'dropped' and target_row.status_reason in (
+        'stage_unknown', 'above_client_growth_unknown')))
+    and not target_row.excluded and not target_row.pinned
+    and (target_row.source_group <> 'mentioned'
+      or target_row.mentioned_in_role_brain_version_id = p_role_brain_version_id)
+    and (not verdict_row.has_facts or verdict_row.needs_growth)
+    and not private.autonomous_sourcing_target_is_excluded(p_role_id, target_row.id)
+    and (select pg_catalog.count(*)
+      from app.autonomous_sourcing_stage_lookups as lookup_row
+      where lookup_row.provider_company_id = target_row.provider_company_id
+        and lookup_row.kind = case when not verdict_row.has_facts
+          then 'exa_company' else 'crust_growth' end
+        and lookup_row.status in ('failed', 'ambiguous', 'interrupted', 'not_sent')) < 3;
+$function$;
+
+-- Whether a Role has a target company the next cycle's lookups can still change: one of the candidates for
+-- the Role Brain version a new cycle pins. A settled miss, a company given up on and a company of an older
+-- Role Brain version do not count, so a Role whose companies nothing more can be learned about reaches
+-- targets_exhausted instead of opening cycles that look up nothing.
 create function private.autonomous_sourcing_targets_awaiting_stage(p_role_id uuid)
 returns boolean
 language sql
@@ -644,21 +689,16 @@ set search_path = ''
 as $function$
   select exists (
     select 1
-    from private.autonomous_sourcing_target_stage_verdicts(p_role_id) as verdict_row
-    join app.autonomous_sourcing_target_companies as target_row
-      on target_row.id = verdict_row.target_company_id
-    where target_row.status in ('queued', 'dropped')
-      and not target_row.excluded and not target_row.pinned
-      and (target_row.status = 'queued' or target_row.status_reason in (
-        'stage_unknown', 'above_client_growth_unknown'))
-      and (not verdict_row.has_facts or verdict_row.needs_growth)
-      and not private.autonomous_sourcing_target_is_excluded(p_role_id, target_row.id));
+    from private.autonomous_sourcing_stage_target_candidates(
+      p_role_id,
+      (select brain_row.latest_approved_version_id from app.role_brains as brain_row
+        where brain_row.role_id = p_role_id)));
 $function$;
 
 -- Applies the rule to a Role's target companies. A dropped company whose reading changed goes back to the
 -- queue, or takes the new reason, and a queued one the rule leaves out is dropped with its reason, one audit
--- row for each. A pinned company is never dropped and is queued again from any stage reason, and a company
--- whose Role has no known client stage is not touched. Called by the persona plan and by the build merge,
+-- row for each. A pinned company is never dropped and is queued again from any stage reason, and a Role
+-- whose client has no known stage holds every company that is not pinned. Called by the persona plan and by the build merge,
 -- under the locks they already hold.
 create function private.apply_autonomous_sourcing_company_stage(p_role_id uuid)
 returns integer
@@ -672,6 +712,41 @@ declare
   changed_time timestamptz := pg_catalog.transaction_timestamp();
   dropped_count integer := 0;
 begin
+  -- A Role whose client has no known stage has no verdict to compute, and a company that cannot be shown to
+  -- be weaker is not searched: every queued company is held, so a cycle that was queued before the stage was
+  -- required, or whose stage was lost, plans and searches nothing. A pin still brings a company through.
+  if not exists (
+    select 1 from app.roles as role_row
+    where role_row.id = p_role_id and private.client_company_stage_known(role_row.company_id)
+  ) then
+    for changed in
+      select target_row.id as target_id
+      from app.autonomous_sourcing_target_companies as target_row
+      where target_row.role_id = p_role_id
+        and target_row.status = 'queued'
+        and not target_row.excluded and not target_row.pinned
+        and not private.autonomous_sourcing_target_is_excluded(p_role_id, target_row.id)
+      order by target_row.id
+      for update of target_row
+    loop
+      update app.autonomous_sourcing_target_companies as target_row set
+        status = 'dropped', status_reason = 'stage_unknown',
+        lock_version = target_row.lock_version + 1, updated_at = changed_time
+      where target_row.id = changed.target_id;
+      insert into app.audit_events (
+        action, resource_type, resource_id, actor_kind, after_json, occurred_at
+      ) values (
+        'autonomous_sourcing.target_dropped', 'autonomous_sourcing_target_company',
+        changed.target_id, 'system'::app.actor_kind,
+        pg_catalog.jsonb_build_object(
+          'roleId', p_role_id, 'targetCompanyId', changed.target_id,
+          'reason', 'stage_unknown'),
+        changed_time);
+      dropped_count := dropped_count + 1;
+    end loop;
+    return dropped_count;
+  end if;
+
   for changed in
     select target_row.id as target_id, verdict_row.verdict as verdict,
       target_row.status_reason as old_reason, target_row.pinned as was_pinned
@@ -812,11 +887,11 @@ $function$;
 -- ---------------------------------------------------------------------------
 
 -- The companies a cycle's lookups still have to read, for the two groups it needs: the target companies it
--- will plan, and the employers of the results it will judge. A target is pending when it has no facts or its
--- growth is the fact that would change its verdict; an employer is pending when the rule waits on it. A
--- company a lookup of the same kind has already been written for in this cycle is not pending, so a company
--- is paid for at most once a cycle and a failed lookup is tried again by the next one. Only the plan's own
--- scope is read: a mentioned company of an older Role Brain version is not planned, so it is not looked up.
+-- will plan, and the employers of the results it will judge. A target is pending when it is one of the
+-- candidates for the cycle's Role Brain version; an employer is pending when the rule waits on it. A company
+-- a lookup of the same kind has already been written for in this cycle is not pending, so a company is paid
+-- for at most once a cycle, and one whose lookups failed three times is given up on instead of being tried by
+-- every cycle after.
 create function private.autonomous_sourcing_stage_pending(p_cycle_id uuid)
 returns table (
   scope text, kind text, provider_company_id text, query_text text, domain text,
@@ -833,35 +908,20 @@ as $function$
     where cycle.id = p_cycle_id
   ),
   targets as (
-    select 'targets'::text as scope,
-      case when not verdict_row.has_facts then 'exa_company' else 'crust_growth' end as kind,
-      target_row.provider_company_id,
-      pg_catalog.left(target_row.name, 200) as query_text,
-      target_row.domain,
-      (pg_catalog.row_number() over (order by ordered.list_position))::integer as list_position
+    select 'targets'::text as scope, candidate.kind, candidate.provider_company_id,
+      candidate.query_text, candidate.domain,
+      (pg_catalog.row_number() over (order by candidate.order_position))::integer
+        as list_position
     from cycle_row
-    join private.autonomous_sourcing_target_stage_verdicts(cycle_row.role_id) as verdict_row
+    join private.autonomous_sourcing_stage_target_candidates(
+      cycle_row.role_id, cycle_row.role_brain_version_id) as candidate
       on cycle_row.personas_planned_at is null
-    join app.autonomous_sourcing_target_companies as target_row
-      on target_row.id = verdict_row.target_company_id
-    join private.autonomous_sourcing_target_order(cycle_row.role_id) as ordered
-      on ordered.target_company_id = target_row.id
-    where (target_row.status = 'queued'
-        or (target_row.status = 'dropped' and target_row.status_reason in (
-          'stage_unknown', 'above_client_growth_unknown')))
-      and not target_row.excluded and not target_row.pinned
-      and (target_row.source_group <> 'mentioned'
-        or target_row.mentioned_in_role_brain_version_id = cycle_row.role_brain_version_id)
-      and (not verdict_row.has_facts or verdict_row.needs_growth)
-      and not private.autonomous_sourcing_target_is_excluded(
-        cycle_row.role_id, target_row.id)
-      and not exists (
-        select 1 from app.autonomous_sourcing_stage_lookups as lookup_row
-        where lookup_row.cycle_id = cycle_row.id
-          and lookup_row.kind = case when not verdict_row.has_facts
-            then 'exa_company' else 'crust_growth' end
-          and lookup_row.provider_company_id = target_row.provider_company_id
-          and lookup_row.status <> 'not_sent')
+    where not exists (
+      select 1 from app.autonomous_sourcing_stage_lookups as lookup_row
+      where lookup_row.cycle_id = cycle_row.id
+        and lookup_row.kind = candidate.kind
+        and lookup_row.provider_company_id = candidate.provider_company_id
+        and lookup_row.status <> 'not_sent')
   ),
   waiting as (
     select employer.provider_company_id as company_id,
@@ -910,6 +970,12 @@ as $function$
             then 'exa_company' else 'crust_growth' end
           and lookup_row.provider_company_id = waiting.company_id
           and lookup_row.status <> 'not_sent')
+      and (select pg_catalog.count(*)
+        from app.autonomous_sourcing_stage_lookups as lookup_row
+        where lookup_row.provider_company_id = waiting.company_id
+          and lookup_row.kind = case when stage_row.provider_company_id is null
+            then 'exa_company' else 'crust_growth' end
+          and lookup_row.status in ('failed', 'ambiguous', 'interrupted', 'not_sent')) < 3
   )
   select targets.scope, targets.kind, targets.provider_company_id, targets.query_text,
     targets.domain, targets.list_position
@@ -2673,10 +2739,175 @@ as $function$
     p_actor_member_id, p_actor_auth_user_id, p_role_id) as loaded;
 $function$;
 
+-- The doors that hand a deployed build the quick picks of decisions. A build from before this change reads
+-- an unknown pick as a corrupt answer, and a rejection that carried only company_too_strong would then have
+-- no pick and no note, which its readers refuse too. Each door is renamed to its new-build name, and the old
+-- name maps company_too_strong to wrong_company_type, the nearest pick the old build knows, once per person.
+create function private.autonomous_sourcing_pick_codes_for_deployed_build(p_picks jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $function$
+  select coalesce(pg_catalog.jsonb_agg(first_pick.code order by first_pick.position), '[]'::jsonb)
+  from (
+    select mapped.code, pg_catalog.min(mapped.position) as position
+    from (
+      select case when pick.code = 'company_too_strong' then 'wrong_company_type'
+        else pick.code end as code, pick.position
+      from pg_catalog.jsonb_array_elements_text(p_picks) with ordinality as pick(code, position)
+    ) as mapped
+    group by mapped.code
+  ) as first_pick;
+$function$;
+
+create function private.autonomous_sourcing_document_for_deployed_build(p_document jsonb)
+returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $function$
+begin
+  case pg_catalog.jsonb_typeof(p_document)
+    when 'object' then
+      return coalesce((
+        select pg_catalog.jsonb_object_agg(entry.key,
+          case when entry.key = 'quickPicks'
+              and pg_catalog.jsonb_typeof(entry.value) = 'array'
+            then private.autonomous_sourcing_pick_codes_for_deployed_build(entry.value)
+            else private.autonomous_sourcing_document_for_deployed_build(entry.value) end)
+        from pg_catalog.jsonb_each(p_document) as entry), '{}'::jsonb);
+    when 'array' then
+      return coalesce((
+        select pg_catalog.jsonb_agg(
+          private.autonomous_sourcing_document_for_deployed_build(element.value)
+          order by element.position)
+        from pg_catalog.jsonb_array_elements(p_document)
+          with ordinality as element(value, position)), '[]'::jsonb);
+    else
+      return p_document;
+  end case;
+end
+$function$;
+
+alter function private.begin_autonomous_sourcing_judgement_batch_v2(uuid, uuid, uuid)
+  rename to begin_autonomous_sourcing_judgement_batch_v3;
+alter function private.begin_autonomous_sourcing_learning_attempt(uuid, uuid)
+  rename to begin_autonomous_sourcing_learning_attempt_v2;
+alter function private.load_autonomous_sourcing_learnings(uuid, uuid, uuid)
+  rename to load_autonomous_sourcing_learnings_v2;
+alter function private.load_autonomous_sourcing_review_queue_v2(uuid, uuid, uuid)
+  rename to load_autonomous_sourcing_review_queue_v3;
+alter function private.load_autonomous_sourcing_role_brain_suggestions(uuid, uuid, uuid)
+  rename to load_autonomous_sourcing_role_brain_suggestions_v2;
+
+create function private.begin_autonomous_sourcing_judgement_batch_v2(
+  p_cycle_id uuid, p_claim_token uuid, p_batch_id uuid)
+returns table (
+  outcome text, batch_claim_token uuid, ai_run_id uuid, attempt_number integer,
+  prompt_version_id uuid, model text, prompt_template text, output_schema_json jsonb,
+  reasoning_effort text, projection_version integer, role_brain_json jsonb, rows_json jsonb,
+  learnings_version_id uuid, learnings_json jsonb, examples_json jsonb)
+language sql
+volatile
+security definer
+set search_path = ''
+as $function$
+  select begun.outcome, begun.batch_claim_token, begun.ai_run_id, begun.attempt_number,
+    begun.prompt_version_id, begun.model, begun.prompt_template, begun.output_schema_json,
+    begun.reasoning_effort, begun.projection_version, begun.role_brain_json, begun.rows_json,
+    begun.learnings_version_id, begun.learnings_json,
+    private.autonomous_sourcing_document_for_deployed_build(begun.examples_json)
+  from private.begin_autonomous_sourcing_judgement_batch_v3(
+    p_cycle_id, p_claim_token, p_batch_id) as begun;
+$function$;
+
+create function private.begin_autonomous_sourcing_learning_attempt(
+  p_run_id uuid, p_claim_token uuid)
+returns table (
+  outcome text, ai_run_id uuid, attempt_number integer, prompt_version_id uuid, model text,
+  prompt_template text, output_schema_json jsonb, reasoning_effort text, context_json jsonb)
+language sql
+volatile
+security definer
+set search_path = ''
+as $function$
+  select begun.outcome, begun.ai_run_id, begun.attempt_number, begun.prompt_version_id,
+    begun.model, begun.prompt_template, begun.output_schema_json, begun.reasoning_effort,
+    private.autonomous_sourcing_document_for_deployed_build(begun.context_json)
+  from private.begin_autonomous_sourcing_learning_attempt_v2(p_run_id, p_claim_token) as begun;
+$function$;
+
+create function private.load_autonomous_sourcing_learnings(
+  p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid)
+returns table (outcome text, learnings_json jsonb)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select loaded.outcome,
+    private.autonomous_sourcing_document_for_deployed_build(loaded.learnings_json)
+  from private.load_autonomous_sourcing_learnings_v2(
+    p_actor_member_id, p_actor_auth_user_id, p_role_id) as loaded;
+$function$;
+
+create function private.load_autonomous_sourcing_review_queue_v2(
+  p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid)
+returns table (outcome text, summary_json jsonb, cards_json jsonb, decided_json jsonb)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select loaded.outcome, loaded.summary_json, loaded.cards_json,
+    private.autonomous_sourcing_document_for_deployed_build(loaded.decided_json)
+  from private.load_autonomous_sourcing_review_queue_v3(
+    p_actor_member_id, p_actor_auth_user_id, p_role_id) as loaded;
+$function$;
+
+create function private.load_autonomous_sourcing_role_brain_suggestions(
+  p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid)
+returns table (outcome text, suggestions_json jsonb)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select loaded.outcome,
+    private.autonomous_sourcing_document_for_deployed_build(loaded.suggestions_json)
+  from private.load_autonomous_sourcing_role_brain_suggestions_v2(
+    p_actor_member_id, p_actor_auth_user_id, p_role_id) as loaded;
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- 9. Comments, grants and the post-check
 -- ---------------------------------------------------------------------------
 
+comment on function private.autonomous_sourcing_pick_codes_for_deployed_build(jsonb) is
+  'PRO-672. A list of quick picks as a deployed build reads it: company_too_strong becomes wrong_company_type, once, in the place of the first of the two. Helper, granted to no runtime.';
+comment on function private.autonomous_sourcing_document_for_deployed_build(jsonb) is
+  'PRO-672. A JSON document as a deployed build reads it: every quickPicks list of the document, at any depth, mapped by private.autonomous_sourcing_pick_codes_for_deployed_build. Helper, granted to no runtime.';
+comment on function private.begin_autonomous_sourcing_judgement_batch_v3(uuid, uuid, uuid) is
+  'PRO-672. The judgement batch door as the new build reads it, with every quick pick as stored, company_too_strong included. The old name maps it for a deployed build. Worker only.';
+comment on function private.begin_autonomous_sourcing_judgement_batch_v2(uuid, uuid, uuid) is
+  'PRO-672. The judgement batch door as a deployed build reads it: the third door with company_too_strong read as wrong_company_type. Worker only.';
+comment on function private.begin_autonomous_sourcing_learning_attempt_v2(uuid, uuid) is
+  'PRO-672. The learning attempt door as the new build reads it, with every quick pick as stored. The old name maps company_too_strong for a deployed build. Worker only.';
+comment on function private.begin_autonomous_sourcing_learning_attempt(uuid, uuid) is
+  'PRO-672. The learning attempt door as a deployed build reads it: the second door with company_too_strong read as wrong_company_type. Worker only.';
+comment on function private.load_autonomous_sourcing_learnings_v2(uuid, uuid, uuid) is
+  'PRO-672. The Learnings read as the new build reads it, with every quick pick as stored. The old name maps company_too_strong for a deployed build. Web only.';
+comment on function private.load_autonomous_sourcing_learnings(uuid, uuid, uuid) is
+  'PRO-672. The Learnings read as a deployed build reads it: the second door with company_too_strong read as wrong_company_type. Web only.';
+comment on function private.load_autonomous_sourcing_review_queue_v3(uuid, uuid, uuid) is
+  'PRO-672. The review queue read as the new build reads it, with every quick pick as stored. The old name maps company_too_strong for a deployed build. Web only.';
+comment on function private.load_autonomous_sourcing_review_queue_v2(uuid, uuid, uuid) is
+  'PRO-672. The review queue read as a deployed build reads it: the third door with company_too_strong read as wrong_company_type. Web only.';
+comment on function private.load_autonomous_sourcing_role_brain_suggestions_v2(uuid, uuid, uuid) is
+  'PRO-672. The Role Brain suggestions read as the new build reads it, with every quick pick as stored. The old name maps company_too_strong for a deployed build. Web only.';
+comment on function private.load_autonomous_sourcing_role_brain_suggestions(uuid, uuid, uuid) is
+  'PRO-672. The Role Brain suggestions read as a deployed build reads it: the second door with company_too_strong read as wrong_company_type. Web only.';
 comment on function private.autonomous_sourcing_stage_round_rank(text) is
   'PRO-672. The place of a funding round in the order the stage rule compares, pre_seed first, or null for a round with no place. The twin of autonomousSourcingStageRoundRank in the domain package. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_stage_verdict(
@@ -2695,9 +2926,11 @@ comment on function private.autonomous_sourcing_employer_state(uuid, jsonb) is
 comment on function private.autonomous_sourcing_result_employer_state(uuid, uuid) is
   'PRO-672. private.autonomous_sourcing_employer_state for a stored result, read from its profile snapshot; clear for a result with no readable profile. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_targets_awaiting_stage(uuid) is
-  'PRO-672. Whether a Role has a target company the stage rule holds that a lookup can still change: one with no facts and no settled lookup by name, or one whose growth is the fact that would change its verdict. A settled miss does not count. Read by the start gate and by the exhausted check, so a cycle that would do the lookup is not refused. Helper, granted to no runtime.';
+  'PRO-672. Whether a Role has a target company the stage rule holds that a lookup can still change: one of the candidates for the Role Brain version a new cycle pins. A settled miss, a company given up on after three failed lookups and a company of an older Role Brain version do not count. Read by the start gate and by the exhausted check, so a cycle that would do a lookup is not refused and one that would do none ends the Role''s targets as exhausted. Helper, granted to no runtime.';
+comment on function private.autonomous_sourcing_stage_target_candidates(uuid, uuid) is
+  'PRO-672. The identified target companies of a Role a stage lookup can still change for one Role Brain version, with the kind of lookup and the text it sends, in the list''s order. Read by the persona plan''s lookups and by the cycle gate. Helper, granted to no runtime.';
 comment on function private.apply_autonomous_sourcing_company_stage(uuid) is
-  'PRO-672. Applies the stage rule to a Role''s target companies: a dropped company whose reading changed goes back to the queue or takes the new reason, a queued company the rule leaves out is dropped with its reason, one audit row each, and a pinned company is never dropped and is queued again from any stage reason. Touches nothing while the Role''s client stage is not known. Called by the persona plan and by the build merge under the locks they hold. Returns how many companies it dropped. Helper, granted to no runtime.';
+  'PRO-672. Applies the stage rule to a Role''s target companies: a dropped company whose reading changed goes back to the queue or takes the new reason, a queued company the rule leaves out is dropped with its reason, one audit row each, and a pinned company is never dropped and is queued again from any stage reason. Holds every company that is not pinned while the Role''s client stage is not known, so nothing is planned or searched. Called by the persona plan and by the build merge under the locks they hold. Returns how many companies it dropped. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_company_too_strong(integer, integer, integer, integer, boolean) is
   'PRO-672. Whether a company''s current non-sample rejects say it is too strong: at least the minimum of them, company_too_strong on at least the share, in whole percent, and the company not pinned. The SQL twin of isAutonomousSourcingCompanyTooStrong; reason-clusters.vectors.json is executed by both. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_company_too_strong_clusters(uuid, integer, integer) is
@@ -2792,7 +3025,15 @@ revoke all privileges on function
   private.advance_autonomous_sourcing_role(uuid, uuid),
   private.complete_autonomous_sourcing_target_list_build(uuid, uuid),
   private.fail_autonomous_sourcing_target_list_build(uuid, uuid, text),
-  private.load_autonomous_sourcing_target_list_build(uuid, uuid, uuid)
+  private.load_autonomous_sourcing_target_list_build(uuid, uuid, uuid),
+  private.autonomous_sourcing_pick_codes_for_deployed_build(jsonb),
+  private.autonomous_sourcing_document_for_deployed_build(jsonb),
+  private.autonomous_sourcing_stage_target_candidates(uuid, uuid),
+  private.begin_autonomous_sourcing_judgement_batch_v2(uuid, uuid, uuid),
+  private.begin_autonomous_sourcing_learning_attempt(uuid, uuid),
+  private.load_autonomous_sourcing_learnings(uuid, uuid, uuid),
+  private.load_autonomous_sourcing_review_queue_v2(uuid, uuid, uuid),
+  private.load_autonomous_sourcing_role_brain_suggestions(uuid, uuid, uuid)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_release_operator, provena_backup;
 
@@ -2806,7 +3047,9 @@ grant execute on function
     uuid, text, text, integer, bigint, text, date, integer, bigint, bigint, boolean, text),
   private.advance_autonomous_sourcing_role(uuid, uuid),
   private.complete_autonomous_sourcing_target_list_build(uuid, uuid),
-  private.fail_autonomous_sourcing_target_list_build(uuid, uuid, text)
+  private.fail_autonomous_sourcing_target_list_build(uuid, uuid, text),
+  private.begin_autonomous_sourcing_judgement_batch_v2(uuid, uuid, uuid),
+  private.begin_autonomous_sourcing_learning_attempt(uuid, uuid)
 to provena_worker;
 
 grant execute on function
@@ -2817,7 +3060,10 @@ grant execute on function
   private.load_autonomous_sourcing_role(uuid, uuid, uuid),
   private.request_autonomous_sourcing_cycle_v2(uuid, uuid, uuid, uuid, uuid),
   private.load_autonomous_sourcing_advance(uuid, uuid, uuid),
-  private.load_autonomous_sourcing_target_list_build(uuid, uuid, uuid)
+  private.load_autonomous_sourcing_target_list_build(uuid, uuid, uuid),
+  private.load_autonomous_sourcing_learnings(uuid, uuid, uuid),
+  private.load_autonomous_sourcing_review_queue_v2(uuid, uuid, uuid),
+  private.load_autonomous_sourcing_role_brain_suggestions(uuid, uuid, uuid)
 to provena_web;
 
 do $check$
@@ -2844,7 +3090,10 @@ begin
     'private.autonomous_sourcing_company_too_strong_clusters(uuid,integer,integer)',
     'private.autonomous_sourcing_stage_pending(uuid)',
     'private.interrupt_autonomous_sourcing_stage_lookups(uuid)',
-    'private.autonomous_sourcing_review_picks_valid(text,text[])'
+    'private.autonomous_sourcing_review_picks_valid(text,text[])',
+    'private.autonomous_sourcing_stage_target_candidates(uuid,uuid)',
+    'private.autonomous_sourcing_pick_codes_for_deployed_build(jsonb)',
+    'private.autonomous_sourcing_document_for_deployed_build(jsonb)'
   ] loop
     foreach role_name in array array[
       'provena_web', 'provena_worker', 'provena_release_operator', 'provena_backup',
@@ -2881,7 +3130,17 @@ begin
     'private.load_autonomous_sourcing_advance(uuid,uuid,uuid)',
     'private.load_autonomous_sourcing_advance_v2(uuid,uuid,uuid)',
     'private.load_autonomous_sourcing_target_list_build(uuid,uuid,uuid)',
-    'private.load_autonomous_sourcing_target_list_build_v2(uuid,uuid,uuid)'
+    'private.load_autonomous_sourcing_target_list_build_v2(uuid,uuid,uuid)',
+    'private.begin_autonomous_sourcing_judgement_batch_v2(uuid,uuid,uuid)',
+    'private.begin_autonomous_sourcing_judgement_batch_v3(uuid,uuid,uuid)',
+    'private.begin_autonomous_sourcing_learning_attempt(uuid,uuid)',
+    'private.begin_autonomous_sourcing_learning_attempt_v2(uuid,uuid)',
+    'private.load_autonomous_sourcing_learnings(uuid,uuid,uuid)',
+    'private.load_autonomous_sourcing_learnings_v2(uuid,uuid,uuid)',
+    'private.load_autonomous_sourcing_review_queue_v2(uuid,uuid,uuid)',
+    'private.load_autonomous_sourcing_review_queue_v3(uuid,uuid,uuid)',
+    'private.load_autonomous_sourcing_role_brain_suggestions(uuid,uuid,uuid)',
+    'private.load_autonomous_sourcing_role_brain_suggestions_v2(uuid,uuid,uuid)'
   ] loop
     select pg_catalog.array_agg(candidate.role_name order by candidate.role_name)
     into holders
@@ -2891,7 +3150,7 @@ begin
     where pg_catalog.has_function_privilege(
       candidate.role_name, function_signature::pg_catalog.regprocedure, 'EXECUTE');
     expected_holders := case
-      when function_signature ~ '^private\.(claim_autonomous_sourcing_stage_lookups|begin_autonomous_sourcing_stage_lookup|begin_client_company_stage_lookup|admit_autonomous_sourcing_stage_crust_call|record_autonomous_sourcing_stage_facts|record_autonomous_sourcing_stage_lookup|advance_autonomous_sourcing_role|complete_autonomous_sourcing_target_list_build|fail_autonomous_sourcing_target_list_build)'
+      when function_signature ~ '^private\.(claim_autonomous_sourcing_stage_lookups|begin_autonomous_sourcing_stage_lookup|begin_client_company_stage_lookup|admit_autonomous_sourcing_stage_crust_call|record_autonomous_sourcing_stage_facts|record_autonomous_sourcing_stage_lookup|advance_autonomous_sourcing_role|complete_autonomous_sourcing_target_list_build|fail_autonomous_sourcing_target_list_build|begin_autonomous_sourcing_judgement_batch|begin_autonomous_sourcing_learning_attempt)'
         then array['provena_worker']
       else array['provena_web'] end;
     if holders is distinct from expected_holders then
@@ -2903,6 +3162,11 @@ begin
   -- The bodies that change carry their change.
   foreach function_signature in array array[
     'private.autonomous_sourcing_cycle_blocker(uuid)|client_company_stage_known',
+    'private.load_autonomous_sourcing_review_queue_v2(uuid,uuid,uuid)|autonomous_sourcing_document_for_deployed_build',
+    'private.load_autonomous_sourcing_learnings(uuid,uuid,uuid)|autonomous_sourcing_document_for_deployed_build',
+    'private.begin_autonomous_sourcing_learning_attempt(uuid,uuid)|autonomous_sourcing_document_for_deployed_build',
+    'private.begin_autonomous_sourcing_judgement_batch_v2(uuid,uuid,uuid)|autonomous_sourcing_document_for_deployed_build',
+    'private.load_autonomous_sourcing_role_brain_suggestions(uuid,uuid,uuid)|autonomous_sourcing_document_for_deployed_build',
     'private.autonomous_sourcing_cycle_blocker(uuid)|autonomous_sourcing_targets_awaiting_stage',
     'private.autonomous_sourcing_targets_exhausted(uuid)|autonomous_sourcing_targets_awaiting_stage',
     'private.autonomous_sourcing_advance_state(uuid)|client_stage_unknown',
@@ -2915,8 +3179,8 @@ begin
     'private.autonomous_sourcing_waiting_results(uuid,uuid)|autonomous_sourcing_employer_state',
     'private.load_autonomous_sourcing_review_queue(uuid,uuid,uuid)|autonomous_sourcing_employer_state',
     'private.load_autonomous_sourcing_review_queue(uuid,uuid,uuid)|autonomous_sourcing_result_employer_state',
-    'private.load_autonomous_sourcing_review_queue_v2(uuid,uuid,uuid)|autonomous_sourcing_employer_state',
-    'private.load_autonomous_sourcing_review_queue_v2(uuid,uuid,uuid)|autonomous_sourcing_result_employer_state',
+    'private.load_autonomous_sourcing_review_queue_v3(uuid,uuid,uuid)|autonomous_sourcing_employer_state',
+    'private.load_autonomous_sourcing_review_queue_v3(uuid,uuid,uuid)|autonomous_sourcing_result_employer_state',
     'private.approve_autonomous_sourcing_result(uuid,uuid,uuid,uuid,uuid,text[],text,integer,uuid,uuid)|autonomous_sourcing_result_employer_state',
     'private.record_autonomous_sourcing_result_shown(uuid,uuid,uuid,uuid)|autonomous_sourcing_result_employer_state',
     'private.load_autonomous_sourcing_result_profile(uuid,uuid,uuid,uuid)|autonomous_sourcing_result_employer_state',

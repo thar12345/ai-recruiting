@@ -18,10 +18,17 @@ override.
 3. A cycle runs the step `resolve-target-stage-<round>` after the target step and
    before the personas. A target company with no recorded size is looked up in Exa,
    and a company larger than the client whose growth is missing is read from
-   Crustdata.
+   Crustdata. A lookup that failed, was interrupted or never left the process is tried
+   again by the next cycle, up to three settled attempts for the company. A name the
+   code refuses to send settles as `not_returned` at no cost. A Crustdata answer that is
+   an error, not JSON or malformed settles as `failed` and charges the reserve; only a
+   well-formed answer without the company is `not_returned`. The cycle waits only for
+   the companies this step can still fetch for the approved Role Brain version.
 4. The persona plan and the target list build's merge compare each identified company with the client. `below` goes on
    to a persona. A company above the client is dropped with its reason, and one with
-   nothing to compare is held as `stage_unknown`. A pin skips the rule.
+   nothing to compare is held as `stage_unknown`. A pin skips the rule. When the client's
+   stage is unknown at that point, as for a cycle queued before the stage was lost, the plan
+   holds every unpinned company as `stage_unknown` and plans none.
 5. After the searches, the step `resolve-employer-stage-<round>` looks up the current
    employer of each waiting result the same way. The judgement plan takes only people
    whose employer is clear, and the review queue hides a person whose employer is above
@@ -106,6 +113,7 @@ lookup a target passes is not paid for twice.
 | -------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `client_stage_unknown`                       | Cycle request, open and start, and the build's first cycle | The Role waits. A deployed older build reads it as `company_brain_missing`.                                     |
 | `private.autonomous_sourcing_employer_state` | Judgement plan and the surfacing doors                     | `clear`, `above` or `wait`. Only `clear` is judged and only `above` is hidden.                                  |
+| Persona claim and plan                       | A cycle whose client stage is unknown                      | Every unpinned company is held as `stage_unknown`, and nothing is searched or paid for.                         |
 | Pin                                          | The persona plan and the employer rule                     | A pinned company, and a person whose employer is pinned, is clear.                                              |
 | Provider call                                | Every paid lookup                                          | A call with no `dispatching` row is never made. A call that never leaves the process is recorded as `not_sent`. |
 
@@ -120,6 +128,12 @@ strong for the Role. A cluster of these rejects whose current employer is the
 searched company moves the company off the Role's list with the reason
 `too_strong_rejects`, through the same step as `low_approval`. A pin puts it back.
 
+A deployed older build validates picks against its closed list. Five doors return picks
+to it: the judgement batch, the learning attempt, the learnings, the review queue and
+the Role Brain suggestions. The new build calls the doors with the suffix `_v3`, `_v2`,
+`_v2`, `_v3` and `_v2`, which return the pick as stored. The old names are wrappers that
+return `wrong_company_type` in its place, once per decision.
+
 ## Invariants
 
 - The domain rule and `private.autonomous_sourcing_stage_verdict` give the same verdict for every case in `company-stage.vectors.json`. `scripts/database/autonomous-sourcing-company-stage-vectors.test.ts` runs both, and `scripts/database/autonomous-sourcing-company-stage-catalogue.test.ts` keeps the SQL literals equal to the domain tuples.
@@ -130,4 +144,3 @@ searched company moves the company off the Role's list with the reason
 ## Known gaps
 
 - A result whose employer is never looked up stays `awaiting_judgement` for the next cycle. Nothing expires it.
-- `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts` has no scenario for the stage-row lock yet.
