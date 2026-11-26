@@ -4221,6 +4221,7 @@ model role_brain_versions {
   ai_run_id                                                                             String?                                            @unique(map: "role_brain_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
   created_by_member_id                                                                  String?                                            @db.Uuid
   created_at                                                                            DateTime                                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  seniority_band_json                                                                   Json?
   autonomous_sourcing_cycles                                                            autonomous_sourcing_cycles[]
   autonomous_sourcing_judge_replay_batches                                              autonomous_sourcing_judge_replay_batches[]
   autonomous_sourcing_judge_replay_results                                              autonomous_sourcing_judge_replay_results[]
