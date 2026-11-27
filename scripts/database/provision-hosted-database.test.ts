@@ -3211,88 +3211,112 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261127011544",
   }),
   Object.freeze({
-    filename: "20261127020100_linkedin_sequence_authoring.sql",
-    name: "linkedin_sequence_authoring",
+    filename: "20261127024117_pro_671_role_brain_seniority_band.sql",
+    name: "pro_671_role_brain_seniority_band",
     statements: Object.freeze(["select 486"]),
-    version: "20261127020100",
+    version: "20261127024117",
   }),
   Object.freeze({
-    filename: "20261127020200_client_linkedin_connection_lifecycle.sql",
-    name: "client_linkedin_connection_lifecycle",
+    filename: "20261127041922_pro_671_band_gates_cycles.sql",
+    name: "pro_671_band_gates_cycles",
     statements: Object.freeze(["select 487"]),
-    version: "20261127020200",
+    version: "20261127041922",
   }),
   Object.freeze({
-    filename: "20261127020300_install_verified_linkedin_sequence_contexts.sql",
-    name: "install_verified_linkedin_sequence_contexts",
+    filename: "20261127053514_pro_671_persona_band.sql",
+    name: "pro_671_persona_band",
     statements: Object.freeze(["select 488"]),
-    version: "20261127020300",
+    version: "20261127053514",
   }),
   Object.freeze({
-    filename: "20261127020400_linkedin_candidate_admission.sql",
-    name: "linkedin_candidate_admission",
+    filename: "20261127071815_pro_671_judge_band.sql",
+    name: "pro_671_judge_band",
     statements: Object.freeze(["select 489"]),
-    version: "20261127020400",
+    version: "20261127071815",
   }),
   Object.freeze({
-    filename: "20261127020500_linkedin_inactive_stage_preparation.sql",
-    name: "linkedin_inactive_stage_preparation",
+    filename: "20261127080100_linkedin_sequence_authoring.sql",
+    name: "linkedin_sequence_authoring",
     statements: Object.freeze(["select 490"]),
-    version: "20261127020500",
+    version: "20261127080100",
   }),
   Object.freeze({
-    filename: "20261127020600_retire_heyreach_csv_runtime.sql",
-    name: "retire_heyreach_csv_runtime",
+    filename: "20261127080200_client_linkedin_connection_lifecycle.sql",
+    name: "client_linkedin_connection_lifecycle",
     statements: Object.freeze(["select 491"]),
-    version: "20261127020600",
+    version: "20261127080200",
   }),
   Object.freeze({
-    filename: "20261127020700_linkedin_members_facts.sql",
-    name: "linkedin_members_facts",
+    filename: "20261127080300_install_verified_linkedin_sequence_contexts.sql",
+    name: "install_verified_linkedin_sequence_contexts",
     statements: Object.freeze(["select 492"]),
-    version: "20261127020700",
+    version: "20261127080300",
   }),
   Object.freeze({
-    filename: "20261127020800_linkedin_inbox_polling_transport.sql",
-    name: "linkedin_inbox_polling_transport",
+    filename: "20261127080400_linkedin_candidate_admission.sql",
+    name: "linkedin_candidate_admission",
     statements: Object.freeze(["select 493"]),
-    version: "20261127020800",
+    version: "20261127080400",
   }),
   Object.freeze({
-    filename: "20261127020900_linkedin_delivery_participation_ledger.sql",
-    name: "linkedin_delivery_participation_ledger",
+    filename: "20261127080500_linkedin_inactive_stage_preparation.sql",
+    name: "linkedin_inactive_stage_preparation",
     statements: Object.freeze(["select 494"]),
-    version: "20261127020900",
+    version: "20261127080500",
   }),
   Object.freeze({
-    filename: "20261127021000_linkedin_local_control_authority.sql",
-    name: "linkedin_local_control_authority",
+    filename: "20261127080600_retire_heyreach_csv_runtime.sql",
+    name: "retire_heyreach_csv_runtime",
     statements: Object.freeze(["select 495"]),
-    version: "20261127021000",
+    version: "20261127080600",
   }),
   Object.freeze({
-    filename: "20261127021100_linkedin_remote_control_execution.sql",
-    name: "linkedin_remote_control_execution",
+    filename: "20261127080700_linkedin_members_facts.sql",
+    name: "linkedin_members_facts",
     statements: Object.freeze(["select 496"]),
-    version: "20261127021100",
+    version: "20261127080700",
   }),
   Object.freeze({
-    filename: "20261127021200_linkedin_sender_incident_tasks.sql",
-    name: "linkedin_sender_incident_tasks",
+    filename: "20261127080800_linkedin_inbox_polling_transport.sql",
+    name: "linkedin_inbox_polling_transport",
     statements: Object.freeze(["select 497"]),
-    version: "20261127021200",
+    version: "20261127080800",
   }),
   Object.freeze({
-    filename: "20261127021300_linkedin_reply_capture.sql",
-    name: "linkedin_reply_capture",
+    filename: "20261127080900_linkedin_delivery_participation_ledger.sql",
+    name: "linkedin_delivery_participation_ledger",
     statements: Object.freeze(["select 498"]),
-    version: "20261127021300",
+    version: "20261127080900",
   }),
   Object.freeze({
-    filename: "20261127021400_linkedin_triage_reply.sql",
-    name: "linkedin_triage_reply",
+    filename: "20261127081000_linkedin_local_control_authority.sql",
+    name: "linkedin_local_control_authority",
     statements: Object.freeze(["select 499"]),
-    version: "20261127021400",
+    version: "20261127081000",
+  }),
+  Object.freeze({
+    filename: "20261127081100_linkedin_remote_control_execution.sql",
+    name: "linkedin_remote_control_execution",
+    statements: Object.freeze(["select 500"]),
+    version: "20261127081100",
+  }),
+  Object.freeze({
+    filename: "20261127081200_linkedin_sender_incident_tasks.sql",
+    name: "linkedin_sender_incident_tasks",
+    statements: Object.freeze(["select 501"]),
+    version: "20261127081200",
+  }),
+  Object.freeze({
+    filename: "20261127081300_linkedin_reply_capture.sql",
+    name: "linkedin_reply_capture",
+    statements: Object.freeze(["select 502"]),
+    version: "20261127081300",
+  }),
+  Object.freeze({
+    filename: "20261127081400_linkedin_triage_reply.sql",
+    name: "linkedin_triage_reply",
+    statements: Object.freeze(["select 503"]),
+    version: "20261127081400",
   }),
 ]);
 
@@ -4998,7 +5022,7 @@ test("retired production submission bridge stays closed once the head moves past
 });
 
 test("client-mailbox maintenance admits all reviewed intermediate boundaries", () => {
-  const target = "20261127011544";
+  const target = "20261127071815";
   const floor = "20261117030958";
   const sourceFloor = "20261101021046";
   const stagingSource = "20261116181739";
@@ -5139,8 +5163,8 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261127021400");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127021300");
+    assert.equal(MAX_SCHEMA_REVISION, "20261127081400");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081300");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),

@@ -108,6 +108,7 @@ const refreshRefusals: Readonly<
   role_brain_not_approved: "role_brain_not_approved",
   role_inactive: "role_inactive",
   role_not_found: "not_found",
+  seniority_band_missing: "seniority_band_missing",
 });
 
 /** What the three doors share in an answer. */

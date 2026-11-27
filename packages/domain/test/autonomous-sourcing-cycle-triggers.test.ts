@@ -44,6 +44,7 @@ const idle: AutonomousSourcingAdvanceFacts = {
   roleActive: true,
   roleBrain: { currentVersionId: "v1", latestApprovedVersionId: "v1" },
   searchActive: false,
+  seniorityBandPresent: true,
   storedPause: null,
   targetsExhausted: false,
   undecidedTotal: 0,
@@ -90,6 +91,7 @@ describe("autonomous sourcing advance catalogue", () => {
       "waiting_for_learning",
       "company_brain_missing",
       "client_stage_unknown",
+      "seniority_band_missing",
     ]);
     expect([...autonomousSourcingAdvanceOutcomes]).toEqual([
       "started",
@@ -573,6 +575,61 @@ describe("what the engine does for a Role", () => {
         rule,
       ),
     ).toEqual({ action: "wait", clear: null, state: "client_stage_unknown" });
+  });
+
+  it("waits for a seniority band after a Company Brain, and before a search or a start", () => {
+    const bandless = { seniorityBandPresent: false };
+    expect(decideAutonomousSourcingAdvance(facts(bandless), rule)).toEqual({
+      action: "wait",
+      clear: null,
+      state: "seniority_band_missing",
+    });
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ ...bandless, companyBrainCurrent: false }),
+        rule,
+      ),
+    ).toEqual({ action: "wait", clear: null, state: "company_brain_missing" });
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ ...bandless, searchActive: true, storedPause: "queue_full" }),
+        rule,
+      ),
+    ).toEqual({
+      action: "wait",
+      clear: "queue_full",
+      state: "seniority_band_missing",
+    });
+    // The first start and a threshold start are both held back, and a pause still comes first.
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({
+          ...bandless,
+          endedCycles: [
+            { approved: 8, cycleNumber: 1, decided: 10, queuedCount: 10 },
+          ],
+          latestCycle: { decided: 10, sampleSettled: true, waiting: 0 },
+          latestEndedCycleNumber: 1,
+        }),
+        rule,
+      ),
+    ).toEqual({
+      action: "wait",
+      clear: null,
+      state: "seniority_band_missing",
+    });
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ ...bandless, roleActive: false }),
+        rule,
+      ),
+    ).toEqual({ action: "pause", reason: "role_inactive" });
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ ...bandless, cycleOpen: true }),
+        rule,
+      ),
+    ).toEqual({ action: "wait", clear: null, state: "waiting_for_cycle" });
   });
 
   it("starts the first cycle since the switch was turned on, retrying a refused one", () => {

@@ -4,6 +4,7 @@ import {
   roleBrainGenerationJsonSchema,
   roleBrainGenerationOutputSchema,
   roleBrainSectionNames,
+  roleBrainSeniorityBandSchema,
 } from "../src/index.js";
 
 function output() {
@@ -111,5 +112,42 @@ describe("Role Brain generation output", () => {
     expect(
       roleBrainGenerationOutputSchema.safeParse(excessiveItems).success,
     ).toBe(false);
+  });
+});
+
+describe("Role Brain seniority band", () => {
+  const band = {
+    levelMax: "senior",
+    levelMin: "mid",
+    yearsMax: 10,
+    yearsMin: 3,
+  };
+
+  it("accepts a complete band and nothing else", () => {
+    expect(roleBrainSeniorityBandSchema.safeParse(band).success).toBe(true);
+    expect(
+      roleBrainSeniorityBandSchema.safeParse({ ...band, extra: true }).success,
+    ).toBe(false);
+    expect(
+      roleBrainSeniorityBandSchema.safeParse({ ...band, yearsMax: undefined })
+        .success,
+    ).toBe(false);
+  });
+
+  it("rejects levels off the ladder, inverted ranges and non-integer years", () => {
+    for (const invalid of [
+      { ...band, levelMin: "staff" },
+      { ...band, levelMax: "principal" },
+      { ...band, levelMax: "junior" },
+      { ...band, yearsMin: 11 },
+      { ...band, yearsMax: 51 },
+      { ...band, yearsMin: -1 },
+      { ...band, yearsMax: 7.5 },
+      { ...band, yearsMin: "3" },
+    ]) {
+      expect(roleBrainSeniorityBandSchema.safeParse(invalid).success).toBe(
+        false,
+      );
+    }
   });
 });

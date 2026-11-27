@@ -645,6 +645,7 @@ const refreshBlockers = [
   "role_inactive",
   "role_brain_not_approved",
   "company_brain_missing",
+  "seniority_band_missing",
   "monthly_cap_reached",
 ] as const satisfies readonly AutonomousSourcingTargetListRefreshBlocker[];
 const maximumBuildCount = 1_000;

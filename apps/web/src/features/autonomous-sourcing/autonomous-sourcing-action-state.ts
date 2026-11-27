@@ -3,6 +3,7 @@ export type AutonomousSourcingActionErrorCode =
   | "role_inactive"
   | "role_brain_not_approved"
   | "company_brain_missing"
+  | "seniority_band_missing"
   | "state_conflict"
   | "not_found"
   | "unavailable";

@@ -803,7 +803,7 @@ begin
 end
 $check$;
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20261127020200','20261117030958',null);
+values('20261127080200','20261117030958',null);
 reset search_path;
 reset role;
 commit;

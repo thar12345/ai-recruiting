@@ -103,9 +103,26 @@ test("the state read and the builds table carry client_stage_unknown, as the dom
     functionBody(sql, "autonomous_sourcing_advance_state"),
     /found_state := 'client_stage_unknown'/u,
   );
+  // A later migration may widen the check again, so the newest one that writes it holds the list.
+  const names = (await readdir(migrations))
+    .filter((entry) => entry.endsWith(".sql"))
+    .sort()
+    .reverse();
+  let checkSql = sql;
+  for (const name of names) {
+    const candidate = await readFile(new URL(name, migrations), "utf8");
+    if (
+      candidate.includes(
+        "autonomous_sourcing_target_list_builds_outcome_check check (",
+      )
+    ) {
+      checkSql = candidate;
+      break;
+    }
+  }
   const outcomes =
     /autonomous_sourcing_target_list_builds_outcome_check check \([\s\S]*?cycle_start_outcome in \(([^)]+)\)/u.exec(
-      sql,
+      checkSql,
     )?.[1];
   assert.ok(outcomes, "the builds outcome check is widened");
   assert.deepEqual(

@@ -7,7 +7,7 @@
 -- end the build by merging and opening the Role's first cycle. Every acceptance
 -- criterion of the ticket is one of the stories below.
 begin;
-select plan(275);
+select plan(286);
 
 -- Migration 20261123132103 retires version 1 of the persona and target company prompts and
 -- activates version 2 (suite 347). The story below starts from the lifecycle before it, so
@@ -257,9 +257,11 @@ begin
     'active', 'America/Toronto', pg_catalog.now(), pg_temp.tid(11));
   insert into app.role_brains (id, role_id) values (new_brain_id, pg_temp.tid(p_n * 100));
   insert into app.role_brain_versions (id, role_brain_id, version_number, source,
-    schema_version, content_checksum, section_coverage_json, created_by_member_id)
+    schema_version, content_checksum, section_coverage_json, created_by_member_id,
+    seniority_band_json)
   values (new_version_id, new_brain_id, 1, 'human_edit', 1,
-    'bd-fixture-' || p_n::text, '{}'::jsonb, pg_temp.tid(11));
+    'bd-fixture-' || p_n::text, '{}'::jsonb, pg_temp.tid(11),
+    '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb);
   insert into app.role_brain_items (role_brain_version_id, stable_key, section,
     display_text, ordinal, origin_kind, created_by_member_id)
   select new_version_id, 'target-' || listed.position::text, 'target_company', listed.name,
@@ -292,11 +294,46 @@ $function$;
 grant execute on function pg_temp.mk_role(integer, text[], integer, boolean, text[], text)
   to public;
 
+-- A new version of the Role's Role Brain with the same items and the given band (none when
+-- null), current and approved, as an edit followed by an approval leaves it.
+create function pg_temp.set_band(p_n integer, p_band jsonb) returns void
+language plpgsql as $function$
+declare
+  caller text := current_user;
+  new_version_id uuid := pg_catalog.gen_random_uuid();
+begin
+  set local role provena_migrator;
+  insert into app.role_brain_versions (id, role_brain_id, version_number, parent_version_id,
+    source, schema_version, content_checksum, section_coverage_json, created_by_member_id,
+    seniority_band_json)
+  select new_version_id, brain_row.id,
+    (select pg_catalog.max(any_version.version_number) + 1
+      from app.role_brain_versions as any_version where any_version.role_brain_id = brain_row.id),
+    brain_row.latest_approved_version_id, 'human_edit', 1,
+    'band-fixture-' || new_version_id::text, '{}'::jsonb, pg_temp.tid(11), p_band
+  from app.role_brains as brain_row where brain_row.role_id = pg_temp.tid(p_n * 100);
+  insert into app.role_brain_items (role_brain_version_id, stable_key, section, display_text,
+    ordinal, origin_kind, created_by_member_id)
+  select new_version_id, item_row.stable_key, item_row.section, item_row.display_text,
+    item_row.ordinal, item_row.origin_kind, item_row.created_by_member_id
+  from app.role_brains as brain_row
+  join app.role_brain_items as item_row
+    on item_row.role_brain_version_id = brain_row.latest_approved_version_id
+  where brain_row.role_id = pg_temp.tid(p_n * 100);
+  update app.role_brains set current_version_id = new_version_id,
+    latest_approved_version_id = new_version_id
+  where role_id = pg_temp.tid(p_n * 100);
+  execute pg_catalog.format('set local role %I', caller);
+end
+$function$;
+grant execute on function pg_temp.set_band(integer, jsonb) to public;
+
 -- Roles: 1 the switch and the first cycle, 2 a refresh a switch-on adopts, 3 a Role
 -- that is not active, 4 a paused engine, 5 an unapproved Role Brain, 6 a missing
 -- Company Brain, 7 a cap below the reserve, 8 research, the proposals and the lookups,
 -- 9 to 12 and 26 failures and retries, 13 the merge, 14 the reverse order, 15 inputs
--- changed, 16 exclusions, 17 the gate, 18 the cap, 19 to 25 the ways a build ends.
+-- changed, 16 exclusions, 17 the gate, 18 the cap, 19 to 25 the ways a build ends, 27 and 28 a
+-- Role Brain whose band is cleared.
 select pg_temp.mk_role(1, array['Aurora Pay'], 21, false, array['Anti Corp'],
   'Senior payments engineer. Contact jane.doe@example.test or +1 555 010 0199 about the role.');
 select pg_temp.mk_role(2, array['Borealis Bank'], 22);
@@ -325,6 +362,8 @@ select pg_temp.mk_role(22, array['Yarrow Pay'], 21, false);
 select pg_temp.mk_role(23, array['Zephyr Pay'], 21, false);
 select pg_temp.mk_role(24, array[]::text[], 21, false);
 select pg_temp.mk_role(25, array[]::text[], 21, false);
+select pg_temp.mk_role(27, array['Pine Pay'], 21, false);
+select pg_temp.mk_role(28, array['Quill Pay'], 21);
 update app.roles set status = 'paused' where id = pg_temp.tid(300);
 update app.autonomous_sourcing_settings set pause_reason = 'queue_full',
   paused_at = pg_catalog.now() where role_id = pg_temp.tid(400);
@@ -1538,6 +1577,19 @@ select pg_temp.claim(pg_temp.bld(25));
 select is(pg_temp.cmp(pg_temp.bld(25)), 'completed:opened',
   'a Role with no Role Brain company gets a cycle once its build adds a confirmed one');
 
+-- A Role Brain whose band was cleared and approved while the build ran: the build ends, and the
+-- gate refuses the cycle it was asked to open.
+select is(pg_temp.sw(27), 'enabled:false', 'Role 27 is switched on while its Role Brain has a band');
+select pg_temp.set_band(27, null);
+select pg_temp.claim(pg_temp.bld(27));
+select is(pg_temp.fl(pg_temp.bld(27), 'prompt_unavailable'), 'failed:company_brain_missing',
+  'a deployed worker is told the nearest refusal it knows: the approved Role Brain has no band');
+select is(pg_temp.bs(pg_temp.bld(27)), 'failed:prompt_unavailable:0:seniority_band_missing',
+  'and the build says so');
+select is(pg_temp.count_of(pg_catalog.format($q$select pg_catalog.count(*)::text
+  from app.autonomous_sourcing_cycles where role_id = %L$q$, pg_temp.tid(2700))), 0,
+  'no cycle was opened');
+
 -- The gate: a list of any group is enough.
 select is(pg_temp.reqc(17), 'no_target_companies', 'a Role with no company at all cannot start a cycle');
 select is(pg_temp.req(17), 'requested:false', 'its Member asks for a build');
@@ -1661,6 +1713,37 @@ select is((select (build_json ->> 'status') || ':' || (build_json ->> 'errorCode
 select is((select build_json::text !~ 'Acme|Quartz|Heron|Gull'
   from pg_temp.loadb(8) as r(outcome text, build_json jsonb, refresh_json jsonb)), true,
   'the read holds no company text');
+
+-- Refresh and a cycle are refused for an enabled Role whose approved Role Brain has no band.
+select pg_temp.set_band(28, null);
+select is(pg_temp.req(28), 'seniority_band_missing:false',
+  'a Member cannot ask for a build for a Role without a band');
+select is(pg_temp.count_of(pg_catalog.format($q$select pg_catalog.count(*)::text
+  from app.autonomous_sourcing_target_list_builds where role_id = %L$q$, pg_temp.tid(2800))), 0,
+  'and the refusal wrote no build');
+select is((select r.refresh_json ->> 'blocker' || ':' || (r.refresh_json ->> 'allowed')
+    from pg_temp.loadb(28) as r(outcome text, build_json jsonb, refresh_json jsonb)),
+  'company_brain_missing:false',
+  'Refresh reads as blocked for a deployed build, with the nearest refusal it knows');
+create function pg_temp.loadb2(p_role integer) returns record language plpgsql as $function$
+declare caller text := current_user; result record;
+begin
+  set local role provena_web;
+  select * into result from private.load_autonomous_sourcing_target_list_build_v2(
+    pg_temp.tid(11), pg_temp.au(1), pg_temp.tid(p_role * 100));
+  execute pg_catalog.format('set local role %I', caller);
+  return result;
+end
+$function$;
+select is((select r.refresh_json ->> 'blocker' || ':' || (r.refresh_json ->> 'allowed')
+    from pg_temp.loadb2(28) as r(outcome text, build_json jsonb, refresh_json jsonb)),
+  'seniority_band_missing:false', 'and for the new build, with the real one');
+select is(pg_temp.reqc(28), 'seniority_band_missing', 'and so is a cycle');
+select pg_temp.set_band(28, '{"levelMin": "mid", "levelMax": "senior", "yearsMin": 3, "yearsMax": 10}'::jsonb);
+select is(pg_temp.req(28), 'requested:false', 'a version with a band lets the Member ask again');
+select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_target_list_builds
+  set cycle_start_outcome = 'seniority_band_missing' where id = %L$q$, pg_temp.bld(8))),
+  'ok', 'the builds table accepts the band refusal as the outcome of the first cycle');
 
 -- ---------------------------------------------------------------------------
 -- Constraints

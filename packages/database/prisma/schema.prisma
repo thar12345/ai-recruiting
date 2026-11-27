@@ -758,6 +758,8 @@ model autonomous_sourcing_judgements {
   profile_snapshot_id                                                                                                           String                                     @db.Uuid
   projection_version                                                                                                            Int                                        @db.SmallInt
   invalid_reason                                                                                                                String?
+  seniority_level                                                                                                               String?
+  seniority_fit                                                                                                                 String?
   autonomous_sourcing_judge_replay_results                                                                                      autonomous_sourcing_judge_replay_results[]
   ai_runs                                                                                                                       ai_runs?                                   @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_judgements_ai_run_fkey")
   autonomous_sourcing_judgement_batches_autonomous_sourcing_judgements_batch_id_cycle_idToautonomous_sourcing_judgement_batches autonomous_sourcing_judgement_batches      @relation("autonomous_sourcing_judgements_batch_id_cycle_idToautonomous_sourcing_judgement_batches", fields: [batch_id, cycle_id], references: [id, cycle_id], onUpdate: NoAction, map: "autonomous_sourcing_judgements_batch_cycle_fkey")
@@ -4355,6 +4357,7 @@ model role_brain_versions {
   ai_run_id                                                                             String?                                            @unique(map: "role_brain_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
   created_by_member_id                                                                  String?                                            @db.Uuid
   created_at                                                                            DateTime                                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  seniority_band_json                                                                   Json?
   autonomous_sourcing_cycles                                                            autonomous_sourcing_cycles[]
   autonomous_sourcing_judge_replay_batches                                              autonomous_sourcing_judge_replay_batches[]
   autonomous_sourcing_judge_replay_results                                              autonomous_sourcing_judge_replay_results[]
