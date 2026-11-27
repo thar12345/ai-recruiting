@@ -1478,6 +1478,41 @@ describe("the judge and the seniority band", () => {
     ).toEqual([{ fit: "within", level: "director" }]);
   });
 
+  it("throws when the door refuses a fit that disagrees with the pinned band, after every batch of the wave has settled and with the cycle's claim unreleased", async () => {
+    const { dependencies, doors, judge } = setup({
+      batches: [batch(0), batch(1)],
+      rowFor: (n) =>
+        rowOf(n, profile("Senior Software Engineer", 6, "within", n)),
+      seniorityBand: midToSeniorBand,
+    });
+    // The stage read a band at begin and so sends a fit with each row, while the settle door's
+    // pinned version has none, so it answers invalid_request and stores nothing.
+    doors.settleAutonomousSourcingJudgementBatch.mockResolvedValueOnce({
+      outcome: "invalid_request",
+    } as never);
+
+    await expect(run(dependencies)).rejects.toThrow(
+      "autonomous_sourcing_judgement_settle_refused",
+    );
+
+    const [refused] =
+      doors.settleAutonomousSourcingJudgementBatch.mock.calls[0]!;
+    expect(judgedRows(refused)).not.toHaveLength(0);
+    expect(
+      judgedRows(refused).map((stored) => [
+        stored.seniorityLevel,
+        stored.seniorityFit,
+      ]),
+    ).toEqual(judgedRows(refused).map(() => ["senior", "within"]));
+    expect(doors.settleAutonomousSourcingJudgementBatch).toHaveBeenCalledTimes(
+      2,
+    );
+    // The paid answer is not sent again as the same attempt: each batch was called once, and the
+    // step ends without releasing the claim, so the batch waits for its lease to lapse.
+    expect(judge.judge).toHaveBeenCalledTimes(2);
+    expect(doors.releaseAutonomousSourcingCycle).not.toHaveBeenCalled();
+  });
+
   it("maps the band onto the request's mapping once for each profile", () => {
     const { mapping } = buildAutonomousJudgeRequest(
       {
