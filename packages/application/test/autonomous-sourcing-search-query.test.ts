@@ -377,6 +377,26 @@ describe("matchAutonomousSourcingProfileToPersona", () => {
     expect(verdict(starts("2019-03"), banded)).toEqual({ matched: true });
   });
 
+  // A banded persona always has a finite years maximum, so a profile with no dated
+  // experience, which a 0..null draft let through, no longer matches.
+  it("rejects a profile with no dated experience once the persona has a finite years maximum", () => {
+    const undated = profile([entry({ startDate: null })], []);
+    expect(
+      verdict(undated, {
+        experienceYears: { max: null, min: 0 },
+        minTenureMonths: 0,
+      }),
+    ).toEqual({ matched: true });
+    for (const experienceYears of [
+      { max: 10, min: 0 },
+      { max: 10, min: 3 },
+    ]) {
+      expect(verdict(undated, { experienceYears, minTenureMonths: 0 })).toEqual(
+        { matched: false, reason: "experience" },
+      );
+    }
+  });
+
   it("holds the tenure at the employer, and fails an unknown tenure unless none is asked", () => {
     const recent = profile(
       [entry({ startDate: month("2026-05") })],

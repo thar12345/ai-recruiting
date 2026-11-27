@@ -689,9 +689,9 @@ function judgeAttempt(
  * The claim token stays inside this step.
  *
  * Each company gets at most two attempts: output that does not match the
- * persona shape, or that mentions age or gender, is retried once and then the
- * company is skipped for the cycle with its reason. A stop outcome (switch off,
- * Role inactive, a cap, the prompt switched off) or an agent that is not
+ * persona shape, that leaves no title inside the Role's seniority band, or that
+ * mentions age or gender, is retried once and then the company is skipped for
+ * the cycle with its reason. A stop outcome (switch off, Role inactive, a cap, the prompt switched off) or an agent that is not
  * configured or not allowed ends the stage and leaves the rest waiting. A throw
  * from the complete door propagates: the attempt stays drafting, and the next
  * claim after the lease settles it as interrupted.
