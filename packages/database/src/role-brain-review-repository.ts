@@ -7,6 +7,10 @@ import type {
   RoleBrainActor,
   RoleBrainReviewPort,
 } from "@provena/application";
+import {
+  isValidRoleBrainSeniorityBand,
+  type RoleBrainSeniorityBand,
+} from "@provena/domain";
 
 export type RoleBrainReviewQueryExecutor = (
   query: TemplateStringsArray,
@@ -66,6 +70,7 @@ const snapshotKeys = [
   "lockVersion",
   "outcome",
   "roleId",
+  "seniorityBand",
 ] as const;
 
 function mapEdit(value: unknown): EditRoleBrainPortResult {
@@ -143,6 +148,20 @@ function mapApproval(value: unknown): ApproveRoleBrainPortResult {
   });
 }
 
+/** Null for no band, the band when it is exactly valid, undefined otherwise. */
+function readSeniorityBand(
+  value: unknown,
+): RoleBrainSeniorityBand | null | undefined {
+  if (value === null) return null;
+  if (!isValidRoleBrainSeniorityBand(value)) return undefined;
+  return Object.freeze({
+    levelMax: value.levelMax,
+    levelMin: value.levelMin,
+    yearsMax: value.yearsMax,
+    yearsMin: value.yearsMin,
+  });
+}
+
 function mapSnapshot(value: unknown): LoadRoleBrainApprovalPortResult {
   const row = exactRow(value, snapshotKeys);
   if (row === null) throw new Error("Invalid Role Brain approval snapshot.");
@@ -151,7 +170,8 @@ function mapSnapshot(value: unknown): LoadRoleBrainApprovalPortResult {
       row.roleId !== null ||
       row.currentVersionId !== null ||
       row.latestApprovedVersionId !== null ||
-      row.lockVersion !== null
+      row.lockVersion !== null ||
+      row.seniorityBand !== null
     ) {
       throw new Error("Invalid Role Brain approval snapshot.");
     }
@@ -165,8 +185,10 @@ function mapSnapshot(value: unknown): LoadRoleBrainApprovalPortResult {
       ? null
       : normalizeUuid(row.latestApprovedVersionId);
   const lockVersion = readInteger(row.lockVersion);
+  const seniorityBand = readSeniorityBand(row.seniorityBand);
   if (
     row.outcome !== "loaded" ||
+    seniorityBand === undefined ||
     roleId === null ||
     (row.currentVersionId !== null && currentVersionId === null) ||
     (row.latestApprovedVersionId !== null &&
@@ -182,6 +204,7 @@ function mapSnapshot(value: unknown): LoadRoleBrainApprovalPortResult {
       latestApprovedVersionId,
       lockVersion,
       roleId,
+      seniorityBand,
     }),
     outcome: "loaded",
   });
@@ -249,14 +272,25 @@ export function createRoleBrainReviewRepository(
         ) {
           throw new Error("Invalid Role Brain edit input.");
         }
+        if (
+          command.seniorityBand !== null &&
+          !isValidRoleBrainSeniorityBand(command.seniorityBand)
+        ) {
+          throw new Error("Invalid Role Brain edit input.");
+        }
+        const seniorityBandJson =
+          command.seniorityBand === null
+            ? null
+            : JSON.stringify(command.seniorityBand);
         const rows = await execute`
           select outcome, version_id as "versionId",
             version_number as "versionNumber", was_replayed as "wasReplayed"
-          from private.edit_role_brain(
+          from private.edit_role_brain_v2(
             ${actorMemberId}::uuid, ${actorAuthUserId}::uuid, ${roleId}::uuid,
             ${command.expectedLockVersion}::bigint,
             ${expectedCurrentVersionId}::uuid,
             ${JSON.stringify(command.snapshot)}::jsonb,
+            ${seniorityBandJson}::jsonb,
             ${idempotencyKey}::uuid, ${correlationId}::uuid
           )
         `;
@@ -283,8 +317,9 @@ export function createRoleBrainReviewRepository(
           select outcome, role_id as "roleId",
             current_version_id as "currentVersionId",
             latest_approved_version_id as "latestApprovedVersionId",
-            lock_version as "lockVersion"
-          from private.load_role_brain_approval(
+            lock_version as "lockVersion",
+            seniority_band_json as "seniorityBand"
+          from private.load_role_brain_approval_v2(
             ${actorMemberId}::uuid, ${actorAuthUserId}::uuid, ${roleId}::uuid
           )
         `;

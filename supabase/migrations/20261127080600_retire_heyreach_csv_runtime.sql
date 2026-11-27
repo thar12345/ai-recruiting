@@ -95,7 +95,7 @@ do $check$ begin
  if pg_catalog.to_regclass('app.exports') is null or pg_catalog.to_regclass('app.export_rows') is null or pg_catalog.to_regclass('app.file_artifacts') is null then raise exception 'Retained CSV history dependencies missing'; end if;
  if pg_catalog.has_function_privilege('provena_web','private.create_heyreach_export(uuid,uuid,uuid,jsonb,jsonb,uuid,text,text,bigint,uuid,uuid)','EXECUTE') or pg_catalog.has_function_privilege('authenticated','private.authorize_heyreach_export_object(uuid,text,text)','EXECUTE') then raise exception 'Retired CSV runtime authority remains'; end if;
 end $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127020600','20261117030958',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127080600','20261117030958',null);
 reset search_path;
 reset role;
 drop policy heyreach_exports_member_insert on storage.objects;

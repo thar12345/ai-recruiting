@@ -59,6 +59,7 @@ describe("AutonomousSourcingRoleSwitch", () => {
   it.each([
     ["role_brain_not_approved", copy.readiness.role_brain_not_approved],
     ["company_brain_missing", copy.readiness.company_brain_missing],
+    ["seniority_band_missing", copy.readiness.seniority_band_missing],
   ] as const)(
     "disables an off Role that is not ready (%s) and links the reason",
     (readiness, reason) => {
@@ -151,6 +152,7 @@ describe("AutonomousSourcingRoleSwitch", () => {
     "role_inactive",
     "role_brain_not_approved",
     "company_brain_missing",
+    "seniority_band_missing",
     "state_conflict",
     "not_found",
     "invalid",

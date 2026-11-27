@@ -204,6 +204,7 @@ describe("setAutonomousSourcingAction", () => {
     ["role_inactive", "role_inactive", false],
     ["role_brain_not_approved", "role_brain_not_approved", true],
     ["company_brain_missing", "company_brain_missing", true],
+    ["seniority_band_missing", "seniority_band_missing", true],
     ["state_conflict", "state_conflict", true],
     ["idempotency_conflict", "state_conflict", true],
     ["role_not_found", "not_found", false],

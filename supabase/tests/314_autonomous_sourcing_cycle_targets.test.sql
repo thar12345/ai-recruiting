@@ -3,7 +3,7 @@
 -- paid lookup so a crash never sends it twice, and no application login reaches a
 -- table directly.
 begin;
-select plan(301);
+select plan(316);
 
 -- Objects, ledger and grants.
 select ok(exists (select 1 from app.schema_revisions as revision
@@ -132,9 +132,11 @@ begin
     pg_catalog.now(), pg_temp.tid(11));
   insert into app.role_brains (id, role_id) values (new_brain_id, pg_temp.tid(p_n));
   insert into app.role_brain_versions (id, role_brain_id, version_number, source,
-    schema_version, content_checksum, section_coverage_json, created_by_member_id)
+    schema_version, content_checksum, section_coverage_json, created_by_member_id,
+    seniority_band_json)
   values (new_version_id, new_brain_id, 1, 'human_edit', 1, 'cycle-fixture-' || p_n::text,
-    '{}'::jsonb, pg_temp.tid(11));
+    '{}'::jsonb, pg_temp.tid(11),
+    '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb);
   insert into app.role_brain_items (role_brain_version_id, stable_key, section,
     display_text, ordinal, origin_kind, created_by_member_id)
   select new_version_id, 'target-' || listed.position::text, 'target_company', listed.name,
@@ -156,6 +158,37 @@ begin
 end
 $function$;
 grant execute on function pg_temp.mk_role(integer, uuid, text, text[], text) to public;
+
+-- A new version of the Role's Role Brain with the same items and the given band (none when
+-- null), current and approved, as an edit followed by an approval leaves it. Run as the owner.
+create function pg_temp.set_band(p_role integer, p_band jsonb) returns void
+language plpgsql as $function$
+declare
+  new_version_id uuid := pg_catalog.gen_random_uuid();
+begin
+  insert into app.role_brain_versions (id, role_brain_id, version_number, parent_version_id,
+    source, schema_version, content_checksum, section_coverage_json, created_by_member_id,
+    seniority_band_json)
+  select new_version_id, brain_row.id,
+    (select pg_catalog.max(any_version.version_number) + 1
+      from app.role_brain_versions as any_version where any_version.role_brain_id = brain_row.id),
+    brain_row.latest_approved_version_id, 'human_edit', 1,
+    'band-fixture-' || new_version_id::text, '{}'::jsonb, pg_temp.tid(11), p_band
+  from app.role_brains as brain_row where brain_row.role_id = pg_temp.tid(p_role);
+  insert into app.role_brain_items (role_brain_version_id, stable_key, section, display_text,
+    ordinal, origin_kind, created_by_member_id)
+  select new_version_id, item_row.stable_key, item_row.section, item_row.display_text,
+    item_row.ordinal, item_row.origin_kind, item_row.created_by_member_id
+  from app.role_brains as brain_row
+  join app.role_brain_items as item_row
+    on item_row.role_brain_version_id = brain_row.latest_approved_version_id
+  where brain_row.role_id = pg_temp.tid(p_role);
+  update app.role_brains set current_version_id = new_version_id,
+    latest_approved_version_id = new_version_id
+  where role_id = pg_temp.tid(p_role);
+end
+$function$;
+grant execute on function pg_temp.set_band(integer, jsonb) to public;
 
 -- A finished cycle of a Role, with its own job run, to spend or age the month.
 create function pg_temp.seed_cycle(p_role integer, p_number integer, p_cost bigint,
@@ -765,9 +798,11 @@ reset role;
 select pg_temp.x($$
   with new_version as (
     insert into app.role_brain_versions (id, role_brain_id, version_number, source,
-      schema_version, content_checksum, section_coverage_json, created_by_member_id)
+      schema_version, content_checksum, section_coverage_json, created_by_member_id,
+      seniority_band_json)
     select '00000000-0000-4000-8000-0000000314b1', brain.id, 2, 'human_edit', 1,
-      'cycle-fixture-draft', '{}'::jsonb, '00000000-0000-4000-8000-000000031411'
+      'cycle-fixture-draft', '{}'::jsonb, '00000000-0000-4000-8000-000000031411',
+      '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb
     from app.role_brains as brain where brain.role_id = '00000000-0000-4000-8000-000000031431'
     returning id
   ), new_item as (
@@ -1223,9 +1258,11 @@ reset role;
 select pg_temp.x($$
   with new_version as (
     insert into app.role_brain_versions (id, role_brain_id, version_number, source,
-      schema_version, content_checksum, section_coverage_json, created_by_member_id)
+      schema_version, content_checksum, section_coverage_json, created_by_member_id,
+      seniority_band_json)
     select '00000000-0000-4000-8000-0000000314b2', brain.id, 2, 'human_edit', 1,
-      'cycle-fixture-reuse-2', '{}'::jsonb, '00000000-0000-4000-8000-000000031411'
+      'cycle-fixture-reuse-2', '{}'::jsonb, '00000000-0000-4000-8000-000000031411',
+      '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb
     from app.role_brains as brain where brain.role_id = '00000000-0000-4000-8000-000000031452'
     returning id
   ), new_items as (
@@ -1470,7 +1507,72 @@ select throws_ok($$select * from private.request_autonomous_sourcing_cycle(
   'the worker runtime cannot start a cycle');
 reset role;
 
+-- ---------------------------------------------------------------------------
+-- The seniority band: no cycle is requested for a Role whose approved Role Brain has none
+-- ---------------------------------------------------------------------------
 
+set local role provena_migrator;
+select pg_temp.mk_role(56, pg_temp.tid(21), 'No Band Role', array['Stripe']);
+select pg_temp.set_band(56, null);
+select pg_temp.mk_role(57, pg_temp.tid(22), 'No Band No Company Brain Role', array['Stripe']);
+select pg_temp.set_band(57, null);
+select pg_temp.mk_role(58, pg_temp.tid(21), 'No Band Capped Role', array['Stripe']);
+select pg_temp.set_band(58, null);
+update app.autonomous_sourcing_settings set monthly_cap_micro_usd = 10000
+where role_id = pg_temp.tid(58);
+select pg_temp.mk_role(59, pg_temp.tid(21), 'No Band No Targets Role', array['   ', ' ']);
+select pg_temp.set_band(59, null);
+select pg_temp.mk_role(60, pg_temp.tid(21), 'No Band Open Cycle Role', array['Stripe']);
+select pg_temp.mk_role(61, pg_temp.tid(21), 'Cleared Band Role', array['Stripe']);
+reset role;
+
+-- Role 60 starts a cycle while it still has a band, then loses it with the cycle open.
+set local role provena_web;
+select is(pg_temp.req(60), 'requested:1:false', 'a banded Role starts a cycle');
+set local role provena_migrator;
+select pg_temp.set_band(60, null);
+reset role;
+
+create temporary table band_baseline (value text) on commit drop;
+grant all on band_baseline to public;
+insert into band_baseline values (pg_temp.counts());
+set local role provena_web;
+
+select is(pg_temp.blocker(56), 'seniority_band_missing',
+  'the gate names a missing band for a switched-on Role that is ready in every other way');
+select is(pg_temp.req(56), 'seniority_band_missing:-:false', 'the request door refuses it');
+select is((select loaded.role_json ->> 'startBlocker'
+  from private.load_autonomous_sourcing_role_v2(pg_temp.tid(11),
+    '00000000-0000-4000-8000-000000031401'::uuid, pg_temp.tid(56)) as loaded),
+  'seniority_band_missing', 'and the Role read the new build calls says why a cycle cannot start');
+select is((select loaded.role_json ->> 'startBlocker' from pg_temp.load_role(56) as loaded),
+  'company_brain_missing',
+  'while the Role read a deployed build calls reads it as the nearest refusal that build knows');
+select is(pg_temp.req(57), 'company_brain_missing:-:false',
+  'a missing Company Brain is named before a missing band');
+select is(pg_temp.req(58), 'seniority_band_missing:-:false',
+  'a missing band is named before a spent monthly cap');
+select is(pg_temp.req(59), 'seniority_band_missing:-:false',
+  'a missing band is named before a company list with no company');
+select is(pg_temp.blocker(60), 'seniority_band_missing',
+  'a missing band is named before a cycle that is already open');
+select is(pg_temp.counts(), (select value from band_baseline),
+  'every one of those refusals wrote no cycle, job run, outbox event, audit row or idempotency record');
+
+-- A band cleared after the engine was switched on closes the gate, and a band closes it again.
+select is(pg_temp.blocker(61), 'none', 'a banded Role that is switched on may start a cycle');
+set local role provena_migrator;
+select pg_temp.set_band(61, null);
+set local role provena_web;
+select is(pg_temp.req(61), 'seniority_band_missing:-:false',
+  'once its band is cleared and the version approved it may not');
+select is(pg_temp.counts(), (select value from band_baseline), 'and the refusal wrote nothing');
+set local role provena_migrator;
+select pg_temp.set_band(61, '{"levelMin": "mid", "levelMax": "senior", "yearsMin": 3, "yearsMax": 10}'::jsonb);
+set local role provena_web;
+select is(pg_temp.blocker(61), 'none', 'a version with a band opens the gate again');
+select is(pg_temp.req(61), 'requested:1:false', 'and the request is accepted');
+reset role;
 
 select * from finish();
 rollback;

@@ -13,7 +13,10 @@
 
 import type {
   AutonomousSourcingReviewReasonCode,
+  AutonomousSourcingSeniorityFit,
   AutonomousSourcingTargetSourceGroup,
+  RoleBrainSeniorityBand,
+  RoleBrainSeniorityLevel,
 } from "@provena/domain";
 
 import type { AutonomousSourcingActor } from "./autonomous-sourcing.ts";
@@ -56,6 +59,19 @@ export type AutonomousSourcingReviewAntiPattern = Readonly<{
   evidence: string;
 }>;
 
+/**
+ * Where the judge placed the person against the seniority band of the Role Brain version it read.
+ * `fit` is null for a judgement made before the band existed or under a version with none, and the
+ * card then says nothing of level. `level` is the ladder level the person's current title states,
+ * or null when it states none and the work dates decided. The band is the judgement's own, not the
+ * Role's newest.
+ */
+export type AutonomousSourcingReviewSeniority = Readonly<{
+  level: RoleBrainSeniorityLevel | null;
+  fit: AutonomousSourcingSeniorityFit | null;
+  band: RoleBrainSeniorityBand | null;
+}>;
+
 export type AutonomousSourcingReviewCard = Readonly<{
   resultId: string;
   /** The cycle that judged the result. */
@@ -72,6 +88,7 @@ export type AutonomousSourcingReviewCard = Readonly<{
   /** One sentence, as the judge wrote it. */
   reason: string;
   person: AutonomousSourcingReviewPerson;
+  seniority: AutonomousSourcingReviewSeniority;
   mustHaves: readonly AutonomousSourcingReviewMustHave[];
   antiPatterns: readonly AutonomousSourcingReviewAntiPattern[];
   /** The company whose search found the person. */

@@ -33,6 +33,7 @@ import {
   readJudgementBrain,
   readLearnings,
   readRows,
+  readSeniorityBand,
 } from "./autonomous-sourcing-judgement-repository.ts";
 import {
   isRecord,
@@ -98,6 +99,7 @@ const beginKeys = [
   "learningsJson",
   "examplesJson",
   "rowsJson",
+  "seniorityBand",
 ] as const;
 const beginRefusals = [
   "invalid_request",
@@ -356,6 +358,7 @@ function readBegin(
     reasoningEffort: readNullableMember(row.reasoningEffort, reasoningEfforts),
     roleBrain: readJudgementBrain(row.roleBrainJson),
     rows: readRows(row.rowsJson),
+    seniorityBand: readSeniorityBand(row.seniorityBand),
     ...readLearnings(row),
   });
 }
@@ -799,8 +802,9 @@ export function createAutonomousJudgeReplayWorkerRepository(
             opened.learnings_version_id as "learningsVersionId",
             opened.learnings_json as "learningsJson",
             opened.examples_json as "examplesJson",
-            opened.rows_json as "rowsJson"
-          from private.begin_autonomous_sourcing_judge_replay_batch(
+            opened.rows_json as "rowsJson",
+            opened.seniority_band_json as "seniorityBand"
+          from private.begin_autonomous_sourcing_judge_replay_batch_v2(
             ${replayId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${batchId}::pg_catalog.uuid) as opened
         `;

@@ -39,6 +39,7 @@ function port(): RoleBrainReviewPort {
         latestApprovedVersionId: ids.versionId,
         lockVersion: 2,
         roleId: ids.roleId,
+        seniorityBand: null,
       },
       outcome: "loaded",
     }),
@@ -74,6 +75,7 @@ describe("Role Brain review use cases", () => {
         expectedLockVersion: 1,
         idempotencyKey: ids.idempotencyKey,
         roleId: ids.roleId,
+        seniorityBand: null,
         snapshot,
       }),
     ).resolves.toEqual({
@@ -99,6 +101,7 @@ describe("Role Brain review use cases", () => {
         expectedLockVersion: 1,
         idempotencyKey: ids.idempotencyKey,
         roleId: ids.roleId,
+        seniorityBand: null,
         snapshot,
       }),
     ).resolves.toMatchObject({
@@ -133,8 +136,80 @@ describe("Role Brain review use cases", () => {
         latestApprovedVersionId: ids.versionId,
         lockVersion: 2,
         roleId: ids.roleId,
+        seniorityBand: null,
       },
       ok: true,
     });
+  });
+
+  it("carries a valid seniority band to the port and its absence as null", async () => {
+    const repository = port();
+    const seniorityBand = {
+      levelMax: "senior",
+      levelMin: "mid",
+      yearsMax: 10,
+      yearsMin: 3,
+    } as const;
+    const command = {
+      actorAuthUserId: ids.actorAuthUserId,
+      actorMemberId: ids.actorMemberId,
+      correlationId: ids.correlationId,
+      expectedCurrentVersionId: ids.itemId,
+      expectedLockVersion: 1,
+      idempotencyKey: ids.idempotencyKey,
+      roleId: ids.roleId,
+      snapshot,
+    };
+
+    await expect(
+      editRoleBrain(repository, { ...command, seniorityBand }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(repository.editRoleBrain).toHaveBeenLastCalledWith(
+      expect.objectContaining({ seniorityBand }),
+    );
+    await expect(
+      editRoleBrain(repository, { ...command, seniorityBand: null }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(repository.editRoleBrain).toHaveBeenLastCalledWith(
+      expect.objectContaining({ seniorityBand: null }),
+    );
+  });
+
+  it("refuses an invalid seniority band before it reaches the port", async () => {
+    const repository = port();
+    const valid = {
+      levelMax: "senior",
+      levelMin: "mid",
+      yearsMax: 10,
+      yearsMin: 3,
+    } as const;
+    for (const seniorityBand of [
+      { ...valid, levelMax: "junior" },
+      { ...valid, levelMin: "staff" },
+      { ...valid, yearsMax: 51 },
+      { ...valid, yearsMin: 11 },
+      { ...valid, yearsMin: 2.5 },
+      { ...valid, extra: true },
+      { levelMax: "senior", levelMin: "mid", yearsMin: 3 },
+    ]) {
+      await expect(
+        editRoleBrain(repository, {
+          actorAuthUserId: ids.actorAuthUserId,
+          actorMemberId: ids.actorMemberId,
+          correlationId: ids.correlationId,
+          expectedCurrentVersionId: ids.itemId,
+          expectedLockVersion: 1,
+          idempotencyKey: ids.idempotencyKey,
+          roleId: ids.roleId,
+          // The command type forbids these; a caller outside it is what is refused.
+          seniorityBand: seniorityBand as never,
+          snapshot,
+        }),
+      ).resolves.toEqual({
+        error: { code: "role_brain_edit_invalid", kind: "validation" },
+        ok: false,
+      });
+    }
+    expect(repository.editRoleBrain).not.toHaveBeenCalled();
   });
 });

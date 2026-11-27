@@ -5,9 +5,11 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test as authenticatedTest } from "./authenticated-test";
 import {
   createAutonomousSourcingReviewFixture,
+  createAutonomousSourcingSeniorityFixture,
   readAutonomousSourcingReviewEvidence,
   type AutonomousSourcingReviewFixture,
   type AutonomousSourcingReviewRole,
+  type AutonomousSourcingSeniorityFixture,
 } from "./autonomous-sourcing-review-fixture";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
@@ -28,7 +30,15 @@ const marketCopy = englishMessages.Product.MarketSignals;
 
 const test = authenticatedTest.extend<{
   fixture: AutonomousSourcingReviewFixture;
+  seniorityFixture: AutonomousSourcingSeniorityFixture;
 }>({
+  seniorityFixture: async ({ syntheticSession }, provide) => {
+    await provide(
+      await createAutonomousSourcingSeniorityFixture(
+        syntheticSession.ids.memberId,
+      ),
+    );
+  },
   fixture: async ({ syntheticSession }, provide) => {
     await provide(
       await createAutonomousSourcingReviewFixture(
@@ -637,6 +647,164 @@ test.describe("reviewing the autonomous sourcing queue", () => {
       }),
     ).toBeVisible();
     expect(await said(region)).toBe("");
+  });
+
+  test("shows where the judge placed each person against the seniority band, in words", async ({
+    page,
+    seniorityFixture,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, seniorityFixture.seniorityRole);
+    const [within, unknown, above, below] =
+      seniorityFixture.seniorityRole.people;
+    if (
+      within === undefined ||
+      unknown === undefined ||
+      above === undefined ||
+      below === undefined
+    ) {
+      throw new Error("The fixture holds four people");
+    }
+    const card = region.getByRole("article");
+    const seniority = (): Locator =>
+      card.getByRole("heading", { name: review.seniority.title }).locator("..");
+    const decideAndMoveOn = async (name: string): Promise<void> => {
+      await button(region, decision.reject).click();
+      await button(region, decision.picks.wrong_level).click();
+      await button(region, decision.confirmReject).click();
+      await expect(region.getByRole("status")).toContainText(
+        `${name} was rejected.`,
+      );
+    };
+
+    // The strong person is inside the band, and the title's level is named.
+    await expect(
+      card.getByRole("heading", { level: 3, name: within.fullName }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText(review.seniority.fit.within, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText("Current title reads as Senior.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText("The Role aims at Mid-level to Senior.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(review.seniority.aboveHint, { exact: true }),
+    ).toHaveCount(0);
+    await expectHydrated(button(region, decision.reject));
+    await decideAndMoveOn(within.fullName);
+
+    // The maybe person's level is not known, and the card says so in words.
+    await expect(
+      card.getByRole("heading", { level: 3, name: unknown.fullName }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText(review.seniority.fit.unknown, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText(review.seniority.noLevel, { exact: true }),
+    ).toBeVisible();
+    await decideAndMoveOn(unknown.fullName);
+
+    // The drawn judged-no people follow, one above the band by title and one below it by work history.
+    await expect(
+      card.getByRole("heading", { level: 3, name: above.fullName }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText(review.seniority.fit.above, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText("Current title reads as Lead or staff.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText(review.seniority.aboveHint, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(review.verdict.no, { exact: true }),
+    ).toBeVisible();
+    await decideAndMoveOn(above.fullName);
+
+    await expect(
+      card.getByRole("heading", { level: 3, name: below.fullName }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText(review.seniority.fit.below, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText(review.seniority.fromWorkHistory, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      seniority().getByText(review.seniority.belowHint, { exact: true }),
+    ).toBeVisible();
+    // No number of years, and no age, is drawn in the section.
+    expect(await seniority().innerText()).not.toMatch(/\d|years?|age/iu);
+  });
+
+  test("says nothing of level for a judgement that recorded none", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.approveRole);
+
+    await expect(
+      region.getByRole("heading", { level: 3, name: /^Approve Avery/u }),
+    ).toBeVisible();
+    await expect(
+      region.getByRole("heading", { name: review.seniority.title }),
+    ).toHaveCount(0);
+    await expect(
+      region.getByText(review.seniority.fit.unknown, { exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("fits a phone with no accessibility violations with the seniority of an AI-rejected person in front", async ({
+    page,
+    seniorityFixture,
+  }, testInfo) => {
+    const [person] = seniorityFixture.seniorityPhoneRole.people;
+    if (person === undefined) throw new Error("The fixture holds one person");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 700 });
+      const region = await openReview(
+        page,
+        seniorityFixture.seniorityPhoneRole,
+      );
+      await expect(
+        region.getByRole("heading", { level: 3, name: person.fullName }),
+      ).toBeVisible();
+      const section = region
+        .getByRole("heading", { name: review.seniority.title })
+        .locator("..");
+      await expect(
+        section.getByText(review.seniority.fit.above, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        section.getByText("Current title reads as Executive.", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        section.getByText(review.seniority.aboveHint, { exact: true }),
+      ).toBeVisible();
+      await expectHydrated(button(region, decision.reject));
+
+      await expectNoOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `autonomous-sourcing-review-seniority-${width}`,
+        page,
+        testInfo,
+      });
+      await attachScreenshot(
+        page,
+        testInfo,
+        `autonomous-sourcing-review-seniority-${width}`,
+      );
+    }
   });
 
   test("fits a phone with no accessibility violations while a rejection is being written", async ({

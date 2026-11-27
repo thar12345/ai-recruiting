@@ -82,7 +82,14 @@ const admitted = {
       resultId: ids.result,
     },
   ],
+  seniorityBand: null,
 };
+const midToSenior = {
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 12,
+  yearsMin: 4,
+} as const;
 const refusal = (outcome: string) => ({
   aiRunId: null,
   attemptNumber: null,
@@ -99,6 +106,7 @@ const refusal = (outcome: string) => ({
   reasoningEffort: null,
   roleBrainJson: null,
   rowsJson: null,
+  seniorityBand: null,
 });
 const stage = {
   claimToken: ids.claimToken,
@@ -129,6 +137,8 @@ const judgedRow = {
   modelVerdict: "strong",
   reason: "Leads payments.",
   resultId: ids.result,
+  seniorityFit: null,
+  seniorityLevel: null,
   status: "judged",
   verdict: "strong",
 } as const;
@@ -308,6 +318,7 @@ describe("autonomous sourcing judgement begin", () => {
       reasoningEffort: "medium",
       roleBrain: brainJson,
       rows: admitted.rowsJson,
+      seniorityBand: null,
     });
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.cycle,
@@ -316,19 +327,69 @@ describe("autonomous sourcing judgement begin", () => {
     ]);
   });
 
-  it("calls the second door, which returns the pinned learnings with the batch", async () => {
+  it("calls the version-4 door, which returns the pinned learnings and the pinned band with the batch", async () => {
     const { execute, port } = repository([admitted]);
     await port.beginAutonomousSourcingJudgementBatch(begin);
     const sql = execute.mock.calls[0]![0].join("?");
     expect(sql).toContain(
+      "private.begin_autonomous_sourcing_judgement_batch_v4(",
+    );
+    expect(sql).not.toContain(
       "private.begin_autonomous_sourcing_judgement_batch_v3(",
     );
     expect(sql).not.toContain(
       "private.begin_autonomous_sourcing_judgement_batch(",
     );
+    expect(sql).toContain('opened.seniority_band_json as "seniorityBand"');
     expect(sql).toContain("opened.learnings_version_id");
     expect(sql).toContain("opened.learnings_json");
     expect(sql).toContain("opened.examples_json");
+  });
+
+  it("reads the seniority band of the pinned version, frozen, and no band as null", async () => {
+    const banded = await repository([
+      { ...admitted, seniorityBand: midToSenior },
+    ]).port.beginAutonomousSourcingJudgementBatch(begin);
+    expect(banded).toMatchObject({
+      outcome: "admitted",
+      seniorityBand: midToSenior,
+    });
+    expect(
+      banded.outcome === "admitted" && Object.isFrozen(banded.seniorityBand),
+    ).toBe(true);
+    await expect(
+      repository([
+        { ...admitted, seniorityBand: null },
+      ]).port.beginAutonomousSourcingJudgementBatch(begin),
+    ).resolves.toMatchObject({ outcome: "admitted", seniorityBand: null });
+  });
+
+  it("refuses a band the validator would refuse, a refusal that carries one and a row from the version-3 door", async () => {
+    const band = (change: Record<string, unknown>) => [
+      { ...admitted, seniorityBand: { ...midToSenior, ...change } },
+    ];
+    const fromVersionThree = Object.fromEntries(
+      Object.entries(admitted).filter(([key]) => key !== "seniorityBand"),
+    );
+    for (const rows of [
+      [{ ...refusal("stale"), seniorityBand: midToSenior }],
+      [fromVersionThree],
+      [{ ...admitted, seniorityBand: "mid to senior" }],
+      [{ ...admitted, seniorityBand: [] }],
+      [{ ...admitted, seniorityBand: { levelMin: "mid" } }],
+      band({ note: "x" }),
+      band({ levelMin: "staff" }),
+      band({ levelMin: "senior", levelMax: "mid" }),
+      band({ yearsMin: -1 }),
+      band({ yearsMax: 51 }),
+      band({ yearsMin: 13 }),
+      band({ yearsMin: 3.5 }),
+      band({ yearsMax: "12" }),
+    ]) {
+      await expect(
+        repository(rows).port.beginAutonomousSourcingJudgementBatch(begin),
+      ).rejects.toThrow("database unavailable");
+    }
   });
 
   it("reads a Role with no learnings as empty lists and no version", async () => {
@@ -503,11 +564,74 @@ describe("autonomous sourcing judgement settle", () => {
         mustHaveReadings: null,
         reason: null,
         resultId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        seniorityFit: null,
+        seniorityLevel: null,
         status: "invalid",
         verdict: null,
       },
     ]);
+    const sql = execute.mock.calls[0]![0].join("?");
+    expect(sql).toContain(
+      "private.settle_autonomous_sourcing_judgement_batch_v2(",
+    );
+    expect(sql).not.toContain(
+      "private.settle_autonomous_sourcing_judgement_batch(",
+    );
     expect(values.slice(5)).toEqual([null, 9_000, 1_500, 40_000, "calculated"]);
+  });
+
+  it("sends the level and the fit of a judged row, with exact keys", async () => {
+    const above = {
+      ...judgedRow,
+      seniorityFit: "above",
+      seniorityLevel: "lead",
+      verdict: "no",
+    } as const;
+    const byYears = {
+      ...judgedRow,
+      resultId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      seniorityFit: "unknown",
+      seniorityLevel: null,
+    } as const;
+    const { execute, port } = repository([settledRow]);
+    await port.settleAutonomousSourcingJudgementBatch({
+      ...command,
+      rows: [above, byYears],
+    });
+    const sent = JSON.parse(execute.mock.calls[0]![1 + 4] as string) as Record<
+      string,
+      unknown
+    >[];
+    expect(sent.map((row) => Object.keys(row).sort())).toEqual([
+      [
+        "antiPatternHits",
+        "invalidReason",
+        "modelVerdict",
+        "mustHaveReadings",
+        "reason",
+        "resultId",
+        "seniorityFit",
+        "seniorityLevel",
+        "status",
+        "verdict",
+      ],
+      [
+        "antiPatternHits",
+        "invalidReason",
+        "modelVerdict",
+        "mustHaveReadings",
+        "reason",
+        "resultId",
+        "seniorityFit",
+        "seniorityLevel",
+        "status",
+        "verdict",
+      ],
+    ]);
+    expect(sent.map((row) => [row.seniorityLevel, row.seniorityFit])).toEqual([
+      ["lead", "above"],
+      [null, "unknown"],
+    ]);
   });
 
   it("sends no amount for an unpriced or unknown cost", async () => {
@@ -668,12 +792,52 @@ describe("autonomous sourcing judgement settle", () => {
         invalidReason: "output_invalid",
       }),
       one({ resultId: ids.result, status: "pending" }),
+      // The band caps a verdict at no on either side, so no other verdict is sent with a fit
+      // outside it, and a level is always placed by a fit.
+      one({ ...judgedRow, seniorityFit: "above", seniorityLevel: "lead" }),
+      one({ ...judgedRow, seniorityFit: "below", seniorityLevel: "junior" }),
+      one({ ...judgedRow, seniorityFit: "above" }),
+      one({ ...judgedRow, seniorityFit: "below", verdict: "maybe" }),
+      one({ ...judgedRow, seniorityFit: "within", seniorityLevel: "staff" }),
+      one({ ...judgedRow, seniorityFit: "within", seniorityLevel: "" }),
+      one({ ...judgedRow, seniorityFit: "unknown", seniorityLevel: "senior" }),
+      one({ ...judgedRow, seniorityFit: null, seniorityLevel: "senior" }),
+      one({ ...judgedRow, seniorityFit: "near" }),
+      one({ ...judgedRow, seniorityFit: undefined }),
     ]) {
       const { execute, port } = repository([settledRow]);
       await expect(
         port.settleAutonomousSourcingJudgementBatch(changed as never),
       ).rejects.toThrow("database unavailable");
       expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
+  it("accepts no for a person outside the band whatever the model said, and any verdict inside it", async () => {
+    const { port } = repository([settledRow]);
+    for (const row of [
+      {
+        ...judgedRow,
+        seniorityFit: "above",
+        seniorityLevel: "executive",
+        verdict: "no",
+      },
+      {
+        ...judgedRow,
+        seniorityFit: "below",
+        seniorityLevel: null,
+        verdict: "no",
+      },
+      { ...judgedRow, seniorityFit: "within", seniorityLevel: "mid" },
+      { ...judgedRow, seniorityFit: "unknown", seniorityLevel: null },
+      { ...judgedRow, seniorityFit: null, seniorityLevel: null },
+    ] as const) {
+      await expect(
+        port.settleAutonomousSourcingJudgementBatch({
+          ...command,
+          rows: [row],
+        }),
+      ).resolves.toMatchObject({ outcome: "settled" });
     }
   });
 

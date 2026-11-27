@@ -339,11 +339,14 @@ begin
   if p_brain then
     insert into app.role_brains (id, role_id) values (brain_ref, role_ref);
     insert into app.role_brain_versions (id, role_brain_id, version_number, parent_version_id,
-      source, schema_version, content_checksum, section_coverage_json, created_by_member_id)
+      source, schema_version, content_checksum, section_coverage_json, created_by_member_id,
+      seniority_band_json)
     values (older_ref, brain_ref, 1, null, 'human_edit', 1, 'suggest-v1-' || p_n::text,
-      '{}'::jsonb, pg_temp.tid(11)),
+      '{}'::jsonb, pg_temp.tid(11),
+      '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb),
       (approved_ref, brain_ref, 2, older_ref, 'human_edit', 1, 'suggest-v2-' || p_n::text,
-      '{}'::jsonb, pg_temp.tid(11));
+      '{}'::jsonb, pg_temp.tid(11),
+      '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb);
     insert into app.role_brain_items (role_brain_version_id, stable_key, section,
       display_text, ordinal, origin_kind, created_by_member_id)
     select version_ref, item.stable_key, item.section, item.display_text, item.ordinal,

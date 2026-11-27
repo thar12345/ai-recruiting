@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadRoleBrainApproval: vi.fn(),
   loadRoleBrainDiffWorkspace: vi.fn(),
   loadRoleBrainWorkspace: vi.fn(),
   redirect: vi.fn(),
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
+  loadRoleBrainApproval: mocks.loadRoleBrainApproval,
   loadRoleBrainDiffWorkspace: mocks.loadRoleBrainDiffWorkspace,
   loadRoleBrainWorkspace: mocks.loadRoleBrainWorkspace,
 }));
@@ -44,6 +46,19 @@ const workspace = Object.freeze({
   transcripts: Object.freeze([]),
 });
 const database = Object.freeze({ close: mocks.close });
+const seniorityBand = Object.freeze({
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 10,
+  yearsMin: 3,
+});
+const approval = Object.freeze({
+  currentVersionId: null,
+  latestApprovedVersionId: null,
+  lockVersion: 0,
+  roleId,
+  seniorityBand,
+});
 const diffWorkspace = Object.freeze({
   brainLockVersion: 0,
   currentVersionId: null,
@@ -70,6 +85,9 @@ describe("loadRoleBrainWorkspaceData", () => {
       ok: true,
       workspace: diffWorkspace,
     });
+    mocks.loadRoleBrainApproval
+      .mockReset()
+      .mockResolvedValue({ approval, ok: true });
     mocks.redirect.mockReset().mockImplementation((destination: string) => {
       throw new Error(`redirect:${destination}`);
     });
@@ -79,6 +97,7 @@ describe("loadRoleBrainWorkspaceData", () => {
   it("loads the overview-owned Role Brain and closes its connection", async () => {
     await expect(loadRoleBrainWorkspaceData(roleId)).resolves.toEqual({
       diffWorkspace,
+      seniorityBand,
       status: "ready",
       workspace,
     });
@@ -92,7 +111,36 @@ describe("loadRoleBrainWorkspaceData", () => {
       actorMemberId: actor.id,
       roleId,
     });
+    expect(mocks.loadRoleBrainApproval).toHaveBeenCalledWith(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+    });
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("carries no band when the current version has none", async () => {
+    mocks.loadRoleBrainApproval.mockResolvedValueOnce({
+      approval: { ...approval, seniorityBand: null },
+      ok: true,
+    });
+    await expect(loadRoleBrainWorkspaceData(roleId)).resolves.toMatchObject({
+      seniorityBand: null,
+      status: "ready",
+    });
+  });
+
+  it("still shows the Brain of an archived Role, which the approval read does not serve", async () => {
+    mocks.loadRoleBrainApproval.mockResolvedValueOnce({
+      error: { code: "role_brain_approval_role_not_found", kind: "not_found" },
+      ok: false,
+    });
+    await expect(loadRoleBrainWorkspaceData(roleId)).resolves.toEqual({
+      diffWorkspace,
+      seniorityBand: null,
+      status: "ready",
+      workspace,
+    });
   });
 
   it("fails closed for unavailable, missing, and forbidden reads", async () => {
@@ -116,6 +164,13 @@ describe("loadRoleBrainWorkspaceData", () => {
     await expect(loadRoleBrainWorkspaceData(roleId)).rejects.toThrow(
       "redirect:/not-authorized",
     );
-    expect(mocks.close).toHaveBeenCalledTimes(3);
+    mocks.loadRoleBrainApproval.mockResolvedValueOnce({
+      error: { code: "role_brain_approval_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+    await expect(loadRoleBrainWorkspaceData(roleId)).rejects.toThrow(
+      "redirect:/not-authorized",
+    );
+    expect(mocks.close).toHaveBeenCalledTimes(4);
   });
 });

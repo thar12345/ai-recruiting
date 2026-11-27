@@ -250,11 +250,16 @@ async function addBrainVersion(
   await owner.query(
     `insert into app.role_brain_versions (
        id, role_brain_id, version_number, parent_version_id, source, schema_version,
-       content_checksum, section_coverage_json, created_by_member_id
+       content_checksum, section_coverage_json, created_by_member_id,
+       seniority_band_json
      ) select $1::uuid, brain_row.id, 2, brain_row.current_version_id,
          'human_edit'::app.brain_version_source, 1,
-         'suggestions-fixture-' || $1::text, '{}'::jsonb, $3::uuid
-       from app.role_brains as brain_row where brain_row.role_id = $2::uuid`,
+         'suggestions-fixture-' || $1::text, '{}'::jsonb, $3::uuid,
+         parent_version.seniority_band_json
+       from app.role_brains as brain_row
+       join app.role_brain_versions as parent_version
+         on parent_version.id = brain_row.current_version_id
+       where brain_row.role_id = $2::uuid`,
     [versionId, roleId, memberId],
   );
   await owner.query(
