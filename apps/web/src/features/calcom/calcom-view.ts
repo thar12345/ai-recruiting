@@ -46,3 +46,14 @@ export const idleCalcomDisconnectState: CalcomDisconnectState = Object.freeze({
 export const idlePublicCalcomState: PublicCalcomState = Object.freeze({
   status: "idle",
 });
+
+export type CalcomResolveState =
+  | Readonly<{ status: "idle" | "success" }>
+  | Readonly<{
+      status: "error";
+      code: "invalid" | "forbidden" | "not_found" | "conflict" | "unavailable";
+    }>;
+
+export const idleCalcomResolveState: CalcomResolveState = Object.freeze({
+  status: "idle",
+});

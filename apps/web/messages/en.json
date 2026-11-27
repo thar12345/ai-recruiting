@@ -2236,7 +2236,9 @@
             "roleInactive": "This Role is archived, so stages can no longer be recorded.",
             "unavailable": "We could not confirm the save. Retry sends the same request, so nothing is recorded twice.",
             "reload": "Reload"
-          }
+          },
+          "meetingAt": "Meeting {date}",
+          "meetingCancelled": "Meeting cancelled"
         },
         "tierOnly": "Tier {tier, number}",
         "pagination": {
@@ -2891,7 +2893,8 @@
           "failed": "Not connected",
           "expired": "Link expired",
           "disconnected": "Disconnected",
-          "revoked": "Access revoked"
+          "revoked": "Access revoked",
+          "attention": "Needs attention"
         },
         "invitedUntil": "Link valid until {date}",
         "createLink": "Create connect link",
@@ -2910,6 +2913,25 @@
           "forbidden": "You no longer have access.",
           "not_found": "This hiring manager is no longer on a live Role.",
           "unavailable": "That did not save. Try again in a moment."
+        },
+        "ambiguous": {
+          "title": "Bookings to resolve",
+          "description": "These cal.com bookings match more than one candidate. Choose who booked, or dismiss the booking.",
+          "booking": "{date} · {email}",
+          "emailRemoved": "Address removed",
+          "candidate": "Candidate",
+          "option": "{name} · {role}",
+          "link": "Link booking",
+          "dismiss": "Dismiss",
+          "errors": {
+            "invalid": "Check the choice and try again.",
+            "forbidden": "You no longer have access.",
+            "not_found": "That candidate does not match this booking.",
+            "conflict": "This booking was already resolved.",
+            "unavailable": "That did not save. Try again in a moment."
+          },
+          "linkLabel": "Link booking on {date} from {email}",
+          "dismissLabel": "Dismiss booking on {date} from {email}"
         }
       }
     },
@@ -5467,7 +5489,11 @@
         "chase": "{candidate}'s card has waited {days, number} days — chase {company}",
         "delivery": "Could not deliver {candidate}'s card — {reason}",
         "channel": "{company}'s Slack channel needs attention — {reason}",
-        "chaseWithoutAge": "{candidate}'s card is waiting for a decision — chase {company}"
+        "chaseWithoutAge": "{candidate}'s card is waiting for a decision — chase {company}",
+        "bookingAmbiguous": "A cal.com booking at {company} matches more than one candidate — choose one",
+        "meetingCancelled": "{candidate} cancelled their call with {company} — decide what's next",
+        "calcomUnhealthy": "A hiring manager's cal.com at {company} stopped syncing — send a new connect link",
+        "notBooked": "{candidate} hasn't booked a call with {company} after three business days — follow up"
       },
       "reasons": {
         "bot_removed": "bot removed",

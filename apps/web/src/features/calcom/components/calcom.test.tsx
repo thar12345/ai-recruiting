@@ -15,6 +15,7 @@ vi.mock("../public-calcom-actions", () => ({
 vi.mock("../calcom-actions", () => ({
   inviteCalcomAction: vi.fn(),
   disconnectCalcomAction: vi.fn(),
+  resolveCalcomBookingAction: vi.fn(),
 }));
 
 import { calcomStatus, CompanyCalcomCard } from "./company-calcom-card";
@@ -186,5 +187,88 @@ describe("Company booking sync card", () => {
       />,
     );
     expect(screen.getByText(card.empty)).toBeVisible();
+  });
+
+  it("flags a degraded connection as needing attention", () => {
+    expect(
+      calcomStatus(
+        manager({
+          connection: {
+            id,
+            status: "degraded",
+            workOperation: null,
+            lastErrorCode: "webhook_unhealthy",
+            connectedAt: null,
+            emailMismatch: false,
+          },
+        }),
+      ),
+    ).toBe("attention");
+  });
+
+  it("lists bookings to resolve with a labelled candidate choice", () => {
+    const { container } = renderWithIntl(
+      <CompanyCalcomCard
+        view={{ outcome: "loaded", companyId: id, hiringManagers: [] }}
+        ambiguous={[
+          {
+            id,
+            startAt: "2026-12-01T15:00:00.000Z",
+            status: "accepted",
+            attendeeEmail: "shared@example.test",
+            options: [
+              {
+                candidacyId: id,
+                candidateName: "Ada Lovelace",
+                roleTitle: "Staff Engineer",
+                pipelineState: "introduced",
+              },
+            ],
+          },
+          {
+            id: "00000000-0000-4000-8000-000000000009",
+            startAt: "2026-12-02T15:00:00.000Z",
+            status: "cancelled",
+            attendeeEmail: null,
+            options: [],
+          },
+        ]}
+      />,
+    );
+    expect(container.querySelector("#booking-sync")).not.toBeNull();
+    expect(
+      screen.getByRole("heading", { name: card.ambiguous.title }),
+    ).toBeVisible();
+    expect(screen.getByLabelText(card.ambiguous.candidate)).toHaveTextContent(
+      "Ada Lovelace · Staff Engineer",
+    );
+    expect(
+      screen.getAllByRole("button", {
+        name: /^Link booking on Dec 1, 2026, .* from shared@example\.test$/u,
+      }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: /^Dismiss booking on Dec \d/u }),
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole("button", {
+        name: /^Dismiss booking on Dec 2, 2026, .* from Address removed$/u,
+      }),
+    ).toHaveTextContent(card.ambiguous.dismiss);
+    expect(screen.getByText(/shared@example\.test/)).toBeVisible();
+    expect(
+      screen.getByText(new RegExp(card.ambiguous.emailRemoved)),
+    ).toBeVisible();
+  });
+
+  it("shows no booking list when nothing needs resolving", () => {
+    renderWithIntl(
+      <CompanyCalcomCard
+        view={{ outcome: "loaded", companyId: id, hiringManagers: [] }}
+      />,
+    );
+    expect(
+      screen.queryByRole("heading", { name: card.ambiguous.title }),
+    ).toBeNull();
   });
 });
