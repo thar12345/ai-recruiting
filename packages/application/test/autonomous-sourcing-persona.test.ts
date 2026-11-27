@@ -481,6 +481,56 @@ describe("runAutonomousSourcingPersonaStep", () => {
       expect(result).toMatchObject({ attempts: 1, drafted: 1, skipped: 0 });
     });
 
+    it("keeps the manager titles of individual-contributor families and drops Head of under a mid to senior band", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withBand(midToSenior),
+        agent: [
+          succeeded({
+            ...validOutput,
+            titles: [
+              "Product Marketing Manager",
+              "Senior Product Marketing Manager",
+              "Partnerships Manager",
+              "Head of Engineering",
+              "Engineering Manager",
+            ],
+          }),
+        ],
+      });
+      await run(dependencies);
+      const command = doors.completeAutonomousSourcingPersona.mock.calls[0]![0];
+      expect(command.outcome).toBe("succeeded");
+      expect(command.persona).toMatchObject({
+        titles: [
+          "Product Marketing Manager",
+          "Senior Product Marketing Manager",
+          "Partnerships Manager",
+        ],
+      });
+    });
+
+    it("keeps Head of Engineering under an executive-only band", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withBand({
+          levelMax: "executive",
+          levelMin: "executive",
+          yearsMax: 40,
+          yearsMin: 15,
+        }),
+        agent: [
+          succeeded({
+            ...validOutput,
+            experienceYears: { max: 30, min: 15 },
+            titles: ["Head of Engineering", "Engineering Manager"],
+          }),
+        ],
+      });
+      await run(dependencies);
+      expect(
+        doors.completeAutonomousSourcingPersona.mock.calls[0]![0].persona,
+      ).toMatchObject({ titles: ["Head of Engineering"] });
+    });
+
     it("gives a draft that lies outside the years of the band the band's years", async () => {
       const { dependencies, doors } = setup(1, {
         ...withBand(midToSenior),

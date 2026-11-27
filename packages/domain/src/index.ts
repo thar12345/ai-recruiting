@@ -940,6 +940,8 @@ export {
 export {
   applySeniorityBandToPersonaDraft,
   readTitleSeniorityLevel,
+  readTitleSeniorityRange,
+  type TitleSeniorityRange,
 } from "./autonomous-sourcing/seniority.ts";
 export {
   autonomousSourcingSeniorityFits,
