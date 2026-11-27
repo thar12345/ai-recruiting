@@ -108,6 +108,23 @@ outside any transaction, and settles through
    expiry are refreshed there and stored again as envelopes. A rejected
    credential turns the connection `revoked`; any other failure `degraded`.
 
+## Personal booking links
+
+- Each candidacy gets one `app.candidacy_booking_refs` row when it reaches
+  `client_approved` or `introduced` (trigger `candidacies_booking_ref`): 16
+  random bytes in unpadded base64url. The reference names nobody.
+- `private.candidacy_scheduling_url` turns the Role's cal.com link into the
+  candidate's own link, `<scheduling_url>?metadata[provena_ref]=<ref>`, only
+  while that Role's hiring manager has a live cal.com connection at the Company.
+  Otherwise, or for a non-cal.com link, the stored link is returned unchanged.
+  cal.com stores the value in the booking's `metadata` without any event-type
+  setup, and the booker never sees it.
+- The Triage thread (`private.load_triage_thread`, read as `roleSchedulingUrl`
+  for the intro body) and the reply drafter's input
+  (`private.claim_message_draft`, `schedulingUrl`) both carry the personal link.
+  Reply grounding compares the scheduling link on origin and path only, so the
+  query does not affect it.
+
 ## Which bookings are kept
 
 `private.apply_calcom_booking` decides before any write:
@@ -116,6 +133,9 @@ outside any transaction, and settles through
   row follows the new uid and records the previous one, takes the new time and
   status, and ignores updates older than the one it holds. The original of a
   rescheduled booking, reported as cancelled, is stale.
+- A valid reference resolves to its candidacy, from `client_approved` on, only
+  on a Role of the connection's own Company. A reference from another Company
+  matches nothing, and the attendee email is tried instead.
 - Otherwise the attendee emails are matched against email contact methods of
   candidacies introduced or later (`introduced`, `scheduled`, `interviewing`,
   `offer`) on Roles of the connection's own Company. One candidacy is `matched`;
@@ -124,6 +144,14 @@ outside any transaction, and settles through
   inbox copy is redacted at once. A Company's Role never matches another
   Company's booking.
 
+An accepted booking that matches a candidacy in `introduced` moves it to
+`scheduled` through `private.transition_candidate` with actor kind `provider`, the
+connection as actor, and source `calcom_booking` with the booking id, so a replay
+returns the event it already wrote. This is the only stage cal.com can change: a
+pending booking, a cancellation or a candidacy at a later stage is recorded on the
+booking and the stage is left alone.
+
 `app.calcom_bookings` holds the uid, previous uid, event type, status, start and
-end, the matched attendee email, the reference, the candidacy, the match method
-and state, and the cancellation time. It holds no names, notes or raw payload.
+end, the matched attendee email, the reference when it made the match, the
+candidacy, the match method and state, and the cancellation time. It holds no
+names, notes or raw payload.
