@@ -59,5 +59,12 @@ export const formats = {
       minimumFractionDigits: 2,
       maximumFractionDigits: 6,
     },
+    /** PRO-672. What a company has raised, as a figure to compare: "$90M". */
+    usdCompact: {
+      style: "currency",
+      currency: "USD",
+      notation: "compact",
+      maximumFractionDigits: 1,
+    },
   },
 } satisfies Formats;

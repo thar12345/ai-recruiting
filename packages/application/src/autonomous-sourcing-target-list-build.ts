@@ -36,7 +36,10 @@ import {
 } from "./ai-run-cost.ts";
 import {
   confirmAutonomousSourcingTargetCompany,
+  keepConfirmedCompanyFacts,
+  targetLookupFields,
   type AutonomousSourcingProviderRefusalCode,
+  type AutonomousSourcingStageFactsPort,
 } from "./autonomous-sourcing-company-confirmation.ts";
 import type {
   RecordAutonomousSourcingTargetLookupCommand,
@@ -597,6 +600,8 @@ export type AutonomousSourcingProposalConfirmationStepDependencies = Readonly<{
     | "recordAutonomousSourcingTargetLookup"
     | "releaseAutonomousSourcingTargetListBuild"
   >;
+  /** Keeps the size and funding the confirmed company's Exa answer carried. */
+  stage: AutonomousSourcingStageFactsPort;
   admission: SourcingChatExaAdmission;
   lookup: SourcingCompanyLookupPort;
   now?: () => Date;
@@ -778,7 +783,7 @@ export async function runAutonomousSourcingProposalConfirmationStep(
     }
 
     const recorded = await doors.recordAutonomousSourcingTargetLookup({
-      ...confirmation.record,
+      ...targetLookupFields(confirmation.record),
       lookupId: confirmation.lookupId,
     });
     if (
@@ -789,6 +794,7 @@ export async function runAutonomousSourcingProposalConfirmationStep(
       // step must not look the company up again: the lookup stays dispatching.
       throw new Error("autonomous_sourcing_proposal_lookup_record_refused");
     }
+    await keepConfirmedCompanyFacts(dependencies.stage, confirmation.record);
   };
 
   const worker = async (): Promise<void> => {

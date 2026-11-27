@@ -33,7 +33,23 @@
       "close": "Close",
       "edit": "Edit",
       "opening": "Opening {target}",
-      "remove": "Remove"
+      "remove": "Remove",
+      "fundingRounds": {
+        "pre_seed": "Pre-seed",
+        "angel": "Angel round",
+        "seed": "Seed round",
+        "series_a": "Series A",
+        "series_b": "Series B",
+        "series_c": "Series C",
+        "series_d": "Series D",
+        "series_e": "Series E",
+        "series_f": "Series F",
+        "series_g": "Series G",
+        "series_h": "Series H",
+        "series_i": "Series I",
+        "series_j": "Series J",
+        "other": "Another kind of round"
+      }
     },
     "Chat": {
       "shell": {
@@ -2565,6 +2581,81 @@
         "unavailable": {
           "title": "Company operations unavailable",
           "description": "Sending infrastructure and suppression could not be loaded. The Company Brain and roles remain independent."
+        }
+      },
+      "clientStage": {
+        "title": "Size and funding",
+        "description": "Autonomous sourcing compares every company it might search with {company}, the client its Roles hire for. No cycle runs for those Roles until a headcount, a funding round or a total raised is known.",
+        "loading": "Loading size and funding",
+        "unavailable": {
+          "title": "Size and funding are unavailable",
+          "description": "They could not be loaded. Reload to try again."
+        },
+        "status": {
+          "known": "Known",
+          "unknown": "Not known"
+        },
+        "source": {
+          "provider": "Read from Exa and Crustdata",
+          "member": "Entered by a Member"
+        },
+        "none": "No figure is known yet. They are read from the providers after the Company Brain is built, and you can enter them yourself.",
+        "unknown": "Not known",
+        "fields": {
+          "headcount": "People",
+          "growth": "Headcount growth over 12 months",
+          "round": "Latest funding round",
+          "funding": "Total raised",
+          "observed": "Last updated"
+        },
+        "memberNote": "These figures were entered by a Member. A provider's reading never replaces them.",
+        "capture": {
+          "dispatching": "Reading the figures from the providers now.",
+          "found": "The figures were read from the providers.",
+          "not_returned": "The providers don't know this company, so nothing was read. Enter the figures yourself, or build the Company Brain again to try once more.",
+          "failed": "The figures couldn't be read from the providers. They are tried again after the next Company Brain, or you can enter them yourself.",
+          "ambiguous": "The providers' answer couldn't be confirmed, so it won't be repeated until the next Company Brain. You can enter the figures yourself.",
+          "interrupted": "The read was interrupted, so it won't be repeated until the next Company Brain. You can enter the figures yourself.",
+          "not_sent": "The read didn't start. It is tried again after the next Company Brain, or you can enter the figures yourself."
+        },
+        "edit": {
+          "triggerEnter": "Enter figures",
+          "triggerEdit": "Edit figures",
+          "title": "Size and funding of {company}",
+          "description": "Enter what you know. A headcount, a funding round or a total raised is enough, and a blank field means not known.",
+          "headcount": {
+            "label": "People",
+            "description": "How many people work at the company now."
+          },
+          "growth": {
+            "label": "Headcount growth over 12 months (%)",
+            "description": "For example 180 for 180%, or -5 for a decline. Without it, every larger company counts as stronger."
+          },
+          "round": {
+            "label": "Latest funding round",
+            "none": "Not known"
+          },
+          "funding": {
+            "label": "Total raised (US dollars)",
+            "description": "Whole dollars, for example 25000000."
+          },
+          "needOne": "Enter a headcount, a funding round or a total raised.",
+          "errors": {
+            "headcount": "Enter a whole number of people, or leave it blank.",
+            "growthPercent": "Enter a percent such as 180 or -5.5, or leave it blank.",
+            "latestRound": "Pick one of the listed rounds, or leave it as not known.",
+            "fundingTotalUsd": "Enter a whole number of dollars, or leave it blank."
+          },
+          "summary": {
+            "conflict": "These figures changed while you were editing. Reload the page and try again.",
+            "forbidden": "You can't change these figures.",
+            "invalid": "Those figures couldn't be read. Check them and try again.",
+            "notFound": "This company no longer exists.",
+            "unavailable": "The figures couldn't be saved. Try again in a moment."
+          },
+          "submit": "Save figures",
+          "submitting": "Saving…",
+          "success": "The figures were saved. Cycles for this company's Roles can start."
         }
       },
       "dataUse": {
@@ -5540,6 +5631,7 @@
           "role_inactive": "This Role isn't active, so a cycle can't start.",
           "role_brain_not_approved": "The Role Brain isn't approved and current yet, so a cycle can't start.",
           "company_brain_missing": "The client has no Company Brain yet, so a cycle can't start.",
+          "client_stage_unknown": "The client's size and funding aren't known yet, so a cycle can't start. They are read after the Company Brain is built. You can also enter them on the client's Company page.",
           "cycle_active": "A cycle is already running for this Role.",
           "sourcing_search_active": "A sourcing search is running for this Role. A cycle can start when it finishes.",
           "monthly_cap_reached": "This Role has reached its monthly spending limit, so a cycle can't start.",
@@ -5562,7 +5654,8 @@
           "waiting_for_sourcing_run": "Waiting for a normal search on this Role to finish before the next cycle.",
           "waiting_for_decisions": "Waiting for decisions: {decided, number} of {shown, number} results from cycle {cycle, number, integer} are decided. The next cycle starts when {percent, number}% are.",
           "waiting_for_learning": "Waiting for the agent to learn from your decisions before the next cycle.",
-          "company_brain_missing": "The client has no Company Brain yet, so the next cycle can't start."
+          "company_brain_missing": "The client has no Company Brain yet, so the next cycle can't start.",
+          "client_stage_unknown": "The client's size and funding aren't known yet, so the next cycle can't start. Enter them on the client's Company page, or build the Company Brain again."
         },
         "pause": {
           "title": "Autonomous sourcing paused itself",
@@ -5612,7 +5705,10 @@
           "badges": {
             "pinned": "Pinned",
             "removed": "Removed",
-            "excluded": "Excluded"
+            "excluded": "Excluded",
+            "aboveClient": "Stronger than the client",
+            "stageUnknown": "Size unknown",
+            "tooStrong": "Too strong"
           },
           "noGroup": "Not recorded",
           "noReason": "No reason was recorded.",
@@ -5636,12 +5732,28 @@
             "searched": "Searched in cycle {cycle, number, integer}: {profiles, plural, =0 {no profiles found} one {# profile found} other {# profiles found}}.",
             "searchFailed": "The last search, in cycle {cycle, number, integer}, didn't finish. The next cycle tries again.",
             "excludedByRule": "Excluded. It won't be looked up, planned or searched. {reason}",
-            "droppedLowApproval": "Dropped: under {percent, number}% approved after {decided, number} decisions. It won't be searched. Pin it to search it again."
+            "droppedLowApproval": "Dropped: under {percent, number}% approved after {decided, number} decisions. It won't be searched. Pin it to search it again.",
+            "droppedTooStrong": "Dropped: Members keep rejecting its people as too strong for this Role. It won't be searched. Pin it to search it again.",
+            "droppedAboveClient": {
+              "above_client": "Dropped: it is larger than {client} and growing at least as fast. It won't be searched. Pin it to search it anyway.",
+              "above_client_growth_unknown": "Dropped: it is larger than {client}, and the growth of one of the two isn't known. A company that can't be shown to be smaller or slower isn't searched. Pin it to search it anyway.",
+              "above_client_by_funding": "Dropped: it is further along in funding than {client}. It won't be searched. Pin it to search it anyway."
+            },
+            "droppedStageUnknown": "Held: its size and funding aren't known yet, so it isn't searched. The next cycle looks them up. Pin it to search it without them."
+          },
+          "stage": {
+            "figures": "{name}: {parts}.",
+            "headcount": "{count, number} people",
+            "headcountUnknown": "headcount unknown",
+            "growth": "growing {growth, number, percent} a year",
+            "round": "{round}",
+            "funding": "{funding, number, usdCompact} raised"
           },
           "approval": {
             "none": "No decisions yet.",
             "rate": "{approved, number} of {decided, number} approved ({percent, number, percent}).",
-            "pinnedBelowBar": "Pinned, so it is searched despite low approval."
+            "pinnedBelowBar": "Pinned, so it is searched despite low approval.",
+            "pinnedAboveClient": "Pinned, so it is searched although it is stronger than {client}."
           },
           "empty": {
             "title": "No companies yet",
@@ -5699,7 +5811,8 @@
               "refused": "{company} wasn't checked, because the name mentions a protected characteristic.",
               "duplicate": "{company} is the same company as another one on this list, so it was dropped.",
               "removed": "{company} was removed from this Role.",
-              "excluded": "{company} is excluded from this Role, so it won't be searched."
+              "excluded": "{company} is excluded from this Role, so it won't be searched.",
+              "aboveClient": "Confirmed as {company}, but it is stronger than the client, so it won't be searched. Pin it from the list to search it anyway."
             },
             "errors": {
               "invalid": "That company couldn't be read. Reload the page and try again.",
@@ -5834,6 +5947,7 @@
               "role_inactive": "The first cycle didn't start: the Role isn't active.",
               "role_brain_not_approved": "The first cycle didn't start: the Role Brain isn't approved and current.",
               "company_brain_missing": "The first cycle didn't start: the client has no Company Brain yet.",
+              "client_stage_unknown": "The first cycle didn't start: the client's size and funding aren't known yet.",
               "cycle_active": "The first cycle didn't start: a cycle was already running.",
               "sourcing_search_active": "The first cycle didn't start: a sourcing search is running for this Role.",
               "monthly_cap_reached": "The first cycle didn't start: the Role reached its monthly spending limit.",
@@ -5985,6 +6099,7 @@
               "wrong_level": "Wrong level",
               "wrong_background": "Wrong background",
               "wrong_company_type": "Wrong type of company",
+              "company_too_strong": "Company too strong",
               "job_hopper": "Changes jobs too often",
               "location": "Location",
               "great_fit": "Great fit",

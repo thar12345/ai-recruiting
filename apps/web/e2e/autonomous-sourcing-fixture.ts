@@ -107,8 +107,38 @@ export async function insertCompany(
       `update app.company_brains set current_version_id = $1::uuid where id = $2::uuid`,
       [versionId, brainId],
     );
+    // A client whose size and funding are known, so its Roles can run a cycle. The
+    // companies the fixtures list are smaller (see `seedTargetStageFacts`), so the
+    // stage rule lets them through.
+    await owner.query(
+      `insert into app.client_company_stages (
+         company_id, headcount, growth_basis_points, latest_round,
+         funding_total_usd, source, observed_at
+       ) values ($1::uuid, 50, 5000, 'series_b', 20000000, 'provider',
+         pg_catalog.now())`,
+      [companyId],
+    );
   }
   return Object.freeze({ companyId, companyName });
+}
+
+/**
+ * The size of a listed company, as an Exa lookup would have recorded it. A company with
+ * no recorded size is held for a lookup instead of being planned, so a fixture that lists
+ * a company the cycle should plan records one smaller than the client's 50 people.
+ */
+export async function seedTargetStageFacts(
+  owner: Client,
+  providerCompanyId: string,
+  headcount = 10,
+): Promise<void> {
+  await owner.query(
+    `insert into app.autonomous_sourcing_company_stages (
+       provider_company_id, lookup_status, headcount, facts_observed_at
+     ) values ($1::text, 'found', $2::integer, pg_catalog.now())
+     on conflict do nothing`,
+    [providerCompanyId, headcount],
+  );
 }
 
 export async function insertRole(
@@ -231,6 +261,7 @@ export async function insertMarketTarget(
        ) values ($1::uuid, $2::uuid, 'exa', $3::text, $4::text, $5::text, 'market', 'queued')`,
       [targetId, roleId, `e2e-market-${targetId}`, target.name, target.domain],
     );
+    await seedTargetStageFacts(owner, `e2e-market-${targetId}`);
     await owner.query(
       `insert into app.autonomous_sourcing_target_company_sources (
          role_id, target_company_id, source_group, reason, ordinal

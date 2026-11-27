@@ -20,8 +20,8 @@ function check(
 }
 
 describe("autonomous sourcing review reasons", () => {
-  it("splits the eight codes into the two sides, other on both", () => {
-    expect(autonomousSourcingReviewReasonCodes).toHaveLength(8);
+  it("splits the nine codes into the two sides, other on both", () => {
+    expect(autonomousSourcingReviewReasonCodes).toHaveLength(9);
     const union = new Set([
       ...autonomousSourcingApproveReasonCodes,
       ...autonomousSourcingRejectReasonCodes,
@@ -54,6 +54,9 @@ describe("autonomous sourcing review reasons", () => {
     ["rejected", [], "     ", "reason_required"],
     ["rejected", [], "Not a fit for this team", "ok"],
     ["rejected", ["wrong_level"], null, "ok"],
+    ["rejected", ["company_too_strong"], null, "ok"],
+    ["rejected", ["company_too_strong", "wrong_level"], null, "ok"],
+    ["approved", ["company_too_strong"], null, "reason_invalid"],
     ["rejected", ["great_fit"], null, "reason_invalid"],
     ["rejected", ["location", "location"], null, "reason_invalid"],
     ["rejected", ["other"], null, "reason_required"],

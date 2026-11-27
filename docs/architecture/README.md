@@ -21,6 +21,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [sourcing-runs.md](sourcing-runs.md)                                                           | Scans, company facts, judgement, continuation, review.                                                      |
 | [autonomous-sourcing.md](autonomous-sourcing.md)                                               | Beta switch per Role, policy row, engine tables, readiness rule.                                            |
 | [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md)                                 | Operator settings changes, change table and mirror trigger, set door, limits, restore.                      |
+| [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md)                   | Client stage, the rule that leaves out stronger companies and employers, stage lookups, pin override.       |
 | [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md)                                   | Manual cycle, start blockers, target build, lookup fence, cost and caps.                                    |
 | [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md)                               | Cron visit per Role, pauses and how they clear, 80 percent start rule, Resume.                              |
 | [autonomous-sourcing-activity.md](autonomous-sourcing-activity.md)                             | Cycle activity and spend, charged and unknown costs, month by source, cap door.                             |
