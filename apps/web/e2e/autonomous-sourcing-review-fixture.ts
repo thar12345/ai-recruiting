@@ -528,8 +528,8 @@ export async function createAutonomousSourcingReviewFixture(
           fit: "unknown",
           level: null,
         }),
-        person("Level Avery", "no", 30, true, { fit: "above", level: "lead" }),
-        person("Level Blake", "no", 40, true, { fit: "below", level: null }),
+        person("Level Avery", "no", 40, true, { fit: "above", level: "lead" }),
+        person("Level Blake", "no", 30, true, { fit: "below", level: null }),
       ],
     );
     const seniorityPhoneRole = await insertReviewRole(
