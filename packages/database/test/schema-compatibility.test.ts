@@ -1074,9 +1074,11 @@ describe("schema compatibility", () => {
     // learns calls them, so an older database must fail that worker's readiness and not a replay: the
     // worker minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
-    expect(MAX_SCHEMA_REVISION).toBe("20261125120319");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261125001916");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125120319");
+    // The cal.com connection migration adds tables and new doors only, so the
+    // ledger floor stays put; both runtimes call its doors, so both minimums move.
+    expect(MAX_SCHEMA_REVISION).toBe("20261126213800");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126213800");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126213800");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1120,10 +1122,11 @@ describe("schema compatibility", () => {
   });
   it("refuses a web build against a database that lacks the outcome metrics door", () => {
     // The Metrics pages call the door the outcome metrics revision added and decode its document
-    // by exact keys.
+    // by exact keys. A later head may raise the web minimum past that revision.
+    expect(WEB_MIN_SCHEMA_REVISION >= "20261125001916").toBe(true);
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
-      ["20261125001916", "compatible"],
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
