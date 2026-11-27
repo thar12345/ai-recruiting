@@ -5,7 +5,7 @@
 -- leaves a batch to be offered again with an attempt left, and the doors that end a
 -- cycle know about batches in flight.
 begin;
-select plan(240);
+select plan(241);
 
 create temporary table judgement_doors (signature text primary key, runtime_role text) on commit drop;
 insert into judgement_doors (signature, runtime_role) values
@@ -40,6 +40,13 @@ select has_function('private', 'plan_autonomous_sourcing_judgement_batches',
   array['uuid', 'integer', 'integer'], 'the batch planner exists');
 select has_function('private', 'interrupt_autonomous_sourcing_judgement_batches',
   array['uuid'], 'the batch interrupt helper exists');
+
+-- PRO-671 holds the table check over the verdict with the seniority fit as well, and suite 360 tests the fit.
+select ok((select pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%seniority_fit%'
+  from pg_catalog.pg_constraint as constraint_row
+  where constraint_row.conrelid = 'app.autonomous_sourcing_judgements'::pg_catalog.regclass
+    and constraint_row.conname = 'autonomous_sourcing_judgements_bounded_check'),
+  'the table''s verdict check passes the seniority fit, which is null for every judgement here');
 
 select is((select pg_catalog.count(*)::integer
   from judgement_doors as door

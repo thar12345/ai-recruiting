@@ -5942,6 +5942,31 @@
             "maybe": "Maybe",
             "no": "Judged no"
           },
+          "seniority": {
+            "title": "Seniority",
+            "fit": {
+              "below": "Below the band",
+              "within": "Within the band",
+              "above": "Above the band",
+              "unknown": "Level unknown"
+            },
+            "levels": {
+              "junior": "Junior",
+              "mid": "Mid-level",
+              "senior": "Senior",
+              "lead": "Lead or staff",
+              "manager": "Manager",
+              "director": "Director",
+              "executive": "Executive"
+            },
+            "bandRange": "The Role aims at {min} to {max}.",
+            "bandSingle": "The Role aims at {level}.",
+            "titleLevel": "Current title reads as {level}.",
+            "fromWorkHistory": "The current title states no level, so this reads from the work history.",
+            "noLevel": "Neither the current title nor the work history places this person.",
+            "belowHint": "Judged no because this person is below the band.",
+            "aboveHint": "Judged no because this person is above the band."
+          },
           "mustHavesTitle": "Must-haves",
           "noMustHaves": "The Role Brain has no must-haves.",
           "reading": {

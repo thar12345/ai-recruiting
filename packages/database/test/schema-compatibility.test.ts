@@ -1126,10 +1126,15 @@ describe("schema compatibility", () => {
     // version-2 door and returns its columns and the band of the cycle's pinned Role Brain version. No
     // table, column or door a deployed build calls changes, so the ledger floor stays. The new worker
     // calls the new door and the web build does not, so only the worker minimum moves, to this
-    // revision, which is also the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127053514");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127041922");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127053514");
+    // revision.
+    // The judge band adds nullable seniority_level and seniority_fit columns to the judgements, a bounded
+    // check that passes the fit, and four doors wrapping the ones a deployed build calls: the judgement
+    // batch begin, its settle, the replay's begin and the review queue read. Every old door keeps its
+    // signature and shape and writes nulls, so the ledger floor stays. The new worker calls three of the
+    // new doors and the new web build one, so both minimums move to this revision, which is also the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261127071815");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127071815");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127071815");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1215,7 +1220,7 @@ describe("schema compatibility", () => {
     // band refusal the gates answer, and run the cycle and build gates against a database that applies
     // them: an older database would let a Role with no band open a cycle.
     const bandGatesRevision = "20261127041922";
-    for (const minimum of [WEB_MIN_SCHEMA_REVISION, bandGatesRevision]) {
+    for (const minimum of [bandGatesRevision]) {
       for (const [currentRevision, status] of [
         ["20261127024117", "incompatible"],
         [bandGatesRevision, "compatible"],
@@ -1237,33 +1242,57 @@ describe("schema compatibility", () => {
     // The persona stage calls begin_autonomous_sourcing_persona_v3 to read the band it clamps to, so a
     // database before it must fail the worker's readiness and not a cycle's persona step. The web
     // build calls no such door and keeps the band gates revision as its minimum.
+    const bandGatesRevision = "20261127041922";
+    const personaBandRevision = "20261127053514";
+    const state = (currentRevision: string) => ({
+      currentRevision,
+      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+    });
     expect(
-      evaluateSchemaCompatibility(
-        {
-          currentRevision: "20261127041922",
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
-        },
-        WORKER_MIN_SCHEMA_REVISION,
-      ).status,
+      evaluateSchemaCompatibility(state(bandGatesRevision), personaBandRevision)
+        .status,
     ).toBe("incompatible");
     expect(
       evaluateSchemaCompatibility(
-        {
-          currentRevision: "20261127053514",
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
-        },
-        WORKER_MIN_SCHEMA_REVISION,
+        state(personaBandRevision),
+        personaBandRevision,
       ).status,
     ).toBe("compatible");
     expect(
-      evaluateSchemaCompatibility(
-        {
-          currentRevision: "20261127041922",
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
-        },
-        WEB_MIN_SCHEMA_REVISION,
-      ).status,
+      evaluateSchemaCompatibility(state(bandGatesRevision), bandGatesRevision)
+        .status,
     ).toBe("compatible");
+  });
+  it("refuses a web or worker build against a database that lacks the judge band doors", () => {
+    // The worker calls begin_autonomous_sourcing_judgement_batch_v4, settle_autonomous_sourcing_judgement_batch_v2
+    // and begin_autonomous_sourcing_judge_replay_batch_v2, and the web build calls
+    // load_autonomous_sourcing_review_queue_v4, so a database before them must fail either one's
+    // readiness and not a cycle's judging step or a Member's review page.
+    const personaBandRevision = "20261127053514";
+    for (const minimum of [
+      WEB_MIN_SCHEMA_REVISION,
+      WORKER_MIN_SCHEMA_REVISION,
+    ]) {
+      expect(minimum).toBe(MAX_SCHEMA_REVISION);
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision: personaBandRevision,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          minimum,
+        ).status,
+      ).toBe("incompatible");
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision: MAX_SCHEMA_REVISION,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          minimum,
+        ).status,
+      ).toBe("compatible");
+    }
   });
   it("keeps a worker at its minimum compatible with the judge replay head", () => {
     expect(
