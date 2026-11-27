@@ -481,6 +481,7 @@ const beginRow = {
   promptTemplate: "Write one persona.",
   promptVersionId: ids.prompt,
   reasoningEffort: "low",
+  seniorityBand: null,
   targetJson: {
     providerCompanyId: "exa-1",
     sourceGroup: "mentioned",
@@ -497,6 +498,7 @@ const refusedBegin = (outcome: string) => ({
   promptTemplate: null,
   promptVersionId: null,
   reasoningEffort: null,
+  seniorityBand: null,
   targetJson: null,
 });
 const succeededCommand: CompleteAutonomousSourcingPersonaCommand = {
@@ -657,6 +659,7 @@ describe("autonomous sourcing persona begin", () => {
       promptTemplate: "Write one persona.",
       promptVersionId: ids.prompt,
       reasoningEffort: "low",
+      seniorityBand: null,
       target: beginRow.targetJson,
     });
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
@@ -664,9 +667,29 @@ describe("autonomous sourcing persona begin", () => {
       ids.claimToken,
       ids.row,
     ]);
+    const sql = (execute.mock.calls[0]?.[0] as readonly string[]).join("");
+    expect(sql).toContain("private.begin_autonomous_sourcing_persona_v3(");
+    expect(sql).not.toContain("persona_v2(");
+    expect(sql).toContain('begun.seniority_band_json as "seniorityBand"');
+  });
+
+  it("reads the seniority band of the pinned Role Brain version, and no band as null", async () => {
+    const band = {
+      levelMax: "senior",
+      levelMin: "mid",
+      yearsMax: 10,
+      yearsMin: 3,
+    };
+    const { port } = workerRepository([{ ...beginRow, seniorityBand: band }]);
+    const begun = await port.beginAutonomousSourcingPersona(command);
+    expect(begun).toMatchObject({ outcome: "admitted", seniorityBand: band });
     expect(
-      (execute.mock.calls[0]?.[0] as readonly string[]).join(""),
-    ).toContain("private.begin_autonomous_sourcing_persona_v2(");
+      begun.outcome === "admitted" && Object.isFrozen(begun.seniorityBand),
+    ).toBe(true);
+    const bandless = workerRepository([{ ...beginRow, seniorityBand: null }]);
+    await expect(
+      bandless.port.beginAutonomousSourcingPersona(command),
+    ).resolves.toMatchObject({ outcome: "admitted", seniorityBand: null });
   });
 
   it("reads the feedback of a prompt that reads it: the previous persona, the clusters and the learnings", async () => {
@@ -965,6 +988,106 @@ describe("autonomous sourcing persona begin", () => {
       },
     ],
     ["a missing prompt template", { ...beginRow, promptTemplate: "" }],
+    [
+      "a refusal that carries a band",
+      {
+        ...refusedBegin("stale"),
+        seniorityBand: {
+          levelMax: "senior",
+          levelMin: "mid",
+          yearsMax: 10,
+          yearsMin: 3,
+        },
+      },
+    ],
+    [
+      "a row from the version-2 door, with no band key",
+      (({ seniorityBand: _band, ...rest }) => rest)(beginRow),
+    ],
+    [
+      "a band that is not an object",
+      { ...beginRow, seniorityBand: "mid to senior" },
+    ],
+    [
+      "a band with a missing key",
+      {
+        ...beginRow,
+        seniorityBand: { levelMax: "senior", levelMin: "mid", yearsMin: 3 },
+      },
+    ],
+    [
+      "a band with an extra key",
+      {
+        ...beginRow,
+        seniorityBand: {
+          levelMax: "senior",
+          levelMin: "mid",
+          note: "x",
+          yearsMax: 10,
+          yearsMin: 3,
+        },
+      },
+    ],
+    [
+      "a band whose minimum level is above its maximum",
+      {
+        ...beginRow,
+        seniorityBand: {
+          levelMax: "mid",
+          levelMin: "senior",
+          yearsMax: 10,
+          yearsMin: 3,
+        },
+      },
+    ],
+    [
+      "a band with a level off the ladder",
+      {
+        ...beginRow,
+        seniorityBand: {
+          levelMax: "principal",
+          levelMin: "mid",
+          yearsMax: 10,
+          yearsMin: 3,
+        },
+      },
+    ],
+    [
+      "a band of more than fifty years",
+      {
+        ...beginRow,
+        seniorityBand: {
+          levelMax: "senior",
+          levelMin: "mid",
+          yearsMax: 51,
+          yearsMin: 3,
+        },
+      },
+    ],
+    [
+      "a band with fractional years",
+      {
+        ...beginRow,
+        seniorityBand: {
+          levelMax: "senior",
+          levelMin: "mid",
+          yearsMax: 10.5,
+          yearsMin: 3,
+        },
+      },
+    ],
+    [
+      "a band whose minimum years are above its maximum",
+      {
+        ...beginRow,
+        seniorityBand: {
+          levelMax: "senior",
+          levelMin: "mid",
+          yearsMax: 3,
+          yearsMin: 10,
+        },
+      },
+    ],
   ])("refuses %s", async (_name, row) => {
     const { port } = workerRepository([row]);
     await expect(port.beginAutonomousSourcingPersona(command)).rejects.toThrow(

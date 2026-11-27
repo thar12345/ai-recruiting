@@ -346,6 +346,37 @@ describe("matchAutonomousSourcingProfileToPersona", () => {
     ).toEqual({ matched: true });
   });
 
+  // The years of a persona the band clamped (PRO-671) are held by this same range, with no
+  // change to it: a profile past the ceiling or short of the floor never reaches the queue.
+  it("drops a 13-year profile under a ceiling of 10 years and a 1-year profile under a floor of 3", () => {
+    const starts = (from: string) =>
+      profile([entry({ startDate: month(from) })], []);
+    const banded = { experienceYears: { max: 10, min: 3 } };
+    const thirteenYears = starts("2013-06");
+    const oneYear = starts("2025-10");
+    expect(
+      verdict(thirteenYears, { experienceYears: { max: 10, min: 0 } }),
+    ).toEqual({
+      matched: false,
+      reason: "experience",
+    });
+    expect(verdict(thirteenYears, banded)).toEqual({
+      matched: false,
+      reason: "experience",
+    });
+    expect(
+      verdict(oneYear, { experienceYears: { max: null, min: 3 } }),
+    ).toEqual({
+      matched: false,
+      reason: "experience",
+    });
+    expect(verdict(oneYear, banded)).toEqual({
+      matched: false,
+      reason: "experience",
+    });
+    expect(verdict(starts("2019-03"), banded)).toEqual({ matched: true });
+  });
+
   it("holds the tenure at the employer, and fails an unknown tenure unless none is asked", () => {
     const recent = profile(
       [entry({ startDate: month("2026-05") })],

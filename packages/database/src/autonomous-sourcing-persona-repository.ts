@@ -33,8 +33,10 @@ import {
   autonomousSourcingPersonaRewriteReasonCodes,
   autonomousSourcingPersonaSchemaVersion,
   autonomousSourcingPersonaSourceGroups,
+  isValidRoleBrainSeniorityBand,
   type AutonomousSourcingPersonaSourceGroup,
   type AutonomousSourcingStoredPersona,
+  type RoleBrainSeniorityBand,
 } from "@provena/domain";
 
 import {
@@ -500,6 +502,7 @@ const beginKeys = [
   "reasoningEffort",
   "inputJson",
   "targetJson",
+  "seniorityBand",
 ] as const;
 const beginRefusals = [
   "invalid_request",
@@ -753,6 +756,18 @@ function readInput(value: unknown): AutonomousSourcingPersonaInput {
   });
 }
 
+/** Null for a Role Brain version with no band; a band must be exactly valid. */
+function readSeniorityBand(value: unknown): RoleBrainSeniorityBand | null {
+  if (value === null) return null;
+  if (!isValidRoleBrainSeniorityBand(value)) fail();
+  return Object.freeze({
+    levelMax: value.levelMax,
+    levelMin: value.levelMin,
+    yearsMax: value.yearsMax,
+    yearsMin: value.yearsMin,
+  });
+}
+
 function readBegin(
   row: Readonly<Record<string, unknown>>,
 ): BeginAutonomousSourcingPersonaPortResult {
@@ -780,6 +795,7 @@ function readBegin(
     promptTemplate: readNonEmptyString(row.promptTemplate),
     promptVersionId: readUuid(row.promptVersionId),
     reasoningEffort: readNullableMember(row.reasoningEffort, reasoningEfforts),
+    seniorityBand: readSeniorityBand(row.seniorityBand),
     target: Object.freeze({
       providerCompanyId,
       sourceGroup: readMember(
@@ -936,8 +952,9 @@ export function createAutonomousSourcingPersonaWorkerRepository(
             begun.prompt_template as "promptTemplate",
             begun.output_schema_json as "outputSchemaJson",
             begun.reasoning_effort as "reasoningEffort",
-            begun.input_json as "inputJson", begun.target_json as "targetJson"
-          from private.begin_autonomous_sourcing_persona_v2(
+            begun.input_json as "inputJson", begun.target_json as "targetJson",
+            begun.seniority_band_json as "seniorityBand"
+          from private.begin_autonomous_sourcing_persona_v3(
             ${cycleId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${cyclePersonaId}::pg_catalog.uuid) as begun
         `;
