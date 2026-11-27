@@ -47,11 +47,17 @@ Role page. `decideAutonomousSourcingAdvance` in
 | 4     | `paused`                        | A pause condition below holds.                                                                                                                   |
 | 5     | `company_brain_missing`         | The Company has no current Company Brain version.                                                                                                |
 | 6     | `client_stage_unknown`          | The Company has no recorded headcount, round or total funding. See [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md). |
-| 7     | `waiting_for_sourcing_run`      | A normal search run is queued, running, evaluating or partially completed on the Role.                                                           |
-| 8     | `starting`, `switch_on`         | No cycle has ended since the switch was last turned on. This retries a first start that was refused.                                             |
-| 9     | `waiting_for_decisions`         | The newest ended cycle's reject sample is not drawn, or fewer of its results are decided than required.                                          |
-| 10    | `waiting_for_learning`          | A learning run is queued or drafting.                                                                                                            |
-| 11    | `starting`, `threshold`         | None of the above.                                                                                                                               |
+| 7     | `seniority_band_missing`        | The approved Role Brain version has no seniority band.                                                                                           |
+| 8     | `waiting_for_sourcing_run`      | A normal search run is queued, running, evaluating or partially completed on the Role.                                                           |
+| 9     | `starting`, `switch_on`         | No cycle has ended since the switch was last turned on. This retries a first start that was refused.                                             |
+| 10    | `waiting_for_decisions`         | The newest ended cycle's reject sample is not drawn, or fewer of its results are decided than required.                                          |
+| 11    | `waiting_for_learning`          | A learning run is queued or drafting.                                                                                                            |
+| 12    | `starting`, `threshold`         | None of the above.                                                                                                                               |
+
+A Role with no seniority band waits and is never paused for it: a Member enters the band on the
+Role Brain and approves it, as for any other edit. `run_now_blocker` is the cycle gate's answer, so
+the page also disables Run next cycle now with `seniority_band_missing`. A cycle in flight is still
+waited for first, and a stored pause whose cause is gone is cleared while the Role waits. The old-name doors a deployed build calls read `seniority_band_missing`, as they read `client_stage_unknown`, as `company_brain_missing`.
 
 A cycle or a build in flight is waited for before any pause is read. A pause makes the
 lookup, persona, search and proposal doors answer `not_enabled`, which would waste the

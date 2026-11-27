@@ -94,6 +94,7 @@ function renderRecovery(
         generation: null,
         latestApprovedVersionId: "44444444-4444-4444-8444-444444444444",
         lockVersion: 1,
+        seniorityBand: null,
       }}
     />,
   );
@@ -141,6 +142,7 @@ describe("RoleBrainLiveCard", () => {
           generation: null,
           latestApprovedVersionId: null,
           lockVersion: 1,
+          seniorityBand: null,
         }}
       />,
     );
@@ -226,6 +228,7 @@ describe("RoleBrainLiveCard", () => {
           generation: null,
           latestApprovedVersionId: null,
           lockVersion: 1,
+          seniorityBand: null,
         }}
       />,
     );
@@ -262,6 +265,7 @@ describe("RoleBrainLiveCard", () => {
           generation: null,
           latestApprovedVersionId: null,
           lockVersion: 0,
+          seniorityBand: null,
         }}
       />,
     );
@@ -288,6 +292,7 @@ describe("RoleBrainLiveCard", () => {
           generation: null,
           latestApprovedVersionId: null,
           lockVersion: 0,
+          seniorityBand: null,
         }}
       />,
     );
@@ -325,6 +330,7 @@ describe("RoleBrainLiveCard", () => {
           },
           latestApprovedVersionId: null,
           lockVersion: 0,
+          seniorityBand: null,
         }}
       />,
     );
@@ -379,6 +385,7 @@ describe("RoleBrainLiveCard", () => {
           },
           latestApprovedVersionId: null,
           lockVersion: 0,
+          seniorityBand: null,
         }}
       />,
     );
@@ -428,6 +435,7 @@ describe("RoleBrainLiveCard", () => {
           generation: null,
           latestApprovedVersionId: null,
           lockVersion: 4,
+          seniorityBand: null,
         }}
       />,
     );
@@ -549,6 +557,7 @@ describe("RoleBrainLiveCard", () => {
           generation: null,
           latestApprovedVersionId: versionId,
           lockVersion: 1,
+          seniorityBand: null,
         }}
       />,
     );
@@ -736,6 +745,7 @@ describe("RoleBrainLiveCard successful actions", () => {
           generation: null,
           latestApprovedVersionId: null,
           lockVersion: 1,
+          seniorityBand: null,
           ...roleBrain,
         }}
       />,
@@ -911,5 +921,261 @@ describe("RoleBrainLiveCard successful actions", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("RoleBrainLiveCard seniority band", () => {
+  const versionId = "44444444-4444-4444-8444-444444444444";
+  const band = Object.freeze({
+    levelMax: "senior" as const,
+    levelMin: "mid" as const,
+    yearsMax: 10,
+    yearsMin: 3,
+  });
+
+  function renderBand(
+    seniorityBand: RoleBrainLiveView["seniorityBand"],
+    readOnly = false,
+  ) {
+    return renderWithIntl(
+      <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
+        generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
+        latestTranscriptId="22222222-2222-4222-8222-222222222222"
+        readOnly={readOnly}
+        reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
+        roleId="33333333-3333-4333-8333-333333333333"
+        roleBrain={{
+          currentVersion: {
+            coverage,
+            createdAt: "2026-09-02T12:00:00.000Z",
+            id: versionId,
+            items: [],
+            source: "ai",
+            versionNumber: 1,
+          },
+          diff: emptyDiff,
+          generation: null,
+          latestApprovedVersionId: versionId,
+          lockVersion: 4,
+          seniorityBand,
+        }}
+      />,
+    );
+  }
+
+  function openSeniorityEditor() {
+    fireEvent.click(screen.getByRole("button", { name: "Edit Seniority" }));
+    return screen.getByRole("dialog", { name: "Edit Seniority" });
+  }
+
+  function submittedBand(editor: HTMLElement): unknown {
+    const form = within(editor)
+      .getByRole("button", { name: "Save" })
+      .closest("form");
+    return JSON.parse(
+      form!.querySelector<HTMLInputElement>('input[name="seniorityBand"]')!
+        .value,
+    );
+  }
+
+  async function chooseLevel(editor: HTMLElement, label: string, name: string) {
+    const trigger = within(editor).getByRole("combobox", { name: label });
+    await act(async () => {
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    });
+    const item = await screen.findByRole("option", { name });
+    await act(async () => {
+      item.focus();
+      fireEvent.keyDown(item, { key: "Enter" });
+    });
+  }
+
+  it("says there is no band and what it blocks when the version has none", () => {
+    renderBand(null);
+
+    expect(screen.getByTestId("seniority-band-missing")).toHaveTextContent(
+      "No seniority band is set. Autonomous sourcing can't be switched on for this Role until its Role Brain has one.",
+    );
+    expect(screen.queryByTestId("seniority-band")).toBeNull();
+  });
+
+  it("shows the level range and the years of experience under the Seniority section", () => {
+    renderBand(band);
+
+    const summary = screen.getByRole("group", { name: "Seniority band" });
+    expect(within(summary).getByText("Mid to Senior")).toBeVisible();
+    expect(within(summary).getByText("3 to 10 years")).toBeVisible();
+    expect(screen.queryByTestId("seniority-band-missing")).toBeNull();
+  });
+
+  it("names a single level and a single number of years once", () => {
+    renderBand({ ...band, levelMax: "mid", yearsMax: 1, yearsMin: 1 });
+
+    const summary = screen.getByRole("group", { name: "Seniority band" });
+    expect(within(summary).getByText("Mid")).toBeVisible();
+    expect(within(summary).getByText("1 year")).toBeVisible();
+  });
+
+  it("never shows the band's years as an age", () => {
+    renderBand(band);
+
+    expect(screen.queryByText(/\bage\b/iu)).toBeNull();
+  });
+
+  it("posts the version's own band when another section is edited", () => {
+    renderBand(band);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Must-haves" }));
+    const editor = screen.getByRole("dialog", { name: "Edit Must-haves" });
+
+    expect(submittedBand(editor)).toEqual(band);
+    expect(
+      within(editor).queryByRole("group", { name: "Seniority band" }),
+    ).toBeNull();
+  });
+
+  it("posts no band when another section is edited on a version without one", () => {
+    renderBand(null);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Must-haves" }));
+
+    expect(
+      submittedBand(screen.getByRole("dialog", { name: "Edit Must-haves" })),
+    ).toBeNull();
+  });
+
+  it("starts the Seniority editor from the saved band and posts it unchanged", () => {
+    renderBand(band);
+
+    const editor = openSeniorityEditor();
+
+    expect(
+      within(editor).getByRole("combobox", { name: "Lowest level" }),
+    ).toHaveTextContent("Mid");
+    expect(
+      within(editor).getByRole("combobox", { name: "Highest level" }),
+    ).toHaveTextContent("Senior");
+    expect(
+      within(editor).getByLabelText("Fewest years of experience"),
+    ).toHaveValue("3");
+    expect(
+      within(editor).getByLabelText("Most years of experience"),
+    ).toHaveValue("10");
+    expect(submittedBand(editor)).toEqual(band);
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("builds a band from all four values and posts it", async () => {
+    renderBand(null);
+
+    const editor = openSeniorityEditor();
+    expect(submittedBand(editor)).toBeNull();
+
+    await chooseLevel(editor, "Lowest level", "Senior");
+    await chooseLevel(editor, "Highest level", "Lead");
+    fireEvent.change(
+      within(editor).getByLabelText("Fewest years of experience"),
+      {
+        target: { value: "5" },
+      },
+    );
+    fireEvent.change(
+      within(editor).getByLabelText("Most years of experience"),
+      {
+        target: { value: "12" },
+      },
+    );
+
+    expect(submittedBand(editor)).toEqual({
+      levelMax: "lead",
+      levelMin: "senior",
+      yearsMax: 12,
+      yearsMin: 5,
+    });
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("blocks saving a band that is only partly set and says what is missing", () => {
+    renderBand(null);
+
+    const editor = openSeniorityEditor();
+    fireEvent.change(
+      within(editor).getByLabelText("Fewest years of experience"),
+      {
+        target: { value: "5" },
+      },
+    );
+
+    expect(within(editor).getByRole("alert")).toHaveTextContent(
+      "Set all four values, or clear the band to leave it unset.",
+    );
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("blocks saving years that run backwards or leave the range", () => {
+    renderBand(band);
+
+    const editor = openSeniorityEditor();
+    const fewest = within(editor).getByLabelText("Fewest years of experience");
+    const most = within(editor).getByLabelText("Most years of experience");
+
+    fireEvent.change(fewest, { target: { value: "11" } });
+    expect(within(editor).getByRole("alert")).toHaveTextContent(
+      "The fewest years can't be more than the most years.",
+    );
+    expect(fewest).toHaveAttribute("aria-invalid", "true");
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeDisabled();
+
+    fireEvent.change(fewest, { target: { value: "3" } });
+    fireEvent.change(most, { target: { value: "51" } });
+    expect(within(editor).getByRole("alert")).toHaveTextContent(
+      "Enter whole years from 0 to 50.",
+    );
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeDisabled();
+
+    fireEvent.change(most, { target: { value: "2.5" } });
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("blocks saving levels that run backwards", async () => {
+    renderBand(band);
+
+    const editor = openSeniorityEditor();
+    await chooseLevel(editor, "Highest level", "Junior");
+
+    expect(within(editor).getByRole("alert")).toHaveTextContent(
+      "The lowest level can't be above the highest level.",
+    );
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("clears the band so the version saves with none", () => {
+    renderBand(band);
+
+    const editor = openSeniorityEditor();
+    fireEvent.click(
+      within(editor).getByRole("button", { name: "Clear the band" }),
+    );
+
+    expect(submittedBand(editor)).toBeNull();
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(
+      within(editor).queryByRole("button", { name: "Clear the band" }),
+    ).toBeNull();
+  });
+
+  it("does not say a read-only card needs a band it has no switch for", () => {
+    renderBand(null, true);
+
+    expect(screen.queryByTestId("seniority-band-missing")).toBeNull();
+  });
+
+  it("offers no way to change the band on a read-only card", () => {
+    renderBand(band, true);
+
+    expect(screen.getByRole("group", { name: "Seniority band" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit Seniority" })).toBeNull();
   });
 });

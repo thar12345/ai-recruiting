@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   autonomousProfileTexts,
   autonomousSourcingReadings,
+  autonomousSourcingSeniorityFits,
   autonomousSourcingVerdicts,
   boundAutonomousVerdict,
   evidenceAppearsInProfile,
   type AutonomousSourcingMustHaveAnswer,
   type AutonomousSourcingReading,
+  type AutonomousSourcingSeniorityFit,
   type AutonomousSourcingVerdict,
 } from "../src/index.js";
 
@@ -85,6 +87,7 @@ describe("boundAutonomousVerdict", () => {
     options: {
       keys?: readonly string[];
       hits?: readonly { stableKey: string; evidence: string }[];
+      fit?: AutonomousSourcingSeniorityFit | null;
     } = {},
   ) =>
     boundAutonomousVerdict({
@@ -93,6 +96,7 @@ describe("boundAutonomousVerdict", () => {
       mustHaveKeys: options.keys ?? mustHaveKeys,
       profileTexts,
       readings,
+      seniorityFit: options.fit ?? null,
     });
 
   const bothMet = [
@@ -281,5 +285,95 @@ describe("boundAutonomousVerdict", () => {
       }
     }
     expect(autonomousSourcingReadings).toEqual(["met", "not_met", "cant_tell"]);
+  });
+});
+
+describe("boundAutonomousVerdict and the seniority band", () => {
+  const bothMet = [
+    answer("must_have:1", "met", led),
+    answer("must_have:2", "met", payments),
+  ];
+  const bound = (
+    modelVerdict: AutonomousSourcingVerdict,
+    fit: AutonomousSourcingSeniorityFit | null,
+    readings: readonly AutonomousSourcingMustHaveAnswer[] = bothMet,
+  ) =>
+    boundAutonomousVerdict({
+      antiPatternHits: [],
+      modelVerdict,
+      mustHaveKeys,
+      profileTexts,
+      readings,
+      seniorityFit: fit,
+    });
+
+  it("caps every model verdict at no for a person below or above the band, by one rule", () => {
+    for (const fit of ["below", "above"] as const) {
+      for (const modelVerdict of autonomousSourcingVerdicts) {
+        const result = bound(modelVerdict, fit);
+        expect(result.finalVerdict).toBe("no");
+        expect(result.seniorityCapped).toBe(modelVerdict !== "no");
+      }
+    }
+  });
+
+  it("gives below and above the same answer in every other respect", () => {
+    for (const modelVerdict of autonomousSourcingVerdicts) {
+      const below = bound(modelVerdict, "below");
+      const above = bound(modelVerdict, "above");
+      expect(below).toEqual(above);
+    }
+  });
+
+  it("leaves a person within the band, of unknown level or with no band as the rules had them", () => {
+    for (const fit of ["within", "unknown", null] as const) {
+      for (const modelVerdict of autonomousSourcingVerdicts) {
+        const result = bound(modelVerdict, fit);
+        expect(result.finalVerdict).toBe(modelVerdict);
+        expect(result.seniorityCapped).toBe(false);
+      }
+    }
+  });
+
+  it("never raises a verdict that another rule already lowered", () => {
+    const notMet = [
+      answer("must_have:1", "met", led),
+      answer("must_have:2", "not_met", "junior developer at Beta Bank"),
+    ];
+    const cantTell = [
+      answer("must_have:1", "met", led),
+      answer("must_have:2", "cant_tell", null),
+    ];
+    for (const fit of autonomousSourcingSeniorityFits) {
+      expect(bound("strong", fit, notMet).finalVerdict).toBe("no");
+      expect(bound("strong", fit, cantTell).finalVerdict).toBe(
+        fit === "below" || fit === "above" ? "no" : "maybe",
+      );
+      expect(bound("no", fit).finalVerdict).toBe("no");
+    }
+  });
+
+  it("does not call a verdict the band capped when a must-have already made it no", () => {
+    const notMet = [
+      answer("must_have:1", "met", led),
+      answer("must_have:2", "not_met", "junior developer at Beta Bank"),
+    ];
+    expect(bound("strong", "above", notMet).seniorityCapped).toBe(false);
+  });
+
+  it("keeps every reading and anti-pattern hit when the band caps the verdict", () => {
+    const result = boundAutonomousVerdict({
+      antiPatternHits: [],
+      modelVerdict: "strong",
+      mustHaveKeys,
+      profileTexts,
+      readings: bothMet,
+      seniorityFit: "above",
+    });
+    expect(result.finalVerdict).toBe("no");
+    expect(result.readings.map((reading) => reading.reading)).toEqual([
+      "met",
+      "met",
+    ]);
   });
 });

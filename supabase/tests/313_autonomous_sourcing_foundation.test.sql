@@ -205,11 +205,13 @@ insert into app.role_brains (id, role_id) values
 -- Each Role Brain's first version has its own id plus 20: 031361 holds 031381.
 -- The Role Brain of Role 32 also has a second version, 031392.
 insert into app.role_brain_versions (id, role_brain_id, version_number, source,
-  schema_version, content_checksum, section_coverage_json, created_by_member_id)
+  schema_version, content_checksum, section_coverage_json, created_by_member_id,
+  seniority_band_json)
 select ('00000000-0000-4000-8000-' || pg_catalog.lpad(
     (pg_catalog.substr(brain.id::text, 25)::bigint + 20)::text, 12, '0'))::uuid,
   brain.id, 1, 'human_edit', 1, 'autonomous-sourcing-fixture', '{}'::jsonb,
-  '00000000-0000-4000-8000-000000031311'
+  '00000000-0000-4000-8000-000000031311',
+  '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb
 from app.role_brains as brain
 where brain.id::text like '00000000-0000-4000-8000-0000000313%';
 insert into app.role_brain_versions (id, role_brain_id, version_number, source,

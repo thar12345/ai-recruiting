@@ -20,6 +20,7 @@ import {
   autonomousSourcingTextMentionsProtectedAttribute,
 } from "@provena/contracts";
 import {
+  applySeniorityBandToPersonaDraft,
   autonomousSourcingLearningLinesCeiling,
   autonomousSourcingRejectReasonPersonaHints,
   completeAutonomousSourcingPersona,
@@ -31,6 +32,7 @@ import {
   type AutonomousSourcingPersonaSourceGroup,
   type AutonomousSourcingStoredPersona,
   type ModelUsage,
+  type RoleBrainSeniorityBand,
 } from "@provena/domain";
 
 import {
@@ -246,6 +248,12 @@ export type BeginAutonomousSourcingPersonaPortResult =
       reasoningEffort: string | null;
       input: AutonomousSourcingPersonaInput;
       target: AutonomousSourcingPersonaTargetIdentity;
+      /**
+       * The seniority band of the Role Brain version the cycle pinned, which
+       * the persona is clamped to before it is saved; null when that version
+       * has none. It is not part of the input: the model never reads it.
+       */
+      seniorityBand: RoleBrainSeniorityBand | null;
     }>
   | Readonly<{
       outcome:
@@ -651,12 +659,27 @@ function judgeAttempt(
       persona: null,
     };
   }
+  // The band of the pinned Role Brain version narrows what the model proposed.
+  // A draft left with no title is as unusable as one that failed the schema.
+  const clamped = applySeniorityBandToPersonaDraft(
+    parsed.data,
+    admitted.seniorityBand,
+  );
+  if (clamped.titles.length === 0) {
+    return {
+      ...tokens,
+      cost,
+      errorCode: null,
+      outcome: "output_invalid",
+      persona: null,
+    };
+  }
   return {
     ...tokens,
     cost,
     errorCode: null,
     outcome: "succeeded",
-    persona: completeAutonomousSourcingPersona(parsed.data, admitted.target),
+    persona: completeAutonomousSourcingPersona(clamped, admitted.target),
   };
 }
 
@@ -666,9 +689,9 @@ function judgeAttempt(
  * The claim token stays inside this step.
  *
  * Each company gets at most two attempts: output that does not match the
- * persona shape, or that mentions age or gender, is retried once and then the
- * company is skipped for the cycle with its reason. A stop outcome (switch off,
- * Role inactive, a cap, the prompt switched off) or an agent that is not
+ * persona shape, that leaves no title inside the Role's seniority band, or that
+ * mentions age or gender, is retried once and then the company is skipped for
+ * the cycle with its reason. A stop outcome (switch off, Role inactive, a cap, the prompt switched off) or an agent that is not
  * configured or not allowed ends the stage and leaves the rest waiting. A throw
  * from the complete door propagates: the attempt stays drafting, and the next
  * claim after the lease settles it as interrupted.

@@ -11,7 +11,10 @@ import {
   type EditRoleBrainResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
-import { roleBrainSectionNames } from "@provena/contracts";
+import {
+  roleBrainSectionNames,
+  roleBrainSeniorityBandSchema,
+} from "@provena/contracts";
 import { createDatabase } from "@provena/database";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -25,6 +28,7 @@ const editKeys = new Set([
   "expectedLockVersion",
   "idempotencyKey",
   "roleId",
+  "seniorityBand",
   "snapshot",
 ]);
 const approvalKeys = new Set([
@@ -40,6 +44,7 @@ const baseSchema = z.object({
 const editFormSchema = baseSchema
   .extend({
     idempotencyKey: z.uuid(),
+    seniorityBand: z.string().max(1_000),
     snapshot: z.string().max(1_000_000),
   })
   .strict();
@@ -137,6 +142,16 @@ export async function editRoleBrainAction(
   }
   const snapshot = editSnapshotSchema.safeParse(decoded);
   if (!snapshot.success) return failed("invalid");
+  let decodedBand: unknown;
+  try {
+    decodedBand = JSON.parse(input.data.seniorityBand);
+  } catch {
+    return failed("invalid");
+  }
+  const seniorityBand = roleBrainSeniorityBandSchema
+    .nullable()
+    .safeParse(decodedBand);
+  if (!seniorityBand.success) return failed("invalid");
 
   const database = createDatabase(loadWebServerConfig().databaseUrl, {
     runtime: "web",
@@ -151,6 +166,7 @@ export async function editRoleBrainAction(
       expectedLockVersion: input.data.expectedLockVersion,
       idempotencyKey: input.data.idempotencyKey,
       roleId: input.data.roleId,
+      seniorityBand: seniorityBand.data,
       snapshot: snapshot.data,
     });
   } catch {

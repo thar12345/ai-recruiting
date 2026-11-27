@@ -206,8 +206,8 @@ async function createCycle(
     [brain, roleId],
   );
   await owner.query(
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid,'{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb)`,
     [version, brain, `target-list-${label}`, world.first.member],
   );
   await owner.query(
@@ -721,11 +721,11 @@ async function seedRejections(
       [batch, cycle.roleId, cycle.cycleId, result],
     );
     await owner.query(
-      `insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version)
+      `insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version,seniority_fit)
        select $1::uuid,$2::uuid,$3::uuid,$4::uuid,1,'judged','strong','strong',
          pg_catalog.jsonb_build_array(
            pg_catalog.jsonb_build_object('stableKey','must_have:1','modelReading','met','reading','met','evidence','Led card payment systems.')),
-         '[]'::jsonb,'The profile fits the role.',prompt_row.id,brain_row.latest_approved_version_id,$5::uuid,1
+         '[]'::jsonb,'The profile fits the role.',prompt_row.id,brain_row.latest_approved_version_id,$5::uuid,1,'unknown'
        from app.ai_prompt_versions as prompt_row, app.role_brains as brain_row
        where prompt_row.capability='autonomous_sourcing_judgement' and brain_row.role_id=$1::uuid`,
       [cycle.roleId, result, cycle.cycleId, batch, snapshot],
@@ -1368,8 +1368,8 @@ async function createBuildRole(
     [brain, roleId],
   );
   await owner.query(
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid,'{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb)`,
     [version, brain, `build-${label}`, world.first.member],
   );
   await owner.query(
@@ -5857,8 +5857,8 @@ async function policyRole(owner: Client, world: World, label: string) {
     [brain, roleId],
   );
   await owner.query(
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid,'{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb)`,
     [version, brain, `policy-${label}`, world.first.member],
   );
   await owner.query(

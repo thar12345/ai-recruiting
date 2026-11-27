@@ -8,11 +8,15 @@
  *   profile really contains, and otherwise reads as `cant_tell`;
  * - any `not_met` reading, or any anti-pattern hit, is `no`;
  * - `strong` needs at least one must-have and every must-have `met`;
+ * - a person below or above the Role's seniority band is `no`, whichever side
+ *   of the band, and a fit that is `within`, `unknown` or absent changes nothing;
  * - the final verdict is never above the model's.
  *
  * The SQL check `private.autonomous_sourcing_judgement_is_bounded` holds the same
  * rules over what is stored, so a bug here cannot store a verdict they forbid.
  */
+
+import type { AutonomousSourcingSeniorityFit } from "./seniority-fit.ts";
 
 export const autonomousSourcingReadings = [
   "met",
@@ -60,6 +64,12 @@ export type BoundAutonomousVerdictInput = Readonly<{
   modelVerdict: AutonomousSourcingVerdict;
   /** Every text of the profile the model was given. */
   profileTexts: readonly string[];
+  /**
+   * Where the person sits against the seniority band of the pinned Role Brain
+   * version, or null when that version has no band. The band can only lower
+   * the verdict.
+   */
+  seniorityFit: AutonomousSourcingSeniorityFit | null;
 }>;
 
 export type BoundAutonomousVerdict = Readonly<{
@@ -68,6 +78,12 @@ export type BoundAutonomousVerdict = Readonly<{
   /** The hits whose evidence is an excerpt of the profile. */
   antiPatternHits: readonly AutonomousSourcingStoredAntiPatternHit[];
   finalVerdict: AutonomousSourcingVerdict;
+  /**
+   * True when the seniority band, and nothing else, made the verdict `no`: the
+   * model and the other rules would have left a higher one. A caller that
+   * keeps the model's reason uses this to write one that is true.
+   */
+  seniorityCapped: boolean;
 }>;
 
 const minimumEvidenceCharacters = 3;
@@ -141,6 +157,8 @@ function lowerOf(
  *   `strong`, but a hit nobody can check never hides them.
  * - With no must-have at all there is nothing to call `met`, so the verdict is
  *   at most `maybe`.
+ * - A seniority fit of `below` or `above` is one cap, `no`, for both sides. The
+ *   band lowers a verdict and never raises one.
  */
 export function boundAutonomousVerdict(
   input: BoundAutonomousVerdictInput,
@@ -206,9 +224,15 @@ export function boundAutonomousVerdict(
     cap = "maybe";
   }
 
+  const withoutBand = lowerOf(input.modelVerdict, cap);
+  const outsideBand =
+    input.seniorityFit === "below" || input.seniorityFit === "above";
+  const finalVerdict = outsideBand ? lowerOf(withoutBand, "no") : withoutBand;
+
   return Object.freeze({
     antiPatternHits: Object.freeze(antiPatternHits),
-    finalVerdict: lowerOf(input.modelVerdict, cap),
+    finalVerdict,
     readings: Object.freeze(readings),
+    seniorityCapped: finalVerdict === "no" && withoutBand !== "no",
   });
 }

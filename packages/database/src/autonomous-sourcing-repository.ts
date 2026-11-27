@@ -55,6 +55,7 @@ const readinessValues = [
   "ready",
   "role_brain_not_approved",
   "company_brain_missing",
+  "seniority_band_missing",
 ] as const satisfies readonly AutonomousSourcingReadiness[];
 const pauseReasons = [
   "queue_full",
@@ -75,6 +76,7 @@ const setOutcomes = [
   "role_inactive",
   "role_brain_not_approved",
   "company_brain_missing",
+  "seniority_band_missing",
   "state_conflict",
   "idempotency_conflict",
 ] as const satisfies readonly SetAutonomousSourcingOutcome[];
@@ -179,7 +181,7 @@ export function createAutonomousSourcingRepository(
         const rows = await execute`
           select loaded.outcome, loaded.policy_json as "policyJson",
             loaded.roles_json as "rolesJson", loaded.truncated
-          from private.load_autonomous_sourcing_home(
+          from private.load_autonomous_sourcing_home_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid) as loaded
         `;
         const row = readSingleRow(rows, homeKeys);
