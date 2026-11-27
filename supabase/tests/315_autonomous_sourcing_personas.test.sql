@@ -3,7 +3,7 @@
 -- every paid attempt and charge its cost, a company with no persona is on record
 -- with its reason, and no application login reaches a table directly.
 begin;
-select plan(233);
+select plan(253);
 
 -- Migration 20261123132103 retires version 1 of the persona and target company prompts and
 -- activates version 2 (suite 347). The story below starts from the lifecycle before it, so
@@ -31,6 +31,7 @@ insert into persona_doors (signature, runtime_role) values
   ('private.check_autonomous_sourcing_persona_prompt(uuid)', 'provena_worker'),
   ('private.claim_autonomous_sourcing_persona_stage(uuid)', 'provena_worker'),
   ('private.begin_autonomous_sourcing_persona(uuid, uuid, uuid)', 'provena_worker'),
+  ('private.begin_autonomous_sourcing_persona_v3(uuid, uuid, uuid)', 'provena_worker'),
   ('private.complete_autonomous_sourcing_persona(uuid, text, jsonb, text, integer, integer, bigint, text)', 'provena_worker'),
   ('private.claim_autonomous_sourcing_cycle(uuid)', 'provena_worker'),
   ('private.finalize_autonomous_sourcing_cycle(uuid, uuid, text)', 'provena_worker'),
@@ -326,6 +327,8 @@ select pg_temp.mk_role(48, array['Juniper Pay']);
 select pg_temp.mk_role(49, array['Larch Pay']);
 select pg_temp.mk_role(50, array['Moss Pay']);
 select pg_temp.mk_role(51, array['Nettle Pay']);
+select pg_temp.mk_role(52, array['Pearl Pay', 'Quill Bank']);
+select pg_temp.mk_role(53, array['Rune Pay', 'Slate Bank']);
 update app.autonomous_sourcing_settings set monthly_cap_micro_usd = 99999
 where role_id = pg_temp.tid(36);
 reset role;
@@ -1289,6 +1292,120 @@ select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text
 select is(pg_temp.q(pg_catalog.format($q$select (select pg_catalog.count(*) from app.autonomous_sourcing_company_lookups
   as lookup_row where lookup_row.cycle_id = %L)::text$q$, pg_temp.cyc(48))), '0',
   'no lookup was written');
+
+-- PRO-671. The persona clamp reads the seniority band of the Role Brain version a cycle pinned
+-- from the begin door the new worker calls. The door wraps the version-2 door, so it answers every
+-- refusal as that door does, and adds one column.
+select ok(exists (select 1 from app.schema_revisions as revision
+  where revision.revision = '20261127053514'
+    and revision.minimum_runtime_revision = '20261117030958'
+    and revision.release_sha is null),
+  'the band door''s revision row keeps the ledger floor because the change is additive');
+select has_function('private', 'begin_autonomous_sourcing_persona_v3',
+  array['uuid', 'uuid', 'uuid'], 'the band persona begin door exists');
+select is(pg_catalog.pg_get_function_result(
+    'private.begin_autonomous_sourcing_persona_v3(uuid,uuid,uuid)'::pg_catalog.regprocedure),
+  pg_catalog.left(pg_catalog.pg_get_function_result(
+      'private.begin_autonomous_sourcing_persona_v2(uuid,uuid,uuid)'::pg_catalog.regprocedure),
+    -1) || ', seniority_band_json jsonb)',
+  'it returns every column of the version-2 door, in its order, and then the band');
+select function_privs_are('private', 'begin_autonomous_sourcing_persona_v3',
+  array['uuid', 'uuid', 'uuid'], 'provena_worker', array['EXECUTE'],
+  'the worker runtime calls the band door');
+select function_privs_are('private', 'begin_autonomous_sourcing_persona_v3',
+  array['uuid', 'uuid', 'uuid'], 'provena_web', array[]::text[],
+  'and the web runtime cannot');
+select function_privs_are('private', 'begin_autonomous_sourcing_persona_v2',
+  array['uuid', 'uuid', 'uuid'], 'provena_worker', array['EXECUTE'],
+  'a deployed worker still calls the version-2 door');
+select ok(pg_catalog.obj_description(
+    'private.begin_autonomous_sourcing_persona_v3(uuid,uuid,uuid)'::pg_catalog.regprocedure,
+    'pg_proc') like 'PRO-671. Worker only.%',
+  'the door''s comment says it is for the worker and names the ticket');
+
+create temporary table band_begin (outcome text, input_keys text, band jsonb,
+  band_is_null boolean, run_id uuid) on commit drop;
+grant all on band_begin to public;
+create function pg_temp.pbegin3(p_cycle uuid, p_row uuid, p_token uuid default null)
+returns text language plpgsql as $function$
+declare begun record;
+begin
+  select * into begun from private.begin_autonomous_sourcing_persona_v3(
+    p_cycle, coalesce(p_token, pg_temp.tok(p_cycle)), p_row);
+  delete from pg_temp.band_begin;
+  insert into pg_temp.band_begin values (begun.outcome,
+    pg_catalog.array_to_string(array(
+      select key_name from pg_catalog.jsonb_object_keys(begun.input_json) as key_name
+      order by key_name collate "C"), ','),
+    begun.seniority_band_json, begun.seniority_band_json is null, begun.ai_run_id);
+  if begun.ai_run_id is not null then
+    insert into pg_temp.persona_runs (row_id, run_id) values (p_row, begun.ai_run_id);
+  end if;
+  return begun.outcome;
+end
+$function$;
+grant execute on function pg_temp.pbegin3(uuid, uuid, uuid) to public;
+
+-- A cycle that pinned a banded version. A newer version with another band is approved after the
+-- cycle opened, and the door still answers the band of the pinned one.
+select pg_temp.open_cycle(52);
+select pg_temp.next_brain_version(52);
+set local role provena_migrator;
+alter table app.role_brain_versions disable trigger role_brain_versions_immutable;
+update app.role_brain_versions set seniority_band_json
+  = '{"levelMax": "executive", "levelMin": "director", "yearsMax": 30, "yearsMin": 12}'::jsonb
+where role_brain_id = (select brain_row.id from app.role_brains as brain_row
+  where brain_row.role_id = pg_temp.tid(52)) and version_number = 2;
+alter table app.role_brain_versions enable trigger role_brain_versions_immutable;
+reset role;
+set local role provena_worker;
+select is(pg_temp.pclaim(pg_temp.cyc(52)), 'claimed:2', 'the banded cycle is claimed');
+select is(pg_temp.pbegin3(pg_temp.cyc(52), pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1)),
+  pg_catalog.gen_random_uuid()), 'stale',
+  'the band door answers a refusal as the version-2 door does');
+select is((select coalesce(band::text, '-') || ':' || input_keys || ':' || (run_id is null)::text
+  from band_begin), '-::true', 'and a refusal carries no band, no input and no run');
+select is(pg_temp.pbegin3(pg_temp.cyc(52), pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1))),
+  'admitted', 'a pending company of the banded cycle is admitted');
+select is((select band from band_begin),
+  '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb,
+  'the band is the one of the version the cycle pinned, not of the newer approved version');
+select is((select input_keys from band_begin), 'feedback,roleBrain,roleTitle,targetCompany',
+  'the band is not part of the model input');
+select is(pg_temp.pbegin3(pg_temp.cyc(52), pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1))),
+  'already_settled', 'a company that is drafting is not admitted again, as the version-2 door says');
+reset role;
+select is(pg_temp.rstate(pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1))),
+  'drafting:-:1:0:false', 'the admitted company is drafting on its first attempt');
+select is(pg_temp.q(pg_catalog.format($q$select run_row.status::text || ':' || run_row.model || ':'
+    || run_row.idempotency_key from app.ai_runs as run_row where run_row.id = %L$q$,
+  pg_temp.run_of(pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1))))),
+  'processing:gpt-5.6-luna:autonomous-sourcing-persona:'
+    || pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1))::text,
+  'the door wrote the one processing AI run of the attempt');
+
+-- A cycle that opened before the band existed pins a version that has none.
+select pg_temp.open_cycle(53);
+set local role provena_migrator;
+alter table app.role_brain_versions disable trigger role_brain_versions_immutable;
+update app.role_brain_versions set seniority_band_json = null
+where id = (select cycle_row.role_brain_version_id from app.autonomous_sourcing_cycles as cycle_row
+  where cycle_row.id = pg_temp.cyc(53));
+alter table app.role_brain_versions enable trigger role_brain_versions_immutable;
+reset role;
+set local role provena_worker;
+select is(pg_temp.pclaim(pg_temp.cyc(53)), 'claimed:2', 'the band-less cycle is claimed');
+select is(pg_temp.pbegin3(pg_temp.cyc(53), pg_temp.row_of(pg_temp.cyc(53), pg_temp.tgt(53, 1))),
+  'admitted', 'a company of a cycle whose pinned version has no band is still admitted');
+select is((select band_is_null::text || ':' || input_keys from band_begin),
+  'true:feedback,roleBrain,roleTitle,targetCompany',
+  'and the door answers a null band, so the worker clamps nothing');
+reset role;
+select is(pg_temp.q(pg_catalog.format($q$select (version_row.seniority_band_json is null)::text
+  from app.role_brain_versions as version_row
+  where version_row.id = (select cycle_row.role_brain_version_id
+    from app.autonomous_sourcing_cycles as cycle_row where cycle_row.id = %L)$q$, pg_temp.cyc(53))),
+  'true', 'the pinned version of that cycle has no band');
 
 -- The settled helper.
 select is(pg_temp.q(pg_catalog.format('select private.autonomous_sourcing_personas_settled(%L)::text',

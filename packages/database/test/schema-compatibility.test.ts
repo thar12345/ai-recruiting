@@ -1121,10 +1121,15 @@ describe("schema compatibility", () => {
     // request, is rejected by a deployed build's strict reader and shown as unavailable, which fails
     // closed. Nothing a deployed build writes stops being valid, so the ledger floor stays. The new web
     // and worker builds map the answer and assume a database that applies the gate, so both minimums
-    // move to this revision, which is also the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127041922");
+    // move to this revision.
+    // The persona band door adds one function, begin_autonomous_sourcing_persona_v3, which wraps the
+    // version-2 door and returns its columns and the band of the cycle's pinned Role Brain version. No
+    // table, column or door a deployed build calls changes, so the ledger floor stays. The new worker
+    // calls the new door and the web build does not, so only the worker minimum moves, to this
+    // revision, which is also the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261127053514");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127041922");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127041922");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127053514");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1209,13 +1214,12 @@ describe("schema compatibility", () => {
     // The Role page, the start and Refresh requests, the cron's visit and a finished build map the
     // band refusal the gates answer, and run the cycle and build gates against a database that applies
     // them: an older database would let a Role with no band open a cycle.
-    for (const minimum of [
-      WEB_MIN_SCHEMA_REVISION,
-      WORKER_MIN_SCHEMA_REVISION,
-    ]) {
+    const bandGatesRevision = "20261127041922";
+    for (const minimum of [WEB_MIN_SCHEMA_REVISION, bandGatesRevision]) {
       for (const [currentRevision, status] of [
         ["20261127024117", "incompatible"],
-        ["20261127041922", "compatible"],
+        [bandGatesRevision, "compatible"],
+        [MAX_SCHEMA_REVISION, "compatible"],
       ] as const) {
         expect(
           evaluateSchemaCompatibility(
@@ -1228,6 +1232,38 @@ describe("schema compatibility", () => {
         ).toBe(status);
       }
     }
+  });
+  it("refuses a worker build against a database that lacks the persona band door, and leaves the web build alone", () => {
+    // The persona stage calls begin_autonomous_sourcing_persona_v3 to read the band it clamps to, so a
+    // database before it must fail the worker's readiness and not a cycle's persona step. The web
+    // build calls no such door and keeps the band gates revision as its minimum.
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: "20261127041922",
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: "20261127053514",
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ).status,
+    ).toBe("compatible");
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: "20261127041922",
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WEB_MIN_SCHEMA_REVISION,
+      ).status,
+    ).toBe("compatible");
   });
   it("keeps a worker at its minimum compatible with the judge replay head", () => {
     expect(
