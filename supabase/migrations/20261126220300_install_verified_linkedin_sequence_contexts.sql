@@ -106,7 +106,7 @@ revoke all on function private.settle_client_linkedin_attempt(uuid,uuid,bigint,j
 grant execute on function private.settle_client_linkedin_attempt(uuid,uuid,bigint,jsonb) to provena_web;
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20261126060300','20261117030958',null);
+values('20261126220300','20261117030958',null);
 reset search_path;
 reset role;
 commit;
