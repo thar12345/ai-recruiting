@@ -7289,7 +7289,87 @@
     },
     "Home": {
       "documentTitle": "Home – Provena OS",
-      "title": "Home"
+      "title": "Home",
+      "cards": {
+        "label": "Waiting on you",
+        "candidates": {
+          "label": "Candidates to review",
+          "detail": "{strong, number} strong · {maybe, number} maybe · {secondLooks, plural, one {# second look} other {# second looks}}",
+          "action": "Open review queue"
+        },
+        "held": {
+          "label": "Replies held for you",
+          "detail": "Questions the Brains can't answer",
+          "action": "Open triage"
+        },
+        "decisions": {
+          "label": "Client decisions",
+          "detail": "{count, plural, one {# past its chase date} other {# past their chase date}}",
+          "action": "See submissions"
+        },
+        "approvals": {
+          "label": "Approvals",
+          "action": "Review approvals",
+          "separator": " · ",
+          "templates": "{count, plural, one {# outreach template} other {# outreach templates}}",
+          "heldMessages": "{count, plural, one {# held message} other {# held messages}}",
+          "briefChanges": "{count, plural, one {# brief change} other {# brief changes}}"
+        }
+      },
+      "roles": {
+        "title": "Active roles",
+        "allRoles": "All roles",
+        "scrollLabel": "Active roles table, scrolls sideways",
+        "empty": "No active roles",
+        "columns": {
+          "role": "Role",
+          "stage": "Stage",
+          "approvedThisWeek": "Approved this week",
+          "nextStep": "Next step"
+        },
+        "stage": {
+          "sourcing": "Round {round, number} · sourcing",
+          "outreach": "Round {round, number} · outreach",
+          "interviewing": "Interviewing"
+        },
+        "progress": {
+          "label": "{role}: {approved, number} of {target, number} approvals this week",
+          "value": "{approved, number} of {target, number}",
+          "reached": "Target reached"
+        },
+        "nextStep": {
+          "review": "Review {count, plural, one {# candidate} other {# candidates}}",
+          "approveTemplate": "Approve outreach template",
+          "chaseBooking": "Chase interview booking"
+        }
+      },
+      "due": {
+        "title": "Due today",
+        "overdue": "Overdue",
+        "empty": "Nothing due today",
+        "overdueChase": {
+          "title": "Chase client decision",
+          "detail": "{role} · {company} · {businessDays, plural, one {# business day} other {# business days}}"
+        },
+        "noBooking": {
+          "title": "No interview booked",
+          "detail": "{role} · {company} · intro sent {days, plural, one {# day} other {# days}} ago"
+        },
+        "briefChange": {
+          "title": "Brief change suggested",
+          "detail": "{role} · backed by {count, number} of your decisions"
+        },
+        "roundReady": {
+          "title": "Round {round, number} ready to start",
+          "detail": "{role} · {share, number, percent} of round {previousRound, number} reviewed"
+        }
+      },
+      "status": {
+        "loading": "Loading",
+        "error": "Couldn't load this",
+        "retry": "Try again",
+        "retryFor": "Try again: {section}"
+      }
     },
     "Roles": {
       "documentTitle": "Roles – Provena OS",
