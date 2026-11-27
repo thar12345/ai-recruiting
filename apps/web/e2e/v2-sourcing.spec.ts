@@ -228,9 +228,15 @@ test.describe("v2 sourcing on desktop", () => {
       name: copy.settings.target.lower,
     });
 
-    for (let step = 0; step < 12; step += 1) await lower.click();
+    const target = page.locator("output");
+    const start = Number(await target.textContent());
 
-    await expect(page.locator("output")).toHaveText("1");
+    for (let step = 1; step < start; step += 1) {
+      await lower.click();
+      await expect(target).toHaveText(String(start - step));
+    }
+
+    await expect(target).toHaveText("1");
     await expect(lower).toHaveAttribute("aria-disabled", "true");
   });
 
@@ -282,7 +288,9 @@ test.describe("v2 sourcing on desktop", () => {
     await dialog.getByRole("button", { name: copy.targets.modal.save }).click();
 
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole("cell", { name: "Mosaic Data" })).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: "Mosaic Data", exact: true }),
+    ).toBeVisible();
   });
 
   test("v2 sourcing edits a persona into a new version", async ({ page }) => {
