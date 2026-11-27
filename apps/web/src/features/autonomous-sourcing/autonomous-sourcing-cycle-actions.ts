@@ -52,6 +52,7 @@ const refusals: Readonly<
   role_brain_not_approved: "role_brain_not_approved",
   role_inactive: "role_inactive",
   role_not_found: "not_found",
+  seniority_band_missing: "seniority_band_missing",
   sourcing_search_active: "sourcing_search_active",
   too_few_decisions: "too_few_decisions",
   waiting_for_learning: "waiting_for_learning",

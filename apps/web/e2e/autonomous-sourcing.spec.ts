@@ -8,7 +8,9 @@ import {
   archiveRole,
   clearCompanyBrainVersion,
   createAutonomousSourcingFixture,
+  createSeniorityBandFixture,
   readAutonomousSourcingEvidence,
+  replaceRoleBrainWithBandlessVersion,
   withdrawRoleBrainApproval,
   type AutonomousSourcingFixture,
   type AutonomousSourcingRole,
@@ -18,15 +20,24 @@ import {
   policyGroups,
 } from "./autonomous-sourcing-policy-expectations";
 import { expectHydrated } from "./hydration";
-import { waitForLandmark } from "./landmarks";
+import { roleOverview, waitForLandmark } from "./landmarks";
 
 const copy = englishMessages.Product.AutonomousSourcing;
+const brain = englishMessages.Product.Role.overview.brain;
 const settings = copy.settings;
 const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const shell = englishMessages.Product.Shell;
 const route = "/beta/autonomous-sourcing";
 
-const test = authenticatedTest.extend<{ fixture: AutonomousSourcingFixture }>({
+const test = authenticatedTest.extend<{
+  bandFixture: Awaited<ReturnType<typeof createSeniorityBandFixture>>;
+  fixture: AutonomousSourcingFixture;
+}>({
+  bandFixture: async ({ syntheticSession }, provide) => {
+    await provide(
+      await createSeniorityBandFixture(syntheticSession.ids.memberId),
+    );
+  },
   fixture: async ({ syntheticSession }, provide) => {
     await provide(
       await createAutonomousSourcingFixture(syntheticSession.ids.memberId),
@@ -62,6 +73,16 @@ async function settle(page: Page, role: AutonomousSourcingRole) {
 async function openPage(page: Page, role: AutonomousSourcingRole) {
   await page.goto(route);
   return settle(page, role);
+}
+
+/** Wait on the Server Action response that proves a form's write instead of sleeping. */
+async function submitServerAction(page: Page, button: Locator): Promise<void> {
+  const response = page.waitForResponse((candidate) => {
+    const request = candidate.request();
+    return request.method() === "POST" && "next-action" in request.headers();
+  });
+  await button.click();
+  expect((await response).ok()).toBe(true);
 }
 
 /** Wait on the response that proves the write instead of sleeping. */
@@ -164,6 +185,7 @@ test.describe("autonomous sourcing under Beta", () => {
   });
 
   test("lists active Roles only, with the reason a Role cannot be switched on", async ({
+    bandFixture,
     fixture,
     page,
   }) => {
@@ -186,10 +208,108 @@ test.describe("autonomous sourcing under Beta", () => {
         copy.readiness.company_brain_missing,
       ),
     ).toBeVisible();
+    const noBand = switchFor(page, bandFixture.noBandRole);
+    await expect(noBand).toHaveAttribute("aria-disabled", "true");
+    await expect(
+      rowOf(page, bandFixture.noBandRole).getByText(
+        copy.readiness.seniority_band_missing,
+      ),
+    ).toBeVisible();
     expect(
       (await readAutonomousSourcingEvidence(fixture.unapprovedRole.roleId))
         .auditActions,
     ).toEqual([]);
+    expect(
+      (await readAutonomousSourcingEvidence(bandFixture.noBandRole.roleId))
+        .auditActions,
+    ).toEqual([]);
+  });
+
+  test("switches a Role on once its Role Brain has a seniority band saved and approved", async ({
+    bandFixture,
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { roleId } = bandFixture.noBandRole;
+    const blocked = await openPage(page, bandFixture.noBandRole);
+    await expect(blocked).toHaveAttribute("aria-disabled", "true");
+
+    await page.goto(`/roles/${roleId}`);
+    await waitForLandmark(roleOverview(page));
+    const brainCard = roleOverview(page)
+      .locator('[data-slot="card"]')
+      .filter({ hasText: brain.title });
+    await expect(brainCard.getByText(brain.band.missing)).toBeVisible();
+    await expectHydrated(
+      brainCard.getByRole("button", {
+        name: brain.editSection.replace("{section}", brain.sections.seniority),
+      }),
+    );
+
+    await brainCard
+      .getByRole("button", {
+        name: brain.editSection.replace("{section}", brain.sections.seniority),
+      })
+      .click();
+    const editor = page.getByRole("dialog", {
+      name: brain.review.editDialog.title.replace(
+        "{section}",
+        brain.sections.seniority,
+      ),
+    });
+    const chooseLevel = async (label: string, level: string) => {
+      await editor.getByRole("combobox", { name: label }).click();
+      await page.getByRole("option", { exact: true, name: level }).click();
+    };
+    // A band with only some of its values cannot be saved, and says what is missing.
+    await editor.getByLabel(brain.band.edit.yearsMin).fill("3");
+    await expect(
+      editor.getByText(brain.band.edit.problems.incomplete),
+    ).toBeVisible();
+    await expect(
+      editor.getByRole("button", { name: brain.saveSection }),
+    ).toBeDisabled();
+    await attachScreenshot(page, testInfo, "seniority-band-editor-phone");
+    await expectNoAccessibilityViolations({
+      attachmentName: "seniority-band-editor-phone-axe-results",
+      page,
+      testInfo,
+    });
+    await chooseLevel(brain.band.edit.levelMin, brain.band.levels.mid);
+    await chooseLevel(brain.band.edit.levelMax, brain.band.levels.senior);
+    await editor.getByLabel(brain.band.edit.yearsMin).fill("3");
+    await editor.getByLabel(brain.band.edit.yearsMax).fill("10");
+    await submitServerAction(
+      page,
+      editor.getByRole("button", { name: brain.saveSection }),
+    );
+    await expect(brainCard.getByText("Draft (v2)")).toBeVisible();
+    await expect(
+      brainCard.getByRole("group", { name: brain.band.title }),
+    ).toContainText(
+      brain.band.levelRange
+        .replace("{min}", brain.band.levels.mid)
+        .replace("{max}", brain.band.levels.senior),
+    );
+
+    await brainCard.getByRole("button", { name: brain.approve }).click();
+    await submitServerAction(
+      page,
+      page
+        .getByRole("dialog", { name: brain.approvalDialog.title })
+        .getByRole("button", { name: brain.approvalDialog.confirm }),
+    );
+    await expect(brainCard.getByText("Approved (v2)")).toBeVisible();
+
+    const control = await openPage(page, bandFixture.noBandRole);
+    await expect(control).toBeEnabled();
+    await toggle(page, control);
+    await expect(control).toBeChecked();
+    expect(await readAutonomousSourcingEvidence(roleId)).toMatchObject({
+      auditActions: ["autonomous_sourcing.enabled"],
+      enabled: true,
+      lockVersion: 1,
+    });
   });
 
   test("switches a Role on and off, stores each change once and keeps it across a reload", async ({
@@ -267,6 +387,30 @@ test.describe("autonomous sourcing under Beta", () => {
     await expect(control).toHaveAttribute("aria-disabled", "true");
     expect(
       await readAutonomousSourcingEvidence(fixture.readyRole.roleId),
+    ).toMatchObject({ auditActions: [], enabled: null });
+  });
+
+  test("refuses to switch on a Role whose Role Brain lost its band after the page loaded", async ({
+    bandFixture,
+    page,
+    syntheticSession,
+  }) => {
+    const control = await openPage(page, bandFixture.readyRole);
+    await replaceRoleBrainWithBandlessVersion(
+      bandFixture.readyRole.roleId,
+      syntheticSession.ids.memberId,
+    );
+
+    await control.click();
+
+    const row = rowOf(page, bandFixture.readyRole);
+    await expect(
+      row.getByText(copy.errors.seniority_band_missing),
+    ).toBeVisible();
+    await expect(control).not.toBeChecked();
+    await expect(control).toHaveAttribute("aria-disabled", "true");
+    expect(
+      await readAutonomousSourcingEvidence(bandFixture.readyRole.roleId),
     ).toMatchObject({ auditActions: [], enabled: null });
   });
 

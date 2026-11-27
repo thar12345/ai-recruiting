@@ -72,7 +72,14 @@ const admitted = {
       resultId: ids.result,
     },
   ],
+  seniorityBand: null,
 };
+const midToSenior = {
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 12,
+  yearsMin: 4,
+} as const;
 const refusal = (outcome: string) => ({
   aiRunId: null,
   attemptNumber: null,
@@ -89,6 +96,7 @@ const refusal = (outcome: string) => ({
   reasoningEffort: null,
   roleBrainJson: null,
   rowsJson: null,
+  seniorityBand: null,
 });
 const claimed = {
   claimToken: ids.claimToken,
@@ -270,6 +278,7 @@ describe("autonomous judge replay begin", () => {
       reasoningEffort: "medium",
       roleBrain: brainJson,
       rows: admitted.rowsJson,
+      seniorityBand: null,
     });
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.replay,
@@ -278,9 +287,55 @@ describe("autonomous judge replay begin", () => {
     ]);
     const sql = execute.mock.calls[0]![0].join("?");
     expect(sql).toContain(
+      "private.begin_autonomous_sourcing_judge_replay_batch_v2(",
+    );
+    expect(sql).not.toContain(
       "private.begin_autonomous_sourcing_judge_replay_batch(",
     );
+    expect(sql).toContain('opened.seniority_band_json as "seniorityBand"');
     expect(sql).not.toContain("begin_autonomous_sourcing_judgement_batch");
+  });
+
+  it("reads the seniority band of the batch's Role Brain version, frozen, and no band as null", async () => {
+    const banded = await repository([
+      { ...admitted, seniorityBand: midToSenior },
+    ]).port.beginAutonomousJudgeReplayBatch(begin);
+    expect(banded).toMatchObject({
+      outcome: "admitted",
+      seniorityBand: midToSenior,
+    });
+    expect(
+      banded.outcome === "admitted" && Object.isFrozen(banded.seniorityBand),
+    ).toBe(true);
+    await expect(
+      repository([
+        { ...admitted, seniorityBand: null },
+      ]).port.beginAutonomousJudgeReplayBatch(begin),
+    ).resolves.toMatchObject({ outcome: "admitted", seniorityBand: null });
+  });
+
+  it("refuses a band the validator would refuse, a refusal that carries one and a row from the version-1 door", async () => {
+    const band = (change: Record<string, unknown>) => [
+      { ...admitted, seniorityBand: { ...midToSenior, ...change } },
+    ];
+    const fromVersionOne = Object.fromEntries(
+      Object.entries(admitted).filter(([key]) => key !== "seniorityBand"),
+    );
+    for (const rows of [
+      [{ ...refusal("stale"), seniorityBand: midToSenior }],
+      [fromVersionOne],
+      [{ ...admitted, seniorityBand: "mid to senior" }],
+      [{ ...admitted, seniorityBand: { levelMin: "mid" } }],
+      band({ note: "x" }),
+      band({ levelMax: "staff" }),
+      band({ levelMin: "senior", levelMax: "mid" }),
+      band({ yearsMax: 51 }),
+      band({ yearsMin: 13 }),
+    ]) {
+      await expect(
+        repository(rows).port.beginAutonomousJudgeReplayBatch(begin),
+      ).rejects.toThrow("database unavailable");
+    }
   });
 
   it("reads a result judged without learnings as empty lists and no version", async () => {

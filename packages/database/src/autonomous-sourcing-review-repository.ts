@@ -11,6 +11,7 @@ import {
   type AutonomousSourcingReviewPerson,
   type AutonomousSourcingReviewPort,
   type AutonomousSourcingReviewQueue,
+  type AutonomousSourcingReviewSeniority,
   type AutonomousSourcingReviewSummary,
   type LoadAutonomousSourcingResultProfilePortResult,
   type LoadAutonomousSourcingReviewQueuePortResult,
@@ -22,10 +23,13 @@ import {
 import {
   autonomousSourcingReviewDwellMaxMs,
   autonomousSourcingReviewReasonCodes,
+  autonomousSourcingSeniorityFits,
   autonomousSourcingTargetSourceGroups,
+  roleBrainSeniorityLevels,
   type AutonomousSourcingReviewReasonCode,
 } from "@provena/domain";
 
+import { readSeniorityBand } from "./autonomous-sourcing-judgement-repository.ts";
 import {
   normalizeUuidInput,
   readBoolean,
@@ -94,6 +98,7 @@ const cardKeys = [
   "rejectSample",
   "reason",
   "person",
+  "seniority",
   "mustHaves",
   "antiPatterns",
   "company",
@@ -108,6 +113,7 @@ const personKeys = [
   "photoUrl",
   "linkedinUrl",
 ] as const;
+const seniorityKeys = ["level", "fit", "band"] as const;
 const mustHaveKeys = ["stableKey", "text", "reading", "evidence"] as const;
 const antiPatternKeys = ["stableKey", "text", "evidence"] as const;
 const companyKeys = [
@@ -280,6 +286,33 @@ function readKeyed<T extends Readonly<{ stableKey: string }>>(
   return Object.freeze(entries);
 }
 
+/**
+ * What the judge recorded of the person's level. An older judgement has neither a level nor a fit,
+ * and a version with no band has no band: the card then says nothing. A level always has a fit that
+ * places it, and a fit of below, within or above needs the band it was read against.
+ */
+function readSeniority(value: unknown): AutonomousSourcingReviewSeniority {
+  const record = readRecord(value, seniorityKeys);
+  const level =
+    record.level === null
+      ? null
+      : readMember(record.level, roleBrainSeniorityLevels);
+  const fit =
+    record.fit === null
+      ? null
+      : readMember(record.fit, autonomousSourcingSeniorityFits);
+  const band = readSeniorityBand(record.band);
+  if (level !== null && (fit === null || fit === "unknown")) fail();
+  if (
+    (fit === "below" || fit === "within" || fit === "above") &&
+    band === null
+  ) {
+    fail();
+  }
+  if (fit === null && band !== null) fail();
+  return Object.freeze({ band, fit, level });
+}
+
 function readCard(value: unknown): AutonomousSourcingReviewCard {
   const record = readRecord(value, cardKeys);
   const company = readRecord(record.company, companyKeys);
@@ -290,6 +323,14 @@ function readCard(value: unknown): AutonomousSourcingReviewCard {
   const rejectSample = readBoolean(record.rejectSample);
   // Only a person the judge turned away is drawn into the sample.
   if (rejectSample !== (verdict === "no")) fail();
+  const seniority = readSeniority(record.seniority);
+  // A person outside the band is no, so a card that says otherwise is not one this build wrote.
+  if (
+    (seniority.fit === "below" || seniority.fit === "above") &&
+    verdict !== "no"
+  ) {
+    fail();
+  }
   return Object.freeze({
     antiPatterns: readKeyed(record.antiPatterns, readAntiPattern),
     company: Object.freeze({
@@ -312,6 +353,7 @@ function readCard(value: unknown): AutonomousSourcingReviewCard {
       personaVersionId: readUuid(search.personaVersionId),
       searchId: readUuid(search.searchId),
     }),
+    seniority,
     shownAt:
       record.shownAt === null
         ? null
@@ -488,7 +530,7 @@ export function createAutonomousSourcingReviewRepository(
         const rows = await execute`
           select loaded.outcome, loaded.summary_json as "summaryJson",
             loaded.cards_json as "cardsJson", loaded.decided_json as "decidedJson"
-          from private.load_autonomous_sourcing_review_queue_v3(
+          from private.load_autonomous_sourcing_review_queue_v4(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;

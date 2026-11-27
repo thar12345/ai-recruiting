@@ -746,6 +746,7 @@ describe("the refresh action", () => {
     ["role_brain_not_approved", "role_brain_not_approved", true],
     ["role_inactive", "role_inactive", true],
     ["role_not_found", "not_found", true],
+    ["seniority_band_missing", "seniority_band_missing", true],
   ] as const)(
     "maps the %s refusal to %s and refreshes only when the page was behind",
     async (outcome, code, refreshes) => {

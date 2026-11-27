@@ -1,4 +1,5 @@
 import { autonomousSourcingLearningAgentJsonSchema } from "@provena/contracts";
+import type { RoleBrainSeniorityBand } from "@provena/domain";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -152,6 +153,8 @@ type Options = Readonly<{
   batches?: readonly AutonomousJudgeReplayPendingBatch[];
   rowsPerBatch?: number;
   learnings?: readonly string[];
+  seniorityBand?: RoleBrainSeniorityBand | null;
+  rowFor?: (n: number) => AutonomousSourcingJudgementRow;
   begin?: (
     batchId: string,
   ) =>
@@ -179,7 +182,7 @@ function setup(options: Options = {}) {
       attempts: entry.attemptCount,
       status: "pending",
       waiting: Array.from({ length: rowsPerBatch }, (_unused, position) =>
-        row(index * 10 + position + 1),
+        (options.rowFor ?? row)(index * 10 + position + 1),
       ),
     });
   });
@@ -216,6 +219,7 @@ function setup(options: Options = {}) {
           reasoningEffort: "medium",
           roleBrain: brain,
           rows: [...current.waiting],
+          seniorityBand: options.seniorityBand ?? null,
         };
       },
     ),
@@ -430,6 +434,97 @@ describe("runAutonomousJudgeReplayStep", () => {
     ).toEqual(["cant_tell", "cant_tell"]);
   });
 
+  describe("with the seniority band of the batch's Role Brain version", () => {
+    const midToSenior: RoleBrainSeniorityBand = {
+      levelMax: "senior",
+      levelMin: "mid",
+      yearsMax: 12,
+      yearsMin: 4,
+    };
+    /** A profile whose current role carries the title and began eight years before the replay day. */
+    const titled =
+      (title: string) =>
+      (n: number): AutonomousSourcingJudgementRow => {
+        const base = row(n);
+        return {
+          ...base,
+          profileJson: {
+            ...base.profileJson,
+            currentEmployment: [
+              {
+                companyId: 7,
+                employerName: "Acme Payments",
+                endDate: null,
+                startDate: { precision: "month", value: "2018-10" },
+                title,
+              },
+            ],
+          },
+        };
+      };
+
+    it("caps a verdict at no for a person outside the band, as the engine's judge does, and keeps the model's verdict apart", async () => {
+      const { commands, dependencies } = setup({
+        rowFor: titled("VP of Engineering"),
+        seniorityBand: midToSenior,
+      });
+      await run(dependencies);
+      expect(commands[0]!.rows).toEqual([
+        expect.objectContaining({
+          modelVerdict: "strong",
+          resultId: id(4001),
+          verdict: "no",
+        }),
+        expect.objectContaining({
+          modelVerdict: "strong",
+          resultId: id(4002),
+          verdict: "no",
+        }),
+      ]);
+    });
+
+    it("keeps the verdict of a person inside the band, and of any person when the version has no band", async () => {
+      const inside = setup({
+        rowFor: titled("Senior Software Engineer"),
+        seniorityBand: midToSenior,
+      });
+      await run(inside.dependencies);
+      expect(
+        inside.commands[0]!.rows!.map((entry) =>
+          entry.status === "judged" ? entry.verdict : null,
+        ),
+      ).toEqual(["strong", "strong"]);
+      const bandless = setup({
+        rowFor: titled("VP of Engineering"),
+        seniorityBand: null,
+      });
+      await run(bandless.dependencies);
+      expect(
+        bandless.commands[0]!.rows!.map((entry) =>
+          entry.status === "judged" ? entry.verdict : null,
+        ),
+      ).toEqual(["strong", "strong"]);
+    });
+
+    it("stores no level and no fit: a replay row keeps the same keys as before", async () => {
+      const { commands, dependencies } = setup({
+        rowFor: titled("VP of Engineering"),
+        seniorityBand: midToSenior,
+      });
+      await run(dependencies);
+      for (const entry of commands[0]!.rows!) {
+        expect(Object.keys(entry).sort()).toEqual([
+          "antiPatternKeys",
+          "modelVerdict",
+          "readings",
+          "resultId",
+          "status",
+          "verdict",
+        ]);
+      }
+    });
+  });
+
   it("builds the request the engine's judge would build from the same inputs", () => {
     const admitted = {
       aiRunId: id(7001),
@@ -447,18 +542,23 @@ describe("runAutonomousJudgeReplayStep", () => {
       reasoningEffort: "medium",
       roleBrain: brain,
       rows: [row(1)],
+      seniorityBand: null,
     };
-    const fromWholeResult = buildAutonomousJudgeRequest(admitted);
-    const fromPickedFields = buildAutonomousJudgeRequest({
-      examples: admitted.examples,
-      jsonSchema: admitted.jsonSchema,
-      learnings: admitted.learnings,
-      model: admitted.model,
-      promptTemplate: admitted.promptTemplate,
-      reasoningEffort: admitted.reasoningEffort,
-      roleBrain: admitted.roleBrain,
-      rows: admitted.rows,
-    });
+    const fromWholeResult = buildAutonomousJudgeRequest(admitted, now);
+    const fromPickedFields = buildAutonomousJudgeRequest(
+      {
+        examples: admitted.examples,
+        jsonSchema: admitted.jsonSchema,
+        learnings: admitted.learnings,
+        model: admitted.model,
+        promptTemplate: admitted.promptTemplate,
+        reasoningEffort: admitted.reasoningEffort,
+        roleBrain: admitted.roleBrain,
+        rows: admitted.rows,
+        seniorityBand: admitted.seniorityBand,
+      },
+      now,
+    );
     expect(fromPickedFields.request).toEqual(fromWholeResult.request);
     expect(fromPickedFields.request.input.learnings).toEqual([
       "Prefer people who have run payments",
@@ -666,16 +766,20 @@ describe("runAutonomousJudgeReplayStep", () => {
 
 describe("toAutonomousJudgeReplayRows", () => {
   it("turns an unreadable answer into one invalid row for each profile sent", () => {
-    const { mapping } = buildAutonomousJudgeRequest({
-      examples: [],
-      jsonSchema: {},
-      learnings: [],
-      model: "gpt-6-sol",
-      promptTemplate: "template",
-      reasoningEffort: null,
-      roleBrain: brain,
-      rows: [row(1), row(2)],
-    });
+    const { mapping } = buildAutonomousJudgeRequest(
+      {
+        examples: [],
+        jsonSchema: {},
+        learnings: [],
+        model: "gpt-6-sol",
+        promptTemplate: "template",
+        reasoningEffort: null,
+        roleBrain: brain,
+        rows: [row(1), row(2)],
+        seniorityBand: null,
+      },
+      now,
+    );
     expect(toAutonomousJudgeReplayRows({ nonsense: true }, mapping)).toEqual([
       {
         invalidReason: "output_invalid",
@@ -1301,27 +1405,31 @@ describe("runAutonomousJudgeReplayLearningStep", () => {
 
 describe("the judge step of a learning replay", () => {
   it("is given the replay's lines and examples, re-screened, and no note", () => {
-    const { request } = buildAutonomousJudgeRequest({
-      examples: [
-        {
-          judgeVerdict: "maybe",
-          kind: "reject",
-          outcome: "rejected",
-          quickPicks: ["wrong_level"],
-        },
-      ],
-      jsonSchema: { type: "object" },
-      learnings: [
-        humanLine,
-        "Skip anyone who is too old.",
-        "Email lead@example.test about it.",
-      ],
-      model: "gpt-6-sol",
-      promptTemplate: "template",
-      reasoningEffort: "medium",
-      roleBrain: brain,
-      rows: [row(1)],
-    });
+    const { request } = buildAutonomousJudgeRequest(
+      {
+        examples: [
+          {
+            judgeVerdict: "maybe",
+            kind: "reject",
+            outcome: "rejected",
+            quickPicks: ["wrong_level"],
+          },
+        ],
+        jsonSchema: { type: "object" },
+        learnings: [
+          humanLine,
+          "Skip anyone who is too old.",
+          "Email lead@example.test about it.",
+        ],
+        model: "gpt-6-sol",
+        promptTemplate: "template",
+        reasoningEffort: "medium",
+        roleBrain: brain,
+        rows: [row(1)],
+        seniorityBand: null,
+      },
+      now,
+    );
     expect(request.input.learnings).toEqual([
       humanLine,
       "Email [redacted] about it.",

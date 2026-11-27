@@ -5,7 +5,26 @@ import type {
 
 import { toTargetMarketCells } from "@/features/market-signals/market-signals-view-model";
 
-import type { AutonomousSourcingReviewView } from "./autonomous-sourcing-review-state";
+import type {
+  AutonomousSourcingReviewSeniorityView,
+  AutonomousSourcingReviewView,
+} from "./autonomous-sourcing-review-state";
+
+/**
+ * The card's seniority: the level and fit the judge recorded and the levels of the band it read. A
+ * judgement with no fit, or whose band is gone, shows nothing. The band's years stay on the server.
+ */
+function toSeniorityView(
+  seniority: AutonomousSourcingReviewQueue["cards"][number]["seniority"],
+): AutonomousSourcingReviewSeniorityView | null {
+  if (seniority.fit === null || seniority.band === null) return null;
+  return Object.freeze({
+    bandLevelMax: seniority.band.levelMax,
+    bandLevelMin: seniority.band.levelMin,
+    fit: seniority.fit,
+    level: seniority.level,
+  });
+}
 
 /**
  * Projects the queue into what the page draws. The database already orders the
@@ -58,6 +77,7 @@ export function toAutonomousSourcingReviewView(
           reason: card.reason,
           rejectSample: card.rejectSample,
           resultId: card.resultId,
+          seniority: toSeniorityView(card.seniority),
           verdict: card.verdict,
         }),
       ),

@@ -149,8 +149,8 @@ async function createDrawnResult(
     [brain, roleId],
   );
   await owner.query(
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid,'{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb)`,
     [version, brain, `redaction-${label}`, world.member],
   );
   await owner.query(
@@ -271,12 +271,12 @@ async function createDrawnResult(
     [batchId, roleId, cycleId, resultId],
   );
   await owner.query(
-    `insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version,created_at)
+    `insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version,seniority_fit,created_at)
      select $1::uuid,$2::uuid,$3::uuid,$4::uuid,1,'judged','no','no',
        '[{"stableKey":"must_have:1","modelReading":"not_met","reading":"not_met","evidence":"Led card payment systems."}]'::jsonb,
        '[]'::jsonb,'The profile shows no payment systems work.',
        (select id from app.ai_prompt_versions where capability='autonomous_sourcing_judgement'),
-       $5::uuid,$6::uuid,1,pg_catalog.now() - interval '40 days'`,
+       $5::uuid,$6::uuid,1,'unknown',pg_catalog.now() - interval '40 days'`,
     [roleId, resultId, cycleId, batchId, version, snapshotId],
   );
   // A cycle pins its judge prompt before it judges, so a cycle with a judgement carries it.
