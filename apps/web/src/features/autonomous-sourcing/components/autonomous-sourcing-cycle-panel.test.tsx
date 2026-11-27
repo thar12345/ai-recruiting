@@ -289,6 +289,10 @@ describe("AutonomousSourcingCyclePanel", () => {
       "company_brain_missing",
       "The client has no Company Brain yet, so the next cycle can't start.",
     ],
+    [
+      "client_stage_unknown",
+      "The client's size and funding aren't known yet, so the next cycle can't start. Enter them on the client's Company page, or build the Company Brain again.",
+    ],
   ] as const)("says what the engine waits for: %s", (state, sentence) => {
     renderWithIntl(
       <AutonomousSourcingCyclePanel
@@ -384,6 +388,7 @@ describe("AutonomousSourcingCyclePanel", () => {
     ["role_inactive", copy.blockers.role_inactive],
     ["role_brain_not_approved", copy.blockers.role_brain_not_approved],
     ["company_brain_missing", copy.blockers.company_brain_missing],
+    ["client_stage_unknown", copy.blockers.client_stage_unknown],
     ["too_few_decisions", copy.errors.too_few_decisions],
     ["waiting_for_learning", copy.errors.waiting_for_learning],
   ] as const satisfies readonly (readonly [

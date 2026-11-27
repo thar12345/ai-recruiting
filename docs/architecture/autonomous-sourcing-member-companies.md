@@ -17,7 +17,10 @@ search by meaning, so confirmation is a code rule over the provider's best match
 3. Each round claims the job, writes the dispatching lookup, makes one Exa call
    outside any transaction, and settles the job with the answer.
 4. A confirmed company becomes `queued` with the provider's id, canonical name and
-   website. The next cycle plans it like any queued company.
+   website. The size and funding the answer carried are kept in
+   `app.autonomous_sourcing_company_stages`. The next cycle compares the company with
+   the client and plans it like any queued company that is not above it. See
+   [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
 5. The dialog stays open and reads the company's row from the list the page
    refreshes every five seconds while a Member's company is pending.
 

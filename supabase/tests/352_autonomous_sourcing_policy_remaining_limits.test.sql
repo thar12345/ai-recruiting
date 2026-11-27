@@ -216,7 +216,7 @@ select is((select (pg_catalog.length(def.definition_text) - pg_catalog.length(pg
     'private.autonomous_sourcing_advance_state(uuid)'::pg_catalog.regprocedure) as definition_text) as def),
   3, 'it reads the count of the policy in force in its limit and in the two places it compares');
 select is((select pg_catalog.obj_description(
-    'private.autonomous_sourcing_advance_state(uuid)'::pg_catalog.regprocedure, 'pg_proc') like 'PRO-649, PRO-659.%'),
+    'private.autonomous_sourcing_advance_state(uuid)'::pg_catalog.regprocedure, 'pg_proc') like 'PRO-649, PRO-659, PRO-672.%'),
   true, 'its comment keeps its own ticket and adds this one');
 select is((select pg_catalog.obj_description(
     'private.autonomous_sourcing_policy_limits()'::pg_catalog.regprocedure, 'pg_proc') like 'PRO-659.%'),
