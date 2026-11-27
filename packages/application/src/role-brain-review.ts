@@ -1,8 +1,10 @@
 import {
   isValidRoleBrainEditSnapshot,
+  isValidRoleBrainSeniorityBand,
   requireApprovedRoleBrain as requireApprovedRoleBrainDomain,
   type ApprovedRoleBrainRequirement,
   type RoleBrainEditSnapshot,
+  type RoleBrainSeniorityBand,
 } from "@provena/domain";
 
 import type { RoleBrainActor } from "./role-brain.ts";
@@ -14,6 +16,8 @@ export type EditRoleBrainCommand = RoleBrainActor &
     expectedLockVersion: number;
     idempotencyKey: string;
     roleId: string;
+    /** The band the new version carries; null leaves the version with none. */
+    seniorityBand: RoleBrainSeniorityBand | null;
     snapshot: RoleBrainEditSnapshot;
   }>;
 
@@ -58,6 +62,8 @@ export type RoleBrainApprovalSnapshot = Readonly<{
   latestApprovedVersionId: string | null;
   lockVersion: number;
   roleId: string;
+  /** The band of the current version; null when it has none. */
+  seniorityBand: RoleBrainSeniorityBand | null;
 }>;
 
 export type LoadRoleBrainApprovalPortResult =
@@ -160,7 +166,9 @@ export async function editRoleBrain(
   if (
     !validBase(command) ||
     !uuidPattern.test(command.idempotencyKey) ||
-    !isValidRoleBrainEditSnapshot(command.snapshot)
+    !isValidRoleBrainEditSnapshot(command.snapshot) ||
+    (command.seniorityBand !== null &&
+      !isValidRoleBrainSeniorityBand(command.seniorityBand))
   ) {
     return Object.freeze({
       error: Object.freeze({

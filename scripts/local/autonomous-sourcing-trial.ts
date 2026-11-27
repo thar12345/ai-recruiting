@@ -143,6 +143,17 @@ export const trialFixtureItems = Object.freeze({
   ] as const),
 });
 
+/**
+ * The band the trial Role Brain carries, matching its Seniority line: the switch and every cycle
+ * refuse a Role Brain with none.
+ */
+export const trialSeniorityBand = Object.freeze({
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 10,
+  yearsMin: 3,
+});
+
 /** Every name whose value must be blank for the trial to run. */
 export const watchedEnvironmentNames = Object.freeze([
   "CONTACT_ENRICHMENT_ENABLED",
@@ -1312,11 +1323,12 @@ export class PgTrialDatabase implements TrialDatabase {
         this.#client,
         `insert into app.role_brain_versions (
            role_brain_id, version_number, source, schema_version,
-           content_checksum, section_coverage_json, created_by_member_id
+           content_checksum, section_coverage_json, created_by_member_id,
+           seniority_band_json
          ) values ($1::uuid, 1, 'human_edit'::app.brain_version_source, 1,
-           'autonomous-sourcing-trial', '{}'::jsonb, $2::uuid)
+           'autonomous-sourcing-trial', '{}'::jsonb, $2::uuid, $3::jsonb)
          returning id::text`,
-        [text(roleBrain?.id), memberId],
+        [text(roleBrain?.id), memberId, JSON.stringify(trialSeniorityBand)],
       );
       const ordinals = new Map<string, number>();
       for (const item of trialFixtureItems.roleBrain) {

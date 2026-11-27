@@ -52,11 +52,67 @@ describe("toAutonomousSourcingReviewView", () => {
         reason: "Meets the first must-have and the second is not stated.",
         rejectSample: false,
         resultId,
+        seniority: null,
         verdict: "strong",
       },
     ]);
     expect(JSON.stringify(view)).not.toContain("personaVersionId");
     expect(JSON.stringify(view)).not.toContain("photoUrl");
+  });
+
+  describe("seniority", () => {
+    const band = {
+      levelMax: "senior",
+      levelMin: "mid",
+      yearsMax: 10,
+      yearsMin: 3,
+    } as const;
+    const seniorityOf = (
+      seniority: Parameters<typeof applicationCard>[0] extends infer O
+        ? O extends { seniority?: infer S }
+          ? S
+          : never
+        : never,
+    ) =>
+      toAutonomousSourcingReviewView(
+        roleId,
+        applicationQueue({ cards: [applicationCard({ seniority })] }),
+        now,
+        noMarket,
+      ).cards[0]!.seniority;
+
+    it("carries the level, the fit and the levels of the band, and never the band's years", () => {
+      const seniority = seniorityOf({ band, fit: "above", level: "lead" });
+      expect(seniority).toEqual({
+        bandLevelMax: "senior",
+        bandLevelMin: "mid",
+        fit: "above",
+        level: "lead",
+      });
+      expect(JSON.stringify(seniority)).not.toContain("years");
+    });
+
+    it("carries a fit decided by the work dates, with no level", () => {
+      expect(seniorityOf({ band, fit: "below", level: null })).toEqual({
+        bandLevelMax: "senior",
+        bandLevelMin: "mid",
+        fit: "below",
+        level: null,
+      });
+      expect(seniorityOf({ band, fit: "unknown", level: null })?.fit).toBe(
+        "unknown",
+      );
+    });
+
+    it("shows nothing for a judgement that recorded no fit", () => {
+      expect(seniorityOf({ band: null, fit: null, level: null })).toBeNull();
+    });
+
+    it("freezes what it returns", () => {
+      expect(
+        Object.isFrozen(seniorityOf({ band, fit: "within", level: "mid" })),
+      ).toBe(true);
+    });
   });
 
   it("keeps the order the database gave: strong before maybe", () => {

@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   autonomousSourcingPolicyDefaults,
   checkAutonomousSourcingPolicySettings,
+  isValidRoleBrainSeniorityBand,
 } from "@provena/domain";
 
 import { textMentionsProtectedAttribute } from "../../packages/contracts/src/sourcing-checklist.js";
@@ -27,6 +28,7 @@ import {
   trialCaps,
   trialCapsAreOrdered,
   trialPolicyChanges,
+  trialSeniorityBand,
   buildEventPayloadKeys,
   buildJobInputKeys,
   maximumBuildLookups,
@@ -414,6 +416,8 @@ test("the fixture is synthetic and nothing in it states a protected attribute", 
   assert.equal(count("seniority"), 1);
   assert.equal(count("target_company"), 2);
   assert.equal(trialFixtureItems.companyBrain.length, 3);
+  // The switch and every cycle refuse a Role Brain with no band, so the trial's must be valid.
+  assert.equal(isValidRoleBrainSeniorityBand(trialSeniorityBand), true);
 });
 
 const sentinel = "sentinel-personal-text";

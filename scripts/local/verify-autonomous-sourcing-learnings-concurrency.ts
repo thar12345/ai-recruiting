@@ -562,8 +562,8 @@ async function createCycleRole(
     `insert into app.roles(id,company_id,title,status,time_zone,activated_at,created_by_member_id)
        values('${roleId}','${world.company}','Synthetic learning agent role','active','UTC',pg_catalog.now(),'${member.id}');
      insert into app.role_brains(id,role_id) values('${brain}','${roleId}');
-     insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-       values('${approved}','${brain}',1,'human_edit',1,'lane-${approved}','{}'::jsonb,'${member.id}');
+     insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+       values('${approved}','${brain}',1,'human_edit',1,'lane-${approved}','{}'::jsonb,'${member.id}','{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb);
      insert into app.role_brain_items(role_brain_version_id,stable_key,section,display_text,ordinal,origin_kind,created_by_member_id) values
        ${item("must_have:1", "must_have", "Five years running payment systems", 0)},
        ${item("must_have:2", "must_have", "Has led a team of engineers", 1)},
@@ -682,12 +682,12 @@ async function createDecidedRole(owner: Client, world: World): Promise<string> {
          from app.autonomous_sourcing_searches as search_row where search_row.cycle_id='${cycleId}';
        insert into app.autonomous_sourcing_judgement_batches(id,role_id,cycle_id,batch_index,status,result_ids,attempt_count,settled_at)
          values('${batch}','${roleId}','${cycleId}',${index},'persisted',array['${result}']::uuid[],1,pg_catalog.now());
-       insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version)
+       insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version,seniority_fit)
          select '${roleId}','${result}','${cycleId}','${batch}',1,'judged','maybe','maybe',
            '[{"stableKey":"must_have:1","modelReading":"met","reading":"met","evidence":"Led card payment systems."},{"stableKey":"must_have:2","modelReading":"cant_tell","reading":"cant_tell","evidence":null}]'::jsonb,
            '[]'::jsonb,'The profile fits the role as the Role Brain describes it.',
            (select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement'),
-           '${approved}','${snapshot}',1;
+           '${approved}','${snapshot}',1,'unknown';
        update app.autonomous_sourcing_cycles set judgement_prompt_version_id=(select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement' and prompt_row.version_number=1) where id='${cycleId}' and judgement_prompt_version_id is null;
        update app.autonomous_sourcing_results set status='queued' where id='${result}';`,
     );
@@ -1268,12 +1268,12 @@ async function addSampledApproval(
      insert into app.autonomous_sourcing_judgement_batches(id,role_id,cycle_id,batch_index,status,result_ids,attempt_count,settled_at)
        select '${batch}','${role.roleId}','${role.cycleId}',coalesce(max(batch_row.batch_index),-1)+1,'persisted',array['${result}']::uuid[],1,pg_catalog.now()
        from app.autonomous_sourcing_judgement_batches as batch_row where batch_row.cycle_id='${role.cycleId}';
-     insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version)
+     insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version,seniority_fit)
        select '${role.roleId}','${result}','${role.cycleId}','${batch}',1,'judged','no','no',
          '[{"stableKey":"must_have:1","modelReading":"not_met","reading":"not_met","evidence":"Led card payment systems."},{"stableKey":"must_have:2","modelReading":"cant_tell","reading":"cant_tell","evidence":null}]'::jsonb,
          '[]'::jsonb,'The profile shows no payment systems work.',
          (select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement'),
-         '${role.approved}','${snapshot}',1;
+         '${role.approved}','${snapshot}',1,'unknown';
      update app.autonomous_sourcing_cycles set judgement_prompt_version_id=(select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement' and prompt_row.version_number=1) where id='${role.cycleId}' and judgement_prompt_version_id is null;
      update app.autonomous_sourcing_results set status='hidden', reject_sample=true where id='${result}';`,
   );
@@ -1329,8 +1329,8 @@ async function approveNewBrainVersion(
   await script(
     owner,
     "provena_migrator",
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,parent_version_id,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-       select '${version}',brain_row.id,2,brain_row.current_version_id,'human_edit',1,'lane-${version}','{}'::jsonb,'${world.memberA.id}'
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,parent_version_id,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+       select '${version}',brain_row.id,2,brain_row.current_version_id,'human_edit',1,'lane-${version}','{}'::jsonb,'${world.memberA.id}','{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb
        from app.role_brains as brain_row where brain_row.role_id='${roleId}';
      update app.role_brains set current_version_id='${version}', latest_approved_version_id='${version}'
        where role_id='${roleId}';`,
