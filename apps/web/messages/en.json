@@ -7313,7 +7313,83 @@
     },
     "Triage": {
       "documentTitle": "Triage – Provena OS",
-      "title": "Triage"
+      "title": "Triage",
+      "views": {
+        "label": "Replies",
+        "held": "Held for you",
+        "answered": "Answered by AI"
+      },
+      "list": {
+        "heldLabel": "Replies held for you",
+        "answeredLabel": "Replies answered by AI",
+        "roleLine": "{role} · {company}",
+        "heldFooter": "Held · not in the Brains: {facts}",
+        "answeredByAi": "Answered by AI · {outcome}",
+        "outcome": {
+          "markedInterested": "marked interested",
+          "sequenceStopped": "sequence stopped",
+          "addedToDoNotContact": "added to do-not-contact"
+        },
+        "answeredByYou": "Answered by you"
+      },
+      "time": {
+        "at": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {{date}, {time}}}",
+        "justNow": "Just now"
+      },
+      "labels": {
+        "group": "Label",
+        "interested": "Interested",
+        "notInterested": "Not interested",
+        "other": "Other",
+        "setByYou": "Set by you · the AI will never change it",
+        "setByAi": "Labelled by the AI"
+      },
+      "thread": {
+        "candidateLine": "{title} · {company}",
+        "conversation": "Conversation",
+        "outboundMeta": "Step {step, number} · {source, select, approvedTemplate {sent by the AI from the approved template} other {sent by the AI}} · {date}",
+        "replyMeta": "Replied · {at}",
+        "answerMetaAi": "Sent by the AI · {at}",
+        "answerMetaYou": {
+          "draft": "Sent by you (AI draft) · just now",
+          "own": "Sent by you · just now"
+        },
+        "used": "Used:",
+        "usedFact": "{brain, select, role {Role Brain} other {Company Brain}} · {fact}",
+        "readOnlyAi": "Read-only. The AI sent this on its own because every fact in it came from the Brains. {outcome}",
+        "outcomeSentence": {
+          "markedInterested": "Marked interested.",
+          "sequenceStopped": "Sequence stopped.",
+          "addedToDoNotContact": "Added to do-not-contact."
+        },
+        "readOnlyYou": "Read-only. You sent this reply; it is never sent twice."
+      },
+      "held": {
+        "tag": "Held",
+        "heading": "Why the AI held this",
+        "missing": "Not in the Brains:",
+        "draft": "AI draft",
+        "sendDraft": "Send draft",
+        "sending": "Sending…",
+        "writeOwn": "Write my own reply",
+        "askClient": "Ask the client in Slack",
+        "asked": "Asked in Slack",
+        "ownLabel": "Your reply",
+        "ownPlaceholder": "Write your reply to the candidate",
+        "send": "Send",
+        "cancel": "Cancel",
+        "ownRequired": "Write a reply before sending.",
+        "sendFailed": "The reply wasn't sent. Try again."
+      },
+      "notes": {
+        "sent": "Reply sent to {name}. You'll find it under Answered by AI, marked as sent by you.",
+        "asked": "Asked the client in Slack about {name}'s questions. The answer will be added to the Role Brain so the AI can answer next time."
+      },
+      "empty": {
+        "heldAll": "Nothing is held for you. The AI is answering everything on its own.",
+        "heldFocus": "Nothing is held for you here.",
+        "answered": "No replies yet."
+      }
     },
     "Metrics": {
       "documentTitle": "Metrics – Provena OS",
