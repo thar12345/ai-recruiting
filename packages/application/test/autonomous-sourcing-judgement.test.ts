@@ -1447,7 +1447,7 @@ describe("the judge and the seniority band", () => {
     expect(Object.keys(invalid!)).not.toContain("seniorityFit");
   });
 
-  it("reads a title that spans levels as a span: Head of Engineering is above a mid to senior band and within a director to executive one", () => {
+  it("reads a title that spans levels as a span: Head of Engineering is above a mid to senior band at manager and within a director to executive one at director", () => {
     const seniorityUnder = (band: RoleBrainSeniorityBand) =>
       [
         ...buildAutonomousJudgeRequest(
@@ -1475,7 +1475,7 @@ describe("the judge and the seniority band", () => {
         yearsMax: 30,
         yearsMin: 8,
       }),
-    ).toEqual([{ fit: "within", level: "manager" }]);
+    ).toEqual([{ fit: "within", level: "director" }]);
   });
 
   it("maps the band onto the request's mapping once for each profile", () => {

@@ -308,6 +308,34 @@ describe("the market signals of the company that found the person", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("reads a spanning title at the band's own level, so the card does not contradict itself", () => {
+      renderWithIntl(
+        <AutonomousSourcingReviewEvidence
+          card={cardView({
+            seniority: view({
+              bandLevelMax: "executive",
+              bandLevelMin: "director",
+              fit: "within",
+              level: "director",
+            }),
+          })}
+        />,
+      );
+
+      expect(
+        within(section()).getByText(seniority.fit.within),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).getByText("Current title reads as Director."),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).getByText("The Role aims at Director to Executive."),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).queryByText(/reads as Manager/u),
+      ).not.toBeInTheDocument();
+    });
+
     it.each([
       ["above", "lead", "Current title reads as Lead or staff."],
       ["below", "junior", "Current title reads as Junior."],

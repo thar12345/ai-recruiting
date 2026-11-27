@@ -5,6 +5,7 @@ import {
   autonomousSourcingSeniorityFits,
   isValidRoleBrainSeniorityBand,
   readAutonomousSourcingSeniority,
+  roleBrainSeniorityLevelRank,
   type RoleBrainSeniorityBand,
 } from "../src/index.js";
 
@@ -59,6 +60,47 @@ describe("autonomous sourcing seniority fit", () => {
         expect(entry.expected.level).toBeNull();
       }
     }
+  });
+
+  it("never states a level that contradicts the fit beside it", () => {
+    for (const entry of vectors.fits) {
+      const band = bandOf(entry.band);
+      const { fit, level } = entry.expected;
+      if (band === null || level === null) continue;
+      const rank = roleBrainSeniorityLevelRank(
+        level as Parameters<typeof roleBrainSeniorityLevelRank>[0],
+      );
+      if (fit === "within") {
+        expect(rank).toBeGreaterThanOrEqual(
+          roleBrainSeniorityLevelRank(band.levelMin),
+        );
+        expect(rank).toBeLessThanOrEqual(
+          roleBrainSeniorityLevelRank(band.levelMax),
+        );
+      } else if (fit === "below") {
+        expect(rank).toBeLessThan(roleBrainSeniorityLevelRank(band.levelMin));
+      } else {
+        expect(fit).toBe("above");
+        expect(rank).toBeGreaterThan(
+          roleBrainSeniorityLevelRank(band.levelMax),
+        );
+      }
+    }
+  });
+
+  it("states the first level of a spanning title that is inside the band", () => {
+    expect(
+      readAutonomousSourcingSeniority({
+        band: {
+          levelMax: "executive",
+          levelMin: "director",
+          yearsMax: 30,
+          yearsMin: 12,
+        },
+        currentTitle: "Head of Engineering",
+        experienceMonths: null,
+      }),
+    ).toEqual({ fit: "within", level: "director" });
   });
 
   it("returns a frozen answer", () => {

@@ -113,10 +113,17 @@ The band can only lower a verdict. `readAutonomousSourcingSeniority` in
 `seniority_level`, a ladder level or null, and a `seniority_fit` of `below`,
 `within`, `above` or `unknown`. The title of the role the person holds now decides
 when it states a level, read by `readTitleSeniorityRange` as a span of ladder
-levels: "Head of Engineering" spans manager to executive. The stored level is the
-lower end of the span. The fit is `below` when the whole span is under the band's
-levels, `above` when the whole span is over them and `within` otherwise, and the
-title wins over the work dates.
+levels: "Head of Engineering" spans manager to executive. The fit is `below` when
+the whole span is under the band's levels, `above` when the whole span is over them
+and `within` otherwise, and the title wins over the work dates. The stored level is
+the level of the span nearest the band, so it never contradicts the fit: a span the
+band overlaps stores its first level inside the band (the greater of the span's lowest
+level and the band's lowest, held to the band's highest), a span wholly below stores
+its top and one wholly above stores its bottom. "Head of Engineering" against a
+director to executive band is `within` at director, and the review card reads
+"Current title reads as Director" beside "The Role aims at Director to Executive". A
+title that states a single level stores it, and a level read from the work dates stores
+none.
 A title with no marker falls back to the months of professional experience from
 `professionalExperienceMonths` in `packages/application/src/sourcing-professional-experience.ts`,
 counted to the day of the step: fewer than `yearsMin` years is `below`, and a

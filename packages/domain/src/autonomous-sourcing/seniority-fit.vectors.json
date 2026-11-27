@@ -382,7 +382,7 @@
       }
     },
     {
-      "name": "Head of Engineering overlaps a director to executive band, so it is within",
+      "name": "Head of Engineering overlaps a director to executive band, so it is within and its level is the band's lowest",
       "band": {
         "levelMin": "director",
         "levelMax": "executive",
@@ -392,7 +392,7 @@
       "currentTitle": "Head of Engineering",
       "experienceMonths": 96,
       "expected": {
-        "level": "manager",
+        "level": "director",
         "fit": "within"
       }
     },
@@ -439,6 +439,36 @@
       "expected": {
         "level": "manager",
         "fit": "above"
+      }
+    },
+    {
+      "name": "Head of Engineering overlaps an executive-only band at its single level",
+      "band": {
+        "levelMin": "executive",
+        "levelMax": "executive",
+        "yearsMin": 15,
+        "yearsMax": 40
+      },
+      "currentTitle": "Head of Engineering",
+      "experienceMonths": null,
+      "expected": {
+        "level": "executive",
+        "fit": "within"
+      }
+    },
+    {
+      "name": "Head of Engineering overlaps a senior to executive band, so its level is the span's own lowest",
+      "band": {
+        "levelMin": "senior",
+        "levelMax": "executive",
+        "yearsMin": 5,
+        "yearsMax": 30
+      },
+      "currentTitle": "Head of Engineering",
+      "experienceMonths": 36,
+      "expected": {
+        "level": "manager",
+        "fit": "within"
       }
     }
   ]

@@ -28,9 +28,10 @@ export type AutonomousSourcingSeniorityFit =
 
 /**
  * What the judge records of a person's seniority. `level` is the ladder level
- * the current title states, the lowest one when it states a span, or null when
- * it states none. `fit` is null only when the pinned version has no band, which
- * leaves the verdict as it was.
+ * the current title states, or null when it states none. A title that states a
+ * span of levels records the one of the span nearest the band, so the level
+ * never contradicts the fit beside it. `fit` is null only when the pinned
+ * version has no band, which leaves the verdict as it was.
  */
 export type AutonomousSourcingSeniorityReading = Readonly<{
   level: RoleBrainSeniorityLevel | null;
@@ -61,6 +62,12 @@ const monthsPerYear = 12;
  * reads a maximum (a range to ten years takes a person with ten years and
  * eleven months). With neither, the fit is unknown. A null band assesses
  * nothing.
+ *
+ * The level stored with a title is the one of its span nearest the band: when
+ * the span overlaps the band, its first level inside the band; below the band,
+ * the top of the span; above it, the bottom. "Head of Engineering" (manager to
+ * executive) against a director to executive band is within at director, not
+ * at manager.
  */
 export function readAutonomousSourcingSeniority(
   input: AutonomousSourcingSeniorityInput,
@@ -73,15 +80,31 @@ export function readAutonomousSourcingSeniority(
       ? null
       : readTitleSeniorityRange(input.currentTitle);
   if (span !== null) {
-    const fit =
+    if (
       roleBrainSeniorityLevelRank(span.max) <
       roleBrainSeniorityLevelRank(band.levelMin)
-        ? "below"
-        : roleBrainSeniorityLevelRank(span.min) >
-            roleBrainSeniorityLevelRank(band.levelMax)
-          ? "above"
-          : "within";
-    return Object.freeze({ fit, level: span.min });
+    ) {
+      return Object.freeze({ fit: "below", level: span.max });
+    }
+    if (
+      roleBrainSeniorityLevelRank(span.min) >
+      roleBrainSeniorityLevelRank(band.levelMax)
+    ) {
+      return Object.freeze({ fit: "above", level: span.min });
+    }
+    const inside =
+      roleBrainSeniorityLevelRank(span.min) >=
+      roleBrainSeniorityLevelRank(band.levelMin)
+        ? span.min
+        : band.levelMin;
+    return Object.freeze({
+      fit: "within",
+      level:
+        roleBrainSeniorityLevelRank(inside) >
+        roleBrainSeniorityLevelRank(band.levelMax)
+          ? band.levelMax
+          : inside,
+    });
   }
 
   const months = input.experienceMonths;

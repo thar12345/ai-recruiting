@@ -21,7 +21,8 @@ are in [autonomous-sourcing.md](autonomous-sourcing.md).
    judge's verdict and reason, where the judge placed the person against the Role's
    seniority band, a reading with its quoted evidence for every
    must-have, any anti-pattern hit and the company whose search found them.
-   The seniority section names the level the current title states, says in words
+   The seniority section names the level the current title states (for a title that spans
+   levels, the one nearest the band), says in words
    whether the person is below, within or above the band or that the level is
    unknown, and names the band's levels, with an arrow or a mark beside the words.
    It never shows a number of years, and it is absent for a judgement that recorded no fit,
