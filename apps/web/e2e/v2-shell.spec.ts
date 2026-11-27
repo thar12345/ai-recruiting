@@ -175,10 +175,9 @@ test.describe("v2 shell on desktop", () => {
     await expect(link).toHaveCSS("background-color", "rgb(231, 236, 228)");
     await expect(link).toHaveCSS("color", "rgb(42, 59, 38)");
 
-    await expect(page.getByText(v2.Kit.placeholder.description)).toHaveCSS(
-      "font-family",
-      /Figtree/iu,
-    );
+    await expect(
+      page.getByRole("columnheader", { name: v2.Roles.columns.role }),
+    ).toHaveCSS("font-family", /Figtree/iu);
   });
 
   test("v2 shell shows the environment badge and the held-reply count", async ({
