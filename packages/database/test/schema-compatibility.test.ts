@@ -1156,8 +1156,8 @@ describe("schema compatibility", () => {
     // The Role Brain card and the switch call the three version-2 doors the seniority band revision
     // added, and decode the approval read and the home read by exact keys and a closed readiness set.
     for (const [currentRevision, status] of [
-      ["20261125120319", "incompatible"],
-      ["20261126163936", "compatible"],
+      ["20261126213800", "incompatible"],
+      ["20261126215000", "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
