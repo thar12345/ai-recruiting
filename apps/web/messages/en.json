@@ -7309,7 +7309,113 @@
     },
     "Outreach": {
       "documentTitle": "Outreach – Provena OS",
-      "title": "Outreach"
+      "title": "Outreach",
+      "picker": {
+        "label": "Template",
+        "option": "{role} · {company}",
+        "empty": {
+          "title": "No outreach templates yet",
+          "description": "A template appears here once the AI drafts one for a role."
+        }
+      },
+      "status": {
+        "awaiting": "Awaiting your approval",
+        "approved": "Approved · sending",
+        "changesRequested": "Changes requested"
+      },
+      "approval": {
+        "version": "Version {version, number}",
+        "approve": "Approve template",
+        "approving": "Approving…",
+        "requestChanges": "Request changes",
+        "statsLabel": "Sending so far",
+        "stats": {
+          "contacted": "contacted",
+          "replied": "replied",
+          "held": "held"
+        },
+        "error": "The template wasn't approved. Nothing changed; try again."
+      },
+      "changes": {
+        "label": "What should change?",
+        "placeholder": "For example: make step 1 shorter and lead with the comp range",
+        "submit": "Send to the AI",
+        "submitting": "Sending…",
+        "cancel": "Cancel",
+        "errors": {
+          "required": "Say what should change first.",
+          "failed": "Your notes weren't sent. Nothing changed; try again."
+        }
+      },
+      "notes": {
+        "approved": "Template approved and frozen. Messages to approved candidates now send automatically from {mailbox}.",
+        "changesRequested": "Sent back to the AI with your notes. The new version will appear here for approval.",
+        "held": {
+          "sentAsWritten": "{name}: sent as written.",
+          "sentWithoutLine": "{name}: sent without the personalised line.",
+          "notSent": "{name}: not sent."
+        }
+      },
+      "canvas": {
+        "label": "Sequence",
+        "kind": "Sequence",
+        "channel": "Email",
+        "stepOf": "Step {step, number} of {total, number}",
+        "wait": "Wait {days, plural, one {# day} other {# days}}",
+        "end": "A reply stops the sequence"
+      },
+      "editor": {
+        "step": "Step {step, number}",
+        "channel": "Email",
+        "previewButton": "Preview and test",
+        "sentFrom": "From",
+        "sender": "{name} · {mailbox}",
+        "variablesLabel": "Variables",
+        "subject": "Subject",
+        "body": "Body",
+        "variableNamed": "Variable: {name}",
+        "aiChip": "AI · personalised line",
+        "frozen": "This version is frozen. Any edit creates a new version that needs your approval before it sends.",
+        "awaitingNote": "Approving freezes this version. You can still request changes first."
+      },
+      "variables": {
+        "first": "Candidate first",
+        "full": "Candidate full",
+        "candidateCompany": "Candidate company",
+        "role": "Role title",
+        "company": "Company",
+        "sender": "Sender",
+        "ai": "AI personalised line"
+      },
+      "preview": {
+        "title": "Preview and test",
+        "close": "Close",
+        "role": "Role",
+        "candidate": "Candidate",
+        "candidateOption": "{name} · {title} at {company}",
+        "sentFrom": "From",
+        "to": "To",
+        "recipient": "{name} · {email}",
+        "hint": "Shows step {step, number} exactly as this candidate would receive it.",
+        "send": "Send test to me",
+        "sending": "Sending test…",
+        "sent": "Test sent to {email}. Nothing was sent to the candidate.",
+        "failed": "The test wasn't sent. Nothing went to anyone; try again."
+      },
+      "held": {
+        "title": "Held for you",
+        "description": "Messages from this template the AI decided a person should check before sending.",
+        "tag": "Held",
+        "meta": "{title} · {company} · Step {step, number}",
+        "reason": "<emphasis>Why it was held:</emphasis> {reason}",
+        "quote": "“{line}”",
+        "approveSend": "Approve and send",
+        "sendWithoutLine": "Send without that line",
+        "dontSend": "Don't send",
+        "pending": "Working…",
+        "empty": "No messages are being held.",
+        "error": "That message wasn't updated. Nothing was sent; try again."
+      }
     },
     "Triage": {
       "documentTitle": "Triage – Provena OS",
