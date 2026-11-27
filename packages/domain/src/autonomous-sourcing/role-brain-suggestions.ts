@@ -65,7 +65,12 @@ export const autonomousSourcingRoleBrainSuggestionResolutions = [
 export type AutonomousSourcingRoleBrainSuggestionResolution =
   (typeof autonomousSourcingRoleBrainSuggestionResolutions)[number];
 
-/** The reject quick picks that can be a subject, `other` left out. */
+/**
+ * The reject quick picks that can be a subject, `other` left out. So is
+ * `company_too_strong`: the Role Brain cannot change how strong the client is, and
+ * a company the Members keep rejecting as too strong leaves the Role's list through
+ * the company cluster in `reason-clusters.ts` instead.
+ */
 export const autonomousSourcingRoleBrainSuggestionRejectPicks = [
   "wrong_level",
   "wrong_background",

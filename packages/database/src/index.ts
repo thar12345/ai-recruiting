@@ -456,3 +456,11 @@ export {
   createCalcomConnectionRepository,
   createCalcomConnectionWorkerRepository,
 } from "./calcom-connection-repository.ts";
+export {
+  createCalcomBookingRepository,
+  type CalcomWebhookIntakeStore,
+} from "./calcom-booking-repository.ts";
+export {
+  createCalcomBookingAlertRepository,
+  createCalcomBookingReviewRepository,
+} from "./calcom-booking-review-repository.ts";

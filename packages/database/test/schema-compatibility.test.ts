@@ -1074,8 +1074,31 @@ describe("schema compatibility", () => {
     // learns calls them, so an older database must fail that worker's readiness and not a replay: the
     // worker minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
-    // The cal.com connection migration adds tables and new doors only, so the ledger floor stays put;
-    // both runtimes call its doors, so both minimums move to its revision.
+    // The cal.com connection migration adds tables and new doors only, so the
+    // ledger floor stays put; both runtimes call its doors, so both minimums move.
+    // Receiving cal.com bookings adds a table and worker-only doors and lets the
+    // shared webhook claim admit calcom, so the floor stays put and only the worker minimum moves.
+    // Personal booking links add a table, a trigger and helpers and replace three
+    // doors with the same signatures and shapes, so the floor and both minimums stay put.
+    // 20261126214100 adds the booking alert, task and review doors the web Candidates
+    // tab, the Company booking card and the booking alert worker call, so both
+    // minimums move to it.
+    // 20261126214200 adds the not-booked task sweep the worker calls and a task type the
+    // web reads through load_operator_task_page, whose reader skips kinds it cannot name,
+    // while load_operator_tasks keeps it from older builds, so only the worker minimum moves.
+    // The company stage adds three tables, nine worker doors, two web doors, a third target list door
+    // and sixteen helpers, and replaces a score of bodies with the same signatures and shapes. The
+    // changes a deployed build could meet are new values from doors it calls: the cycle start gate
+    // saying client_stage_unknown, the target list showing five new status reasons, and the new quick
+    // pick company_too_strong in the documents of five doors that return decisions (the judgement
+    // batch, the learning attempt, the Learnings read, the review queue and the Role Brain
+    // suggestions), whose readers refuse a pick they do not know. Each such door is renamed to a
+    // new-build name and the old name is a wrapper that reads the code as the nearest one the old build
+    // knows, wrong_company_type for the pick, and the first target list doors leave the reasons out,
+    // so the ledger floor stays. The new web build calls the Company stage doors and the third list door, and the
+    // new worker calls the lookup doors and the doors the wrappers now hold under a new name, so each
+    // must fail readiness against a database without them: both minimums move to this revision,
+    // which is also the head.
     // The Role Brain seniority band adds a nullable column with a check, one helper and three web
     // doors (the edit with a band, the approval read with the band and the home read with the
     // band readiness), and replaces the weekly diff door and the switch with the same signatures
@@ -1088,10 +1111,10 @@ describe("schema compatibility", () => {
     // no band, so the ledger floor stays. The new web build calls the three version-2 doors, so
     // an older database must fail its readiness and not a Member's click: the web minimum moves
     // to this revision, which is also the head. No worker calls any of it, so the worker minimum
-    // stays at the cal.com revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261126215000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126215000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126213800");
+    // stays at the company stage revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261127024117");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127024117");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127011544");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1156,8 +1179,8 @@ describe("schema compatibility", () => {
     // The Role Brain card and the switch call the three version-2 doors the seniority band revision
     // added, and decode the approval read and the home read by exact keys and a closed readiness set.
     for (const [currentRevision, status] of [
-      ["20261126213800", "incompatible"],
-      ["20261126215000", "compatible"],
+      ["20261127011544", "incompatible"],
+      ["20261127024117", "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(

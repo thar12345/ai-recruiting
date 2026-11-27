@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   loadWorkflowsConfig,
   type WorkflowsConfig,
@@ -74,6 +75,7 @@ import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run"
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
 import { createImportLinkedInProfiles } from "../../../inngest/import-linkedin-profiles";
 import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
+import { createAutonomousSourcingCompanyGrowth } from "../../../lib/autonomous-sourcing-company-growth";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
 import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
@@ -125,6 +127,10 @@ import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-ch
 import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
 import { createNotifyInterestedReply } from "../../../inngest/notify-interested-reply";
 import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-connection";
+import { createProcessCalcomInbox } from "../../../inngest/process-calcom-inbox";
+import { createRaiseUnbookedCandidateTasks } from "../../../inngest/raise-unbooked-candidate-tasks";
+import { createReconcileCalcomBookings } from "../../../inngest/reconcile-calcom-bookings";
+import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-booking";
 import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
@@ -258,6 +264,10 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableMarketNewsResearch
       : createOpenAIMarketNewsResearch(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
+  // The size and growth of the client and of each target company and employer. Without the
+  // Crustdata key every growth read fails closed and a larger company stays above the client.
+  const autonomousSourcingCompanyGrowth =
+    createAutonomousSourcingCompanyGrowth(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
   // The scan takes the people search and the company lookup; the chat agent
   // takes the company lookup (PRO-484).
@@ -429,7 +439,12 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
-        createGenerateCompanyBrain(client, database, companyResearch),
+        createGenerateCompanyBrain(client, database, companyResearch, {
+          admission: database,
+          doors: database,
+          growth: autonomousSourcingCompanyGrowth,
+          lookup: exaSourcing.companyLookup,
+        }),
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
@@ -589,6 +604,7 @@ function createHandlers(config: WorkflowsConfig) {
           autonomousSourcingPersonaAgent,
           exaSourcing.peopleSearch,
           autonomousSourcingProfileJudge,
+          autonomousSourcingCompanyGrowth,
         ),
         createConfirmAutonomousSourcingTargetCompany(
           client,
@@ -668,6 +684,16 @@ function createHandlers(config: WorkflowsConfig) {
           config.slackClientApprovalEnabled === true,
         ),
         createSetupCalcomConnection(client, calcom),
+        createProcessCalcomInbox(client, database),
+        createReconcileCalcomBookings(client, calcom, database),
+        createNotifyCalcomBooking(client, {
+          store: database,
+          slack,
+          channelId: config.slackBookingAlertChannelId ?? null,
+          appOrigin: config.appOrigin,
+          claimToken: randomUUID,
+        }),
+        createRaiseUnbookedCandidateTasks(client, database),
       ],
     }),
   };
