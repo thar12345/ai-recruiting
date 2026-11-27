@@ -5886,7 +5886,7 @@
             "market": "From the market"
           },
           "skipReasons": {
-            "output_invalid": "The persona agent's answer didn't match the persona shape after two tries.",
+            "output_invalid": "The persona agent's answer didn't match the persona shape, or named no title inside the Role's seniority band, after two tries. Check the band.",
             "protected_attribute": "The persona mentioned age or gender after two tries, so it wasn't saved.",
             "provider_failed": "The persona agent couldn't be reached after two tries.",
             "interrupted": "A crash interrupted the second try."
