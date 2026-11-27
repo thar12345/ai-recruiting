@@ -79,7 +79,7 @@ export function SendingHealthSection({
           role="region"
           aria-label={tSending("tableLabel")}
           tabIndex={0}
-          className="overflow-x-auto border-t border-v2-border focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-accent"
+          className="relative overflow-x-auto border-t border-v2-border focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-accent"
         >
           <V2Table className="min-w-205">
             <V2TableHeader>
