@@ -175,7 +175,7 @@ test.describe("v2 triage on desktop", () => {
       "true",
     );
     await expect(
-      group.getByRole("button", { name: "Interested" }),
+      group.getByRole("button", { name: "Interested", exact: true }),
     ).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByText(triage.labels.setByYou)).toBeVisible();
   });
