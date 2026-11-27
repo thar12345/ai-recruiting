@@ -361,6 +361,10 @@ The home door reports the second and third checks as `readiness` for each Role
 disables the switch of an off Role that is not ready and links the reason with
 `aria-describedby`.
 
+The client's size and funding are not a switch-on check. They gate the cycle: a Role
+whose client has no recorded stage can be switched on and cannot start a cycle. See
+[autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
+
 ## Web mapping
 
 The action accepts exactly `roleId`, `enabled`, `expectedLockVersion` and

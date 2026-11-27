@@ -21,6 +21,7 @@ vi.mock("../observability", () => ({
 }));
 
 import {
+  type AutonomousSourcingStageFactsPort,
   type AutonomousSourcingTargetConfirmationWorkerPort,
   type ClaimAutonomousSourcingTargetConfirmationPortResult,
   type SourcingChatExaAdmission,
@@ -44,6 +45,7 @@ const ids = {
 const secretCompany = "Quillfeather Analytics";
 
 type Store = AutonomousSourcingTargetConfirmationWorkerPort &
+  AutonomousSourcingStageFactsPort &
   SourcingChatExaAdmission;
 
 const claimed = (
@@ -81,6 +83,9 @@ function database(overrides: Partial<Store> = {}): Store {
     deadLetterAutonomousSourcingTargetConfirmation: vi
       .fn<Store["deadLetterAutonomousSourcingTargetConfirmation"]>()
       .mockResolvedValue({ outcome: "dead_lettered" }),
+    recordAutonomousSourcingStageFacts: vi
+      .fn<Store["recordAutonomousSourcingStageFacts"]>()
+      .mockResolvedValue({ outcome: "recorded" }),
     recordExaCompanyLookupCooldown: vi
       .fn<Store["recordExaCompanyLookupCooldown"]>()
       .mockResolvedValue(undefined),
@@ -239,6 +244,52 @@ describe("confirm autonomous sourcing target company workflow", () => {
       release: false,
       resultCode: "confirmed",
     });
+  });
+
+  it("keeps the size and funding a confirmed company's answer carried", async () => {
+    const lookup = new FakeExaCompanySearch({
+      kind: "ok",
+      rows: [
+        {
+          ...company(
+            `${secretCompany}, Inc.`,
+            "exa-quillfeather",
+            "https://quillfeather.example",
+          ),
+          fundingTotalUsd: 5_000_000,
+          headcount: 40,
+          latestRound: {
+            amountUsd: null,
+            date: "2026-01-02",
+            name: "Series A",
+          },
+        },
+      ],
+    });
+
+    const result = await workflow(db, lookup).execute({ events: [event()] });
+
+    expect(result.result).toMatchObject({ resultCode: "confirmed" });
+    expect(
+      db.recordAutonomousSourcingStageFacts,
+    ).toHaveBeenCalledExactlyOnceWith({
+      fundingTotalUsd: 5_000_000,
+      headcount: 40,
+      latestRound: "series_a",
+      latestRoundOn: "2026-01-02",
+      providerCompanyId: "exa-quillfeather",
+    });
+  });
+
+  it("keeps nothing for a company the provider does not know", async () => {
+    const lookup = new FakeExaCompanySearch({
+      kind: "ok",
+      rows: [company("Northwind Synthetic", "exa-northwind", null)],
+    });
+
+    await workflow(db, lookup).execute({ events: [event()] });
+
+    expect(db.recordAutonomousSourcingStageFacts).not.toHaveBeenCalled();
   });
 
   it("settles a company the provider does not know as not confirmed", async () => {

@@ -50,6 +50,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_company_stages",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_cycle_personas",
       "disposition": "exported"
     },
@@ -158,6 +162,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_stage_lookups",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_target_companies",
       "disposition": "exported"
     },
@@ -244,6 +252,10 @@
     {
       "name": "app.chat_rollout_policy",
       "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.client_company_stages",
+      "disposition": "exported"
     },
     {
       "name": "app.client_linkedin_attempts",

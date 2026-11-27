@@ -690,7 +690,7 @@ begin
   then raise exception 'LinkedIn remote control grants invalid'; end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261126221100','20261117030958',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127021100','20261117030958',null);
 reset search_path;
 reset role;
 commit;

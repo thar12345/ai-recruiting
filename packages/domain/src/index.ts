@@ -931,11 +931,25 @@ export {
   type AutonomousSourcingCompanyApprovalStats,
 } from "./autonomous-sourcing/company-approval.ts";
 export {
+  autonomousSourcingAboveStageVerdicts,
+  autonomousSourcingStageNeedsGrowth,
+  autonomousSourcingStageRoundOrder,
+  autonomousSourcingStageRoundRank,
+  autonomousSourcingStageVerdict,
+  autonomousSourcingStageVerdicts,
+  isAutonomousSourcingClientStageKnown,
+  isAutonomousSourcingStageAbove,
+  type AutonomousSourcingCompanyStage,
+  type AutonomousSourcingStageVerdict,
+} from "./autonomous-sourcing/company-stage.ts";
+export {
+  autonomousSourcingCompanyTooStrongReasonCode,
   autonomousSourcingPersonaRewriteReasonCodes,
   autonomousSourcingRejectClusterDefaults,
   autonomousSourcingRejectClusterRanges,
   autonomousSourcingRejectReasonPersonaHints,
   findAutonomousSourcingRejectClusters,
+  isAutonomousSourcingCompanyTooStrong,
   type AutonomousSourcingPersonaField,
   type AutonomousSourcingPersonaRewriteReasonCode,
   type AutonomousSourcingRejectCluster,

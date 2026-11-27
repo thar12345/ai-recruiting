@@ -3,11 +3,15 @@ import { randomUUID } from "node:crypto";
 import { eventType, type Inngest } from "inngest";
 
 import {
+  captureClientCompanyStage,
   runCompanyBrainGeneration,
+  type AutonomousSourcingClientCaptureDependencies,
   type CompanyBrainGenerationPort,
   type CompanyBrainResearchPort,
 } from "@provena/application";
 import { companyBrainGenerationRequestedEnvelopeSchema } from "@provena/contracts";
+
+import { workflowsLogger } from "../observability";
 
 export const companyBrainGenerationRequestedEvent = eventType(
   "provena/company-brain.generate.requested.v1",
@@ -36,11 +40,18 @@ function inactiveResult(
   });
 }
 
+/**
+ * The lookups that read the client Company's size, funding and growth once its Brain is
+ * written: the Exa company lookup and its gate, the stage doors and the growth port.
+ */
+export type ClientStageCapture = AutonomousSourcingClientCaptureDependencies;
+
 /** Company-only generator registered by the workflows composition root. */
 export function createGenerateCompanyBrain(
   inngest: Inngest,
   database: CompanyBrainGenerationPort,
   research: CompanyBrainResearchPort,
+  clientStage: ClientStageCapture,
   dependencies: GenerateCompanyBrainDependencies = productionDependencies,
 ) {
   return inngest.createFunction(
@@ -87,21 +98,54 @@ export function createGenerateCompanyBrain(
         );
       }
 
-      return step.run("research-and-persist-company-brain", async () => {
-        const result = await runCompanyBrainGeneration(database, research, {
-          claimToken: dependencies.claimToken(),
-          jobId: event.data.recordId,
-          outboxEventId: event.data.outboxEventId,
-          workflowRunId: runId,
+      const generated = await step.run(
+        "research-and-persist-company-brain",
+        async () => {
+          const result = await runCompanyBrainGeneration(database, research, {
+            claimToken: dependencies.claimToken(),
+            jobId: event.data.recordId,
+            outboxEventId: event.data.outboxEventId,
+            workflowRunId: runId,
+          });
+          if (
+            result.outcome === "retryable_failure" ||
+            result.outcome === "busy"
+          ) {
+            throw new Error("company_brain_generation_retryable");
+          }
+          return result;
+        },
+      );
+
+      // The client's stage is read once its Brain is written. The Brain is complete
+      // either way: a capture that fails is logged and the next Brain job tries again,
+      // and a Role cannot run a cycle until a stage is known.
+      if (generated.outcome === "completed") {
+        await step.run("capture-client-stage", async () => {
+          try {
+            const captured = await captureClientCompanyStage(clientStage, {
+              correlationId: event.data.correlationId,
+              jobRunId: event.data.recordId,
+            });
+            workflowsLogger.info(
+              {
+                growth_read: captured.growthRead,
+                job_run_id: event.data.recordId,
+                outcome: captured.outcome,
+              },
+              "company_brain_client_stage_capture",
+            );
+            return { outcome: captured.outcome };
+          } catch {
+            workflowsLogger.warn(
+              { job_run_id: event.data.recordId },
+              "company_brain_client_stage_capture_failed",
+            );
+            return { outcome: "unavailable" as const };
+          }
         });
-        if (
-          result.outcome === "retryable_failure" ||
-          result.outcome === "busy"
-        ) {
-          throw new Error("company_brain_generation_retryable");
-        }
-        return result;
-      });
+      }
+      return generated;
     },
   );
 }

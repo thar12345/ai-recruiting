@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261126220600'),'CSV retirement revision recorded');
+select ok(exists(select 1 from app.schema_revisions where revision='20261127020600'),'CSV retirement revision recorded');
 select ok(not exists(select 1 from pg_catalog.pg_policies where schemaname='storage' and tablename='objects' and policyname in ('heyreach_exports_member_insert','heyreach_exports_member_select')),'retired CSV has no end-user Storage policy');
 select ok(pg_catalog.to_regclass('app.exports') is not null and pg_catalog.to_regclass('app.export_rows') is not null and pg_catalog.to_regclass('app.file_artifacts') is not null,'historical export lineage and shared artifacts are retained');
 select ok((select not public from storage.buckets where id='heyreach-exports'),'retained Storage bucket remains private');

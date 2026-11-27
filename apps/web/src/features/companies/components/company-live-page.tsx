@@ -8,6 +8,7 @@ import { CompanyPageHeader } from "@/features/companies/components/company-page-
 
 export type CompanyLivePageProps = Readonly<{
   brain: ReactNode;
+  clientStage: ReactNode;
   dataUse: ReactNode;
   identity: CompanyIdentity;
   operations: ReactNode;
@@ -16,6 +17,7 @@ export type CompanyLivePageProps = Readonly<{
 
 export function CompanyLivePage({
   brain,
+  clientStage,
   dataUse,
   identity,
   operations,
@@ -40,6 +42,7 @@ export function CompanyLivePage({
       <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(20rem,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
           {brain}
+          {clientStage}
           {roles}
         </div>
         <div className="flex min-w-0 flex-col gap-4">
