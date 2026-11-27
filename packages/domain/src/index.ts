@@ -115,6 +115,15 @@ export {
   type RoleBrainEditSnapshot,
 } from "./role-brain-review.ts";
 export {
+  isRoleBrainSeniorityLevel,
+  isValidRoleBrainSeniorityBand,
+  roleBrainSeniorityLevelRank,
+  roleBrainSeniorityLevels,
+  roleBrainSeniorityYearsMaximum,
+  type RoleBrainSeniorityBand,
+  type RoleBrainSeniorityLevel,
+} from "./role-brain-seniority-band.ts";
+export {
   groundRoleBrainGeneration,
   roleBrainSections,
   type GroundedRoleBrainDraft,

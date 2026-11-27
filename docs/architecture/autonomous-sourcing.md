@@ -21,7 +21,7 @@ judged results and approves them into the Ready pool; that is in
    `requireMember()` and renders the screen from `loadAutonomousSourcingHomeData`
    and, below the Roles in every state, the Current settings panel from
    `loadAutonomousSourcingPolicyData`. See [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
-3. The loader calls `private.load_autonomous_sourcing_home` through the
+3. The loader calls `private.load_autonomous_sourcing_home_v2` through the
    application port. A failed read, or an actor the door refuses, is
    `unavailable` and never draws as an empty list. No active Role is `empty`.
 4. A Member flips a switch. The client posts the Role id, the wanted state, the
@@ -223,7 +223,7 @@ See [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
 
 | Door                                                        | Caller           | Purpose                                                                          |
 | ----------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------- |
-| `private.load_autonomous_sourcing_home`                     | `provena_web`    | The policy and up to 500 active Roles with switch and readiness.                 |
+| `private.load_autonomous_sourcing_home_v2`                  | `provena_web`    | The policy and up to 500 active Roles with switch and readiness.                 |
 | `private.set_autonomous_sourcing`                           | `provena_web`    | Switch a Role on or off, audited and idempotent.                                 |
 | `private.current_autonomous_sourcing_policy`                | none             | Current policy row for doors that open a cycle.                                  |
 | `private.set_autonomous_sourcing_policy`                    | none             | An operator changes some settings, audited, with the version as a compare.       |
@@ -270,6 +270,9 @@ the activity and cap doors in
 and the review metrics and outcome metrics doors in
 [autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md).
 
+`private.load_autonomous_sourcing_home` stays for a build that decodes the earlier readiness
+set. It never reports a missing band.
+
 No application login holds a privilege on any of these tables. Row-level
 security is on, and the only policy is `backup_select` for `provena_backup`.
 Any active Member may switch any Role. There is no per-Company Member scope.
@@ -283,7 +286,8 @@ Any active Member may switch any Role. There is no per-Company Member scope.
 3. Find the Role, else `role_not_found`.
 4. Lock the Company for share, the Role for no key update, then the Role Brain,
    the Company Brain and the settings row. The Role lock serializes the first
-   insert of a settings row.
+   insert of a settings row. Read the seniority band of the Role Brain's current
+   version.
 5. Look up the idempotency record for scope `autonomous_sourcing.set:<role>` and
    the request hash of the actor, Role, wanted state and lock version. The same
    hash replays the stored answer as `replayed`. Another hash, or an unfinished
@@ -308,8 +312,8 @@ Switching off is always allowed. The readiness rule gates switching on only.
 
 Closed outcomes: `enabled`, `disabled`, `unchanged`, `replayed`,
 `actor_forbidden`, `invalid_request`, `role_not_found`, `role_inactive`,
-`role_brain_not_approved`, `company_brain_missing`, `state_conflict`,
-`idempotency_conflict`.
+`role_brain_not_approved`, `company_brain_missing`, `seniority_band_missing`,
+`state_conflict`, `idempotency_conflict`.
 
 ## Target company edits
 
@@ -355,11 +359,14 @@ Switching on needs all of these, checked in this order.
 | Role active          | Role `active` and not archived, in an `active`, unarchived Company.      | `role_inactive`           |
 | Role Brain approved  | `current_version_id` is set and `latest_approved_version_id` equals it.  | `role_brain_not_approved` |
 | Company Brain exists | A `company_brains` row of the Role's Company has a `current_version_id`. | `company_brain_missing`   |
+| Seniority band set   | The Role Brain's current version has a `seniority_band_json`.            | `seniority_band_missing`  |
 
-The home door reports the second and third checks as `readiness` for each Role
-(`ready`, `role_brain_not_approved` or `company_brain_missing`). The page
-disables the switch of an off Role that is not ready and links the reason with
-`aria-describedby`.
+The check reads the band, not the coverage of the Seniority section. The band is
+described in [roles-companies-and-brains.md](roles-companies-and-brains.md#seniority-band).
+The home door reports the second to fourth checks as `readiness` for each Role
+(`ready`, `role_brain_not_approved`, `company_brain_missing` or
+`seniority_band_missing`). The page disables the switch of an off Role that is not
+ready and links the reason with `aria-describedby`.
 
 The client's size and funding are not a switch-on check. They gate the cycle: a Role
 whose client has no recorded stage can be switched on and cannot start a cycle. See
@@ -371,14 +378,14 @@ The action accepts exactly `roleId`, `enabled`, `expectedLockVersion` and
 `idempotencyKey`. Any other, repeated or missing field is `invalid` before a
 database is opened.
 
-| Outcome                                                             | Result                                              |
-| ------------------------------------------------------------------- | --------------------------------------------------- |
-| `enabled`, `disabled`, `unchanged`, `replayed`                      | Success with the stored switch.                     |
-| `actor_forbidden`                                                   | Redirect to `/not-authorized`.                      |
-| `role_inactive`, `role_brain_not_approved`, `company_brain_missing` | The matching refusal message.                       |
-| `state_conflict`, `idempotency_conflict`                            | `state_conflict`; the page shows the current state. |
-| `role_not_found`                                                    | `not_found`.                                        |
-| `invalid_request`, an unknown outcome, a thrown error               | `invalid` or `unavailable`, never success.          |
+| Outcome                                                                                       | Result                                              |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `enabled`, `disabled`, `unchanged`, `replayed`                                                | Success with the stored switch.                     |
+| `actor_forbidden`                                                                             | Redirect to `/not-authorized`.                      |
+| `role_inactive`, `role_brain_not_approved`, `company_brain_missing`, `seniority_band_missing` | The matching refusal message.                       |
+| `state_conflict`, `idempotency_conflict`                                                      | `state_conflict`; the page shows the current state. |
+| `role_not_found`                                                                              | `not_found`.                                        |
+| `invalid_request`, an unknown outcome, a thrown error                                         | `invalid` or `unavailable`, never success.          |
 
 A refusal of a stale page refreshes the list. A Role that is no longer active or
 no longer exists is not refreshed, so its message stays until the next load.
@@ -410,6 +417,8 @@ described in [autonomous-sourcing-target-list-build.md](autonomous-sourcing-targ
 
 ## Known gaps
 
+- Only the switch checks the seniority band. A cycle and a target list build do not, so a
+  switched-on Role keeps its cycles when its Role Brain later has no band.
 - The cycle worker, the target list build worker, the learning run doors and the cron's visit read the switch, and nothing else does.
 - Only a cycle pins a policy version. Target list builds, Member company checks and the cycle
   blocker read the current one. A change to the market numbers waits for the next UTC day's

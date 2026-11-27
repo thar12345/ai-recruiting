@@ -1583,6 +1583,40 @@
             "compBand": "Comp band",
             "location": "Location"
           },
+          "band": {
+            "title": "Seniority band",
+            "level": "Level",
+            "years": "Years of experience",
+            "levelRange": "{min} to {max}",
+            "yearsRange": "{min, number} to {max, plural, one {# year} other {# years}}",
+            "yearsSingle": "{count, plural, one {# year} other {# years}}",
+            "missing": "No seniority band is set. Autonomous sourcing can't be switched on for this Role until its Role Brain has one.",
+            "levels": {
+              "junior": "Junior",
+              "mid": "Mid",
+              "senior": "Senior",
+              "lead": "Lead",
+              "manager": "Manager",
+              "director": "Director",
+              "executive": "Executive"
+            },
+            "edit": {
+              "legend": "Seniority band",
+              "help": "The levels and the years of professional experience this Role is aiming at. Staff and principal titles count as lead. Years are whole numbers from 0 to {max, number}. Set all four values, or leave them all empty.",
+              "levelMin": "Lowest level",
+              "levelMax": "Highest level",
+              "yearsMin": "Fewest years of experience",
+              "yearsMax": "Most years of experience",
+              "levelPlaceholder": "Choose a level",
+              "clear": "Clear the band",
+              "problems": {
+                "incomplete": "Set all four values, or clear the band to leave it unset.",
+                "levels_inverted": "The lowest level can't be above the highest level.",
+                "years_invalid": "Enter whole years from 0 to {max, number}.",
+                "years_inverted": "The fewest years can't be more than the most years."
+              }
+            }
+          },
           "compMissingTitle": "Comp band is missing",
           "compMissingDescription": "Add the approved range before outreach copy is finalized.",
           "approve": "Approve Role Brain",
@@ -5410,7 +5444,8 @@
       "metricsLink": "Review metrics across Roles",
       "readiness": {
         "role_brain_not_approved": "The Role Brain isn't approved and current yet, so this Role can't be switched on.",
-        "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on."
+        "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on.",
+        "seniority_band_missing": "The Role Brain has no seniority band yet, so this Role can't be switched on. Set the level and years of experience in the Seniority section of the Role Brain, then approve it."
       },
       "empty": {
         "title": "No active Roles",
@@ -5424,6 +5459,7 @@
         "role_inactive": "This Role is no longer active, so it can't be switched on.",
         "role_brain_not_approved": "The Role Brain isn't approved and current, so this Role can't be switched on.",
         "company_brain_missing": "The client has no Company Brain, so this Role can't be switched on.",
+        "seniority_band_missing": "The Role Brain has no seniority band, so this Role can't be switched on. Set one in the Seniority section of the Role Brain and approve it.",
         "state_conflict": "This Role changed while you were looking at it. The page now shows its current state.",
         "not_found": "This Role no longer exists.",
         "invalid": "That change couldn't be read. Reload the page and try again.",

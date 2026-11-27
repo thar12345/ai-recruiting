@@ -15,6 +15,8 @@ import {
   Trash2Icon,
 } from "lucide-react";
 
+import type { RoleBrainSeniorityBand } from "@provena/domain";
+
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,6 +71,16 @@ import {
   approveRoleBrainAction,
   editRoleBrainAction,
 } from "@/features/roles/role-brain/review-actions";
+import {
+  SeniorityBandFields,
+  SeniorityBandSummary,
+} from "@/features/roles/role-brain/seniority-band";
+import {
+  emptySeniorityBandDraft,
+  evaluateSeniorityBandDraft,
+  seniorityBandDraftOf,
+  type SeniorityBandDraft,
+} from "@/features/roles/role-brain/seniority-band-draft";
 
 export const roleBrainSectionIds = [
   "must_have",
@@ -145,6 +157,8 @@ export type RoleBrainLiveView = Readonly<{
   }> | null;
   latestApprovedVersionId: string | null;
   lockVersion: number;
+  /** The seniority band of the current version; null when it has none. */
+  seniorityBand: RoleBrainSeniorityBand | null;
   diff: Readonly<{
     brainLockVersion: number;
     currentVersionId: string | null;
@@ -317,6 +331,9 @@ export function RoleBrainLiveCard({
   const [editingSection, setEditingSection] =
     useState<RoleBrainSectionId | null>(null);
   const [editedItems, setEditedItems] = useState<readonly EditableItem[]>([]);
+  const [bandDraft, setBandDraft] = useState<SeniorityBandDraft>(
+    emptySeniorityBandDraft,
+  );
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [generationState, generationAction, generationPending] = useActionState(
     requestRoleBrainGenerationAction,
@@ -493,8 +510,22 @@ export function RoleBrainLiveCard({
       ? "[]"
       : snapshotJson(current.items, editingSection, editedItems);
 
+  const bandState = evaluateSeniorityBandDraft(bandDraft);
+  const editingBand = editingSection === "seniority";
+  // Editing the Seniority section posts the band as drafted; any other section posts the
+  // band the version already has, so a section edit never changes it.
+  const bandJson = JSON.stringify(
+    editingBand
+      ? bandState.status === "complete"
+        ? bandState.band
+        : null
+      : roleBrain.seniorityBand,
+  );
+  const bandBlocksSave = editingBand && bandState.status === "invalid";
+
   function beginEdit(section: RoleBrainSectionId) {
     if (current === null) return;
+    setBandDraft(seniorityBandDraftOf(roleBrain.seniorityBand));
     setEditedItems(
       current.items
         .filter((item) => item.section === section)
@@ -842,6 +873,10 @@ export function RoleBrainLiveCard({
                         ))}
                       </ul>
                     )}
+                    {section === "seniority" &&
+                    !(readOnly && roleBrain.seniorityBand === null) ? (
+                      <SeniorityBandSummary band={roleBrain.seniorityBand} />
+                    ) : null}
                   </section>
                 </div>
               );
@@ -1012,6 +1047,7 @@ export function RoleBrainLiveCard({
                 value={reviewIdempotencyKey}
               />
               <input type="hidden" name="snapshot" value={editSnapshot} />
+              <input type="hidden" name="seniorityBand" value={bandJson} />
               {editState.status === "error" ? (
                 <Alert variant="destructive">
                   <AlertTitle>{t("review.failedTitle")}</AlertTitle>
@@ -1121,6 +1157,13 @@ export function RoleBrainLiveCard({
                   <PlusIcon aria-hidden="true" />
                   {t("review.editDialog.addItem")}
                 </Button>
+                {editingBand ? (
+                  <SeniorityBandFields
+                    draft={bandDraft}
+                    onChange={setBandDraft}
+                    state={bandState}
+                  />
+                ) : null}
               </div>
               <DialogFooter>
                 <DialogClose
@@ -1128,7 +1171,7 @@ export function RoleBrainLiveCard({
                 >
                   {t("cancelEdit")}
                 </DialogClose>
-                <Button type="submit" disabled={editPending}>
+                <Button type="submit" disabled={editPending || bandBlocksSave}>
                   {editPending ? t("review.saving") : t("saveSection")}
                 </Button>
               </DialogFooter>
