@@ -259,3 +259,4 @@ export {
   type MarketNewsResearchFakeAnswer,
   type MarketNewsResearchFakeScenario,
 } from "./market-signals-fakes.ts";
+export { FakeCalcomApi, fakeCalcomSecretCipher } from "./calcom-fakes.ts";

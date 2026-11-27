@@ -325,6 +325,44 @@ describe("workflows environment", () => {
     }
   });
 
+  it("reads the cal.com key and OAuth pair, and refuses half a pair or a short key", () => {
+    const key = Buffer.alloc(32, 7).toString("base64");
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).calcomTokenEncryptionKey,
+    ).toBeUndefined();
+    const configured = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      CALCOM_TOKEN_ENCRYPTION_KEY: key,
+      CALCOM_OAUTH_CLIENT_ID: "client",
+      CALCOM_OAUTH_CLIENT_SECRET: "secret",
+    });
+    expect(configured.calcomTokenEncryptionKey).toBe(key);
+    expect(configured.calcomOAuth).toEqual({
+      clientId: "client",
+      clientSecret: "secret",
+    });
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALCOM_TOKEN_ENCRYPTION_KEY: "c2hvcnQ=",
+      }),
+    ).toThrow(/CALCOM_TOKEN_ENCRYPTION_KEY/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALCOM_TOKEN_ENCRYPTION_KEY: key,
+        CALCOM_OAUTH_CLIENT_ID: "client",
+      }),
+    ).toThrow(/CALCOM_OAUTH_CLIENT_SECRET/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALCOM_OAUTH_CLIENT_ID: "client",
+        CALCOM_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALCOM_TOKEN_ENCRYPTION_KEY/u);
+  });
+
   it("parses only the exact three distinct internal Slack user IDs", () => {
     const config = parseWorkflowsEnv({
       ...hostedWorkflowsEnv,

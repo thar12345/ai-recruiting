@@ -1074,6 +1074,8 @@ describe("schema compatibility", () => {
     // learns calls them, so an older database must fail that worker's readiness and not a replay: the
     // worker minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
+    // The cal.com connection migration adds tables and new doors only, so the ledger floor stays put;
+    // both runtimes call its doors, so both minimums move to its revision.
     // The Role Brain seniority band adds a nullable column with a check, one helper and three web
     // doors (the edit with a band, the approval read with the band and the home read with the
     // band readiness), and replaces the weekly diff door and the switch with the same signatures
@@ -1086,10 +1088,10 @@ describe("schema compatibility", () => {
     // no band, so the ledger floor stays. The new web build calls the three version-2 doors, so
     // an older database must fail its readiness and not a Member's click: the web minimum moves
     // to this revision, which is also the head. No worker calls any of it, so the worker minimum
-    // stays at the learning replay revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261126163936");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126163936");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261125120319");
+    // stays at the cal.com revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261126215000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126215000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126213800");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1137,7 +1139,7 @@ describe("schema compatibility", () => {
     const outcomeMetricsRevision = "20261125001916";
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
-      ["20261125001916", "compatible"],
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
