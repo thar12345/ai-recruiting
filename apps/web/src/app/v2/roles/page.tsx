@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { V2PlaceholderPage } from "@/features/v2/shell/v2-placeholder-page";
+import {
+  V2RolesScreen,
+  type RolesSampleState,
+} from "@/features/v2/roles/components/roles-screen";
+import type { RolesTableView } from "@/features/v2/roles/components/roles-table";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("V2.Roles");
@@ -9,8 +13,26 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("documentTitle") };
 }
 
-export default async function V2RolesPage() {
-  const t = await getTranslations("V2.Roles");
+function readView(value: string | string[] | undefined): RolesTableView {
+  return value === "draft" || value === "archived" ? value : "active";
+}
 
-  return <V2PlaceholderPage title={t("title")} />;
+function readSampleState(
+  value: string | string[] | undefined,
+): RolesSampleState {
+  return value === "empty" || value === "unavailable" ? value : "ready";
+}
+
+export default async function V2RolesPage(props: PageProps<"/v2/roles">) {
+  const searchParams = await props.searchParams;
+  const initialView = readView(searchParams.view);
+  const sampleState = readSampleState(searchParams.state);
+
+  return (
+    <V2RolesScreen
+      key={`${initialView}:${sampleState}`}
+      initialView={initialView}
+      sampleState={sampleState}
+    />
+  );
 }
