@@ -37,6 +37,11 @@ const sharedEnvironment = {
   OTEL_EXPORTER_OTLP_HEADERS: "",
 } as const;
 
+/** A fixed local-only key: local cal.com connections use the fake adapter and
+ * hold no real credential. */
+export const localCalcomTokenEncryptionKey =
+  "cHJvdmVuYS1sb2NhbC1vbmx5LWNhbGNvbS1rZXktMDE=";
+
 export function createLocalEnvironmentBundle(
   supabase: LocalSupabasePublicEnvironment,
 ): LocalEnvironmentBundle {
@@ -62,6 +67,9 @@ export function createLocalEnvironmentBundle(
     HEYREACH_MANUAL_REPLY_ENABLED: "",
     SLACK_BOT_TOKEN: "",
     OPENAI_API_KEY: "",
+    CALCOM_TOKEN_ENCRYPTION_KEY: localCalcomTokenEncryptionKey,
+    CALCOM_OAUTH_CLIENT_ID: "",
+    CALCOM_OAUTH_CLIENT_SECRET: "",
   } as const;
   const workflows = {
     ...sharedEnvironment,
@@ -89,6 +97,9 @@ export function createLocalEnvironmentBundle(
     SLACK_BOT_TOKEN: "",
     SLACK_SIGNING_SECRET: "",
     SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
+    CALCOM_TOKEN_ENCRYPTION_KEY: localCalcomTokenEncryptionKey,
+    CALCOM_OAUTH_CLIENT_ID: "",
+    CALCOM_OAUTH_CLIENT_SECRET: "",
   } as const;
 
   parseWebServerEnv(web);

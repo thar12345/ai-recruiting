@@ -146,6 +146,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "sha256",
   "simple",
   "split_part",
+  "starts_with",
   "statement_timestamp",
   "string_agg",
   "string_to_array",

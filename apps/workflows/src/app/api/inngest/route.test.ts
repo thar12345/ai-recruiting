@@ -540,7 +540,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 92,
+      function_count: 93,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1504,6 +1504,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-send-linkedin-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
+        ["provena-workflows-setup-calcom-connection-v1", 2],
         ["provena-workflows-stop-enrollment-v1", 2],
         ["provena-workflows-sweep-linkedin-replies-v1", 1],
         ["provena-workflows-sync-slack-threads-v1", 1],

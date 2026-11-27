@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 92 and
+      .data.functionCount == 93 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=92" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=93" && \
     jq --exit-status '
-      (.data | length) == 92 and
+      (.data | length) == 93 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -173,6 +173,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "send-linkedin-reply-v1",
     "send-triage-reply-v1",
     "send-triage-reply-v1-failure",
+    "setup-calcom-connection-v1",
     "stop-enrollment-v1",
     "sweep-linkedin-replies-v1",
     "sync-slack-threads-v1",
@@ -267,6 +268,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
+    ["setup-calcom-connection-v1", 2],
     ["stop-enrollment-v1", 2],
     ["sweep-linkedin-replies-v1", 1],
     ["sync-slack-threads-v1", 1],

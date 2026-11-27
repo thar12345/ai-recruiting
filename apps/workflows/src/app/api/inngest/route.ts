@@ -140,6 +140,8 @@ import { createRaisePendingClientChases } from "../../../inngest/raise-pending-c
 import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-channel-member";
 import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
 import { createNotifyInterestedReply } from "../../../inngest/notify-interested-reply";
+import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-connection";
+import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
 import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
@@ -331,6 +333,7 @@ function createHandlers(config: WorkflowsConfig) {
     ...createHeyReachManualReply(config, fetch),
   };
   const clientMailboxProviders = createClientMailboxProviders(config);
+  const calcom = createCalcomRuntime(config, database);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -708,6 +711,7 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           config.slackClientApprovalEnabled === true,
         ),
+        createSetupCalcomConnection(client, calcom),
       ],
     }),
   };

@@ -29,6 +29,14 @@ ef28877368d64f5c6d99adf2e1360a32f1877aee:packages/database/src/linkedin-import-r
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:117
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:177
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:195
+# Reviewed synthetic cal.com test values and the documented local-only cal.com
+# encryption key; none is a credential.
+ab642347bda2a6a04cad282e9f999316555c329e:apps/web/src/features/calcom/calcom-actions.test.ts:generic-api-key:52
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:.env.example:generic-api-key:77
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:apps/workflows/src/inngest/setup-calcom-connection.test.ts:generic-api-key:29
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:packages/contracts/test/outbox-events.test.ts:generic-api-key:536
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:packages/integrations/test/calcom/calcom.test.ts:generic-api-key:22
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:scripts/local/environment.ts:generic-api-key:42
 # Reviewed LinkedIn Members identifiers and JSON keys (linkedInMember, linkedInExpectation,
 # linkedinFirstEligibleAt, linkedinSenderAccountId) and synthetic pgTAP idempotency keys; not credentials.
 3ea33aefa182dfc4db62333f24875c91e04a125a:apps/web/src/features/outreach/linkedin-member-view.ts:linkedin-client-id:17
