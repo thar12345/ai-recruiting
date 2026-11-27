@@ -1,0 +1,315 @@
+{
+  "schemaVersion": 1,
+  "titleLevels": [
+    { "title": "Junior Software Engineer", "expected": "junior" },
+    { "title": "Jr. Data Analyst", "expected": "junior" },
+    { "title": "Associate Software Engineer", "expected": "junior" },
+    { "title": "Entry Level Engineer", "expected": "junior" },
+    { "title": "Mid-Level Backend Engineer", "expected": "mid" },
+    { "title": "Mid Level Designer", "expected": "mid" },
+    { "title": "Mid-Market Account Executive", "expected": null },
+    { "title": "Senior Software Engineer", "expected": "senior" },
+    { "title": "Sr. Software Engineer", "expected": "senior" },
+    { "title": "Mid-Senior Engineer", "expected": "senior" },
+    { "title": "Lead Engineer", "expected": "lead" },
+    { "title": "Tech Lead", "expected": "lead" },
+    { "title": "Staff Engineer", "expected": "lead" },
+    { "title": "Senior Staff Engineer", "expected": "lead" },
+    { "title": "Principal Engineer", "expected": "lead" },
+    { "title": "Lead Generation Specialist", "expected": null },
+    { "title": "Engineering Manager", "expected": "manager" },
+    { "title": "Senior Engineering Manager", "expected": "manager" },
+    { "title": "Head of Engineering", "expected": "manager" },
+    { "title": "Director of Engineering", "expected": "director" },
+    { "title": "Associate Director, Platform", "expected": "director" },
+    { "title": "VP Engineering", "expected": "executive" },
+    { "title": "SVP of Product", "expected": "executive" },
+    { "title": "Vice President of Engineering", "expected": "executive" },
+    { "title": "Senior Vice-President, Engineering", "expected": "executive" },
+    { "title": "Chief Technology Officer", "expected": "executive" },
+    { "title": "CTO", "expected": "executive" },
+    { "title": "C-level Technology Advisor", "expected": "executive" },
+    { "title": "Member of Technical Staff", "expected": null },
+    { "title": "Senior Member of Technical Staff", "expected": "senior" },
+    { "title": "Principal Member of Technical Staff", "expected": "lead" },
+    { "title": "Research Staff Member", "expected": null },
+    { "title": "Product Manager", "expected": null },
+    { "title": "Senior Product Manager", "expected": "senior" },
+    { "title": "Associate Product Manager", "expected": "junior" },
+    { "title": "Technical Program Manager", "expected": null },
+    { "title": "Software Engineer", "expected": null },
+    { "title": "Backend Developer", "expected": null },
+    { "title": "Principled Engineer", "expected": null },
+    { "title": "Leadership Coach", "expected": null },
+    { "title": "Seniority Analyst", "expected": null },
+    { "title": "Pre-sales Engineer", "expected": null },
+    { "title": "STAFF ENGINEER", "expected": "lead" }
+  ],
+  "clamps": [
+    {
+      "name": "a null band leaves the draft as it is",
+      "draft": {
+        "titles": ["Staff Engineer", "Junior Engineer"],
+        "experienceYears": { "min": 0, "max": null }
+      },
+      "band": null,
+      "expected": {
+        "titles": ["Staff Engineer", "Junior Engineer"],
+        "experienceYears": { "min": 0, "max": null }
+      }
+    },
+    {
+      "name": "years inside the band stay as they are",
+      "draft": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 5, "max": 8 }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 5, "max": 8 }
+      }
+    },
+    {
+      "name": "years that overlap the band are cut to the overlap, on both sides",
+      "draft": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 1, "max": 15 }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 3, "max": 10 }
+      }
+    },
+    {
+      "name": "an open maximum takes the band's maximum",
+      "draft": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 5, "max": null }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 5, "max": 10 }
+      }
+    },
+    {
+      "name": "an open range from zero takes the band's range",
+      "draft": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 0, "max": null }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 3, "max": 10 }
+      }
+    },
+    {
+      "name": "a range that touches the band at one year is that year",
+      "draft": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 10, "max": 20 }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 10, "max": 10 }
+      }
+    },
+    {
+      "name": "a range wholly above the band becomes the band's range",
+      "draft": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 12, "max": 20 }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 3, "max": 10 }
+      }
+    },
+    {
+      "name": "a range wholly below the band becomes the band's range",
+      "draft": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 0, "max": 2 }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 3, "max": 10 }
+      }
+    },
+    {
+      "name": "an open range above the band's maximum becomes the band's range",
+      "draft": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 15, "max": null }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": ["Senior Engineer"],
+        "experienceYears": { "min": 3, "max": 10 }
+      }
+    },
+    {
+      "name": "titles above and below a mid to senior band are dropped, and a title with no marker is kept",
+      "draft": {
+        "titles": [
+          "Member of Technical Staff",
+          "Staff Engineer",
+          "Principal Engineer",
+          "VP Engineering",
+          "Junior Engineer",
+          "Senior Engineer",
+          "Mid-Level Engineer",
+          "Software Engineer"
+        ],
+        "experienceYears": { "min": 3, "max": 10 }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": [
+          "Member of Technical Staff",
+          "Senior Engineer",
+          "Mid-Level Engineer",
+          "Software Engineer"
+        ],
+        "experienceYears": { "min": 3, "max": 10 }
+      }
+    },
+    {
+      "name": "a junior-only title is dropped under a mid to senior band",
+      "draft": {
+        "titles": ["Junior Engineer"],
+        "experienceYears": { "min": 3, "max": 10 }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "expected": {
+        "titles": [],
+        "experienceYears": { "min": 3, "max": 10 }
+      }
+    },
+    {
+      "name": "the ends of the band's levels are inside it",
+      "draft": {
+        "titles": [
+          "Junior Engineer",
+          "Mid-Level Engineer",
+          "Senior Engineer",
+          "Lead Engineer"
+        ],
+        "experienceYears": { "min": 2, "max": 6 }
+      },
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 2,
+        "yearsMax": 6
+      },
+      "expected": {
+        "titles": ["Mid-Level Engineer", "Senior Engineer"],
+        "experienceYears": { "min": 2, "max": 6 }
+      }
+    },
+    {
+      "name": "a one-level band keeps only that level and the unmarked",
+      "draft": {
+        "titles": [
+          "Engineering Manager",
+          "Director of Engineering",
+          "Head of Engineering",
+          "Software Engineer"
+        ],
+        "experienceYears": { "min": 8, "max": 15 }
+      },
+      "band": {
+        "levelMin": "manager",
+        "levelMax": "manager",
+        "yearsMin": 8,
+        "yearsMax": 15
+      },
+      "expected": {
+        "titles": [
+          "Engineering Manager",
+          "Head of Engineering",
+          "Software Engineer"
+        ],
+        "experienceYears": { "min": 8, "max": 15 }
+      }
+    },
+    {
+      "name": "an executive band keeps the C-suite and drops a senior title",
+      "draft": {
+        "titles": [
+          "Chief Technology Officer",
+          "VP Engineering",
+          "Senior Engineer"
+        ],
+        "experienceYears": { "min": 15, "max": null }
+      },
+      "band": {
+        "levelMin": "director",
+        "levelMax": "executive",
+        "yearsMin": 12,
+        "yearsMax": 30
+      },
+      "expected": {
+        "titles": ["Chief Technology Officer", "VP Engineering"],
+        "experienceYears": { "min": 15, "max": 30 }
+      }
+    }
+  ]
+}
