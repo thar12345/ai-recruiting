@@ -5269,7 +5269,8 @@
         "chaseWithoutAge": "{candidate}'s card is waiting for a decision — chase {company}",
         "bookingAmbiguous": "A cal.com booking at {company} matches more than one candidate — choose one",
         "meetingCancelled": "{candidate} cancelled their call with {company} — decide what's next",
-        "calcomUnhealthy": "A hiring manager's cal.com at {company} stopped syncing — send a new connect link"
+        "calcomUnhealthy": "A hiring manager's cal.com at {company} stopped syncing — send a new connect link",
+        "notBooked": "{candidate} hasn't booked a call with {company} after three business days — follow up"
       },
       "reasons": {
         "bot_removed": "bot removed",

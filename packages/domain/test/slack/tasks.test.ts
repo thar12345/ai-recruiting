@@ -23,6 +23,7 @@ describe("task sentences", () => {
       "calcom_booking_ambiguous",
       "candidate_meeting_cancelled",
       "calcom_connection_unhealthy",
+      "candidate_not_booked",
     ]);
     expect(Object.isFrozen(slackTaskKinds)).toBe(true);
     for (const kind of slackTaskKinds) expect(isSlackTaskKind(kind)).toBe(true);
@@ -44,6 +45,14 @@ describe("task sentences", () => {
         days: 3,
       }),
     ).toBe("Priya Shah's card has waited 3 days — chase Warp");
+    expect(
+      composeTaskSentence("candidate_not_booked", {
+        company: "Warp",
+        candidate: "Priya Shah",
+      }),
+    ).toBe(
+      "Priya Shah hasn't booked a call with Warp after three business days — follow up",
+    );
   });
 
   it.each(slackFixedPassReasons)(

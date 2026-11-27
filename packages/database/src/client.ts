@@ -8,6 +8,7 @@ import type {
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
   CalcomRetentionStore,
+  UnbookedCandidateSweepStore,
   CalcomInboxStore,
   CalcomReconcileStore,
   ClientMailboxPort,
@@ -677,6 +678,7 @@ export interface Database
     CalcomBookingReviewPort,
     CalcomBookingAlertStore,
     CalcomRetentionStore,
+    UnbookedCandidateSweepStore,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -2965,6 +2967,15 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return calcomBookingAlerts.redactDismissedCalcomBookings();
+    },
+    raiseUnbookedCandidateTasks: async (
+      ...args: Parameters<
+        UnbookedCandidateSweepStore["raiseUnbookedCandidateTasks"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookingAlerts.raiseUnbookedCandidateTasks(...args);
     },
     commandClientMailbox: async (
       ...args: Parameters<ClientMailboxPort["commandClientMailbox"]>

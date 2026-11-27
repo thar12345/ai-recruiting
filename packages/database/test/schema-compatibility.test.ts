@@ -1083,9 +1083,12 @@ describe("schema compatibility", () => {
     // 20261126214100 adds the booking alert, task and review doors the web Candidates
     // tab, the Company booking card and the booking alert worker call, so both
     // minimums move to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261126214100");
+    // 20261126214200 adds the not-booked task sweep the worker calls and a task type the
+    // web reads through load_operator_task_page, whose reader skips kinds it cannot name,
+    // while load_operator_tasks keeps it from older builds, so only the worker minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261126214200");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126214100");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126214100");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126214200");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {

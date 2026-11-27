@@ -127,6 +127,7 @@ import { createPostSubmissionCard } from "../../../inngest/post-submission-card"
 import { createNotifyInterestedReply } from "../../../inngest/notify-interested-reply";
 import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-connection";
 import { createProcessCalcomInbox } from "../../../inngest/process-calcom-inbox";
+import { createRaiseUnbookedCandidateTasks } from "../../../inngest/raise-unbooked-candidate-tasks";
 import { createReconcileCalcomBookings } from "../../../inngest/reconcile-calcom-bookings";
 import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-booking";
 import { createCalcomRuntime } from "../../../lib/calcom";
@@ -681,6 +682,7 @@ function createHandlers(config: WorkflowsConfig) {
           appOrigin: config.appOrigin,
           claimToken: randomUUID,
         }),
+        createRaiseUnbookedCandidateTasks(client, database),
       ],
     }),
   };

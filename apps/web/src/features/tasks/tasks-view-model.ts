@@ -44,6 +44,7 @@ export function taskDestination(task: SlackOperatorTask): string | null {
     case "calcom_connection_unhealthy":
       return `/companies/${encodeURIComponent(task.companySlug)}#booking-sync`;
     case "candidate_meeting_cancelled":
+    case "candidate_not_booked":
       return task.roleId === null
         ? `/companies/${encodeURIComponent(task.companySlug)}#booking-sync`
         : `/roles/${task.roleId}/candidates`;

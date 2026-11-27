@@ -232,3 +232,20 @@ export async function readCandidacyState(candidacyId: string) {
     return result.rows[0]?.state ?? null;
   });
 }
+
+/** Runs the worker's not-booked sweep as if `days` days had passed. */
+export async function runUnbookedSweepAfter(days: number) {
+  return withClient(true, async (client) => {
+    const result = await client.query<{ value: unknown }>(
+      "select private.raise_unbooked_candidate_tasks(now() + make_interval(days => $1), 100) as value",
+      [days],
+    );
+    return z
+      .object({
+        schemaVersion: z.literal(1),
+        raisedCount: z.number().int().nonnegative(),
+        closedCount: z.number().int().nonnegative(),
+      })
+      .parse(result.rows[0]?.value);
+  });
+}

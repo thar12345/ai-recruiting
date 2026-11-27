@@ -3171,6 +3171,8 @@ export type {
   CalcomRetentionStore,
   CalcomRoleBooking,
   CalcomRoleBookings,
+  UnbookedCandidateSweepResult,
+  UnbookedCandidateSweepStore,
 } from "./calcom-booking-review.ts";
 export {
   advanceAutonomousSourcing,
