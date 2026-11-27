@@ -7297,7 +7297,44 @@
     },
     "Companies": {
       "documentTitle": "Companies – Provena OS",
-      "title": "Companies"
+      "title": "Companies",
+      "search": {
+        "label": "Search companies",
+        "placeholder": "Search companies",
+        "noResults": {
+          "title": "No companies match your search",
+          "description": "Try another name or domain."
+        }
+      },
+      "grid": {
+        "label": "Client companies"
+      },
+      "card": {
+        "activeRoles": "{count, plural, one {# active role} other {# active roles}}",
+        "settingUp": "Setting up",
+        "fields": {
+          "connector": "Connector",
+          "brain": "Company Brain",
+          "slack": "Slack",
+          "size": "Size"
+        },
+        "connectorName": {
+          "claude": "Claude",
+          "chatgpt": "ChatGPT"
+        },
+        "connected": "{connector} · connected",
+        "notConnected": "Not connected",
+        "inviteSent": "invite sent",
+        "brainVersion": "Version {version, number} · updated {days, plural, =0 {today} =1 {yesterday} =7 {last week} other {# days ago}}",
+        "waitingForContext": "Waiting for context",
+        "notSetUp": "Not set up",
+        "notKnown": "Not known",
+        "size": "{headcount, plural, one {# person} other {# people}} · {round}",
+        "opensSourcing": "Opens Sourcing for this company"
+      },
+      "create": {
+        "toast": "{name} was created. Company Brain research has started."
+      }
     },
     "Sourcing": {
       "documentTitle": "Sourcing – Provena OS",
