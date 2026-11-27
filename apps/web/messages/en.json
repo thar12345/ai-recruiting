@@ -7325,7 +7325,75 @@
     },
     "Settings": {
       "documentTitle": "Settings – Provena OS",
-      "title": "Settings"
+      "title": "Settings",
+      "sections": {
+        "label": "Settings sections",
+        "connections": "Connections",
+        "enrichment": "Contact enrichment",
+        "policy": "Spend and policy",
+        "membersNote": "{count, number} active",
+        "needsAttention": "{count, plural, one {# needs attention} other {# need attention}}",
+        "mailboxesNote": "{count, plural, one {# mailbox} other {# mailboxes}}"
+      },
+      "members": {
+        "listLabel": "Active members",
+        "added": "Added {date, date, shortDate}",
+        "addedJustNow": "Added just now"
+      },
+      "connections": {
+        "description": "The providers Provena uses, checked automatically.",
+        "channelsChecked": "{count, plural, one {# client channel} other {# client channels}} · last checked {date, date, shortDateTime}."
+      },
+      "sending": {
+        "haltNote": "Sending halts on its own if bounces or complaints rise.",
+        "mailboxToday": "{released, number} released of {allowance, number} · {sent, number} sent · ramp day {rampDay, number}",
+        "notStartedDetail": "Warm-up starts when the first role goes live",
+        "noBounces": "No bounce rate yet",
+        "unavailable": "Sending health is temporarily unavailable.",
+        "tableLabel": "Mailboxes",
+        "columns": {
+          "mailbox": "Mailbox",
+          "status": "Status",
+          "today": "Today",
+          "bounces": "Bounces",
+          "client": "Client"
+        }
+      },
+      "enrichment": {
+        "description": "Emails and phone numbers for approved candidates. Each is verified before use and reused for 90 days.",
+        "lookups": "Lookups this month",
+        "verified": "Verified emails found",
+        "verifiedValue": "{verified, number} of {lookups, number} · {rate}",
+        "reused": "Reused from the last 90 days",
+        "credits": "Crust Data credits left"
+      },
+      "policy": {
+        "description": "Global limits every role and refresh reads. Each change creates a new version, and every cycle records the version it used.",
+        "rows": {
+          "cycleCap": "Spend cap per sourcing cycle",
+          "roleMonthlyCap": "Spend cap per role per month",
+          "companiesPerCycle": "Companies per cycle",
+          "profilesPerCompany": "Profiles per company per search",
+          "rejectSample": "Judge rejections sampled for review",
+          "pauseQueue": "Pause when the review queue passes",
+          "learningLines": "Learning lines per role",
+          "refreshSpend": "Talent intelligence refresh spend",
+          "contactReuse": "Contact details reused for"
+        },
+        "scopes": {
+          "everyRole": "Every role",
+          "everyRoleUnlessOwn": "Every role, unless the role sets its own",
+          "everyCycle": "Every cycle",
+          "learningLoop": "Learning loop",
+          "refreshes": "Daily and manual refreshes",
+          "enrichment": "Enrichment"
+        },
+        "values": {
+          "perDay": "{amount} a day",
+          "days": "{count, plural, one {# day} other {# days}}"
+        },
+        "version": "Policy version {version, number} · changed {date, date, shortDate} by {name}"
+      }
     }
   }
 }
