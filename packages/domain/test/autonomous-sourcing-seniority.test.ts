@@ -5,6 +5,7 @@ import {
   applySeniorityBandToPersonaDraft,
   isValidRoleBrainSeniorityBand,
   readTitleSeniorityLevel,
+  readTitleSeniorityRange,
   type AutonomousSourcingPersonaDraft,
   type RoleBrainSeniorityBand,
 } from "../src/index.js";
@@ -37,8 +38,9 @@ const midToSenior = Object.freeze({
 describe("autonomous sourcing title seniority level", () => {
   it("has the vectors this suite expects", () => {
     expect(vectors.schemaVersion).toBe(1);
-    expect(vectors.titleLevels.length).toBeGreaterThanOrEqual(40);
-    expect(vectors.clamps.length).toBeGreaterThanOrEqual(14);
+    expect(vectors.titleLevels.length).toBeGreaterThanOrEqual(70);
+    expect(vectors.titleRanges.length).toBeGreaterThanOrEqual(8);
+    expect(vectors.clamps.length).toBeGreaterThanOrEqual(22);
   });
 
   it.each(vectors.titleLevels)(
@@ -47,6 +49,22 @@ describe("autonomous sourcing title seniority level", () => {
       expect(readTitleSeniorityLevel(title)).toBe(expected);
     },
   );
+
+  it.each(vectors.titleRanges)(
+    "reads $title as the range $expected",
+    ({ title, expected }) => {
+      expect(readTitleSeniorityRange(title)).toEqual(expected);
+    },
+  );
+
+  it("reads a title's level as the lower end of its range", () => {
+    expect(readTitleSeniorityLevel("Head of Engineering")).toBe("manager");
+    expect(readTitleSeniorityRange("Head of Engineering")).toEqual({
+      max: "executive",
+      min: "manager",
+    });
+    expect(readTitleSeniorityRange("Software Engineer")).toBeNull();
+  });
 
   it("reads Member of Technical Staff as no marker at all", () => {
     expect(readTitleSeniorityLevel("Member of Technical Staff")).toBeNull();
@@ -58,6 +76,9 @@ describe("autonomous sourcing title seniority level", () => {
     for (let call = 0; call < 3; call += 1) {
       expect(readTitleSeniorityLevel("Senior Product Manager")).toBe("senior");
       expect(readTitleSeniorityLevel("Engineering Manager")).toBe("manager");
+      expect(readTitleSeniorityLevel("Senior Product Marketing Manager")).toBe(
+        "senior",
+      );
     }
   });
 });
