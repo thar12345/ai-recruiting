@@ -5,9 +5,11 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test as authenticatedTest } from "./authenticated-test";
 import {
   createAutonomousSourcingReviewFixture,
+  createAutonomousSourcingSeniorityFixture,
   readAutonomousSourcingReviewEvidence,
   type AutonomousSourcingReviewFixture,
   type AutonomousSourcingReviewRole,
+  type AutonomousSourcingSeniorityFixture,
 } from "./autonomous-sourcing-review-fixture";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
@@ -28,7 +30,15 @@ const marketCopy = englishMessages.Product.MarketSignals;
 
 const test = authenticatedTest.extend<{
   fixture: AutonomousSourcingReviewFixture;
+  seniorityFixture: AutonomousSourcingSeniorityFixture;
 }>({
+  seniorityFixture: async ({ syntheticSession }, provide) => {
+    await provide(
+      await createAutonomousSourcingSeniorityFixture(
+        syntheticSession.ids.memberId,
+      ),
+    );
+  },
   fixture: async ({ syntheticSession }, provide) => {
     await provide(
       await createAutonomousSourcingReviewFixture(
@@ -640,12 +650,13 @@ test.describe("reviewing the autonomous sourcing queue", () => {
   });
 
   test("shows where the judge placed each person against the seniority band, in words", async ({
-    fixture,
     page,
+    seniorityFixture,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    const region = await openReview(page, fixture.seniorityRole);
-    const [within, unknown, above, below] = fixture.seniorityRole.people;
+    const region = await openReview(page, seniorityFixture.seniorityRole);
+    const [within, unknown, above, below] =
+      seniorityFixture.seniorityRole.people;
     if (
       within === undefined ||
       unknown === undefined ||
@@ -754,14 +765,17 @@ test.describe("reviewing the autonomous sourcing queue", () => {
   });
 
   test("fits a phone with no accessibility violations with the seniority of an AI-rejected person in front", async ({
-    fixture,
     page,
+    seniorityFixture,
   }, testInfo) => {
-    const [person] = fixture.seniorityPhoneRole.people;
+    const [person] = seniorityFixture.seniorityPhoneRole.people;
     if (person === undefined) throw new Error("The fixture holds one person");
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 700 });
-      const region = await openReview(page, fixture.seniorityPhoneRole);
+      const region = await openReview(
+        page,
+        seniorityFixture.seniorityPhoneRole,
+      );
       await expect(
         region.getByRole("heading", { level: 3, name: person.fullName }),
       ).toBeVisible();

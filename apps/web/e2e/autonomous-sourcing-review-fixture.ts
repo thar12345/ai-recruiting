@@ -76,13 +76,6 @@ export type AutonomousSourcingReviewFixture = Readonly<{
   changeRole: AutonomousSourcingReviewRole;
   /** One strong person for the phone-width stories. */
   phoneRole: AutonomousSourcingReviewRole;
-  /**
-   * Four people the judge placed against the band: a strong one within it, a maybe one of unknown
-   * level, and two drawn judged-no people, one above it by title and one below it by work history.
-   */
-  seniorityRole: AutonomousSourcingReviewRole;
-  /** One drawn judged-no person above the band, for the phone-width stories. */
-  seniorityPhoneRole: AutonomousSourcingReviewRole;
   /** One strong person, hidden and brought back by excluding and un-excluding the company. */
   excludeRole: AutonomousSourcingReviewRole;
   /**
@@ -465,12 +458,10 @@ export async function createAutonomousSourcingReviewFixture(
       verdict: AutonomousSourcingReviewVerdict,
       judgedMinutesAgo: number,
       drawn?: boolean,
-      seniority?: AutonomousSourcingReviewSeniority,
     ) => ({
       ...(drawn === undefined ? {} : { drawn }),
       judgedMinutesAgo,
       name: `${first} ${suffix}`,
-      ...(seniority === undefined ? {} : { seniority }),
       verdict,
     });
     const orderRole = await insertReviewRole(
@@ -513,36 +504,6 @@ export async function createAutonomousSourcingReviewFixture(
       company,
       "Review Phone Role",
       [person("Phone Parker", "strong", 10)],
-    );
-    const seniorityRole = await insertReviewRole(
-      owner,
-      memberId,
-      company,
-      "Review Seniority Role",
-      [
-        person("Level Lane", "strong", 10, undefined, {
-          fit: "within",
-          level: "senior",
-        }),
-        person("Level Quinn", "maybe", 20, undefined, {
-          fit: "unknown",
-          level: null,
-        }),
-        person("Level Avery", "no", 40, true, { fit: "above", level: "lead" }),
-        person("Level Blake", "no", 30, true, { fit: "below", level: null }),
-      ],
-    );
-    const seniorityPhoneRole = await insertReviewRole(
-      owner,
-      memberId,
-      company,
-      "Review Seniority Phone Role",
-      [
-        person("Level Parker", "no", 10, true, {
-          fit: "above",
-          level: "executive",
-        }),
-      ],
     );
     const excludeRole = await insertReviewRole(
       owner,
@@ -595,8 +556,6 @@ export async function createAutonomousSourcingReviewFixture(
       sampleRejectRole,
       samplePhoneRole,
       sampleRole,
-      seniorityPhoneRole,
-      seniorityRole,
     });
   });
 }
@@ -740,5 +699,73 @@ export async function readAutonomousSourcingReviewEvidence(
       resultsShown: Number(count?.resultsShown ?? "0"),
       reviewActions: Number(count?.reviewActions ?? "0"),
     });
+  });
+}
+
+export type AutonomousSourcingSeniorityFixture = Readonly<{
+  /**
+   * Four people the judge placed against the band: a strong one within it, a maybe one of unknown
+   * level, and two drawn judged-no people, one above it by title and one below it by work history.
+   */
+  seniorityRole: AutonomousSourcingReviewRole;
+  /** One drawn judged-no person above the band, for the phone-width stories. */
+  seniorityPhoneRole: AutonomousSourcingReviewRole;
+}>;
+
+/**
+ * The two Roles the seniority stories read. They are made apart from the review fixture, so a
+ * story that does not read them adds no Role to the list a Company's page is capped at.
+ */
+export async function createAutonomousSourcingSeniorityFixture(
+  memberId: string,
+): Promise<AutonomousSourcingSeniorityFixture> {
+  return withMigrator(async (owner) => {
+    sharedCompany ??= insertCompany(owner, memberId, true);
+    const company = await sharedCompany.catch((error: unknown) => {
+      sharedCompany = undefined;
+      throw error;
+    });
+    const suffix = randomUUID().slice(0, 8);
+    const person = (
+      first: string,
+      verdict: AutonomousSourcingReviewVerdict,
+      judgedMinutesAgo: number,
+      seniority: AutonomousSourcingReviewSeniority,
+      drawn?: boolean,
+    ) => ({
+      ...(drawn === undefined ? {} : { drawn }),
+      judgedMinutesAgo,
+      name: `${first} ${suffix}`,
+      seniority,
+      verdict,
+    });
+    const seniorityRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Seniority Role",
+      [
+        person("Level Lane", "strong", 10, { fit: "within", level: "senior" }),
+        person("Level Quinn", "maybe", 20, { fit: "unknown", level: null }),
+        person("Level Avery", "no", 40, { fit: "above", level: "lead" }, true),
+        person("Level Blake", "no", 30, { fit: "below", level: null }, true),
+      ],
+    );
+    const seniorityPhoneRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Seniority Phone Role",
+      [
+        person(
+          "Level Parker",
+          "no",
+          10,
+          { fit: "above", level: "executive" },
+          true,
+        ),
+      ],
+    );
+    return Object.freeze({ seniorityPhoneRole, seniorityRole });
   });
 }
