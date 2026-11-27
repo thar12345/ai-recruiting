@@ -186,6 +186,16 @@ setup, address, history and warm-up, and the address stays claimed.
 | `slack_client_policy`                                                                         | Singleton chase policy.                                                                                                  | none                                  |
 | `operator_tasks`                                                                              | Tasks surface. Unique `dedupe_key` while open. `linkedin_sender_incident_id` links one task per sender incident episode. | **status** open, completed, dismissed |
 
+### Booking sync
+
+See [booking-sync.md](booking-sync.md).
+
+| Table                                                           | Purpose and key foreign keys                                                                                   | Status                                                               |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `calcom_connect_invitations`                                    | Seven-day private link per hiring manager and Company; token hash only. `provider_connection_id` once used.    | pending, connecting, connected, failed, revoked                      |
+| `provider_connections` (provider `calcom`) -> `calcom_accounts` | One connection per hiring manager per Company, its encrypted secrets, webhook id and setup or teardown intent. | **status** `connection_status`; `work_status` idle, pending, claimed |
+| `oauth_states`                                                  | Hashed OAuth state and encrypted PKCE verifier; `calcom_invitation_id` for a cal.com start.                    | consumed once                                                        |
+
 ### Agent chat
 
 How the chat uses these tables: [agent-chat.md](agent-chat.md).

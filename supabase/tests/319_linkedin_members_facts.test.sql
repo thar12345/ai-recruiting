@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261126060700'),'LinkedIn Members read revision recorded');
+select ok(exists(select 1 from app.schema_revisions where revision='20261126220700'),'LinkedIn Members read revision recorded');
 grant provena_web,provena_worker to postgres with inherit false,set true;
 create function pg_temp.lid(n integer) returns uuid language sql immutable as $function$
 select ('31600000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;

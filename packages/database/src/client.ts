@@ -31,9 +31,15 @@ import {
   createClientMailboxWorkerRepository,
 } from "./client-mailbox-repository.ts";
 import type {
+  CalcomConnectionPort,
+  CalcomConnectionWorkerPort,
   ClientMailboxPort,
   ClientMailboxWorkerPort,
 } from "@provena/application";
+import {
+  createCalcomConnectionRepository,
+  createCalcomConnectionWorkerRepository,
+} from "./calcom-connection-repository.ts";
 import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
@@ -683,6 +689,8 @@ export interface Database
     HistoricalReplyReviewPort,
     ClientMailboxPort,
     ClientMailboxWorkerPort,
+    CalcomConnectionPort,
+    CalcomConnectionWorkerPort,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -1563,6 +1571,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientMailboxWorker = createClientMailboxWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const calcomConnections = createCalcomConnectionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const calcomConnectionWorker = createCalcomConnectionWorkerRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2823,6 +2839,72 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageDrafts.loadMessageDraftState(...arguments_);
+    },
+    createCalcomInvitation: async (
+      ...args: Parameters<CalcomConnectionPort["createCalcomInvitation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomConnections.createCalcomInvitation(...args);
+    },
+    loadCalcomConnections: async (
+      ...args: Parameters<CalcomConnectionPort["loadCalcomConnections"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomConnections.loadCalcomConnections(...args);
+    },
+    disconnectCalcomConnection: async (
+      ...args: Parameters<CalcomConnectionPort["disconnectCalcomConnection"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomConnections.disconnectCalcomConnection(...args);
+    },
+    loadCalcomInvitation: async (
+      ...args: Parameters<CalcomConnectionPort["loadCalcomInvitation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomConnections.loadCalcomInvitation(...args);
+    },
+    submitCalcomApiKey: async (
+      ...args: Parameters<CalcomConnectionPort["submitCalcomApiKey"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomConnections.submitCalcomApiKey(...args);
+    },
+    beginCalcomOAuth: async (
+      ...args: Parameters<CalcomConnectionPort["beginCalcomOAuth"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomConnections.beginCalcomOAuth(...args);
+    },
+    completeCalcomOAuth: async (
+      ...args: Parameters<CalcomConnectionPort["completeCalcomOAuth"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomConnections.completeCalcomOAuth(...args);
+    },
+    disconnectCalcomByInvitation: async (
+      ...args: Parameters<CalcomConnectionPort["disconnectCalcomByInvitation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomConnections.disconnectCalcomByInvitation(...args);
+    },
+    claimCalcomConnectionWork: async (
+      ...args: Parameters<
+        CalcomConnectionWorkerPort["claimCalcomConnectionWork"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomConnectionWorker.claimCalcomConnectionWork(...args);
+    },
+    settleCalcomConnectionWork: async (
+      ...args: Parameters<
+        CalcomConnectionWorkerPort["settleCalcomConnectionWork"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomConnectionWorker.settleCalcomConnectionWork(...args);
     },
     commandClientMailbox: async (
       ...args: Parameters<ClientMailboxPort["commandClientMailbox"]>
