@@ -187,9 +187,11 @@ export {
   roleBrainGenerationJsonSchema,
   roleBrainGenerationOutputSchema,
   roleBrainSectionNames,
+  roleBrainSeniorityBandSchema,
   type RoleBrainCoverage,
   type RoleBrainGenerationOutput,
   type RoleBrainSectionName,
+  type RoleBrainSeniorityBandInput,
 } from "./role-brain-generation.ts";
 export {
   instantlyWebhookEventNames,

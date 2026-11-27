@@ -38,6 +38,7 @@ import type {
   AutonomousJudgeReplayStopReason,
   AutonomousLearningReplayStopReason,
   AutonomousSourcingVerdict,
+  RoleBrainSeniorityBand,
 } from "@provena/domain";
 
 import {
@@ -121,6 +122,12 @@ export type BeginAutonomousJudgeReplayBatchPortResult =
       learningsVersionId: string | null;
       learnings: readonly string[];
       examples: readonly AutonomousSourcingJudgeExample[];
+      /**
+       * The seniority band of that same Role Brain version, or null when it has none. The replay
+       * caps a verdict by it as the engine's judge does, so a replay scores what the engine would
+       * decide now.
+       */
+      seniorityBand: RoleBrainSeniorityBand | null;
       rows: readonly AutonomousSourcingJudgementRow[];
     }>
   | Readonly<{
@@ -586,7 +593,10 @@ async function runBatch(
     }
     if (begun.outcome !== "admitted") return run({ stale: true });
 
-    const { mapping, request } = buildAutonomousJudgeRequest(begun);
+    const { mapping, request } = buildAutonomousJudgeRequest(
+      begun,
+      (dependencies.now ?? (() => new Date()))(),
+    );
     let outcome: AutonomousSourcingProfileJudgeOutcome;
     try {
       outcome = await dependencies.judge.judge(request);

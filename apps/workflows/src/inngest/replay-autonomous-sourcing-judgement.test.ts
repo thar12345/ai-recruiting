@@ -142,6 +142,7 @@ function database(overrides: Partial<Doors> = {}): Doors {
             resultId: ids.result,
           },
         ],
+        seniorityBand: null,
       }),
     claimAutonomousJudgeReplay: vi
       .fn<Doors["claimAutonomousJudgeReplay"]>()
@@ -341,6 +342,58 @@ describe("replay autonomous sourcing judgement workflow", () => {
     // replays the round and never judges its batch again. A prompt replay's learning step made no call.
     expect(Object.keys(result.state)).toHaveLength(3);
     expect(db.beginAutonomousJudgeReplayLearning).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps the verdict at no for a person outside the band the batch's Role Brain version carries", async () => {
+    const admitted = await db.beginAutonomousJudgeReplayBatch({
+      batchId: ids.batch,
+      claimToken: ids.claim,
+      replayId: ids.replay,
+    });
+    if (admitted.outcome !== "admitted") throw new Error("expected admitted");
+    vi.mocked(db.beginAutonomousJudgeReplayBatch).mockResolvedValue({
+      ...admitted,
+      rows: admitted.rows.map((row) => ({
+        ...row,
+        profileJson: {
+          ...row.profileJson,
+          currentEmployment: [
+            {
+              companyId: 7,
+              employerName: "Acme Payments",
+              endDate: null,
+              startDate: { precision: "month", value: "2019-03" },
+              title: "VP of Engineering",
+            },
+          ],
+        },
+      })),
+      seniorityBand: {
+        levelMax: "senior",
+        levelMin: "mid",
+        yearsMax: 10,
+        yearsMin: 3,
+      },
+    });
+    const judge = new FakeAutonomousSourcingProfileJudge();
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    const settled = vi.mocked(db.settleAutonomousJudgeReplayBatch).mock
+      .calls[0]![0];
+    expect(settled.rows).toEqual([
+      expect.objectContaining({
+        modelVerdict: "strong",
+        resultId: ids.result,
+        verdict: "no",
+      }),
+    ]);
+    // The band is for the verdict rules: the judge was never given it.
+    expect(JSON.stringify(judge.requests)).not.toContain("levelMin");
+    for (const key of ["seniorityBand", "seniorityFit", "seniorityLevel"]) {
+      expect(JSON.stringify(judge.requests)).not.toContain(key);
+    }
   });
 
   it("stops at the cap without a model call and finalizes with that stop reason", async () => {

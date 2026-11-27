@@ -520,7 +520,7 @@ begin
   then raise exception 'LinkedIn local control grants invalid'; end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127021000','20261117030958',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127081000','20261117030958',null);
 reset search_path;
 reset role;
 commit;

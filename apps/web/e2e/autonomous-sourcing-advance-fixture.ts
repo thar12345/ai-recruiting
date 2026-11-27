@@ -125,11 +125,12 @@ async function insertPeople(
        insert into app.autonomous_sourcing_judgements (
          id, role_id, result_id, cycle_id, batch_id, attempt, status, verdict,
          model_verdict, must_have_readings_json, anti_patterns_json, reason,
-         prompt_version_id, role_brain_version_id, profile_snapshot_id, projection_version
+         prompt_version_id, role_brain_version_id, profile_snapshot_id, projection_version,
+         seniority_fit
        ) select nums.judgement_id, $1::uuid, nums.result_id, context.cycle_id,
            nums.batch_id, 1, 'judged', 'maybe', 'maybe', $6::jsonb, '[]'::jsonb,
            'Runs payment systems, but the profile does not say who they led.',
-           $7::uuid, context.version_id, nums.snapshot_id, 1
+           $7::uuid, context.version_id, nums.snapshot_id, 1, 'unknown'
          from nums cross join context returning id)
      insert into app.autonomous_sourcing_review_decisions (
        role_id, result_id, person_id, cycle_id, decision, quick_picks, judge_verdict,

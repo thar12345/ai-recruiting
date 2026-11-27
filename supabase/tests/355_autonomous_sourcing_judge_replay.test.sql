@@ -10,7 +10,7 @@
 -- for each fixture statement. Every time is relative to the start of the transaction, which is the
 -- request's as-of time.
 begin;
-select plan(251);
+select plan(257);
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
@@ -99,6 +99,12 @@ as $function$
     'select * from private.begin_autonomous_sourcing_judge_replay_batch(%L, %L, %L)',
     p_replay, p_token, p_batch))
 $function$;
+create function pg_temp.begin_batch2(p_replay uuid, p_token uuid, p_batch uuid) returns jsonb language sql
+as $function$
+  select pg_temp.as_role('provena_worker', pg_catalog.format(
+    'select * from private.begin_autonomous_sourcing_judge_replay_batch_v2(%L, %L, %L)',
+    p_replay, p_token, p_batch))
+$function$;
 create function pg_temp.settle(p_batch uuid, p_token uuid, p_run uuid, p_outcome text, p_rows jsonb,
   p_error text, p_cost bigint, p_cost_status text) returns jsonb language sql
 as $function$
@@ -124,6 +130,7 @@ create function pg_temp.report(p_replay uuid) returns jsonb language sql as $fun
     'select * from private.read_autonomous_sourcing_judge_replay_report(%L)', p_replay))
 $function$;
 grant execute on function pg_temp.claim(uuid), pg_temp.begin_batch(uuid, uuid, uuid),
+  pg_temp.begin_batch2(uuid, uuid, uuid),
   pg_temp.settle(uuid, uuid, uuid, text, jsonb, text, bigint, text), pg_temp.release(uuid, uuid),
   pg_temp.finalize(uuid, uuid, text), pg_temp.dead_letter(uuid), pg_temp.report(uuid) to public;
 
@@ -1002,6 +1009,18 @@ select is(pg_temp.begin_batch(pg_temp.kv('r1')::uuid, pg_temp.kv('t1')::uuid, pg
 select is(pg_temp.begin_batch(null, pg_temp.kv('t1')::uuid, pg_temp.kv('b1a')::uuid) ->> 'outcome',
   'invalid_request', 'a begin with no replay is invalid');
 
+-- PRO-671. The band begin door answers a refusal as the first door does, with a null band.
+select is(pg_temp.begin_batch2(pg_temp.kv('r1')::uuid, pg_catalog.gen_random_uuid(), pg_temp.kv('b1a')::uuid) ->> 'outcome'
+    || ':' || pg_catalog.jsonb_typeof(pg_temp.begin_batch2(pg_temp.kv('r1')::uuid, pg_catalog.gen_random_uuid(),
+      pg_temp.kv('b1a')::uuid) -> 'seniority_band_json'),
+  'stale:null', 'the band door answers a batch under another claim token as stale, with no band');
+select is(pg_temp.begin_batch2(pg_temp.kv('r1')::uuid, pg_temp.kv('t1')::uuid, pg_catalog.gen_random_uuid()) ->> 'outcome'
+    || ':' || pg_catalog.jsonb_typeof(pg_temp.begin_batch2(pg_temp.kv('r1')::uuid, pg_temp.kv('t1')::uuid,
+      pg_catalog.gen_random_uuid()) -> 'seniority_band_json'),
+  'not_found:null', 'a batch the replay does not have is not found, with no band');
+select is(pg_temp.begin_batch2(null, pg_temp.kv('t1')::uuid, pg_temp.kv('b1a')::uuid) ->> 'outcome',
+  'invalid_request', 'a begin with no replay is invalid');
+
 select pg_temp.keep('n1a', pg_temp.begin_batch(pg_temp.kv('r1')::uuid, pg_temp.kv('t1')::uuid, pg_temp.kv('b1a')::uuid)::text);
 select is(pg_temp.kv('n1a')::jsonb ->> 'outcome', 'admitted', 'the first batch is admitted');
 select is(pg_temp.sent(pg_temp.kv('n1a')::jsonb), '2003,2006,2005,2002,2001',
@@ -1031,8 +1050,21 @@ select is(pg_temp.q(pg_catalog.format($q$select (select pg_catalog.count(*) from
   '5:claimed1', 'five profile sources are recorded and the batch is claimed with its first attempt');
 select is(pg_temp.begin_batch(pg_temp.kv('r1')::uuid, pg_temp.kv('t1')::uuid, pg_temp.kv('b1a')::uuid) ->> 'outcome',
   'busy', 'a batch in flight cannot begin again');
-select pg_temp.keep('n1b', pg_temp.begin_batch(pg_temp.kv('r1')::uuid, pg_temp.kv('t1')::uuid, pg_temp.kv('b1b')::uuid)::text);
+-- Role One's Role Brain version carries a band from here on, and the second batch is begun with the band door.
+select pg_temp.x(pg_catalog.format($q$alter table app.role_brain_versions disable trigger role_brain_versions_immutable;
+  update app.role_brain_versions set seniority_band_json
+    = '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb where id = %L;
+  alter table app.role_brain_versions enable trigger role_brain_versions_immutable$q$, pg_temp.tid(51)));
+select pg_temp.keep('n1b', pg_temp.begin_batch2(pg_temp.kv('r1')::uuid, pg_temp.kv('t1')::uuid, pg_temp.kv('b1b')::uuid)::text);
 select is(pg_temp.kv('n1b')::jsonb ->> 'outcome', 'admitted', 'the second batch is admitted');
+select is(pg_temp.kv('n1b')::jsonb -> 'seniority_band_json',
+  '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb,
+  'the band door returns the band of the batch''s Role Brain version');
+select is((select pg_catalog.jsonb_agg(entry.key order by entry.key collate "C")
+  from pg_catalog.jsonb_object_keys(pg_temp.kv('n1b')::jsonb) as entry(key)),
+  (select pg_catalog.jsonb_agg(entry.key order by entry.key collate "C")
+  from pg_catalog.jsonb_object_keys(pg_temp.kv('n1a')::jsonb || '{"seniority_band_json": null}'::jsonb) as entry(key)),
+  'and has the first door''s columns and the band, so the profiles, the brain and the learnings are the first door''s');
 select is(pg_temp.kv('n1b')::jsonb ->> 'learnings_version_id', pg_temp.tid(81)::text,
   'with the learnings version its judgement was given');
 select is(pg_temp.kv('n1b')::jsonb -> 'learnings_json', pg_temp.kv('engine_begin')::jsonb -> 'learnings_json',
@@ -1278,7 +1310,13 @@ select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.string_agg(batch_row.
 select pg_temp.keep('b2a', pg_temp.batch_of(pg_temp.kv('r2')::uuid, 3)::text);
 select pg_temp.keep('b2b', pg_temp.batch_of(pg_temp.kv('r2')::uuid, 4)::text);
 select pg_temp.keep('b2c', pg_temp.batch_of(pg_temp.kv('r2')::uuid, 10)::text);
-select pg_temp.keep('n2a', pg_temp.begin_batch(pg_temp.kv('r2')::uuid, pg_temp.kv('t2')::uuid, pg_temp.kv('b2a')::uuid)::text);
+-- A version with no band is a null band, and the batch is still admitted.
+select pg_temp.x(pg_catalog.format($q$alter table app.role_brain_versions disable trigger role_brain_versions_immutable;
+  update app.role_brain_versions set seniority_band_json = null where id = %L;
+  alter table app.role_brain_versions enable trigger role_brain_versions_immutable$q$, pg_temp.tid(51)));
+select pg_temp.keep('n2a', pg_temp.begin_batch2(pg_temp.kv('r2')::uuid, pg_temp.kv('t2')::uuid, pg_temp.kv('b2a')::uuid)::text);
+select is(pg_catalog.jsonb_typeof(pg_temp.kv('n2a')::jsonb -> 'seniority_band_json'), 'null',
+  'a batch whose Role Brain version has no band is admitted with a null band');
 select is(pg_temp.kv('n2a')::jsonb ->> 'outcome' || ':' || pg_temp.sent(pg_temp.kv('n2a')::jsonb), 'admitted:2003,2006,2002',
   'the first batch sends three of its five: the profile cleaned up and the person suppressed since the request are left out');
 select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.string_agg(pg_catalog.right(result_row.result_id::text, 4) || ':' || result_row.status || ':' || result_row.skip_reason

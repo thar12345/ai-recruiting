@@ -1591,7 +1591,7 @@ begin
   then raise exception 'LinkedIn delivery dispatch objects or grants invalid'; end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127021600','20261127021500',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127081600','20261127081500',null);
 reset search_path;
 reset role;
 commit;

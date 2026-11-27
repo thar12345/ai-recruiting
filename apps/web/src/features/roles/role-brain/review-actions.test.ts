@@ -72,12 +72,20 @@ function snapshot() {
   }));
 }
 
-function editForm(): FormData {
+const band = Object.freeze({
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 10,
+  yearsMin: 3,
+});
+
+function editForm(seniorityBand: unknown = band): FormData {
   const form = new FormData();
   form.set("expectedCurrentVersionId", versionId);
   form.set("expectedLockVersion", "2");
   form.set("idempotencyKey", idempotencyKey);
   form.set("roleId", roleId);
+  form.set("seniorityBand", JSON.stringify(seniorityBand));
   form.set("snapshot", JSON.stringify(snapshot()));
   return form;
 }
@@ -130,6 +138,7 @@ describe("Role Brain review Server Actions", () => {
       expectedLockVersion: 2,
       idempotencyKey,
       roleId,
+      seniorityBand: band,
       snapshot: snapshot(),
     });
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
@@ -137,6 +146,47 @@ describe("Role Brain review Server Actions", () => {
       "layout",
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("submits no band as null, and a band only when it is complete and in order", async () => {
+    await expect(
+      editRoleBrainAction(idleRoleBrainReviewActionState, editForm(null)),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(mocks.editRoleBrain).toHaveBeenLastCalledWith(
+      database,
+      expect.objectContaining({ seniorityBand: null }),
+    );
+
+    mocks.editRoleBrain.mockClear();
+    for (const invalidBand of [
+      { ...band, levelMin: "senior", levelMax: "mid" },
+      { ...band, levelMin: "staff" },
+      { ...band, yearsMin: 11 },
+      { ...band, yearsMax: 51 },
+      { ...band, yearsMin: 2.5 },
+      { ...band, extra: true },
+      { levelMax: "senior", levelMin: "mid", yearsMin: 3 },
+      "mid",
+      [],
+    ]) {
+      await expect(
+        editRoleBrainAction(
+          idleRoleBrainReviewActionState,
+          editForm(invalidBand),
+        ),
+      ).resolves.toEqual({ code: "invalid", status: "error" });
+    }
+    const unparsable = editForm();
+    unparsable.set("seniorityBand", "{not json");
+    await expect(
+      editRoleBrainAction(idleRoleBrainReviewActionState, unparsable),
+    ).resolves.toEqual({ code: "invalid", status: "error" });
+    const missing = editForm();
+    missing.delete("seniorityBand");
+    await expect(
+      editRoleBrainAction(idleRoleBrainReviewActionState, missing),
+    ).resolves.toEqual({ code: "invalid", status: "error" });
+    expect(mocks.editRoleBrain).not.toHaveBeenCalled();
   });
 
   it("approves only the submitted current version and lock", async () => {

@@ -1,3 +1,8 @@
+import {
+  roleBrainSeniorityLevelRank,
+  roleBrainSeniorityLevels,
+  roleBrainSeniorityYearsMaximum,
+} from "@provena/domain";
 import { z } from "zod";
 
 export const roleBrainSectionNames = [
@@ -13,6 +18,44 @@ export const roleBrainSectionNames = [
 ] as const;
 
 export const roleBrainCoverageSchema = z.enum(["covered", "not_covered"]);
+
+const roleBrainSeniorityYearsSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(roleBrainSeniorityYearsMaximum);
+
+/**
+ * The seniority band a Member sets on a Role Brain version. All four fields
+ * are required; a Role Brain version either has the whole band or none.
+ */
+export const roleBrainSeniorityBandSchema = z
+  .object({
+    levelMax: z.enum(roleBrainSeniorityLevels),
+    levelMin: z.enum(roleBrainSeniorityLevels),
+    yearsMax: roleBrainSeniorityYearsSchema,
+    yearsMin: roleBrainSeniorityYearsSchema,
+  })
+  .strict()
+  .superRefine((band, context) => {
+    if (
+      roleBrainSeniorityLevelRank(band.levelMin) >
+      roleBrainSeniorityLevelRank(band.levelMax)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "The minimum level cannot be above the maximum level.",
+        path: ["levelMin"],
+      });
+    }
+    if (band.yearsMin > band.yearsMax) {
+      context.addIssue({
+        code: "custom",
+        message: "The minimum years cannot be above the maximum years.",
+        path: ["yearsMin"],
+      });
+    }
+  });
 
 const roleBrainGenerationItemSchema = z
   .object({
@@ -79,6 +122,9 @@ export const roleBrainGenerationOutputSchema = z
 
 export type RoleBrainSectionName = (typeof roleBrainSectionNames)[number];
 export type RoleBrainCoverage = z.infer<typeof roleBrainCoverageSchema>;
+export type RoleBrainSeniorityBandInput = z.infer<
+  typeof roleBrainSeniorityBandSchema
+>;
 export type RoleBrainGenerationOutput = z.infer<
   typeof roleBrainGenerationOutputSchema
 >;

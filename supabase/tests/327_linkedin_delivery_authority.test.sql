@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261127021500' and minimum_runtime_revision='20261127021500' and release_sha is null),
+select ok(exists(select 1 from app.schema_revisions where revision='20261127081500' and minimum_runtime_revision='20261127081500' and release_sha is null),
   'LinkedIn delivery authority revision raises the runtime floor to itself');
 grant provena_web,provena_worker,provena_release_operator to postgres with inherit false,set true;
 create function pg_temp.lid(n integer) returns uuid language sql immutable as $function$

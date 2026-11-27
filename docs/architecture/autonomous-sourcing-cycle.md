@@ -70,18 +70,19 @@ ends after the judging. The switch, the engine tables and the policy row are in
 request door and `private.load_autonomous_sourcing_role` both call it, so the
 button and the command agree. The door refuses with the code and writes nothing.
 
-| Order | Code                      | Condition                                                                                                                                                    |
-| ----- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1     | `not_enabled`             | No settings row, or `enabled` is false.                                                                                                                      |
-| 2     | `paused`                  | `pause_reason` is set.                                                                                                                                       |
-| 3     | `role_inactive`           | The Role is not `active`, or the Role or its Company is archived.                                                                                            |
-| 4     | `role_brain_not_approved` | `current_version_id` is null or differs from `latest_approved_version_id`.                                                                                   |
-| 5     | `company_brain_missing`   | The Company Brain has no current version.                                                                                                                    |
-| 6     | `client_stage_unknown`    | The Company has no recorded headcount, round or total funding. The first door reads this as `company_brain_missing` for a build that does not know the code. |
-| 7     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                                                                          |
-| 8     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`.                                                         |
-| 9     | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                                                                            |
-| 10    | `no_target_companies`     | The approved version has no non-blank `target_company` item, no company of another group is `queued` and not excluded, and no market company could be added. |
+| Order | Code                      | Condition                                                                                                                                                      |
+| ----- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `not_enabled`             | No settings row, or `enabled` is false.                                                                                                                        |
+| 2     | `paused`                  | `pause_reason` is set.                                                                                                                                         |
+| 3     | `role_inactive`           | The Role is not `active`, or the Role or its Company is archived.                                                                                              |
+| 4     | `role_brain_not_approved` | `current_version_id` is null or differs from `latest_approved_version_id`.                                                                                     |
+| 5     | `company_brain_missing`   | The Company Brain has no current version.                                                                                                                      |
+| 6     | `client_stage_unknown`    | The Company has no recorded headcount, round or total funding. The first door reads this as `company_brain_missing` for a build that does not know the code.   |
+| 7     | `seniority_band_missing`  | The approved Role Brain version has no `seniority_band_json`. The old-name doors read this as `company_brain_missing` for a build that does not know the code. |
+| 8     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                                                                            |
+| 9     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`.                                                           |
+| 10    | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                                                                              |
+| 11    | `no_target_companies`     | The approved version has no non-blank `target_company` item, no company of another group is `queued` and not excluded, and no market company could be added.   |
 
 The request door adds `actor_forbidden`, `invalid_request`, `role_not_found`,
 `idempotency_conflict`, `replayed` and `requested`. It locks the Company, the

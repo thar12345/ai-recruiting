@@ -6,6 +6,7 @@ import { test as authenticatedTest } from "./authenticated-test";
 import type { AutonomousSourcingRole } from "./autonomous-sourcing-fixture";
 import {
   createAutonomousSourcingCycleFixture,
+  createAutonomousSourcingNoBandRoleFixture,
   readAutonomousSourcingCycleEvidence,
   seedActiveSearchRun,
   settleCycleWithCompanies,
@@ -251,6 +252,33 @@ test.describe("starting an autonomous sourcing cycle", () => {
       ).toEqual([]);
     });
   }
+
+  test("disables Start cycle with its reason for a Role whose approved Role Brain has no seniority band", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const target = await createAutonomousSourcingNoBandRoleFixture(
+      syntheticSession.ids.memberId,
+    );
+    await page.goto(`${rolePath(target)}/companies`);
+    await waitForLandmark(
+      page.getByRole("heading", { level: 1, name: target.roleTitle }),
+    );
+
+    await expect(startButton(page)).toBeDisabled();
+    await expect(startButton(page)).toHaveAccessibleDescription(
+      role.blockers.seniority_band_missing,
+    );
+    await expect(
+      page.getByText(role.blockers.seniority_band_missing),
+    ).toBeVisible();
+    await expect(
+      page.getByText(role.advance.seniority_band_missing),
+    ).toBeVisible();
+    expect(
+      (await readAutonomousSourcingCycleEvidence(target.roleId)).auditActions,
+    ).toEqual([]);
+  });
 
   test("says a cycle is searching, and keeps Start cycle off while it does", async ({
     fixture,

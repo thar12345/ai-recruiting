@@ -1,7 +1,7 @@
 /**
  * The only file that names the operator database doors for LinkedIn delivery
- * authority (migration 20261127021500_linkedin_delivery_authority_and_capacity)
- * and the Company workspace link (20261127021700_linkedin_company_workspace_link).
+ * authority (migration 20261127081500_linkedin_delivery_authority_and_capacity)
+ * and the Company workspace link (20261127081700_linkedin_company_workspace_link).
  * Each door is granted to `provena_release_operator` only and returns jsonb.
  * Hashes are 64-character lowercase hex without a `sha256:` prefix.
  */

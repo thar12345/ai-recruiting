@@ -62,6 +62,16 @@ describe("autonomous sourcing review", () => {
           rejectSample: true,
           resultId: id(4),
           search: { personaVersionId: id(6), searchId: id(7) },
+          seniority: {
+            band: {
+              levelMax: "senior",
+              levelMin: "mid",
+              yearsMax: 12,
+              yearsMin: 4,
+            },
+            fit: "above",
+            level: "lead",
+          },
           shownAt: null,
           verdict: "no",
         },
@@ -90,7 +100,13 @@ describe("autonomous sourcing review", () => {
     expect(loaded).toBe(result);
     expect(loaded).toMatchObject({
       queue: {
-        cards: [{ rejectSample: true, verdict: "no" }],
+        cards: [
+          {
+            rejectSample: true,
+            seniority: { fit: "above", level: "lead" },
+            verdict: "no",
+          },
+        ],
         summary: { rejectSampleCount: 1 },
       },
     });

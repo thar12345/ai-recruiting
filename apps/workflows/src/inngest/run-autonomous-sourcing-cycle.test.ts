@@ -126,7 +126,10 @@ const personaClaim = (
 
 const admittedPersona = (
   index: number,
-): BeginAutonomousSourcingPersonaPortResult => ({
+): Extract<
+  BeginAutonomousSourcingPersonaPortResult,
+  { outcome: "admitted" }
+> => ({
   aiRunId: `00000000-0000-4000-8000-00000000084${index}`,
   attemptNumber: 1,
   input: {
@@ -146,6 +149,7 @@ const admittedPersona = (
   promptTemplate: "Write one persona.",
   promptVersionId: ids.outbox,
   reasoningEffort: "low",
+  seniorityBand: null,
   target: {
     providerCompanyId: `exa-${index}`,
     sourceGroup: "mentioned",
@@ -1309,6 +1313,42 @@ describe("run autonomous sourcing cycle workflow, persona stage", () => {
       }
     },
   );
+
+  it("never saves a persona whose titles all fall outside the band of the pinned Role Brain version", async () => {
+    vi.mocked(db.claimAutonomousSourcingPersonaStage).mockResolvedValue(
+      personaClaim(1),
+    );
+    vi.mocked(db.beginAutonomousSourcingPersona).mockResolvedValue({
+      ...admittedPersona(0),
+      seniorityBand: {
+        levelMax: "senior",
+        levelMin: "mid",
+        yearsMax: 10,
+        yearsMin: 3,
+      },
+    });
+    vi.mocked(db.completeAutonomousSourcingPersona).mockResolvedValue({
+      outcome: "recorded",
+      personaVersionId: null,
+      rowStatus: "pending",
+      versionNumber: null,
+    });
+    const agent = new FakeAutonomousSourcingPersonaAgent("success");
+
+    const result = await workflow(db, fakeLookup(), agent).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    const commands = vi
+      .mocked(db.completeAutonomousSourcingPersona)
+      .mock.calls.map(([command]) => command);
+    expect(commands.map((command) => command.outcome)).toEqual([
+      "output_invalid",
+      "output_invalid",
+    ]);
+    expect(commands.every((command) => command.persona === null)).toBe(true);
+  });
 });
 
 describe("run autonomous sourcing cycle workflow, search stage", () => {
@@ -1690,6 +1730,7 @@ describe("run autonomous sourcing cycle workflow, judge stage", () => {
         profileSnapshotId: `00000000-0000-4000-8000-00000000087${String(n)}`,
         resultId: `00000000-0000-4000-8000-00000000088${String(n)}`,
       })),
+      seniorityBand: null,
     });
     vi.mocked(store.settleAutonomousSourcingJudgementBatch).mockResolvedValue({
       batchStatus: "persisted",
@@ -1811,6 +1852,76 @@ describe("run autonomous sourcing cycle workflow, judge stage", () => {
       vi.mocked(db.finalizeAutonomousSourcingCycle).mock
         .invocationCallOrder[0]!,
     );
+  });
+
+  it("settles a person outside the band the cycle pinned as no, with the level and fit, and a person inside it as the judge said", async () => {
+    oneBatch(db);
+    const admitted = await db.beginAutonomousSourcingJudgementBatch({
+      batchId: "00000000-0000-4000-8000-000000000861",
+      claimToken: ids.claim,
+      cycleId: ids.cycle,
+    });
+    if (admitted.outcome !== "admitted") throw new Error("expected admitted");
+    const titled = (title: string) => ({
+      ...judgeProfile(1),
+      currentEmployment: [
+        {
+          companyId: 7,
+          employerName: "Acme Analytics",
+          endDate: null,
+          startDate: { precision: "month", value: "2019-03" },
+          title,
+        },
+      ],
+    });
+    vi.mocked(db.beginAutonomousSourcingJudgementBatch).mockResolvedValue({
+      ...admitted,
+      rows: [
+        { ...admitted.rows[0]!, profileJson: titled("VP of Engineering") },
+        { ...admitted.rows[1]!, profileJson: titled("Senior Engineer") },
+      ],
+      seniorityBand: {
+        levelMax: "senior",
+        levelMin: "mid",
+        yearsMax: 10,
+        yearsMin: 3,
+      },
+    });
+    const judge = new FakeAutonomousSourcingProfileJudge();
+
+    const result = await workflow(
+      db,
+      fakeLookup(),
+      new FakeAutonomousSourcingPersonaAgent(),
+      new FakeExaPeopleSearch(),
+      [],
+      judge,
+    ).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    const command = vi.mocked(db.settleAutonomousSourcingJudgementBatch).mock
+      .calls[0]![0];
+    expect(
+      (command.rows ?? []).map((row) =>
+        row.status === "judged"
+          ? [
+              row.verdict,
+              row.modelVerdict,
+              row.seniorityLevel,
+              row.seniorityFit,
+            ]
+          : null,
+      ),
+    ).toEqual([
+      ["no", "strong", "executive", "above"],
+      ["strong", "strong", "senior", "within"],
+    ]);
+    const serialized = JSON.stringify({
+      durable: await Promise.all(Object.values(result.state)),
+      judged: judge.requests,
+    });
+    expect(serialized).not.toContain("levelMin");
+    expect(serialized).not.toContain("seniorityFit");
   });
 
   it("carries no reason, evidence or profile text in its output, its durable state or its logs", async () => {

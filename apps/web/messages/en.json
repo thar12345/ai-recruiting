@@ -1583,6 +1583,40 @@
             "compBand": "Comp band",
             "location": "Location"
           },
+          "band": {
+            "title": "Seniority band",
+            "level": "Level",
+            "years": "Years of experience",
+            "levelRange": "{min} to {max}",
+            "yearsRange": "{min, number} to {max, plural, one {# year} other {# years}}",
+            "yearsSingle": "{count, plural, one {# year} other {# years}}",
+            "missing": "No seniority band is set. Autonomous sourcing can't be switched on for this Role until its Role Brain has one.",
+            "levels": {
+              "junior": "Junior",
+              "mid": "Mid",
+              "senior": "Senior",
+              "lead": "Lead",
+              "manager": "Manager",
+              "director": "Director",
+              "executive": "Executive"
+            },
+            "edit": {
+              "legend": "Seniority band",
+              "help": "The levels and the years of professional experience this Role is aiming at. Staff and principal titles count as lead. Years are whole numbers from 0 to {max, number}. Set all four values, or leave them all empty.",
+              "levelMin": "Lowest level",
+              "levelMax": "Highest level",
+              "yearsMin": "Fewest years of experience",
+              "yearsMax": "Most years of experience",
+              "levelPlaceholder": "Choose a level",
+              "clear": "Clear the band",
+              "problems": {
+                "incomplete": "Set all four values, or clear the band to leave it unset.",
+                "levels_inverted": "The lowest level can't be above the highest level.",
+                "years_invalid": "Enter whole years from 0 to {max, number}.",
+                "years_inverted": "The fewest years can't be more than the most years."
+              }
+            }
+          },
           "compMissingTitle": "Comp band is missing",
           "compMissingDescription": "Add the approved range before outreach copy is finalized.",
           "approve": "Approve Role Brain",
@@ -5904,7 +5938,8 @@
       "metricsLink": "Review metrics across Roles",
       "readiness": {
         "role_brain_not_approved": "The Role Brain isn't approved and current yet, so this Role can't be switched on.",
-        "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on."
+        "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on.",
+        "seniority_band_missing": "The Role Brain has no seniority band yet, so this Role can't be switched on. Set the level and years of experience in the Seniority section of the Role Brain, then approve it."
       },
       "empty": {
         "title": "No active Roles",
@@ -5918,6 +5953,7 @@
         "role_inactive": "This Role is no longer active, so it can't be switched on.",
         "role_brain_not_approved": "The Role Brain isn't approved and current, so this Role can't be switched on.",
         "company_brain_missing": "The client has no Company Brain, so this Role can't be switched on.",
+        "seniority_band_missing": "The Role Brain has no seniority band, so this Role can't be switched on. Set one in the Seniority section of the Role Brain and approve it.",
         "state_conflict": "This Role changed while you were looking at it. The page now shows its current state.",
         "not_found": "This Role no longer exists.",
         "invalid": "That change couldn't be read. Reload the page and try again.",
@@ -5974,6 +6010,7 @@
           "role_brain_not_approved": "The Role Brain isn't approved and current yet, so a cycle can't start.",
           "company_brain_missing": "The client has no Company Brain yet, so a cycle can't start.",
           "client_stage_unknown": "The client's size and funding aren't known yet, so a cycle can't start. They are read after the Company Brain is built. You can also enter them on the client's Company page.",
+          "seniority_band_missing": "The approved Role Brain has no seniority band, so a cycle can't start. Set the level and years of experience in the Seniority section of the Role Brain, then approve it.",
           "cycle_active": "A cycle is already running for this Role.",
           "sourcing_search_active": "A sourcing search is running for this Role. A cycle can start when it finishes.",
           "monthly_cap_reached": "This Role has reached its monthly spending limit, so a cycle can't start.",
@@ -5997,7 +6034,8 @@
           "waiting_for_decisions": "Waiting for decisions: {decided, number} of {shown, number} results from cycle {cycle, number, integer} are decided. The next cycle starts when {percent, number}% are.",
           "waiting_for_learning": "Waiting for the agent to learn from your decisions before the next cycle.",
           "company_brain_missing": "The client has no Company Brain yet, so the next cycle can't start.",
-          "client_stage_unknown": "The client's size and funding aren't known yet, so the next cycle can't start. Enter them on the client's Company page, or build the Company Brain again."
+          "client_stage_unknown": "The client's size and funding aren't known yet, so the next cycle can't start. Enter them on the client's Company page, or build the Company Brain again.",
+          "seniority_band_missing": "The approved Role Brain has no seniority band, so the next cycle can't start. Set one in the Seniority section of the Role Brain and approve it."
         },
         "pause": {
           "title": "Autonomous sourcing paused itself",
@@ -6290,6 +6328,7 @@
               "role_brain_not_approved": "The first cycle didn't start: the Role Brain isn't approved and current.",
               "company_brain_missing": "The first cycle didn't start: the client has no Company Brain yet.",
               "client_stage_unknown": "The first cycle didn't start: the client's size and funding aren't known yet.",
+              "seniority_band_missing": "The first cycle didn't start: the approved Role Brain has no seniority band.",
               "cycle_active": "The first cycle didn't start: a cycle was already running.",
               "sourcing_search_active": "The first cycle didn't start: a sourcing search is running for this Role.",
               "monthly_cap_reached": "The first cycle didn't start: the Role reached its monthly spending limit.",
@@ -6307,6 +6346,7 @@
               "role_inactive": "This Role isn't active, so the list can't be rebuilt.",
               "role_brain_not_approved": "The Role Brain isn't approved and current yet, so the list can't be rebuilt.",
               "company_brain_missing": "The client has no Company Brain yet, so the list can't be rebuilt.",
+              "seniority_band_missing": "The approved Role Brain has no seniority band, so the list can't be rebuilt. Set one in the Seniority section of the Role Brain and approve it.",
               "monthly_cap_reached": "This Role has reached its monthly spending limit, so the list can't be rebuilt."
             },
             "errors": {
@@ -6340,7 +6380,7 @@
             "market": "From the market"
           },
           "skipReasons": {
-            "output_invalid": "The persona agent's answer didn't match the persona shape after two tries.",
+            "output_invalid": "The persona agent's answer didn't match the persona shape, or named no title inside the Role's seniority band, after two tries. Check the band.",
             "protected_attribute": "The persona mentioned age or gender after two tries, so it wasn't saved.",
             "provider_failed": "The persona agent couldn't be reached after two tries.",
             "interrupted": "A crash interrupted the second try."
@@ -6395,6 +6435,31 @@
             "strong": "Strong match",
             "maybe": "Maybe",
             "no": "Judged no"
+          },
+          "seniority": {
+            "title": "Seniority",
+            "fit": {
+              "below": "Below the band",
+              "within": "Within the band",
+              "above": "Above the band",
+              "unknown": "Level unknown"
+            },
+            "levels": {
+              "junior": "Junior",
+              "mid": "Mid-level",
+              "senior": "Senior",
+              "lead": "Lead or staff",
+              "manager": "Manager",
+              "director": "Director",
+              "executive": "Executive"
+            },
+            "bandRange": "The Role aims at {min} to {max}.",
+            "bandSingle": "The Role aims at {level}.",
+            "titleLevel": "Current title reads as {level}.",
+            "fromWorkHistory": "The current title states no level, so this reads from the work history.",
+            "noLevel": "Neither the current title nor the work history places this person.",
+            "belowHint": "Judged no because this person is below the band.",
+            "aboveHint": "Judged no because this person is above the band."
           },
           "mustHavesTitle": "Must-haves",
           "noMustHaves": "The Role Brain has no must-haves.",
