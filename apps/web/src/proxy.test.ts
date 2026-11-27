@@ -87,6 +87,8 @@ describe("root Auth proxy", () => {
   it.each([
     `/connect/email/${"x".repeat(43)}`,
     `/connect/email/admin/${"x".repeat(43)}`,
+    `/connect/calcom/${"x".repeat(43)}`,
+    "/connect/calcom/callback",
   ])(
     "passes exact public capability leaf %s without a Member session",
     async (pathname) => {
@@ -104,6 +106,10 @@ describe("root Auth proxy", () => {
     "/connect/email/guess",
     `/connect/email/${"x".repeat(43)}/other`,
     `/connect/email/admin/${"x".repeat(43)}/connect`,
+    "/connect/calcom",
+    "/connect/calcom/guess",
+    `/connect/calcom/${"x".repeat(43)}/other`,
+    "/connect/calcom/callback/extra",
   ])(
     "does not bypass auth for malformed or adjacent route %s",
     async (pathname) => {
