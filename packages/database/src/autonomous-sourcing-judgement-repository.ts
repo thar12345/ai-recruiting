@@ -22,10 +22,14 @@ import {
   autonomousSourcingReadings,
   autonomousSourcingReviewDecisions,
   autonomousSourcingReviewReasonCodes,
+  autonomousSourcingSeniorityFits,
   autonomousSourcingVerdicts,
+  isValidRoleBrainSeniorityBand,
+  roleBrainSeniorityLevels,
   type AutonomousSourcingReading,
   type AutonomousSourcingStoredAntiPatternHit,
   type AutonomousSourcingStoredReading,
+  type RoleBrainSeniorityBand,
 } from "@provena/domain";
 
 import {
@@ -110,6 +114,7 @@ const beginKeys = [
   "learningsVersionId",
   "learningsJson",
   "examplesJson",
+  "seniorityBand",
 ] as const;
 const exampleKeys = ["kind", "outcome", "judgeVerdict", "quickPicks"] as const;
 const beginRefusals = [
@@ -354,7 +359,25 @@ function readBegin(
     reasoningEffort: readNullableMember(row.reasoningEffort, reasoningEfforts),
     roleBrain: readJudgementBrain(row.roleBrainJson),
     rows: readRows(row.rowsJson),
+    seniorityBand: readSeniorityBand(row.seniorityBand),
     ...readLearnings(row),
+  });
+}
+
+/**
+ * Null for a Role Brain version with no band, and otherwise a band the domain's exact validator
+ * accepts: all four fields, nothing else, levels on the ladder and years from 0 to 50 in order.
+ */
+export function readSeniorityBand(
+  value: unknown,
+): RoleBrainSeniorityBand | null {
+  if (value === null) return null;
+  if (!isValidRoleBrainSeniorityBand(value)) fail();
+  return Object.freeze({
+    levelMax: value.levelMax,
+    levelMin: value.levelMin,
+    yearsMax: value.yearsMax,
+    yearsMin: value.yearsMin,
   });
 }
 
@@ -539,6 +562,26 @@ function requireHit(
 
 const verdictRank = { maybe: 1, no: 0, strong: 2 } as const;
 
+/**
+ * The level and fit of a judged row. A level is a ladder value, a fit is one of the four, and a
+ * level always comes with a fit that places it: only a fit can be set without a level, because the
+ * work dates decided it or nothing did. The fit is null only for a version with no band.
+ */
+function requireSeniority(
+  row: AutonomousSourcingJudgementSettleRow & { status: "judged" },
+) {
+  const level =
+    row.seniorityLevel === null
+      ? null
+      : requireMember(row.seniorityLevel, roleBrainSeniorityLevels);
+  const fit =
+    row.seniorityFit === null
+      ? null
+      : requireMember(row.seniorityFit, autonomousSourcingSeniorityFits);
+  if (level !== null && (fit === null || fit === "unknown")) throw new Error();
+  return { fit, level };
+}
+
 /** One row for the settle door, with the verdict rules checked once more. */
 function requireRow(row: AutonomousSourcingJudgementSettleRow) {
   const resultId = requireUuid(row.resultId);
@@ -550,6 +593,8 @@ function requireRow(row: AutonomousSourcingJudgementSettleRow) {
       mustHaveReadings: null,
       reason: null,
       resultId,
+      seniorityFit: null,
+      seniorityLevel: null,
       status: "invalid" as const,
       verdict: null,
     };
@@ -586,6 +631,14 @@ function requireRow(row: AutonomousSourcingJudgementSettleRow) {
   ) {
     throw new Error();
   }
+  const seniority = requireSeniority(row);
+  // A person below or above the band is no, on either side.
+  if (
+    (seniority.fit === "below" || seniority.fit === "above") &&
+    verdict !== "no"
+  ) {
+    throw new Error();
+  }
   if (
     typeof row.reason !== "string" ||
     row.reason.length < 1 ||
@@ -601,6 +654,8 @@ function requireRow(row: AutonomousSourcingJudgementSettleRow) {
     mustHaveReadings: readings,
     reason: row.reason,
     resultId,
+    seniorityFit: seniority.fit,
+    seniorityLevel: seniority.level,
     status: "judged" as const,
     verdict,
   };
@@ -685,8 +740,9 @@ export function createAutonomousSourcingJudgementWorkerRepository(
             opened.rows_json as "rowsJson",
             opened.learnings_version_id as "learningsVersionId",
             opened.learnings_json as "learningsJson",
-            opened.examples_json as "examplesJson"
-          from private.begin_autonomous_sourcing_judgement_batch_v3(
+            opened.examples_json as "examplesJson",
+            opened.seniority_band_json as "seniorityBand"
+          from private.begin_autonomous_sourcing_judgement_batch_v4(
             ${cycleId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${batchId}::pg_catalog.uuid) as opened
         `;
@@ -726,7 +782,7 @@ export function createAutonomousSourcingJudgementWorkerRepository(
             settled.invalid_count as "invalidCount",
             settled.not_judged_count as "notJudgedCount",
             settled.batch_status as "batchStatus"
-          from private.settle_autonomous_sourcing_judgement_batch(
+          from private.settle_autonomous_sourcing_judgement_batch_v2(
             ${operands.batchId}::pg_catalog.uuid,
             ${operands.batchClaimToken}::pg_catalog.uuid,
             ${operands.aiRunId}::pg_catalog.uuid,

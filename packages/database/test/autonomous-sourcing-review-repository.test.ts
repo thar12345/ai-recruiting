@@ -92,9 +92,16 @@ const card = {
   rejectSample: false,
   resultId: ids.result,
   search: { personaVersionId: ids.persona, searchId: ids.search },
+  seniority: { band: null, fit: null, level: null },
   shownAt: null,
   verdict: "strong",
 };
+const band = {
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 12,
+  yearsMin: 4,
+} as const;
 const decidedRejection = {
   canApprove: true,
   candidacyId: null,
@@ -168,8 +175,63 @@ describe("autonomous sourcing review queue read", () => {
       ids.role,
     ]);
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.load_autonomous_sourcing_review_queue_v4(",
+    );
+    expect(execute.mock.calls[0]?.[0].join("?")).not.toContain(
       "private.load_autonomous_sourcing_review_queue_v3(",
     );
+  });
+
+  it("reads the level, the fit and the band of each card, and an older judgement as none", async () => {
+    const within = {
+      ...card,
+      seniority: { band, fit: "within", level: "senior" },
+    };
+    const above = {
+      ...drawnCard,
+      seniority: { band, fit: "above", level: "lead" },
+    };
+    const byYears = {
+      ...drawnCard,
+      seniority: { band, fit: "below", level: null },
+    };
+    const unknown = {
+      ...card,
+      resultId: "11111111-1111-4111-8111-111111111103",
+      seniority: { band, fit: "unknown", level: null },
+    };
+    const { port } = repository([
+      {
+        ...loaded,
+        cardsJson: [card, within, unknown, byYears, above].map(
+          (entry, index) => ({
+            ...entry,
+            resultId: `11111111-1111-4111-8111-11111111110${String(index + 1)}`,
+          }),
+        ),
+        decidedJson: [],
+        summaryJson: {
+          ...summary,
+          rejectSampleCount: 2,
+          strongCount: 3,
+          waitingCount: 5,
+        },
+      },
+    ]);
+    const result = await port.loadAutonomousSourcingReviewQueue(
+      actor,
+      ids.role,
+    );
+    if (result.outcome !== "loaded") throw new Error("expected loaded");
+    expect(result.queue.cards.map((entry) => entry.seniority)).toEqual([
+      { band: null, fit: null, level: null },
+      { band, fit: "within", level: "senior" },
+      { band, fit: "unknown", level: null },
+      { band, fit: "below", level: null },
+      { band, fit: "above", level: "lead" },
+    ]);
+    expect(Object.isFrozen(result.queue.cards[1]?.seniority)).toBe(true);
+    expect(Object.isFrozen(result.queue.cards[1]?.seniority.band)).toBe(true);
   });
 
   it("reads a drawn judge rejection after the strong card and counts it", async () => {
@@ -299,6 +361,120 @@ describe("autonomous sourcing review queue read", () => {
     [
       "a verdict outside the closed set",
       [{ ...loaded, cardsJson: [{ ...card, verdict: "great" }] }],
+    ],
+    [
+      "a card from the version-3 door, with no seniority",
+      [
+        {
+          ...loaded,
+          cardsJson: [(({ seniority: _s, ...rest }) => rest)(card)],
+        },
+      ],
+    ],
+    [
+      "an extra key on the seniority",
+      [
+        {
+          ...loaded,
+          cardsJson: [{ ...card, seniority: { ...card.seniority, years: 12 } }],
+        },
+      ],
+    ],
+    [
+      "a level off the ladder",
+      [
+        {
+          ...loaded,
+          cardsJson: [
+            { ...card, seniority: { band, fit: "above", level: "staff" } },
+          ],
+        },
+      ],
+    ],
+    [
+      "a fit outside the closed set",
+      [
+        {
+          ...loaded,
+          cardsJson: [
+            { ...card, seniority: { band, fit: "near", level: null } },
+          ],
+        },
+      ],
+    ],
+    [
+      "a level with no fit to place it",
+      [
+        {
+          ...loaded,
+          cardsJson: [
+            { ...card, seniority: { band, fit: null, level: "senior" } },
+          ],
+        },
+      ],
+    ],
+    [
+      "a level with an unknown fit",
+      [
+        {
+          ...loaded,
+          cardsJson: [
+            { ...card, seniority: { band, fit: "unknown", level: "senior" } },
+          ],
+        },
+      ],
+    ],
+    [
+      "a fit against a band that is not there",
+      [
+        {
+          ...loaded,
+          cardsJson: [
+            {
+              ...card,
+              seniority: { band: null, fit: "within", level: null },
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      "a band with no fit",
+      [
+        {
+          ...loaded,
+          cardsJson: [{ ...card, seniority: { band, fit: null, level: null } }],
+        },
+      ],
+    ],
+    [
+      "a malformed band",
+      [
+        {
+          ...loaded,
+          cardsJson: [
+            {
+              ...card,
+              seniority: {
+                band: { ...band, yearsMin: 60 },
+                fit: "within",
+                level: null,
+              },
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      "a card outside the band that is not a no",
+      [
+        {
+          ...loaded,
+          cardsJson: [
+            { ...card, seniority: { band, fit: "above", level: "lead" } },
+          ],
+        },
+      ],
     ],
     [
       "a reading outside the closed set",
