@@ -112,8 +112,11 @@ The band can only lower a verdict. `readAutonomousSourcingSeniority` in
 `packages/domain/src/autonomous-sourcing/seniority-fit.ts` gives each profile a
 `seniority_level`, a ladder level or null, and a `seniority_fit` of `below`,
 `within`, `above` or `unknown`. The title of the role the person holds now decides
-when it states a level, read by `readTitleSeniorityLevel`. `below` and `above`
-compare the level with the band's levels, and the title wins over the work dates.
+when it states a level, read by `readTitleSeniorityRange` as a span of ladder
+levels: "Head of Engineering" spans manager to executive. The stored level is the
+lower end of the span. The fit is `below` when the whole span is under the band's
+levels, `above` when the whole span is over them and `within` otherwise, and the
+title wins over the work dates.
 A title with no marker falls back to the months of professional experience from
 `professionalExperienceMonths` in `packages/application/src/sourcing-professional-experience.ts`,
 counted to the day of the step: fewer than `yearsMin` years is `below`, and a

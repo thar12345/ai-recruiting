@@ -365,6 +365,81 @@
         "level": null,
         "fit": "within"
       }
+    },
+    {
+      "name": "Head of Engineering spans manager to executive, which is above a mid to senior band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Head of Engineering",
+      "experienceMonths": 96,
+      "expected": {
+        "level": "manager",
+        "fit": "above"
+      }
+    },
+    {
+      "name": "Head of Engineering overlaps a director to executive band, so it is within",
+      "band": {
+        "levelMin": "director",
+        "levelMax": "executive",
+        "yearsMin": 10,
+        "yearsMax": 30
+      },
+      "currentTitle": "Head of Engineering",
+      "experienceMonths": 96,
+      "expected": {
+        "level": "manager",
+        "fit": "within"
+      }
+    },
+    {
+      "name": "Head of Engineering overlaps a manager to director band, so it is within",
+      "band": {
+        "levelMin": "manager",
+        "levelMax": "director",
+        "yearsMin": 8,
+        "yearsMax": 20
+      },
+      "currentTitle": "Head of Engineering",
+      "experienceMonths": null,
+      "expected": {
+        "level": "manager",
+        "fit": "within"
+      }
+    },
+    {
+      "name": "Head of Engineering is not below a senior to manager band, because its span reaches the band",
+      "band": {
+        "levelMin": "senior",
+        "levelMax": "manager",
+        "yearsMin": 5,
+        "yearsMax": 15
+      },
+      "currentTitle": "Head of Engineering",
+      "experienceMonths": null,
+      "expected": {
+        "level": "manager",
+        "fit": "within"
+      }
+    },
+    {
+      "name": "Head of Engineering is above a junior to lead band",
+      "band": {
+        "levelMin": "junior",
+        "levelMax": "lead",
+        "yearsMin": 0,
+        "yearsMax": 12
+      },
+      "currentTitle": "Head of Engineering",
+      "experienceMonths": 24,
+      "expected": {
+        "level": "manager",
+        "fit": "above"
+      }
     }
   ]
 }

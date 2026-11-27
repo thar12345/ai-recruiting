@@ -14,7 +14,7 @@ import {
   type RoleBrainSeniorityBand,
   type RoleBrainSeniorityLevel,
 } from "../role-brain-seniority-band.ts";
-import { readTitleSeniorityLevel } from "./seniority.ts";
+import { readTitleSeniorityRange } from "./seniority.ts";
 
 /** Where a person sits against the band: `unknown` when neither title nor work dates say. */
 export const autonomousSourcingSeniorityFits = Object.freeze([
@@ -49,20 +49,6 @@ export type AutonomousSourcingSeniorityInput = Readonly<{
   experienceMonths: number | null;
 }>;
 
-type TitleLevelSpan = Readonly<{
-  min: RoleBrainSeniorityLevel;
-  max: RoleBrainSeniorityLevel;
-}>;
-
-/**
- * The ladder levels a title may state, as a span, or null when it states none.
- * A title with one marker spans that one level.
- */
-function readTitleLevelSpan(title: string): TitleLevelSpan | null {
-  const level = readTitleSeniorityLevel(title);
-  return level === null ? null : { max: level, min: level };
-}
-
 const monthsPerYear = 12;
 
 /**
@@ -83,7 +69,9 @@ export function readAutonomousSourcingSeniority(
   if (band === null) return Object.freeze({ fit: null, level: null });
 
   const span =
-    input.currentTitle === null ? null : readTitleLevelSpan(input.currentTitle);
+    input.currentTitle === null
+      ? null
+      : readTitleSeniorityRange(input.currentTitle);
   if (span !== null) {
     const fit =
       roleBrainSeniorityLevelRank(span.max) <
