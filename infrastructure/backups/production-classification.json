@@ -178,6 +178,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.calcom_booking_alerts",
+      "disposition": "exported"
+    },
+    {
       "name": "app.calcom_bookings",
       "disposition": "exported"
     },

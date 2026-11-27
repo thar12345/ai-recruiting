@@ -155,3 +155,59 @@ booking and the stage is left alone.
 end, the matched attendee email, the reference when it made the match, the
 candidacy, the match method and state, and the cancellation time. It holds no
 names, notes or raw payload.
+
+## Alerts, tasks and screens
+
+The trigger `calcom_bookings_follow_up` on `app.calcom_bookings` derives
+everything that follows from the stored booking, so a webhook, a reconcile
+replay and a Member's link all raise the same work once:
+
+- A booking that is `accepted` when it gains a candidacy, or that becomes
+  `accepted` later (a host confirming a pending booking), requests one `booked`
+  alert;
+  one that turns `cancelled` with a candidacy requests one `cancelled` alert and
+  opens a `candidate_meeting_cancelled` task. A cancellation only flags: the
+  candidacy keeps its stage. A rebooking closes the task.
+- An `ambiguous` booking opens a `calcom_booking_ambiguous` task for the Company;
+  the task closes when the booking is linked or dismissed.
+- The trigger `provider_connections_calcom_health` opens a
+  `calcom_connection_unhealthy` task when a cal.com connection turns `revoked` or
+  `degraded`, and closes it on reconnect or disconnect.
+
+Tasks are keyed `<type>:<booking or connection id>` and stay unique while open.
+Their sentences and links live in the Tasks screen: cancellations open the Role's
+Candidates tab, the other two open the Company's booking sync card
+(`#booking-sync`). A dismissed task can be restored only while its cause remains
+(`private.slack_task_work_is_done`). The Tasks screen loads only while
+`SLACK_CLIENT_APPROVAL_ENABLED` is on in the web runtime.
+
+The Tasks screen reads through `private.load_operator_task_page`, and the
+reader leaves out any task kind it does not know, so a newer schema never breaks
+an older build's page. `private.load_operator_tasks` remains for builds from
+before booking sync and returns only the five task kinds they know.
+
+`app.calcom_booking_alerts` holds one row per booking and kind with identifiers
+only, and each row emits `calcom.booking.alert.requested.v1`.
+`notify-calcom-booking-v1` passes `SLACK_BOOKING_ALERT_CHANNEL_ID` to the claim.
+A missing channel, or any channel in `app.slack_channels` (one Provena shares
+with a client), is refused inside the claim before anything is read, and the
+alert settles `skipped` with `channel_not_configured` or
+`client_channel_refused`. Otherwise the claim (lease two minutes, at most ten
+attempts) reads the candidate's name, the Role, the Company and the meeting time,
+and the worker posts plain text in the Role's time zone with a link to the
+Candidates tab. Slack has no
+idempotency key, so a lost answer can post twice rather than miss a booking.
+
+On the Company page the booking sync card shows each hiring manager's
+connection, marks a `degraded` one as needing attention, and lists ambiguous
+bookings with the candidacies any of their matched attendee emails could belong
+to (`private.load_calcom_ambiguous_bookings`). An ambiguous booking keeps every
+matched address in `attendee_emails` for this choice. `private.resolve_calcom_booking`
+either links the booking to one of those candidacies, as the Member, moving an
+`introduced` candidacy to `scheduled` the same way a matched booking does, or
+dismisses it. A dismissed booking keeps its attendee addresses for 90 days after
+the meeting; the hourly reconcile run then clears them
+(`private.redact_dismissed_calcom_bookings`). The Role's Candidates tab shows
+each candidacy's latest accepted or pending meeting, or, when there is none, that
+it was cancelled
+(`private.load_role_calcom_bookings`).

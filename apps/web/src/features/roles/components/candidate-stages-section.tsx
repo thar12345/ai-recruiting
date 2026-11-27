@@ -51,6 +51,10 @@ const stageBadgeVariants = {
 export type CandidateStagesSectionProps = Readonly<{
   roleId: string;
   data: Exclude<CandidateStagesData, { status: "not_found" }>;
+  /** Each candidacy's latest kept cal.com booking; empty when none is known. */
+  bookings?: Readonly<
+    Record<string, Readonly<{ startAt: string; cancelled: boolean }>>
+  >;
 }>;
 
 /**
@@ -62,6 +66,7 @@ export type CandidateStagesSectionProps = Readonly<{
 export function CandidateStagesSection({
   roleId,
   data,
+  bookings = {},
 }: CandidateStagesSectionProps) {
   const t = useTranslations("Product.Role.candidates.progress");
   const states = useTranslations("Product.Role.candidates.states");
@@ -108,9 +113,12 @@ export function CandidateStagesSection({
                     {row.fullName}
                   </TableCell>
                   <TableCell>
-                    <Badge variant={stageBadgeVariants[row.currentState]}>
-                      {states(candidateStageCopyKey[row.currentState])}
-                    </Badge>
+                    <div className="flex flex-col items-start gap-1">
+                      <Badge variant={stageBadgeVariants[row.currentState]}>
+                        {states(candidateStageCopyKey[row.currentState])}
+                      </Badge>
+                      <MeetingNote booking={bookings[row.candidacyId]} />
+                    </div>
                   </TableCell>
                   <TableCell>
                     {format.dateTime(new Date(row.stateSince), "shortDateTime")}
@@ -145,6 +153,30 @@ export function CandidateStagesSection({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function MeetingNote({
+  booking,
+}: Readonly<{
+  booking: Readonly<{ startAt: string; cancelled: boolean }> | undefined;
+}>) {
+  const t = useTranslations("Product.Role.candidates.progress");
+  const format = useFormatter();
+  if (booking === undefined) return null;
+  return booking.cancelled ? (
+    <Badge variant="warning" data-calcom-meeting="cancelled">
+      {t("meetingCancelled")}
+    </Badge>
+  ) : (
+    <span
+      className="type-caption text-muted-foreground"
+      data-calcom-meeting="booked"
+    >
+      {t("meetingAt", {
+        date: format.dateTime(new Date(booking.startAt), "shortDateTime"),
+      })}
+    </span>
   );
 }
 

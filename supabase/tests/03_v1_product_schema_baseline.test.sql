@@ -52,6 +52,7 @@ values
   ('autonomous_sourcing_target_list_builds'),
   ('autonomous_sourcing_target_proposals'),
   ('calcom_accounts'),
+  ('calcom_booking_alerts'),
   ('calcom_bookings'),
   ('calcom_connect_invitations'),
   ('campaign_batch_dismissals'),

@@ -66,3 +66,83 @@ export async function loadPublicCalcomInvitationData(
     await database?.close().catch(() => undefined);
   }
 }
+
+export type RoleCalcomBookingsData =
+  | Readonly<{
+      status: "ready";
+      byCandidacy: Readonly<
+        Record<string, Readonly<{ startAt: string; cancelled: boolean }>>
+      >;
+    }>
+  | Readonly<{ status: "unavailable" }>;
+
+/** Each candidacy's latest kept booking on the Role, for the stages table. */
+export async function loadRoleCalcomBookingsData(
+  roleId: string,
+): Promise<RoleCalcomBookingsData> {
+  const actor = await requireActiveMember();
+  if (!z.uuid().safeParse(roleId).success) return { status: "unavailable" };
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const result = await database.loadRoleCalcomBookings(
+      { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
+      roleId,
+    );
+    if (result.outcome !== "loaded") return { status: "unavailable" };
+    return {
+      status: "ready",
+      byCandidacy: Object.fromEntries(
+        result.bookings
+          .filter((booking) => booking.status !== "rejected")
+          .map((booking) => [
+            booking.candidacyId,
+            {
+              startAt: booking.startAt,
+              cancelled: booking.status === "cancelled",
+            },
+          ]),
+      ),
+    };
+  } catch {
+    return { status: "unavailable" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+}
+
+export type CalcomAmbiguousBookingsData =
+  | Readonly<{
+      status: "ready";
+      bookings: Extract<
+        import("@provena/application").CalcomAmbiguousBookings,
+        { outcome: "loaded" }
+      >["bookings"];
+    }>
+  | Readonly<{ status: "unavailable" }>;
+
+export async function loadCalcomAmbiguousBookingsData(
+  companyId: string,
+): Promise<CalcomAmbiguousBookingsData> {
+  const actor = await requireActiveMember();
+  if (!z.uuid().safeParse(companyId).success) return { status: "unavailable" };
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const result = await database.loadCalcomAmbiguousBookings(
+      { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
+      companyId,
+    );
+    return result.outcome === "loaded"
+      ? { status: "ready", bookings: result.bookings }
+      : { status: "unavailable" };
+  } catch {
+    return { status: "unavailable" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+}

@@ -5,6 +5,9 @@ import {
 import type {
   CalcomConnectionPort,
   CalcomConnectionWorkerPort,
+  CalcomBookingAlertStore,
+  CalcomBookingReviewPort,
+  CalcomRetentionStore,
   CalcomInboxStore,
   CalcomReconcileStore,
   ClientMailboxPort,
@@ -18,6 +21,10 @@ import {
   createCalcomBookingRepository,
   type CalcomWebhookIntakeStore,
 } from "./calcom-booking-repository.ts";
+import {
+  createCalcomBookingAlertRepository,
+  createCalcomBookingReviewRepository,
+} from "./calcom-booking-review-repository.ts";
 import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
@@ -667,6 +674,9 @@ export interface Database
     CalcomWebhookIntakeStore,
     CalcomInboxStore,
     CalcomReconcileStore,
+    CalcomBookingReviewPort,
+    CalcomBookingAlertStore,
+    CalcomRetentionStore,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -1523,6 +1533,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const calcomBookings = createCalcomBookingRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const calcomBookingReview = createCalcomBookingReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const calcomBookingAlerts = createCalcomBookingAlertRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2908,6 +2926,45 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return calcomBookings.finishCalcomReconcile(...args);
+    },
+    loadRoleCalcomBookings: async (
+      ...args: Parameters<CalcomBookingReviewPort["loadRoleCalcomBookings"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomBookingReview.loadRoleCalcomBookings(...args);
+    },
+    loadCalcomAmbiguousBookings: async (
+      ...args: Parameters<
+        CalcomBookingReviewPort["loadCalcomAmbiguousBookings"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomBookingReview.loadCalcomAmbiguousBookings(...args);
+    },
+    resolveCalcomBooking: async (
+      ...args: Parameters<CalcomBookingReviewPort["resolveCalcomBooking"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomBookingReview.resolveCalcomBooking(...args);
+    },
+    claimCalcomBookingAlert: async (
+      ...args: Parameters<CalcomBookingAlertStore["claimCalcomBookingAlert"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookingAlerts.claimCalcomBookingAlert(...args);
+    },
+    settleCalcomBookingAlert: async (
+      ...args: Parameters<CalcomBookingAlertStore["settleCalcomBookingAlert"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookingAlerts.settleCalcomBookingAlert(...args);
+    },
+    redactDismissedCalcomBookings: async () => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookingAlerts.redactDismissedCalcomBookings();
     },
     commandClientMailbox: async (
       ...args: Parameters<ClientMailboxPort["commandClientMailbox"]>

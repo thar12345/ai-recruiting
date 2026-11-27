@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   loadWorkflowsConfig,
   type WorkflowsConfig,
@@ -127,6 +128,7 @@ import { createNotifyInterestedReply } from "../../../inngest/notify-interested-
 import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-connection";
 import { createProcessCalcomInbox } from "../../../inngest/process-calcom-inbox";
 import { createReconcileCalcomBookings } from "../../../inngest/reconcile-calcom-bookings";
+import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-booking";
 import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
@@ -671,7 +673,14 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createSetupCalcomConnection(client, calcom),
         createProcessCalcomInbox(client, database),
-        createReconcileCalcomBookings(client, calcom),
+        createReconcileCalcomBookings(client, calcom, database),
+        createNotifyCalcomBooking(client, {
+          store: database,
+          slack,
+          channelId: config.slackBookingAlertChannelId ?? null,
+          appOrigin: config.appOrigin,
+          claimToken: randomUUID,
+        }),
       ],
     }),
   };

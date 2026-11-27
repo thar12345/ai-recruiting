@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { reconcileCalcomConnection } from "@provena/application";
+import {
+  reconcileCalcomConnection,
+  type CalcomRetentionStore,
+} from "@provena/application";
 import { cron, type Inngest } from "inngest";
 
 import type { CalcomRuntime } from "../lib/calcom";
@@ -22,6 +25,7 @@ const connectionLimit = 10;
 export function createReconcileCalcomBookings(
   inngest: Inngest,
   runtime: CalcomRuntime,
+  retention: CalcomRetentionStore,
 ) {
   return inngest.createFunction(
     {
@@ -32,8 +36,20 @@ export function createReconcileCalcomBookings(
       triggers: [cron(reconcileCalcomBookingsSchedule)],
     },
     async ({ step }) => {
+      // Retention runs whether or not cal.com is reachable from here.
+      const redacted = await step.run(
+        "redact-dismissed-calcom-bookings",
+        async () => {
+          try {
+            return await retention.redactDismissedCalcomBookings();
+          } catch {
+            throw new Error("calcom_retention_failed");
+          }
+        },
+      );
       const deps = runtime.reconcile;
-      if (!runtime.available || deps === null) return { available: false };
+      if (!runtime.available || deps === null)
+        return { available: false, redacted };
       // The token is minted inside the step: the function body re-runs for
       // every step, and only a step's result is memoized.
       const { claimToken, claims } = await step.run(
@@ -72,7 +88,12 @@ export function createReconcileCalcomBookings(
         );
         outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
       }
-      return { available: true, connections: claims.length, outcomes };
+      return {
+        available: true,
+        connections: claims.length,
+        outcomes,
+        redacted,
+      };
     },
   );
 }

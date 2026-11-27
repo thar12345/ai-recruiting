@@ -67,10 +67,16 @@ function TaskRow({
                 candidate,
                 reason: t(`reasons.${taskReasonKey(task.reason)}`),
               })
-            : t("sentences.channel", {
-                company,
-                reason: t(`reasons.${taskReasonKey(task.reason)}`),
-              });
+            : task.type === "calcom_booking_ambiguous"
+              ? t("sentences.bookingAmbiguous", { company })
+              : task.type === "candidate_meeting_cancelled"
+                ? t("sentences.meetingCancelled", { company, candidate })
+                : task.type === "calcom_connection_unhealthy"
+                  ? t("sentences.calcomUnhealthy", { company })
+                  : t("sentences.channel", {
+                      company,
+                      reason: t(`reasons.${taskReasonKey(task.reason)}`),
+                    });
   const age = taskAge(task.createdAt, generatedAt);
   const href = taskDestination(task);
   const manager = task.hiringManagerName?.trim().split(/\s+/u)[0];

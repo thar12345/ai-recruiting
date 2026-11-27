@@ -124,3 +124,111 @@ export async function readSyntheticCalcom(email: string) {
     return result.rows[0] ?? null;
   });
 }
+
+/**
+ * A connected hiring manager at a fresh Company whose one candidate is
+ * introduced on two Roles, so a booking from their address is ambiguous. The
+ * booking goes through the worker's apply door, as a webhook would.
+ */
+export async function createAmbiguousBookingFixture(memberId: string) {
+  const fixture = await createCalcomFixture(memberId);
+  const designerRoleId = randomUUID();
+  const personId = randomUUID();
+  const connectionId = randomUUID();
+  const suffix = fixture.companySlug.slice(-8);
+  const candidateEmail = `candidate-${suffix}@example.test`;
+  const candidacies = await withClient(false, async (client) => {
+    await client.query(
+      `insert into app.roles(id,company_id,title,status,time_zone,hiring_manager_email,created_by_member_id)
+       values($1,$2,'Product Designer','active','America/New_York',$3,$4)`,
+      [designerRoleId, fixture.companyId, fixture.email, memberId],
+    );
+    await client.query(
+      `insert into app.provider_connections(id,provider,scope_type,scope_key,company_id,display_name,status,
+         config_json,capabilities_json,connected_at,created_by_member_id)
+       values($1,'calcom','company',$2,$3,'cal.com','connected','{}','{}',now(),$4)`,
+      [
+        connectionId,
+        `${fixture.companyId}:${fixture.email}`,
+        fixture.companyId,
+        memberId,
+      ],
+    );
+    await client.query(
+      `insert into app.calcom_accounts(provider_connection_id,company_id,hiring_manager_email,auth_kind,
+         access_token_envelope,webhook_id,webhook_secret_envelope)
+       values($1,$2,$3,'api_key',$4,'4242',$5)`,
+      [
+        connectionId,
+        fixture.companyId,
+        fixture.email,
+        envelope("access"),
+        envelope("secret"),
+      ],
+    );
+    await client.query("insert into app.people(id,full_name) values($1,$2)", [
+      personId,
+      `Cy Booking ${suffix}`,
+    ]);
+    await client.query(
+      `insert into app.contact_methods(person_id,classification,value,normalized_value,first_seen_at,last_seen_at)
+       values($1,'personal',$2,$2,now(),now())`,
+      [personId, candidateEmail],
+    );
+    const opened = await client.query<{ id: string; role_id: string }>(
+      `select (private.open_candidacy(r.id,$1,'system',null,null,null,null,'calcom_e2e',
+         null,now(),null,null)).candidacy_id as id, r.id as role_id
+       from unnest($2::uuid[]) as r(id)`,
+      [personId, [fixture.roleId, designerRoleId]],
+    );
+    await client.query(
+      "update app.candidacies set current_pipeline_state='introduced' where id = any($1::uuid[])",
+      [opened.rows.map((row) => row.id)],
+    );
+    return opened.rows;
+  });
+  const applied = await withClient(true, async (client) => {
+    const result = await client.query<{ value: unknown }>(
+      "select private.apply_calcom_booking($1,$2::jsonb,$3) as value",
+      [
+        connectionId,
+        JSON.stringify({
+          uid: `e2e-${suffix}`,
+          previousUid: null,
+          status: "accepted",
+          startAt: "2026-12-01T15:00:00Z",
+          endAt: "2026-12-01T15:30:00Z",
+          eventTypeId: 7,
+          attendeeEmails: [candidateEmail],
+          provenaRef: null,
+          providerUpdatedAt: "2026-11-25T10:00:00Z",
+        }),
+        randomUUID(),
+      ],
+    );
+    return z
+      .object({ outcome: z.literal("ambiguous") })
+      .passthrough()
+      .parse(result.rows[0]?.value);
+  });
+  const designer = candidacies.find((row) => row.role_id === designerRoleId);
+  if (designer === undefined) throw new Error("Synthetic candidacy missing");
+  return {
+    ...fixture,
+    outcome: applied.outcome,
+    designerRoleId,
+    designerCandidacyId: designer.id,
+    candidateEmail,
+    candidateName: `Cy Booking ${suffix}`,
+  };
+}
+
+export async function readCandidacyState(candidacyId: string) {
+  return withClient(false, async (client) => {
+    const result = await client.query<{ state: string }>(
+      "select current_pipeline_state::text as state from app.candidacies where id=$1",
+      [candidacyId],
+    );
+    return result.rows[0]?.state ?? null;
+  });
+}

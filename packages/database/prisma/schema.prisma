@@ -1755,6 +1755,7 @@ model companies {
   agent_conversations                                                                       agent_conversations[]
   agent_proposed_actions                                                                    agent_proposed_actions[]
   calcom_accounts                                                                           calcom_accounts[]
+  calcom_booking_alerts                                                                     calcom_booking_alerts[]
   calcom_bookings                                                                           calcom_bookings[]
   calcom_connect_invitations                                                                calcom_connect_invitations[]
   client_mailbox_invitations                                                                client_mailbox_invitations[]
@@ -3312,6 +3313,8 @@ model members {
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_pinned_by_member_idTomembers  autonomous_sourcing_target_companies[]       @relation("autonomous_sourcing_target_companies_pinned_by_member_idTomembers")
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_removed_by_member_idTomembers autonomous_sourcing_target_companies[]       @relation("autonomous_sourcing_target_companies_removed_by_member_idTomembers")
   autonomous_sourcing_target_list_builds                                                                  autonomous_sourcing_target_list_builds[]
+  calcom_bookings_calcom_bookings_dismissed_by_member_idTomembers                                         calcom_bookings[]                            @relation("calcom_bookings_dismissed_by_member_idTomembers")
+  calcom_bookings_calcom_bookings_linked_by_member_idTomembers                                            calcom_bookings[]                            @relation("calcom_bookings_linked_by_member_idTomembers")
   calcom_connect_invitations                                                                              calcom_connect_invitations[]
   campaign_batch_dismissals                                                                               campaign_batch_dismissals[]
   campaign_bounce_acknowledgements                                                                        campaign_bounce_acknowledgements[]
@@ -6799,28 +6802,35 @@ model calcom_connect_invitations {
 }
 
 model calcom_bookings {
-  id                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_connection_id String          @db.Uuid
-  company_id             String          @db.Uuid
-  booking_uid            String
-  previous_uid           String?
-  event_type_id          BigInt?
-  status                 String
-  start_at               DateTime        @db.Timestamptz(6)
-  end_at                 DateTime        @db.Timestamptz(6)
-  attendee_email         String?
-  provena_ref            String?
-  candidacy_id           String?         @db.Uuid
-  match_method           String
-  match_state            String
-  provider_updated_at    DateTime?       @db.Timestamptz(6)
-  cancelled_at           DateTime?       @db.Timestamptz(6)
-  created_at             DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at             DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  correlation_id         String          @db.Uuid
-  candidacies            candidacies?    @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "calcom_bookings_candidacy_fkey")
-  companies              companies       @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "calcom_bookings_company_fkey")
-  calcom_accounts        calcom_accounts @relation(fields: [provider_connection_id], references: [provider_connection_id], onUpdate: NoAction, map: "calcom_bookings_connection_fkey")
+  id                                                      String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id                                  String                  @db.Uuid
+  company_id                                              String                  @db.Uuid
+  booking_uid                                             String
+  previous_uid                                            String?
+  event_type_id                                           BigInt?
+  status                                                  String
+  start_at                                                DateTime                @db.Timestamptz(6)
+  end_at                                                  DateTime                @db.Timestamptz(6)
+  attendee_email                                          String?
+  provena_ref                                             String?
+  candidacy_id                                            String?                 @db.Uuid
+  match_method                                            String
+  match_state                                             String
+  provider_updated_at                                     DateTime?               @db.Timestamptz(6)
+  cancelled_at                                            DateTime?               @db.Timestamptz(6)
+  created_at                                              DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                              DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  correlation_id                                          String                  @db.Uuid
+  attendee_emails                                         String[]
+  dismissed_at                                            DateTime?               @db.Timestamptz(6)
+  dismissed_by_member_id                                  String?                 @db.Uuid
+  linked_by_member_id                                     String?                 @db.Uuid
+  calcom_booking_alerts                                   calcom_booking_alerts[]
+  candidacies                                             candidacies?            @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "calcom_bookings_candidacy_fkey")
+  companies                                               companies               @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "calcom_bookings_company_fkey")
+  calcom_accounts                                         calcom_accounts         @relation(fields: [provider_connection_id], references: [provider_connection_id], onUpdate: NoAction, map: "calcom_bookings_connection_fkey")
+  members_calcom_bookings_dismissed_by_member_idTomembers members?                @relation("calcom_bookings_dismissed_by_member_idTomembers", fields: [dismissed_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "calcom_bookings_dismissed_member_fkey")
+  members_calcom_bookings_linked_by_member_idTomembers    members?                @relation("calcom_bookings_linked_by_member_idTomembers", fields: [linked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "calcom_bookings_linked_member_fkey")
 
   @@unique([provider_connection_id, booking_uid], map: "calcom_bookings_uid_key")
   @@index([company_id, start_at], map: "calcom_bookings_ambiguous_idx", where: raw("(match_state = 'ambiguous'::text)"))
@@ -6834,6 +6844,29 @@ model candidacy_booking_refs {
   created_at   DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   candidacies  candidacies @relation(fields: [candidacy_id], references: [id], onUpdate: NoAction, map: "candidacy_booking_refs_candidacy_fkey")
 
+  @@schema("app")
+}
+
+model calcom_booking_alerts {
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  booking_id       String          @db.Uuid
+  company_id       String          @db.Uuid
+  kind             String
+  status           String          @default("pending")
+  claim_token      String?         @db.Uuid
+  claimed_at       DateTime?       @db.Timestamptz(6)
+  attempt_count    Int             @default(0)
+  next_attempt_at  DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  posted_at        DateTime?       @db.Timestamptz(6)
+  slack_message_ts String?
+  last_error_code  String?
+  created_at       DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  correlation_id   String          @db.Uuid
+  calcom_bookings  calcom_bookings @relation(fields: [booking_id], references: [id], onUpdate: NoAction, map: "calcom_booking_alerts_booking_fkey")
+  companies        companies       @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "calcom_booking_alerts_company_fkey")
+
+  @@unique([booking_id, kind], map: "calcom_booking_alerts_kind_key")
+  @@index([next_attempt_at], map: "calcom_booking_alerts_due_idx", where: raw("(status = 'pending'::text)"))
   @@schema("app")
 }
 
