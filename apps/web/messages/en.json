@@ -7321,7 +7321,210 @@
     },
     "Database": {
       "documentTitle": "Database – Provena OS",
-      "title": "Database"
+      "title": "Talent intelligence",
+      "description": "The companies we track across all clients, their size and funding, and the signals that suggest their people may be open to moving. Refreshed every day.",
+      "refresh": {
+        "label": "Refresh",
+        "lastRefresh": "Last refresh",
+        "nextRefresh": "Next refresh",
+        "today": "Today, {time} UTC",
+        "earlier": "{date}, {time} UTC",
+        "justNow": "Today, just now",
+        "scheduledMeta": "Scheduled · took {minutes, plural, one {# min} other {# min}}",
+        "manualMeta": "Manual · {name} · took {minutes, plural, one {# min} other {# min}}",
+        "stoppedMeta": "Scheduled · stopped at the daily cap",
+        "tomorrow": "Tomorrow, 06:00 UTC",
+        "scheduledDaily": "Scheduled daily",
+        "button": "Refresh now",
+        "running": "Refreshing…",
+        "statusIdle": "Uses today's {cap} spend cap. {left} left.",
+        "statusRunning": "Checking {count, plural, one {# tracked company} other {# tracked companies}} and running news research…",
+        "statusDone": "Refresh finished. {left} of today's cap left.",
+        "statusCapUsed": "Only {left} of today's cap is left, less than a refresh needs. The next scheduled refresh runs tomorrow at 06:00 UTC.",
+        "statusScheduledRunning": "A scheduled refresh is running. Refresh now opens again when it finishes.",
+        "statusFailed": "The refresh couldn't start. Nothing was spent. Try again.",
+        "toast": "Refresh finished. See what changed under Updates."
+      },
+      "tables": {
+        "label": "Tables",
+        "companies": "Companies",
+        "signals": "Signals",
+        "people": "People",
+        "runs": "Refresh runs"
+      },
+      "queryLabel": "Query",
+      "companies": {
+        "description": "Openness adds up live signals: low 10, medium 20, high 30. Select a company to see everything we hold on it.",
+        "columns": {
+          "company": "Company",
+          "industry": "Industry",
+          "headcount": "Headcount",
+          "change": "6 months",
+          "lastRound": "Last round",
+          "openness": "Openness",
+          "liveSignals": "Live signals",
+          "status": "Status",
+          "checked": "Checked"
+        },
+        "none": "None",
+        "checkedToday": "Today",
+        "status": {
+          "tracked": "Tracked",
+          "new": "Tracked · new",
+          "dormant": "Dormant"
+        }
+      },
+      "detail": {
+        "subtitle": "{domain} · {industry}",
+        "close": "Close",
+        "facts": {
+          "headcount": "Headcount",
+          "change": "Change over 6 months",
+          "lastRound": "Last round",
+          "totalRaised": "Total raised",
+          "openness": "Openness",
+          "status": "Status",
+          "checked": "Last checked",
+          "liveSignals": "Live signals"
+        },
+        "chart": {
+          "title": "Headcount, last 12 months",
+          "range": "{first, number} → {last, number}",
+          "tableCaption": "Headcount by month",
+          "month": "Month",
+          "headcount": "Headcount"
+        },
+        "liveSignals": "Live signals",
+        "noSignals": "No live signals.",
+        "signalTitle": "{kind} · {strength}",
+        "signalMeta": "{source} · recorded {date} · fades {fades}",
+        "whileTrue": "While true",
+        "history": "Change history",
+        "historyJustNow": "Just now",
+        "historyEntry": {
+          "companyAdded": "Added to tracking",
+          "signalGained": "Signal gained: {detail}",
+          "signalLost": "Signal lost: {detail}",
+          "wentDormant": "Went dormant: {detail}",
+          "funding": "Funding: {detail}",
+          "headcount": "Headcount {detail}",
+          "openness": "Openness {detail}"
+        }
+      },
+      "signals": {
+        "description": "News signals fade on their date. Rule signals stay while the numbers still show them. No person is ever named.",
+        "columns": {
+          "company": "Company",
+          "signal": "Signal",
+          "strength": "Strength",
+          "detail": "Detail",
+          "source": "Source",
+          "recorded": "Recorded",
+          "fades": "Fades"
+        }
+      },
+      "kinds": {
+        "layoffs": "Layoffs",
+        "headcountShrinking": "Headcount shrinking",
+        "downRound": "Down round",
+        "leadershipExits": "Leadership exits",
+        "vestingCohort": "Vesting cohort",
+        "hiringFreeze": "Hiring freeze"
+      },
+      "strengths": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      },
+      "sources": {
+        "newsResearch": "News research",
+        "ruleOverHeadcount": "Rule over headcount",
+        "ruleOverFunding": "Rule over funding",
+        "exa": "Exa",
+        "calculated": "Calculated",
+        "faded": "Faded",
+        "roleTargetList": "Role target list",
+        "trackingRule": "Tracking rule"
+      },
+      "people": {
+        "description": "Everyone our searches have found at tracked companies, with the role they were found for and how far they got. Each profile is kept as an unedited snapshot from Exa or Crustdata.",
+        "noSignalsTag": "No signals yet",
+        "noSignalsNote": "Person signals and a readiness score are planned but not built, so nothing here says who is likely to move.",
+        "columns": {
+          "name": "Name",
+          "title": "Current title",
+          "company": "Company",
+          "location": "Location",
+          "source": "Source",
+          "firstFound": "First found",
+          "foundFor": "Found for",
+          "stage": "Furthest stage"
+        },
+        "stages": {
+          "inReview": "In review",
+          "replied": "Replied",
+          "withClient": "With client",
+          "approved": "Approved",
+          "rejected": "Rejected",
+          "contacted": "Contacted",
+          "interviewing": "Interviewing"
+        },
+        "profileSources": {
+          "exa": "Exa",
+          "crustdata": "Crustdata"
+        }
+      },
+      "runs": {
+        "description": "Every refresh, scheduled or manual, shares one {cap} daily spend cap.",
+        "columns": {
+          "started": "Started",
+          "trigger": "Trigger",
+          "companies": "Companies",
+          "newsTasks": "News tasks",
+          "signals": "Signals + / −",
+          "added": "Added",
+          "spend": "Spend",
+          "result": "Result"
+        },
+        "started": "{date} · {time} UTC",
+        "startedJustNow": "{date} · just now",
+        "scheduled": "Scheduled",
+        "manual": "Manual · {name}",
+        "signals": "+{gained, number} / −{lost, number}",
+        "completed": "Completed in {minutes, plural, one {# min} other {# min}}",
+        "stoppedAtCap": "Stopped at the daily cap"
+      },
+      "updates": {
+        "title": "Updates",
+        "fromScheduled": "From the refresh on {date} at {time} UTC",
+        "fromManual": "From the manual refresh just now",
+        "summaryLabel": "Summary",
+        "summary": {
+          "companyAdded": "{count, plural, one {company added} other {companies added}}",
+          "signalGained": "{count, plural, one {signal gained} other {signals gained}}",
+          "signalLost": "{count, plural, one {signal lost} other {signals lost}}",
+          "wentDormant": "went dormant",
+          "funding": "{count, plural, one {funding update} other {funding updates}}",
+          "headcount": "{count, plural, one {headcount update} other {headcount updates}}",
+          "openness": "{count, plural, one {openness change} other {openness changes}}"
+        },
+        "types": {
+          "companyAdded": "Company added",
+          "signalGained": "Signal gained",
+          "signalLost": "Signal lost",
+          "wentDormant": "Went dormant",
+          "funding": "Funding",
+          "headcount": "Headcount",
+          "openness": "Openness"
+        },
+        "listLabel": "Changes",
+        "emptyTitle": "Nothing changed in the manual refresh just now",
+        "emptyDescription": "Every tracked company was checked and no signal, headcount or funding figure moved."
+      },
+      "empty": {
+        "title": "Nothing in this table yet",
+        "description": "Rows appear here once the daily refresh has run."
+      }
     },
     "Settings": {
       "documentTitle": "Settings – Provena OS",
