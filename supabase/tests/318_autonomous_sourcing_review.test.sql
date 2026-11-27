@@ -4,7 +4,7 @@
 -- it with a reason. A decision is never edited, an approval sends nothing, and an
 -- autonomously approved candidate publishes like any other.
 begin;
-select plan(207);
+select plan(222);
 
 create temporary table review_doors (signature text primary key, runtime_role text) on commit drop;
 insert into review_doors (signature, runtime_role) values
@@ -1248,6 +1248,108 @@ select is(pg_temp.q(pg_catalog.format($q$select candidacy_row.current_pipeline_s
     || (select pg_catalog.count(*) from app.campaign_memberships where candidacy_id = candidacy_row.id)::text
   from app.candidacies as candidacy_row where candidacy_row.id = %L$q$, :'pa_candidacy'::uuid)),
   'published:autonomous_sourcing:1', 'the candidate is published, has one membership and keeps its origin');
+
+-- ---------------------------------------------------------------------------
+-- PRO-671. The version-4 queue read: each card's level, fit and the band it was judged against
+-- ---------------------------------------------------------------------------
+
+create function pg_temp.qload4(p_role integer, p_member integer default 11) returns text
+language plpgsql as $function$
+declare caller text := current_user; r record;
+begin
+  set local role provena_web;
+  select * into r from private.load_autonomous_sourcing_review_queue_v4(pg_temp.tid(p_member),
+    pg_temp.auth(p_member), pg_temp.tid(p_role * 100));
+  execute pg_catalog.format('set local role %I', caller);
+  delete from qres;
+  insert into qres values (r.outcome, r.summary_json, r.cards_json, r.decided_json);
+  return r.outcome;
+end
+$function$;
+create function pg_temp.seniority_of(p_result uuid, p_level text, p_fit text) returns void
+language sql as $function$
+  select pg_temp.x(pg_catalog.format($q$update app.autonomous_sourcing_judgements
+    set seniority_level = %L, seniority_fit = %L where result_id = %L$q$, p_level, p_fit, p_result))
+$function$;
+create function pg_temp.v3_part(p_role integer, p_column text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select r.%I::text
+    from private.load_autonomous_sourcing_review_queue_v3(%L, %L, %L) as r$q$,
+    p_column, pg_temp.tid(11), pg_temp.auth(11), pg_temp.tid(p_role * 100)))
+$function$;
+create function pg_temp.seniority_card(p_result uuid) returns jsonb language sql as $function$
+  select card.entry -> 'seniority'
+  from qres, pg_catalog.jsonb_array_elements(qres.cards) as card(entry)
+  where card.entry ->> 'resultId' = p_result::text
+$function$;
+grant execute on function pg_temp.qload4(integer, integer),
+  pg_temp.seniority_of(uuid, text, text), pg_temp.v3_part(integer, text),
+  pg_temp.seniority_card(uuid) to public;
+
+select pg_temp.judged(9, 'band-old', 'strong', 50) as band_old \gset
+select pg_temp.judged(9, 'band-within', 'strong', 40) as band_within \gset
+select pg_temp.judged(9, 'band-unknown', 'maybe', 30) as band_unknown \gset
+select pg_temp.judged(9, 'band-above', 'no', 20, 'queued') as band_above \gset
+select pg_temp.judged(9, 'band-below', 'no', 10, 'queued') as band_below \gset
+select pg_temp.seniority_of(:'band_within'::uuid, 'senior', 'within');
+select pg_temp.seniority_of(:'band_unknown'::uuid, null, 'unknown');
+select pg_temp.seniority_of(:'band_above'::uuid, 'lead', 'above');
+select pg_temp.seniority_of(:'band_below'::uuid, null, 'below');
+
+select is(pg_temp.qload4(9), 'loaded', 'the version-4 read loads a Role with five waiting cards');
+select is((select qres.summary::text from qres), pg_temp.v3_part(9, 'summary_json'),
+  'the summary is the version-3 summary');
+select is((select pg_catalog.count(*)::integer from qres,
+    pg_catalog.jsonb_array_elements(qres.cards) as card(entry)
+  where (select pg_catalog.array_agg(card_key.key order by card_key.key collate "C")
+    from pg_catalog.jsonb_object_keys(card.entry) as card_key(key))
+    @> array['seniority']::text[]), 5,
+  'every card has the seniority key');
+select is(pg_temp.seniority_card(:'band_old'::uuid),
+  '{"band": null, "fit": null, "level": null}'::jsonb,
+  'a judgement made before the band existed has a null level, fit and band');
+select is(pg_temp.seniority_card(:'band_within'::uuid),
+  '{"band": {"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3},
+    "fit": "within", "level": "senior"}'::jsonb,
+  'a person inside the band has the level, the fit and the band of the judgement''s version');
+select is(pg_temp.seniority_card(:'band_unknown'::uuid),
+  '{"band": {"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3},
+    "fit": "unknown", "level": null}'::jsonb,
+  'an unknown fit has no level and still names the band');
+select is(pg_temp.seniority_card(:'band_above'::uuid) ->> 'fit' || ':'
+    || (pg_temp.seniority_card(:'band_above'::uuid) ->> 'level'),
+  'above:lead', 'a person above the band has a level and the fit above');
+select is(pg_temp.seniority_card(:'band_below'::uuid) ->> 'fit' || ':'
+    || coalesce(pg_temp.seniority_card(:'band_below'::uuid) ->> 'level', '-'),
+  'below:-', 'a person below the band decided by the work dates has no level');
+select is((select pg_catalog.jsonb_agg(card.entry - 'seniority' order by card.position)::text
+  from qres, pg_catalog.jsonb_array_elements(qres.cards) with ordinality as card(entry, position)),
+  pg_temp.v3_part(9, 'cards_json'),
+  'apart from the new key every card, in its order, is the version-3 card');
+select is((select qres.decided::text from qres), pg_temp.v3_part(9, 'decided_json'),
+  'and the decided list is the version-3 list');
+
+-- The band is the judgement's own, whatever the Role's newer version says.
+select pg_temp.x(pg_catalog.format($q$alter table app.role_brain_versions
+  disable trigger role_brain_versions_immutable;
+  update app.role_brain_versions set seniority_band_json
+    = '{"levelMax": "executive", "levelMin": "director", "yearsMax": 30, "yearsMin": 12}'::jsonb
+  where role_brain_id = (select brain_row.id from app.role_brains as brain_row
+    where brain_row.role_id = %L) and version_number = 2;
+  alter table app.role_brain_versions enable trigger role_brain_versions_immutable$q$,
+  pg_temp.tid(900)));
+select is(pg_temp.qload4(9), 'loaded', 'the read still loads after the Role''s newer version took another band');
+select is(pg_temp.seniority_card(:'band_within'::uuid) -> 'band' ->> 'levelMin', 'mid',
+  'the card still shows the band its judgement read');
+
+-- Refusals and actors answer as the version-3 read does.
+select is(pg_temp.qload4(9, 12), 'actor_forbidden', 'a revoked Member is forbidden');
+select is((select (qres.cards is null and qres.summary is null and qres.decided is null)::text
+  from qres), 'true', 'and carries no cards, summary or decisions');
+set local role provena_web;
+select is((select outcome from private.load_autonomous_sourcing_review_queue_v4(
+    pg_temp.tid(11), pg_temp.auth(11), pg_catalog.gen_random_uuid())),
+  'role_not_found', 'an unknown Role is not found');
+reset role;
 
 select * from finish();
 rollback;
