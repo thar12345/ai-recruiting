@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 91 and
+      .data.functionCount == 95 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=91" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=95" && \
     jq --exit-status '
-      (.data | length) == 91 and
+      (.data | length) == 95 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -137,11 +137,13 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "join-ready-sending-mailboxes-v1",
     "launch-campaign-v1",
     "launch-campaign-v1-failure",
+    "notify-calcom-booking-v1",
     "notify-interested-reply-v1",
     "notify-interested-reply-v1-failure",
     "poll-linkedin-inbox-v1",
     "post-submission-card-v1",
     "prepare-linkedin-stage-v1",
+    "process-calcom-inbox-v1",
     "process-linkedin-controls-v1",
     "process-slack-inbox-v1",
     "process-webhook-inbox-v1",
@@ -149,6 +151,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "provision-slack-channel-v1",
     "provision-slack-channel-v1-failure",
     "raise-pending-client-chases-v1",
+    "raise-unbooked-candidate-tasks-v1",
+    "reconcile-calcom-bookings-v1",
     "reconcile-provider-v1",
     "reconcile-sending-v1",
     "recover-scoped-sending-stops-v1",
@@ -230,11 +234,13 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["join-ready-sending-mailboxes-v1", 1],
     ["launch-campaign-v1", 1],
     ["launch-campaign-v1-failure", 1],
+    ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
     ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
     ["prepare-linkedin-stage-v1", 2],
+    ["process-calcom-inbox-v1", 2],
     ["process-linkedin-controls-v1", 1],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
@@ -242,6 +248,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["provision-slack-channel-v1", 1],
     ["provision-slack-channel-v1-failure", 1],
     ["raise-pending-client-chases-v1", 1],
+    ["raise-unbooked-candidate-tasks-v1", 1],
+    ["reconcile-calcom-bookings-v1", 1],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],

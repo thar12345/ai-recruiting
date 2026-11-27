@@ -535,7 +535,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 91,
+      function_count: 95,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1407,11 +1407,13 @@ describe("Inngest serve route", () => {
         ["provena-workflows-join-ready-sending-mailboxes-v1", 1],
         ["provena-workflows-launch-campaign-v1", 1],
         ["provena-workflows-launch-campaign-v1-failure", 1],
+        ["provena-workflows-notify-calcom-booking-v1", 2],
         ["provena-workflows-notify-interested-reply-v1", 2],
         ["provena-workflows-notify-interested-reply-v1-failure", 1],
         ["provena-workflows-poll-linkedin-inbox-v1", 1],
         ["provena-workflows-post-submission-card-v1", 2],
         ["provena-workflows-prepare-linkedin-stage-v1", 2],
+        ["provena-workflows-process-calcom-inbox-v1", 2],
         ["provena-workflows-process-linkedin-controls-v1", 1],
         ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
@@ -1419,6 +1421,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-provision-slack-channel-v1", 1],
         ["provena-workflows-provision-slack-channel-v1-failure", 1],
         ["provena-workflows-raise-pending-client-chases-v1", 1],
+        ["provena-workflows-raise-unbooked-candidate-tasks-v1", 1],
+        ["provena-workflows-reconcile-calcom-bookings-v1", 1],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
         ["provena-workflows-recover-scoped-sending-stops-v1", 1],

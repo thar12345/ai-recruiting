@@ -178,6 +178,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.calcom_booking_alerts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.calcom_bookings",
+      "disposition": "exported"
+    },
+    {
       "name": "app.calcom_connect_invitations",
       "disposition": "exported"
     },
@@ -215,6 +223,10 @@
     },
     {
       "name": "app.candidacies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidacy_booking_refs",
       "disposition": "exported"
     },
     {

@@ -19,7 +19,7 @@ export function createSlackOperatorTasksRepository(
     async loadOperatorTasks(input) {
       const p = checked(input, parseLoadOperatorTasksInput);
       return call(
-        () => execute`select private.load_operator_tasks(
+        () => execute`select private.load_operator_task_page(
         ${p.actorMemberId}::uuid, ${p.actorAuthUserId}::uuid, ${p.limit}::integer) as result`,
         parseLoadOperatorTasksResult,
       );

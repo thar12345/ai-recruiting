@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { TriangleAlertIcon } from "lucide-react";
 
 import type {
+  CalcomAmbiguousBooking,
   CalcomConnectionList,
   CalcomHiringManager,
 } from "@provena/application";
@@ -23,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 import { disconnectCalcomAction, inviteCalcomAction } from "../calcom-actions";
+import { CalcomAmbiguousBookings } from "./calcom-ambiguous-bookings";
 import {
   idleCalcomDisconnectState,
   idleCalcomInviteState,
@@ -37,7 +39,8 @@ type StatusKey =
   | "failed"
   | "expired"
   | "disconnected"
-  | "revoked";
+  | "revoked"
+  | "attention";
 
 /** One status per hiring manager: a live connection wins over its link. */
 export function calcomStatus(manager: CalcomHiringManager): StatusKey {
@@ -45,6 +48,7 @@ export function calcomStatus(manager: CalcomHiringManager): StatusKey {
   if (connection !== null) {
     if (connection.status === "connected") return "connected";
     if (connection.status === "revoked") return "revoked";
+    if (connection.status === "degraded") return "attention";
     if (connection.workOperation === "setup") return "connecting";
     if (connection.status === "disconnected") return "disconnected";
   }
@@ -74,6 +78,7 @@ const badgeVariant: Record<
   expired: "warning",
   disconnected: "secondary",
   revoked: "destructive",
+  attention: "warning",
 };
 
 const subscribeToOrigin = () => () => undefined;
@@ -187,7 +192,8 @@ function HiringManagerRow({
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        {status === "connected" && manager.connection !== null ? (
+        {(status === "connected" || status === "attention") &&
+        manager.connection !== null ? (
           <form action={disconnectAction}>
             <input
               type="hidden"
@@ -227,10 +233,13 @@ function HiringManagerRow({
   );
 }
 
-export function CompanyCalcomCard({ view }: Readonly<{ view: Loaded }>) {
+export function CompanyCalcomCard({
+  view,
+  ambiguous = [],
+}: Readonly<{ view: Loaded; ambiguous?: readonly CalcomAmbiguousBooking[] }>) {
   const t = useTranslations("Product.Company.calcom");
   return (
-    <Card data-calcom-card="">
+    <Card data-calcom-card="" id="booking-sync">
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
@@ -249,6 +258,7 @@ export function CompanyCalcomCard({ view }: Readonly<{ view: Loaded }>) {
             ))}
           </ul>
         )}
+        <CalcomAmbiguousBookings bookings={ambiguous} />
       </CardContent>
     </Card>
   );

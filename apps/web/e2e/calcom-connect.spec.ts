@@ -22,7 +22,10 @@ for (const width of [1440, 320]) {
     const fixture = await createCalcomFixture(syntheticSession.ids.memberId);
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(`/companies/${fixture.companySlug}`);
-    const row = page.locator(`[data-calcom-manager="${fixture.email}"]`);
+    // A streamed reload briefly holds a hidden copy of the card.
+    const row = page
+      .locator(`[data-calcom-manager="${fixture.email}"]`)
+      .filter({ visible: true });
     await expect(row.getByText(card.status.none)).toBeVisible();
     await row
       .getByRole("button", { name: card.createLink, exact: true })
