@@ -10,7 +10,10 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import { loadCalcomConnectionsData } from "../calcom-data";
+import {
+  loadCalcomAmbiguousBookingsData,
+  loadCalcomConnectionsData,
+} from "../calcom-data";
 import { CompanyCalcomCard } from "./company-calcom-card";
 
 /**
@@ -20,8 +23,17 @@ import { CompanyCalcomCard } from "./company-calcom-card";
 export async function CompanyCalcomSlot({
   companyId,
 }: Readonly<{ companyId: string }>) {
-  const state = await loadCalcomConnectionsData(companyId);
-  if (state.status === "ready") return <CompanyCalcomCard view={state.view} />;
+  const [state, ambiguous] = await Promise.all([
+    loadCalcomConnectionsData(companyId),
+    loadCalcomAmbiguousBookingsData(companyId),
+  ]);
+  if (state.status === "ready")
+    return (
+      <CompanyCalcomCard
+        view={state.view}
+        ambiguous={ambiguous.status === "ready" ? ambiguous.bookings : []}
+      />
+    );
   return (
     <CompanyCalcomUnavailable
       notConfigured={state.status === "not_configured"}

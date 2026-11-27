@@ -13,7 +13,11 @@ import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
 import { loadCalcomWebRuntime } from "./calcom-runtime.server";
 import { createCalcomToken } from "./calcom-token.server";
-import type { CalcomDisconnectState, CalcomInviteState } from "./calcom-view";
+import type {
+  CalcomDisconnectState,
+  CalcomInviteState,
+  CalcomResolveState,
+} from "./calcom-view";
 
 const inviteSchema = z
   .object({
@@ -26,6 +30,16 @@ const inviteSchema = z
   })
   .strict();
 const disconnectSchema = z.object({ connectionId: z.uuid() }).strict();
+const resolveSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      bookingId: z.uuid(),
+      action: z.literal("link"),
+      candidacyId: z.uuid(),
+    })
+    .strict(),
+  z.object({ bookingId: z.uuid(), action: z.literal("dismiss") }).strict(),
+]);
 
 function fields(form: FormData): unknown {
   const keys = Array.from(form.keys()).filter(
@@ -129,6 +143,49 @@ export async function disconnectCalcomAction(
         return { status: "error", code: "invalid" };
       default:
         return { status: "error", code: "unavailable" };
+    }
+  } catch {
+    return { status: "error", code: "unavailable" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+}
+
+export async function resolveCalcomBookingAction(
+  _previous: CalcomResolveState,
+  form: FormData,
+): Promise<CalcomResolveState> {
+  const actor = await requireActiveMember();
+  const parsed = resolveSchema.safeParse(fields(form));
+  if (!parsed.success) return { status: "error", code: "invalid" };
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const result = await database.resolveCalcomBooking(
+      { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
+      {
+        bookingId: parsed.data.bookingId,
+        action: parsed.data.action,
+        candidacyId:
+          parsed.data.action === "link" ? parsed.data.candidacyId : null,
+        correlationId: randomUUID(),
+      },
+    );
+    switch (result.outcome) {
+      case "accepted":
+        refreshCompany();
+        return { status: "success" };
+      case "actor_forbidden":
+        return { status: "error", code: "forbidden" };
+      case "not_found":
+        return { status: "error", code: "not_found" };
+      case "state_conflict":
+        refreshCompany();
+        return { status: "error", code: "conflict" };
+      default:
+        return { status: "error", code: "invalid" };
     }
   } catch {
     return { status: "error", code: "unavailable" };

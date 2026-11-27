@@ -95,6 +95,7 @@ export function createLocalEnvironmentBundle(
     SLACK_BOT_TOKEN: "",
     SLACK_SIGNING_SECRET: "",
     SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
+    SLACK_BOOKING_ALERT_CHANNEL_ID: "",
     CALCOM_TOKEN_ENCRYPTION_KEY: localCalcomTokenEncryptionKey,
     CALCOM_OAUTH_CLIENT_ID: "",
     CALCOM_OAUTH_CLIENT_SECRET: "",
