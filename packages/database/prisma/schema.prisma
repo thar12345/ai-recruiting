@@ -3413,8 +3413,8 @@ model members {
   campaigns                                                                                               campaigns[]
   candidate_state_events                                                                                  candidate_state_events[]
   chat_pilot_members                                                                                      chat_pilot_members?
-  client_linkedin_invitations                                                                             client_linkedin_invitations[]
   client_company_stages                                                                                   client_company_stages[]
+  client_linkedin_invitations                                                                             client_linkedin_invitations[]
   client_mailbox_assignments                                                                              client_mailbox_assignments[]
   client_mailbox_invitations                                                                              client_mailbox_invitations[]
   client_mailbox_oauth_sessions                                                                           client_mailbox_oauth_sessions[]
