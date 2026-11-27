@@ -1002,7 +1002,9 @@ describe("autonomous sourcing persona begin", () => {
     ],
     [
       "a row from the version-2 door, with no band key",
-      (({ seniorityBand: _band, ...rest }) => rest)(beginRow),
+      Object.fromEntries(
+        Object.entries(beginRow).filter(([key]) => key !== "seniorityBand"),
+      ),
     ],
     [
       "a band that is not an object",
