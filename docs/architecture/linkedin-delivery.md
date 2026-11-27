@@ -23,7 +23,7 @@ are in [linkedin-remote-controls.md](linkedin-remote-controls.md).
 | Provider composition     | `apps/workflows/src/lib/heyreach-delivery.ts`                       |
 | Delivery worker          | `apps/workflows/src/inngest/deliver-linkedin-actions.ts`            |
 | Observation worker       | `apps/workflows/src/inngest/observe-linkedin-delivery.ts`           |
-| Dispatch and observation | `supabase/migrations/20261126061600_linkedin_delivery_dispatch.sql` |
+| Dispatch and observation | `supabase/migrations/20261126221600_linkedin_delivery_dispatch.sql` |
 
 ## Delivery flow
 
@@ -251,8 +251,8 @@ carry dispatch or observation ids and codes only.
 
 `app.linkedin_enrollment_actions.sent_observed_at` records the first observed
 send. The schema floors are in `packages/database/src/schema-compatibility.ts`:
-web and the minimum runtime need `20261126061500`, and the worker needs
-`20261126061600`.
+web and the minimum runtime need `20261126221500`, and the worker needs
+`20261126221600`.
 
 ## Gates
 

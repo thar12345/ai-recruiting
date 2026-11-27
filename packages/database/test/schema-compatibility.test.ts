@@ -1078,6 +1078,8 @@ describe("schema compatibility", () => {
     // learns calls them, so an older database must fail that worker's readiness and not a replay: the
     // worker minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
+    // The cal.com connection migration adds tables and new doors only, so the
+    // ledger floor stays put; both runtimes call its doors, so both minimums move.
     // LinkedIn Members adds versioned web read doors; legacy readers and the
     // worker contract remain compatible, so only the web minimum and maximum move.
     // Polling transport adds worker-only fenced doors; the web minimum and
@@ -1111,8 +1113,7 @@ describe("schema compatibility", () => {
     // floor stays at the authority migration.
     // The company workspace link adds one operator-only door that no runtime
     // role calls, so every runtime minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261126061700");
-    // The web build calls the new reject and switch doors, so its minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261126221700");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1155,9 +1156,11 @@ describe("schema compatibility", () => {
   });
   it("refuses a web build against a database that lacks the outcome metrics door", () => {
     // The Metrics pages call the door the outcome metrics revision added and decode its document
-    // by exact keys.
+    // by exact keys. A later head may raise the web minimum past that revision.
+    expect(WEB_MIN_SCHEMA_REVISION >= "20261125001916").toBe(true);
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
       // The LinkedIn Members facts revision later raised the web minimum past
       // the outcome metrics one, so a compatible database is at that minimum.
       [WEB_MIN_SCHEMA_REVISION, "compatible"],
@@ -1183,9 +1186,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126061500");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126061600");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261126061500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126221500");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126221600");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261126221500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

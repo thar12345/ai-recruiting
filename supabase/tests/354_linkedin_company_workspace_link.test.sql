@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261126061700' and minimum_runtime_revision='20261126061500' and release_sha is null),
+select ok(exists(select 1 from app.schema_revisions where revision='20261126221700' and minimum_runtime_revision='20261126221500' and release_sha is null),
   'company workspace link revision keeps the runtime floor');
 select ok(pg_catalog.has_function_privilege('provena_release_operator','private.link_linkedin_company_workspace(uuid,text,uuid,uuid)','EXECUTE'),
   'the release operator can link a Company to the HeyReach workspace');

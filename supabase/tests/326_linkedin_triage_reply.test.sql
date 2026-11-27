@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261126061400' and minimum_runtime_revision='20261126061300' and release_sha is null),'LinkedIn Triage reply revision recorded on the reply-capture runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261126221400' and minimum_runtime_revision='20261126221300' and release_sha is null),'LinkedIn Triage reply revision recorded on the reply-capture runtime floor');
 grant provena_web,provena_worker,provena_release_operator to postgres with inherit false,set true;
 create function pg_temp.lid(n integer) returns uuid language sql immutable as $function$
 select ('32600000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;

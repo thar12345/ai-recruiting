@@ -169,6 +169,9 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
           SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
@@ -618,7 +621,7 @@ jobs:
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
             if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
               test "${SLACK_CONTRACT_BRIDGE}" = "false"
-              test "${TARGET_SCHEMA_HEAD}" = "20261125120319"
+              test "${TARGET_SCHEMA_HEAD}" = "20261126213800"
               test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261117030958"
               [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
               [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
@@ -1632,6 +1635,9 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
           SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
@@ -1689,6 +1695,9 @@ jobs:
             --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
+            --env="CALCOM_TOKEN_ENCRYPTION_KEY=${CALCOM_TOKEN_ENCRYPTION_KEY}" \
+            --env="CALCOM_OAUTH_CLIENT_ID=${CALCOM_OAUTH_CLIENT_ID}" \
+            --env="CALCOM_OAUTH_CLIENT_SECRET=${CALCOM_OAUTH_CLIENT_SECRET}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SENDING_AUTHORITY_POLICY=${SENDING_AUTHORITY_POLICY}" \
             --env="SENDING_SCOPED_GRANT_ID=${SENDING_SCOPED_GRANT_ID}" \
@@ -1847,7 +1856,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 94 and
+            .function_count == 95 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -2039,7 +2048,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 94 and
+              .function_count == 95 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2178,7 +2187,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 94 and
+                .data.functionCount == 95 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2204,9 +2213,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=94" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=95" && \
               jq --exit-status '
-                (.data | length) == 94 and
+                (.data | length) == 95 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2300,6 +2309,7 @@ jobs:
               "send-linkedin-reply-v1",
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
+              "setup-calcom-connection-v1",
               "stop-enrollment-v1",
               "sweep-linkedin-replies-v1",
               "sync-slack-threads-v1",
@@ -2396,6 +2406,7 @@ jobs:
               ["send-linkedin-reply-v1", 1],
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
+              ["setup-calcom-connection-v1", 2],
               ["stop-enrollment-v1", 2],
               ["sweep-linkedin-replies-v1", 1],
               ["sync-slack-threads-v1", 1],
@@ -2505,6 +2516,9 @@ jobs:
           HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
+          CALCOM_OAUTH_CLIENT_ID: ${{ vars.CALCOM_OAUTH_CLIENT_ID }}
+          CALCOM_OAUTH_CLIENT_SECRET: ${{ secrets.CALCOM_OAUTH_CLIENT_SECRET }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
@@ -2550,6 +2564,9 @@ jobs:
             --env="HEYREACH_MANUAL_REPLY_ENABLED=${HEYREACH_MANUAL_REPLY_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
+            --env="CALCOM_TOKEN_ENCRYPTION_KEY=${CALCOM_TOKEN_ENCRYPTION_KEY}" \
+            --env="CALCOM_OAUTH_CLIENT_ID=${CALCOM_OAUTH_CLIENT_ID}" \
+            --env="CALCOM_OAUTH_CLIENT_SECRET=${CALCOM_OAUTH_CLIENT_SECRET}" \
             --env="NEXT_PUBLIC_APP_ENV=staging" \
             --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
             --env="NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}" \
