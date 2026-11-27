@@ -104,7 +104,7 @@ function axisLabelClassName(
   step: number,
 ): string {
   return cn(
-    "flex-1 text-center type-v2-label whitespace-nowrap text-v2-muted-foreground",
+    "flex min-w-0 flex-1 justify-center type-v2-label whitespace-nowrap text-v2-muted-foreground",
     index % step === 0 || index === count - 1 ? "" : "invisible",
     count > 8 && index % 4 !== 0 ? "max-sm:invisible" : "",
   );
