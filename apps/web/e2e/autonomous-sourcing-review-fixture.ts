@@ -33,6 +33,24 @@ const judgePromptVersionId = "a7000000-0000-4000-8000-000000000001";
 
 export type AutonomousSourcingReviewVerdict = "strong" | "maybe" | "no";
 
+/**
+ * What the judge recorded of a person's seniority against the Role Brain version's band, which
+ * every fixture Role has as mid to senior. A fit of below or above comes with a verdict of no,
+ * which the judgements' check requires.
+ */
+export type AutonomousSourcingReviewSeniority = Readonly<{
+  fit: "below" | "within" | "above" | "unknown";
+  level:
+    | "junior"
+    | "mid"
+    | "senior"
+    | "lead"
+    | "manager"
+    | "director"
+    | "executive"
+    | null;
+}>;
+
 export type AutonomousSourcingReviewPerson = Readonly<{
   fullName: string;
   personId: string;
@@ -58,6 +76,13 @@ export type AutonomousSourcingReviewFixture = Readonly<{
   changeRole: AutonomousSourcingReviewRole;
   /** One strong person for the phone-width stories. */
   phoneRole: AutonomousSourcingReviewRole;
+  /**
+   * Four people the judge placed against the band: a strong one within it, a maybe one of unknown
+   * level, and two drawn judged-no people, one above it by title and one below it by work history.
+   */
+  seniorityRole: AutonomousSourcingReviewRole;
+  /** One drawn judged-no person above the band, for the phone-width stories. */
+  seniorityPhoneRole: AutonomousSourcingReviewRole;
   /** One strong person, hidden and brought back by excluding and un-excluding the company. */
   excludeRole: AutonomousSourcingReviewRole;
   /**
@@ -125,6 +150,8 @@ export async function insertJudgedPerson(
     drawn?: boolean;
     /** The judge prompt version the judgement carries; the seeded one unless this says otherwise. */
     promptVersionId?: string;
+    /** What the judge recorded of the person's level; nothing, as before the band, unless this says. */
+    seniority?: AutonomousSourcingReviewSeniority;
   }>,
 ): Promise<AutonomousSourcingReviewPerson> {
   const personId = randomUUID();
@@ -256,10 +283,12 @@ export async function insertJudgedPerson(
     `insert into app.autonomous_sourcing_judgements (
        role_id, result_id, cycle_id, batch_id, attempt, status, verdict, model_verdict,
        must_have_readings_json, anti_patterns_json, reason, prompt_version_id,
-       role_brain_version_id, profile_snapshot_id, projection_version, created_at
+       role_brain_version_id, profile_snapshot_id, projection_version, created_at,
+       seniority_level, seniority_fit
      ) values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 1, 'judged', $5::text, $5::text,
        $6::jsonb, '[]'::jsonb, $7::text, $8::uuid, $9::uuid, $10::uuid, 1,
-       pg_catalog.now() - pg_catalog.make_interval(mins => $11::integer))`,
+       pg_catalog.now() - pg_catalog.make_interval(mins => $11::integer),
+       $12::text, $13::text)`,
     [
       input.roleId,
       resultId,
@@ -276,6 +305,8 @@ export async function insertJudgedPerson(
       input.roleBrainVersionId,
       snapshotId,
       input.judgedMinutesAgo,
+      input.seniority?.level ?? null,
+      input.seniority?.fit ?? null,
     ],
   );
   // The engine pins the judge prompt on a cycle before it judges anything, and writes each
@@ -320,6 +351,7 @@ export async function insertReviewRole(
     drawn?: boolean;
     judgedMinutesAgo: number;
     name: string;
+    seniority?: AutonomousSourcingReviewSeniority;
     verdict: AutonomousSourcingReviewVerdict;
   }>[],
 ): Promise<AutonomousSourcingReviewRole> {
@@ -400,6 +432,9 @@ export async function insertReviewRole(
         targetCompanyId: targetId,
         verdict: person.verdict,
         ...(person.drawn === undefined ? {} : { drawn: person.drawn }),
+        ...(person.seniority === undefined
+          ? {}
+          : { seniority: person.seniority }),
       }),
     );
   }
@@ -430,10 +465,12 @@ export async function createAutonomousSourcingReviewFixture(
       verdict: AutonomousSourcingReviewVerdict,
       judgedMinutesAgo: number,
       drawn?: boolean,
+      seniority?: AutonomousSourcingReviewSeniority,
     ) => ({
       ...(drawn === undefined ? {} : { drawn }),
       judgedMinutesAgo,
       name: `${first} ${suffix}`,
+      ...(seniority === undefined ? {} : { seniority }),
       verdict,
     });
     const orderRole = await insertReviewRole(
@@ -476,6 +513,36 @@ export async function createAutonomousSourcingReviewFixture(
       company,
       "Review Phone Role",
       [person("Phone Parker", "strong", 10)],
+    );
+    const seniorityRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Seniority Role",
+      [
+        person("Level Lane", "strong", 10, undefined, {
+          fit: "within",
+          level: "senior",
+        }),
+        person("Level Quinn", "maybe", 20, undefined, {
+          fit: "unknown",
+          level: null,
+        }),
+        person("Level Avery", "no", 30, true, { fit: "above", level: "lead" }),
+        person("Level Blake", "no", 40, true, { fit: "below", level: null }),
+      ],
+    );
+    const seniorityPhoneRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Seniority Phone Role",
+      [
+        person("Level Parker", "no", 10, true, {
+          fit: "above",
+          level: "executive",
+        }),
+      ],
     );
     const excludeRole = await insertReviewRole(
       owner,
@@ -528,6 +595,8 @@ export async function createAutonomousSourcingReviewFixture(
       sampleRejectRole,
       samplePhoneRole,
       sampleRole,
+      seniorityPhoneRole,
+      seniorityRole,
     });
   });
 }
