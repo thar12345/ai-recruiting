@@ -938,6 +938,12 @@ export {
   type AutonomousSourcingStoredPersona,
 } from "./autonomous-sourcing/persona.ts";
 export {
+  applySeniorityBandToPersonaDraft,
+  readTitleSeniorityLevel,
+  readTitleSeniorityRange,
+  type TitleSeniorityRange,
+} from "./autonomous-sourcing/seniority.ts";
+export {
   autonomousSourcingTargetSourceGroups,
   autonomousSourcingTargetStatusReasons,
   type AutonomousSourcingTargetSourceGroup,

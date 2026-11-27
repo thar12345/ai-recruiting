@@ -113,6 +113,7 @@ function admitted(
     promptTemplate: "Write one persona.",
     promptVersionId: id(6),
     reasoningEffort: "low",
+    seniorityBand: null,
     target: {
       providerCompanyId: `exa-${index}`,
       sourceGroup: "mentioned",
@@ -437,6 +438,200 @@ describe("runAutonomousSourcingPersonaStep", () => {
       model: "gpt-5.6-luna",
       promptTemplate: "Write one persona.",
       reasoningEffort: "low",
+    });
+  });
+
+  describe("seniority band", () => {
+    const midToSenior = {
+      levelMax: "senior",
+      levelMin: "mid",
+      yearsMax: 10,
+      yearsMin: 3,
+    } as const;
+    const withBand = (
+      band: Extract<
+        BeginAutonomousSourcingPersonaPortResult,
+        { outcome: "admitted" }
+      >["seniorityBand"],
+    ) => ({ begin: () => ({ ...admitted(0), seniorityBand: band }) });
+
+    it("saves the persona clamped to the band of the pinned Role Brain version", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withBand(midToSenior),
+        agent: [
+          succeeded({
+            ...validOutput,
+            experienceYears: { max: 15, min: 1 },
+            titles: [
+              "Staff Engineer",
+              "Member of Technical Staff",
+              "Senior Engineer",
+              "VP Engineering",
+            ],
+          }),
+        ],
+      });
+      const result = await run(dependencies);
+      const command = doors.completeAutonomousSourcingPersona.mock.calls[0]![0];
+      expect(command.outcome).toBe("succeeded");
+      expect(command.persona).toMatchObject({
+        experienceYears: { max: 10, min: 3 },
+        titles: ["Member of Technical Staff", "Senior Engineer"],
+      });
+      expect(result).toMatchObject({ attempts: 1, drafted: 1, skipped: 0 });
+    });
+
+    it("keeps the manager titles of individual-contributor families and drops Head of under a mid to senior band", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withBand(midToSenior),
+        agent: [
+          succeeded({
+            ...validOutput,
+            titles: [
+              "Product Marketing Manager",
+              "Senior Product Marketing Manager",
+              "Partnerships Manager",
+              "Head of Engineering",
+              "Engineering Manager",
+            ],
+          }),
+        ],
+      });
+      await run(dependencies);
+      const command = doors.completeAutonomousSourcingPersona.mock.calls[0]![0];
+      expect(command.outcome).toBe("succeeded");
+      expect(command.persona).toMatchObject({
+        titles: [
+          "Product Marketing Manager",
+          "Senior Product Marketing Manager",
+          "Partnerships Manager",
+        ],
+      });
+    });
+
+    it("keeps Head of Engineering under an executive-only band", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withBand({
+          levelMax: "executive",
+          levelMin: "executive",
+          yearsMax: 40,
+          yearsMin: 15,
+        }),
+        agent: [
+          succeeded({
+            ...validOutput,
+            experienceYears: { max: 30, min: 15 },
+            titles: ["Head of Engineering", "Engineering Manager"],
+          }),
+        ],
+      });
+      await run(dependencies);
+      expect(
+        doors.completeAutonomousSourcingPersona.mock.calls[0]![0].persona,
+      ).toMatchObject({ titles: ["Head of Engineering"] });
+    });
+
+    it("gives a draft that lies outside the years of the band the band's years", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withBand(midToSenior),
+        agent: [
+          succeeded({
+            ...validOutput,
+            experienceYears: { max: null, min: 15 },
+            titles: ["Senior Engineer"],
+          }),
+        ],
+      });
+      await run(dependencies);
+      expect(
+        doors.completeAutonomousSourcingPersona.mock.calls[0]![0].persona,
+      ).toMatchObject({ experienceYears: { max: 10, min: 3 } });
+    });
+
+    it("reports output_invalid when no title is left, keeps what the call cost and retries once", async () => {
+      const { agent, dependencies, doors } = setup(1, {
+        ...withBand(midToSenior),
+        agent: [
+          succeeded({
+            ...validOutput,
+            titles: ["Staff Engineer", "Principal Engineer"],
+          }),
+          succeeded({ ...validOutput, titles: ["Director of Engineering"] }),
+        ],
+      });
+      const result = await run(dependencies);
+      expect(agent).toHaveBeenCalledTimes(2);
+      const commands = doors.completeAutonomousSourcingPersona.mock.calls.map(
+        ([command]) => command,
+      );
+      expect(commands.map((command) => command.outcome)).toEqual([
+        "output_invalid",
+        "output_invalid",
+      ]);
+      for (const command of commands) {
+        expect(command.persona).toBeNull();
+        expect(command.errorCode).toBeNull();
+        expect(command.inputTokenCount).toBe(1_000);
+        expect(command.outputTokenCount).toBe(500);
+        expect(command.cost).toEqual({
+          costMicroUsd: expect.any(Number),
+          status: "calculated",
+        });
+      }
+      expect(result).toMatchObject({ attempts: 2, drafted: 0 });
+    });
+
+    it("saves the second answer when the first has no title inside the band", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withBand(midToSenior),
+        agent: [
+          succeeded({ ...validOutput, titles: ["Staff Engineer"] }),
+          succeeded({ ...validOutput, titles: ["Senior Engineer"] }),
+        ],
+      });
+      const result = await run(dependencies);
+      expect(
+        doors.completeAutonomousSourcingPersona.mock.calls.map(
+          ([command]) => command.outcome,
+        ),
+      ).toEqual(["output_invalid", "succeeded"]);
+      expect(result).toMatchObject({ attempts: 2, drafted: 1 });
+    });
+
+    it("leaves today's behaviour when the version has no band", async () => {
+      const { dependencies, doors } = setup(1, withBand(null));
+      await run(dependencies);
+      expect(
+        doors.completeAutonomousSourcingPersona.mock.calls[0]![0].persona,
+      ).toMatchObject({
+        experienceYears: { max: 12, min: 5 },
+        titles: ["Staff Engineer", "Engineering Manager"],
+      });
+    });
+
+    it("still refuses protected output before it clamps", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withBand(midToSenior),
+        agent: [
+          succeeded({
+            ...validOutput,
+            rationale: "Young graduates who want to run payment systems.",
+            titles: ["Senior Engineer"],
+          }),
+        ],
+      });
+      await run(dependencies);
+      expect(
+        doors.completeAutonomousSourcingPersona.mock.calls[0]![0].outcome,
+      ).toBe("protected_attribute");
+    });
+
+    it("never sends the band to the agent", async () => {
+      const { agent, dependencies } = setup(1, withBand(midToSenior));
+      await run(dependencies);
+      expect(JSON.stringify(agent.mock.calls[0]![0])).not.toMatch(
+        /levelMin|levelMax|yearsMin|yearsMax|seniorityBand/u,
+      );
     });
   });
 

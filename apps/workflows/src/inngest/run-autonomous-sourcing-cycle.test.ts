@@ -126,7 +126,10 @@ const personaClaim = (
 
 const admittedPersona = (
   index: number,
-): BeginAutonomousSourcingPersonaPortResult => ({
+): Extract<
+  BeginAutonomousSourcingPersonaPortResult,
+  { outcome: "admitted" }
+> => ({
   aiRunId: `00000000-0000-4000-8000-00000000084${index}`,
   attemptNumber: 1,
   input: {
@@ -146,6 +149,7 @@ const admittedPersona = (
   promptTemplate: "Write one persona.",
   promptVersionId: ids.outbox,
   reasoningEffort: "low",
+  seniorityBand: null,
   target: {
     providerCompanyId: `exa-${index}`,
     sourceGroup: "mentioned",
@@ -1309,6 +1313,42 @@ describe("run autonomous sourcing cycle workflow, persona stage", () => {
       }
     },
   );
+
+  it("never saves a persona whose titles all fall outside the band of the pinned Role Brain version", async () => {
+    vi.mocked(db.claimAutonomousSourcingPersonaStage).mockResolvedValue(
+      personaClaim(1),
+    );
+    vi.mocked(db.beginAutonomousSourcingPersona).mockResolvedValue({
+      ...admittedPersona(0),
+      seniorityBand: {
+        levelMax: "senior",
+        levelMin: "mid",
+        yearsMax: 10,
+        yearsMin: 3,
+      },
+    });
+    vi.mocked(db.completeAutonomousSourcingPersona).mockResolvedValue({
+      outcome: "recorded",
+      personaVersionId: null,
+      rowStatus: "pending",
+      versionNumber: null,
+    });
+    const agent = new FakeAutonomousSourcingPersonaAgent("success");
+
+    const result = await workflow(db, fakeLookup(), agent).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    const commands = vi
+      .mocked(db.completeAutonomousSourcingPersona)
+      .mock.calls.map(([command]) => command);
+    expect(commands.map((command) => command.outcome)).toEqual([
+      "output_invalid",
+      "output_invalid",
+    ]);
+    expect(commands.every((command) => command.persona === null)).toBe(true);
+  });
 });
 
 describe("run autonomous sourcing cycle workflow, search stage", () => {
