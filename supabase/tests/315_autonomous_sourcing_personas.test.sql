@@ -1381,8 +1381,8 @@ select is(pg_temp.q(pg_catalog.format($q$select run_row.status::text || ':' || r
     || run_row.idempotency_key from app.ai_runs as run_row where run_row.id = %L$q$,
   pg_temp.run_of(pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1))))),
   'processing:gpt-5.6-luna:autonomous-sourcing-persona:'
-    || pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1))::text,
-  'the door wrote the one processing AI run of the attempt');
+    || pg_temp.row_of(pg_temp.cyc(52), pg_temp.tgt(52, 1))::text || ':1',
+  'the door wrote the one processing AI run of the first attempt');
 
 -- A cycle that opened before the band existed pins a version that has none.
 select pg_temp.open_cycle(53);
