@@ -1110,11 +1110,21 @@ describe("schema compatibility", () => {
     // it does not know and shows as unavailable, which fails closed and only for a Role that has
     // no band, so the ledger floor stays. The new web build calls the three version-2 doors, so
     // an older database must fail its readiness and not a Member's click: the web minimum moves
-    // to this revision, which is also the head. No worker calls any of it, so the worker minimum
-    // stays at the company stage revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127024117");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127024117");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127011544");
+    // to this revision. No worker calls any of it, so the worker minimum stays at the company stage
+    // revision.
+    // The band gates add no table, column, function or grant: the cycle gate, the build gate, the advance
+    // state, the cron's visit and one check gain the answer seniority_band_missing, which the Role page,
+    // the start request, the cron's visit, the Refresh blocker and a finished build's stored outcome can
+    // now carry. The doors a deployed build calls keep their names as the wrappers the company stage left
+    // there, and each now reads the new code as company_brain_missing, the nearest refusal that build
+    // knows, as it reads client_stage_unknown. The one door still answering it as it is, the Refresh
+    // request, is rejected by a deployed build's strict reader and shown as unavailable, which fails
+    // closed. Nothing a deployed build writes stops being valid, so the ledger floor stays. The new web
+    // and worker builds map the answer and assume a database that applies the gate, so both minimums
+    // move to this revision, which is also the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261127041922");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127041922");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127041922");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1178,6 +1188,8 @@ describe("schema compatibility", () => {
   it("refuses a web build against a database that lacks the Role Brain seniority band doors", () => {
     // The Role Brain card and the switch call the three version-2 doors the seniority band revision
     // added, and decode the approval read and the home read by exact keys and a closed readiness set.
+    // The web minimum has moved on since, so the revision they need is named here.
+    const seniorityBandRevision = "20261127024117";
     for (const [currentRevision, status] of [
       ["20261127011544", "incompatible"],
       ["20261127024117", "compatible"],
@@ -1188,9 +1200,33 @@ describe("schema compatibility", () => {
             currentRevision,
             minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
           },
-          WEB_MIN_SCHEMA_REVISION,
+          seniorityBandRevision,
         ).status,
       ).toBe(status);
+    }
+  });
+  it("refuses a web or worker build against a database that does not apply the band gates", () => {
+    // The Role page, the start and Refresh requests, the cron's visit and a finished build map the
+    // band refusal the gates answer, and run the cycle and build gates against a database that applies
+    // them: an older database would let a Role with no band open a cycle.
+    for (const minimum of [
+      WEB_MIN_SCHEMA_REVISION,
+      WORKER_MIN_SCHEMA_REVISION,
+    ]) {
+      for (const [currentRevision, status] of [
+        ["20261127024117", "incompatible"],
+        ["20261127041922", "compatible"],
+      ] as const) {
+        expect(
+          evaluateSchemaCompatibility(
+            {
+              currentRevision,
+              minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            },
+            minimum,
+          ).status,
+        ).toBe(status);
+      }
     }
   });
   it("keeps a worker at its minimum compatible with the judge replay head", () => {

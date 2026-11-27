@@ -361,7 +361,8 @@ them as lead. The card shows the years as years of experience.
 - `private.load_role_brain_approval_v2` returns the band of the current version.
 - The Seniority section's edit dialog sets the band, all four values or none, and the card
   shows it under the section or says that none is set.
-- Autonomous sourcing is not switched on while the current version has none. See
+- Autonomous sourcing is not switched on while the current version has none, and no cycle or
+  Member-requested target list build starts while the approved version has none. See
   [autonomous-sourcing.md](autonomous-sourcing.md#readiness-rule).
 
 Storage: `role_brains` (pointers), `role_brain_versions`, `role_brain_items`

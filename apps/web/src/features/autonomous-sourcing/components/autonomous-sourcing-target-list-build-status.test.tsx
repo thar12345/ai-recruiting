@@ -218,6 +218,7 @@ describe("AutonomousSourcingTargetListBuildStatus", () => {
     ["role_inactive", copy.refresh.blockers.role_inactive],
     ["role_brain_not_approved", copy.refresh.blockers.role_brain_not_approved],
     ["company_brain_missing", copy.refresh.blockers.company_brain_missing],
+    ["seniority_band_missing", copy.refresh.blockers.seniority_band_missing],
     ["monthly_cap_reached", copy.refresh.blockers.monthly_cap_reached],
   ] as const)(
     "says why a %s refusal was not started",

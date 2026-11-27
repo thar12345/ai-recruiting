@@ -368,6 +368,16 @@ The home door reports the second to fourth checks as `readiness` for each Role
 `seniority_band_missing`). The page disables the switch of an off Role that is not
 ready and links the reason with `aria-describedby`.
 
+The same band check gates every cycle and every Member-requested target list build, so a
+Role that was switched on before it had a band, or whose band is cleared after the
+switch, opens nothing. `private.autonomous_sourcing_cycle_blocker` and
+`private.autonomous_sourcing_target_list_build_blocker` answer `seniority_band_missing`
+after `company_brain_missing`, reading the band of the approved version, which the approval
+check before it requires to be the current one. See the blocker lists in
+[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md#start-blockers),
+[autonomous-sourcing-advance.md](autonomous-sourcing-advance.md#states) and
+[autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
+
 The client's size and funding are not a switch-on check. They gate the cycle: a Role
 whose client has no recorded stage can be switched on and cannot start a cycle. See
 [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
@@ -417,8 +427,9 @@ described in [autonomous-sourcing-target-list-build.md](autonomous-sourcing-targ
 
 ## Known gaps
 
-- Only the switch checks the seniority band. A cycle and a target list build do not, so a
-  switched-on Role keeps its cycles when its Role Brain later has no band.
+- The seniority band is checked when a cycle or a target list build starts. A cycle already in
+  flight keeps the Role Brain version it pinned and runs to its end whether or not that version has
+  a band, and a build the switch or a cycle queued reads the version it pinned.
 - The cycle worker, the target list build worker, the learning run doors and the cron's visit read the switch, and nothing else does.
 - Only a cycle pins a policy version. Target list builds, Member company checks and the cycle
   blocker read the current one. A change to the market numbers waits for the next UTC day's

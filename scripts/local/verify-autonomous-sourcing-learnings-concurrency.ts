@@ -562,8 +562,8 @@ async function createCycleRole(
     `insert into app.roles(id,company_id,title,status,time_zone,activated_at,created_by_member_id)
        values('${roleId}','${world.company}','Synthetic learning agent role','active','UTC',pg_catalog.now(),'${member.id}');
      insert into app.role_brains(id,role_id) values('${brain}','${roleId}');
-     insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-       values('${approved}','${brain}',1,'human_edit',1,'lane-${approved}','{}'::jsonb,'${member.id}');
+     insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+       values('${approved}','${brain}',1,'human_edit',1,'lane-${approved}','{}'::jsonb,'${member.id}','{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb);
      insert into app.role_brain_items(role_brain_version_id,stable_key,section,display_text,ordinal,origin_kind,created_by_member_id) values
        ${item("must_have:1", "must_have", "Five years running payment systems", 0)},
        ${item("must_have:2", "must_have", "Has led a team of engineers", 1)},
@@ -1329,8 +1329,8 @@ async function approveNewBrainVersion(
   await script(
     owner,
     "provena_migrator",
-    `insert into app.role_brain_versions(id,role_brain_id,version_number,parent_version_id,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-       select '${version}',brain_row.id,2,brain_row.current_version_id,'human_edit',1,'lane-${version}','{}'::jsonb,'${world.memberA.id}'
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,parent_version_id,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+       select '${version}',brain_row.id,2,brain_row.current_version_id,'human_edit',1,'lane-${version}','{}'::jsonb,'${world.memberA.id}','{"levelMin":"mid","levelMax":"senior","yearsMin":3,"yearsMax":10}'::jsonb
        from app.role_brains as brain_row where brain_row.role_id='${roleId}';
      update app.role_brains set current_version_id='${version}', latest_approved_version_id='${version}'
        where role_id='${roleId}';`,

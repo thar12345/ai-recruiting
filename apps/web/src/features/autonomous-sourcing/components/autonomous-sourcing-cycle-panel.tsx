@@ -23,6 +23,7 @@ function waitingLineKey(
 ):
   | "company_brain_missing"
   | "client_stage_unknown"
+  | "seniority_band_missing"
   | "starting"
   | "waiting_for_cycle"
   | "waiting_for_decisions"
