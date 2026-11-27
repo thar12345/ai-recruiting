@@ -509,7 +509,8 @@ export function isReviewedClientMailboxContractBridge(
     ["20261125001916", clientMailboxBridgeFloor],
     ["20261125070945", clientMailboxBridgeFloor],
     ["20261125120319", clientMailboxBridgeFloor],
-    ["20261126163936", clientMailboxBridgeFloor],
+    ["20261126213800", clientMailboxBridgeFloor],
+    ["20261126215000", clientMailboxBridgeFloor],
     [clientMailboxBridgeHead, clientMailboxBridgeFloor],
   ].some(
     ([revision, floor]) =>

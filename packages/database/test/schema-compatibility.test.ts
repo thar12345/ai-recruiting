@@ -1074,6 +1074,8 @@ describe("schema compatibility", () => {
     // learns calls them, so an older database must fail that worker's readiness and not a replay: the
     // worker minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
+    // The cal.com connection migration adds tables and new doors only, so the ledger floor stays put;
+    // both runtimes call its doors, so both minimums move to its revision.
     // The Role Brain seniority band adds a nullable column with a check, one helper and three web
     // doors (the edit with a band, the approval read with the band and the home read with the
     // band readiness), and replaces the weekly diff door and the switch with the same signatures
@@ -1085,8 +1087,7 @@ describe("schema compatibility", () => {
     // it does not know and shows as unavailable, which fails closed and only for a Role that has
     // no band, so the ledger floor stays. The new web build calls the three version-2 doors, so
     // an older database must fail its readiness and not a Member's click: the web minimum moves
-    // to this revision. No worker calls any of it, so the worker minimum stays at the learning replay
-    // revision.
+    // to this revision. No worker calls any of it, so the worker minimum stays at the cal.com revision.
     // The band gates add no table, column, function or grant: four function bodies (the cycle gate, the
     // build gate, the advance state and the cron's visit) and one check gain the answer
     // seniority_band_missing, which the Role page, the start and Refresh requests, the cron's visit and a
@@ -1145,7 +1146,7 @@ describe("schema compatibility", () => {
     const outcomeMetricsRevision = "20261125001916";
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
-      ["20261125001916", "compatible"],
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
@@ -1162,10 +1163,10 @@ describe("schema compatibility", () => {
     // The Role Brain card and the switch call the three version-2 doors the seniority band revision
     // added, and decode the approval read and the home read by exact keys and a closed readiness set.
     // The web minimum has moved on since, so the revision they need is named here.
-    const seniorityBandRevision = "20261126163936";
+    const seniorityBandRevision = "20261126215000";
     for (const [currentRevision, status] of [
-      ["20261125120319", "incompatible"],
-      ["20261126163936", "compatible"],
+      ["20261126213800", "incompatible"],
+      ["20261126215000", "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
@@ -1187,7 +1188,7 @@ describe("schema compatibility", () => {
       WORKER_MIN_SCHEMA_REVISION,
     ]) {
       for (const [currentRevision, status] of [
-        ["20261126163936", "incompatible"],
+        ["20261126215000", "incompatible"],
         ["20261126221736", "compatible"],
       ] as const) {
         expect(

@@ -3175,15 +3175,21 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261125120319",
   }),
   Object.freeze({
-    filename: "20261126163936_pro_671_role_brain_seniority_band.sql",
-    name: "pro_671_role_brain_seniority_band",
+    filename: "20261126213800_calcom_connections.sql",
+    name: "calcom_connections",
     statements: Object.freeze(["select 480"]),
-    version: "20261126163936",
+    version: "20261126213800",
+  }),
+  Object.freeze({
+    filename: "20261126215000_pro_671_role_brain_seniority_band.sql",
+    name: "pro_671_role_brain_seniority_band",
+    statements: Object.freeze(["select 481"]),
+    version: "20261126215000",
   }),
   Object.freeze({
     filename: "20261126221736_pro_671_band_gates_cycles.sql",
     name: "pro_671_band_gates_cycles",
-    statements: Object.freeze(["select 481"]),
+    statements: Object.freeze(["select 482"]),
     version: "20261126221736",
   }),
 ]);

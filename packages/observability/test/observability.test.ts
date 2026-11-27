@@ -575,7 +575,7 @@ describe("mailbox capability URL redaction", () => {
     },
   );
 
-  it.each(["connect/email", "connect/email/admin"])(
+  it.each(["connect/email", "connect/email/admin", "connect/calcom"])(
     "removes every token form from %s error and trace URLs",
     (route) => {
       const token = `${"Ab-".repeat(14)}A`;

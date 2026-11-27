@@ -1027,7 +1027,7 @@ $check$;
 -- decodes as an unknown outcome and shows as unavailable, which fails closed. The new web
 -- build calls the version-2 doors, so it needs this revision; no worker calls any of it.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261126163936', '20261117030958', null);
+values ('20261126215000', '20261117030958', null);
 
 reset search_path;
 reset role;
