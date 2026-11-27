@@ -143,7 +143,11 @@ export async function insertJudgedPerson(
     drawn?: boolean;
     /** The judge prompt version the judgement carries; the seeded one unless this says otherwise. */
     promptVersionId?: string;
-    /** What the judge recorded of the person's level; nothing, as before the band, unless this says. */
+    /**
+     * What the judge recorded of the person's level. Under a Role Brain version with a band that is
+     * a fit of unknown, a person nobody placed, unless this says; under one with no band it is
+     * nothing, as before the band, because the judgements' trigger refuses a fit there.
+     */
     seniority?: AutonomousSourcingReviewSeniority;
   }>,
 ): Promise<AutonomousSourcingReviewPerson> {
@@ -227,6 +231,14 @@ export async function insertJudgedPerson(
        where batch_row.cycle_id = $3::uuid`,
     [batchId, input.roleId, input.cycleId, resultId],
   );
+  const banded = await owner.query<{ banded: boolean }>(
+    `select seniority_band_json is not null as banded
+       from app.role_brain_versions where id = $1::uuid`,
+    [input.roleBrainVersionId],
+  );
+  const seniorityFit =
+    input.seniority?.fit ??
+    (banded.rows[0]?.banded === true ? "unknown" : null);
   const readings =
     input.verdict === "strong"
       ? [
@@ -299,7 +311,7 @@ export async function insertJudgedPerson(
       snapshotId,
       input.judgedMinutesAgo,
       input.seniority?.level ?? null,
-      input.seniority?.fit ?? null,
+      seniorityFit,
     ],
   );
   // The engine pins the judge prompt on a cycle before it judges anything, and writes each
@@ -347,6 +359,8 @@ export async function insertReviewRole(
     seniority?: AutonomousSourcingReviewSeniority;
     verdict: AutonomousSourcingReviewVerdict;
   }>[],
+  /** A Role Brain with no band judges nobody against one, as every judgement made before the band was. */
+  band: "banded" | "none" = "banded",
 ): Promise<AutonomousSourcingReviewRole> {
   const created = await insertRole(
     owner,
@@ -355,6 +369,7 @@ export async function insertReviewRole(
     label,
     "active",
     "approved",
+    band,
   );
   const version = await owner.query<{ versionId: string }>(
     `select latest_approved_version_id as "versionId"
@@ -480,6 +495,7 @@ export async function createAutonomousSourcingReviewFixture(
       company,
       "Review Approve Role",
       [person("Approve Avery", "strong", 10)],
+      "none",
     );
     const rejectRole = await insertReviewRole(
       owner,

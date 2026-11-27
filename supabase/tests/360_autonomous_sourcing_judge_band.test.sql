@@ -3,10 +3,14 @@
 -- or above the band at no, four new doors wrap the ones a deployed build calls, and the old doors keep
 -- writing nulls. The begin door returns the band of the pinned version and never that of a newer one, a
 -- version with no band is a null band, and the settle door refuses every row it should and writes nothing
--- when it does. The review queue's and the replay's doors are exercised where their fixtures live, in
--- suites 318 and 355; this suite holds their shape and grants.
+-- when it does. A deferred constraint trigger holds that a judged row has a fit exactly when its version has
+-- a band, whichever door wrote it, so the old settle door cannot commit a judgement for a cycle whose version
+-- has a band. This file never commits, so a deferred check would never run: the helpers that test it make it
+-- immediate, which runs it over the same row state a commit would see. The review queue's and the replay's
+-- doors are exercised where their fixtures live, in suites 318 and 355; this suite holds their shape and
+-- grants.
 begin;
-select plan(112);
+select plan(137);
 
 create temporary table band_doors (signature text primary key, runtime_role text) on commit drop;
 insert into band_doors (signature, runtime_role) values
@@ -19,7 +23,8 @@ insert into band_doors (signature, runtime_role) values
   ('private.load_autonomous_sourcing_review_queue_v3(uuid, uuid, uuid)', 'provena_web'),
   ('private.load_autonomous_sourcing_review_queue_v4(uuid, uuid, uuid)', 'provena_web'),
   ('private.autonomous_sourcing_judgement_is_bounded(jsonb, jsonb, text, text)', null),
-  ('private.autonomous_sourcing_judgement_is_bounded(jsonb, jsonb, text, text, text)', null);
+  ('private.autonomous_sourcing_judgement_is_bounded(jsonb, jsonb, text, text, text)', null),
+  ('private.assert_autonomous_sourcing_judgement_band_fit()', null);
 grant select on band_doors to public;
 
 -- ---------------------------------------------------------------------------
@@ -82,9 +87,14 @@ select is((select pg_catalog.count(*)::integer
       'private.settle_autonomous_sourcing_judgement_batch_v2(uuid,uuid,uuid,text,jsonb,text,integer,integer,bigint,text)'::pg_catalog.regprocedure,
       'private.begin_autonomous_sourcing_judge_replay_batch_v2(uuid,uuid,uuid)'::pg_catalog.regprocedure,
       'private.load_autonomous_sourcing_review_queue_v4(uuid,uuid,uuid)'::pg_catalog.regprocedure,
-      'private.autonomous_sourcing_judgement_is_bounded(jsonb,jsonb,text,text,text)'::pg_catalog.regprocedure)
+      'private.autonomous_sourcing_judgement_is_bounded(jsonb,jsonb,text,text,text)'::pg_catalog.regprocedure,
+      'private.assert_autonomous_sourcing_judgement_band_fit()'::pg_catalog.regprocedure)
     and pg_catalog.obj_description(proc.oid, 'pg_proc') like '%PRO-671.%'),
-  5, 'each new function has a comment that names the ticket');
+  6, 'each new function has a comment that names the ticket');
+select ok((select proc.prosecdef and proc.proconfig @> array['search_path=""']
+  from pg_catalog.pg_proc as proc
+  where proc.oid = 'private.assert_autonomous_sourcing_judgement_band_fit()'::pg_catalog.regprocedure),
+  'the band fit trigger function is a security definer with an empty search path');
 select is(pg_catalog.pg_get_function_result(
     'private.begin_autonomous_sourcing_judgement_batch_v4(uuid,uuid,uuid)'::pg_catalog.regprocedure),
   pg_catalog.left(pg_catalog.pg_get_function_result(
@@ -129,6 +139,20 @@ select is((select pg_catalog.count(*)::integer
   where constraint_row.conrelid = 'app.autonomous_sourcing_judgements'::pg_catalog.regclass
     and pg_catalog.char_length(constraint_row.conname) >= 63),
   0, 'no constraint name of the judgements was cut at 63 characters');
+select is((select pg_catalog.count(*)::integer
+  from pg_catalog.pg_trigger as trigger_row
+  where trigger_row.tgrelid = 'app.autonomous_sourcing_judgements'::pg_catalog.regclass
+    and trigger_row.tgname = 'autonomous_sourcing_judgements_band_fit_check'
+    and trigger_row.tgfoid = 'private.assert_autonomous_sourcing_judgement_band_fit()'::pg_catalog.regprocedure
+    and trigger_row.tgconstraint <> 0
+    and trigger_row.tgdeferrable
+    and trigger_row.tginitdeferred
+    and trigger_row.tgenabled = 'O'
+    and trigger_row.tgtype & 1 = 1
+    and trigger_row.tgtype & 2 = 0
+    and trigger_row.tgtype & 4 = 4
+    and trigger_row.tgtype & 16 = 16),
+  1, 'the band fit check is an enabled deferred constraint trigger on each insert and update of a judgement');
 select is((select pg_catalog.count(*)::integer
   from (values ('provena_web'), ('provena_worker')) as runtime_role(role_name)
   cross join (values ('select'), ('insert'), ('update'), ('delete')) as privilege(privilege_name)
@@ -176,7 +200,8 @@ begin
 end
 $function$;
 -- Runs a statement as the owner, always undoes it, and reports what stopped it: ok
--- when it would have succeeded, else the violated constraint or the SQLSTATE.
+-- when it would have succeeded, else the violated constraint or the SQLSTATE. The band fit
+-- check is deferred, so it runs here as the statement ends, which is what a commit would do.
 create function pg_temp.trap(p_sql text) returns text language plpgsql
 as $function$
 declare caller text := current_user; outcome text; violated text;
@@ -184,6 +209,7 @@ begin
   set local role provena_migrator;
   begin
     execute p_sql;
+    set constraints app.autonomous_sourcing_judgements_band_fit_check immediate;
     raise exception using errcode = 'PT999', message = 'undo';
   exception
     when sqlstate 'PT999' then
@@ -701,9 +727,26 @@ select is(pg_temp.pin(pg_temp.cyc(1)), 'pinned:a7000000-0000-4000-8000-000000000
 select is(pg_temp.jclaim(pg_temp.cyc(1)), 'claimed:1', 'and plans one batch of its four results');
 reset role;
 
-create function pg_temp.sins(p_status text, p_verdict text, p_model text, p_level text, p_fit text,
-  p_readings text default null) returns text language sql as $function$
-  select pg_temp.trap(pg_catalog.format($q$insert into app.autonomous_sourcing_judgements (
+-- Cycle 5 pinned a version with no band, as a cycle that opened before the band existed did.
+select pg_temp.mk_cycle(5);
+select pg_temp.mk_result(pg_temp.cyc(5), 'plain-1');
+select pg_temp.mk_result(pg_temp.cyc(5), 'plain-2');
+set local role provena_migrator;
+alter table app.role_brain_versions disable trigger role_brain_versions_immutable;
+update app.role_brain_versions set seniority_band_json = null
+where id = (select cycle_row.role_brain_version_id from app.autonomous_sourcing_cycles as cycle_row
+  where cycle_row.id = pg_temp.cyc(5));
+alter table app.role_brain_versions enable trigger role_brain_versions_immutable;
+reset role;
+set local role provena_worker;
+select pg_temp.pin(pg_temp.cyc(5));
+select is(pg_temp.jclaim(pg_temp.cyc(5)), 'claimed:1', 'the band-less cycle plans one batch of its two results');
+reset role;
+
+-- The insert of one judgement of a cycle's first result, as text, so a test can follow it with an update.
+create function pg_temp.sins_sql(p_status text, p_verdict text, p_model text, p_level text,
+  p_fit text, p_readings text, p_cycle integer) returns text language sql as $function$
+  select pg_catalog.format($q$insert into app.autonomous_sourcing_judgements (
       role_id, result_id, cycle_id, batch_id, attempt, status, verdict, model_verdict,
       must_have_readings_json, anti_patterns_json, reason, prompt_version_id,
       role_brain_version_id, profile_snapshot_id, projection_version, invalid_reason,
@@ -718,12 +761,55 @@ create function pg_temp.sins(p_status text, p_verdict text, p_model text, p_leve
     join app.autonomous_sourcing_results as result_row on result_row.id = batch_row.result_ids[1]
     where cycle_row.id = %L$q$, p_status, p_verdict, p_model, p_status,
     coalesce(p_readings, pg_temp.rd('met', 'met')::text), p_status, p_status, p_status,
-    p_level, p_fit, pg_temp.cyc(1)))
+    p_level, p_fit, pg_temp.cyc(p_cycle))
 $function$;
-grant execute on function pg_temp.sins(text, text, text, text, text, text) to public;
+-- One insert, undone, and what stopped it.
+create function pg_temp.sins(p_status text, p_verdict text, p_model text, p_level text, p_fit text,
+  p_cycle integer default 1) returns text language sql as $function$
+  select pg_temp.trap(pg_temp.sins_sql(p_status, p_verdict, p_model, p_level, p_fit, null, p_cycle))
+$function$;
+-- An insert followed by statements in the same transaction, undone, and what stopped it.
+create function pg_temp.sins_then(p_fit text, p_then text, p_cycle integer default 1)
+returns text language sql as $function$
+  select pg_temp.trap(pg_catalog.format('do $d$ begin %s; %s; end $d$',
+    pg_temp.sins_sql('judged', 'no', 'strong', null, p_fit, null, p_cycle), p_then))
+$function$;
+grant execute on function pg_temp.sins_sql(text, text, text, text, text, text, integer),
+  pg_temp.sins(text, text, text, text, text, integer),
+  pg_temp.sins_then(text, text, integer) to public;
 
-select is(pg_temp.sins('judged', 'strong', 'strong', null, null), 'ok',
-  'a judged row with no level and no fit, as every old row is, is stored');
+select is(pg_temp.sins('judged', 'strong', 'strong', null, null, 5), 'ok',
+  'a judged row with no level and no fit, as every old row is, is stored for a version with no band');
+select is(pg_temp.sins('judged', 'strong', 'strong', null, null),
+  'autonomous_sourcing_judgements_band_fit_check',
+  'but not for a version with a band: it would commit a verdict the band never capped');
+select is(pg_temp.sins('judged', 'no', 'strong', null, null),
+  'autonomous_sourcing_judgements_band_fit_check',
+  'whatever the verdict, for a no was not read against the band either');
+select is(pg_temp.sins('judged', 'no', 'strong', null, 'within', 5),
+  'autonomous_sourcing_judgements_band_fit_check',
+  'and a fit for a version with no band names a band that did not exist');
+select is(pg_temp.sins('judged', 'maybe', 'strong', null, 'unknown', 5),
+  'autonomous_sourcing_judgements_band_fit_check', 'an unknown fit is a fit and is refused there too');
+select is(pg_temp.sins('invalid', null, null, null, null), 'ok',
+  'an invalid row on a version with a band carries no fit and is stored');
+select is(pg_temp.sins('invalid', null, null, null, null, 5), 'ok', 'and on a version with none');
+select is(pg_temp.sins_then(null, $u$update app.autonomous_sourcing_judgements
+  set seniority_fit = 'within' where cycle_id = pg_temp.cyc(1)$u$), 'ok',
+  'a row inserted with no fit and given one later in the transaction, as the new settle door does, is stored');
+select is(pg_temp.sins_then('within', $u$update app.autonomous_sourcing_judgements
+  set seniority_fit = null where cycle_id = pg_temp.cyc(1)$u$),
+  'autonomous_sourcing_judgements_band_fit_check', 'a fit taken away later in the transaction is refused');
+select is(pg_temp.sins_then(null, $u$update app.autonomous_sourcing_judgements
+  set seniority_fit = 'within' where cycle_id = pg_temp.cyc(5)$u$, 5),
+  'autonomous_sourcing_judgements_band_fit_check', 'and a fit given to a row of a version with no band is refused');
+select is(pg_temp.trap(pg_catalog.format($q$do $d$ begin
+    alter table app.autonomous_sourcing_judgements disable trigger autonomous_sourcing_judgements_band_fit_check;
+    %s;
+    alter table app.autonomous_sourcing_judgements enable trigger autonomous_sourcing_judgements_band_fit_check;
+    update app.autonomous_sourcing_judgements set reason = '[redacted]' where cycle_id = pg_temp.cyc(1);
+  end $d$$q$, pg_temp.sins_sql('judged', 'strong', 'strong', null, null, null, 1))), 'ok',
+  'an older judgement with no fit on a version with a band is left alone by an update that touches none of the columns the check reads, as a redaction does');
 select is(pg_temp.sins('judged', 'no', 'strong', 'lead', 'above'), 'ok',
   'a no above the band is stored with its level');
 select is(pg_temp.sins('judged', 'no', 'maybe', null, 'below'), 'ok',
@@ -874,6 +960,28 @@ create function pg_temp.stored(p_cycle uuid) returns text language sql as $funct
     p_cycle)), '-')
 $function$;
 grant execute on function pg_temp.stored(uuid) to public;
+-- A settlement and then the commit-time band fit check, which this file never reaches because it never commits:
+-- the check is made immediate to run it over the rows as the transaction leaves them. A settlement the check
+-- refuses would not commit, so it is undone and reported as aborted with the constraint that stopped it, and
+-- one it passes is kept. p_v2 chooses the new settle door over the old one.
+create function pg_temp.settle_at_commit(p_batch uuid, p_rows jsonb, p_v2 boolean)
+returns text language plpgsql as $function$
+declare outcome text; violated text;
+begin
+  begin
+    outcome := case when p_v2
+      then pg_temp.jset2(p_batch, 'answered', p_rows)
+      else pg_temp.jset(p_batch, 'answered', p_rows) end;
+    set constraints app.autonomous_sourcing_judgements_band_fit_check immediate;
+    set constraints app.autonomous_sourcing_judgements_band_fit_check deferred;
+  exception when check_violation then
+    get stacked diagnostics violated = constraint_name;
+    return 'aborted:' || violated;
+  end;
+  return outcome;
+end
+$function$;
+grant execute on function pg_temp.settle_at_commit(uuid, jsonb, boolean) to public;
 
 set local role provena_worker;
 -- Every refusal writes nothing and leaves the batch claimed.
@@ -940,14 +1048,14 @@ select is(pg_temp.q(pg_catalog.format($q$select run_row.status::text
   'processing', 'with its AI run still processing');
 
 set local role provena_worker;
-select is(pg_temp.jset2(pg_temp.bat(pg_temp.cyc(1), 0), 'answered',
+select is(pg_temp.settle_at_commit(pg_temp.bat(pg_temp.cyc(1), 0),
   pg_catalog.jsonb_build_array(
     pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(1), 0), 1), 'no', 'strong', 'lead', 'above'),
     pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(1), 0), 2), 'strong', null, 'senior', 'within'),
     pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(1), 0), 3), 'maybe', 'strong', null, 'unknown'),
-    pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(1), 0), 4), 'no', 'maybe', null, 'below'))),
+    pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(1), 0), 4), 'no', 'maybe', null, 'below')), true),
   'settled:4:2:2:0:0:persisted',
-  'rows above, within, unknown and below the band settle, and the two outside it are hidden');
+  'rows above, within, unknown and below the band settle, the two outside it are hidden, and the settlement passes the commit check');
 reset role;
 select is(pg_temp.stored(pg_temp.cyc(1)), '-/below/no,-/unknown/maybe,lead/above/no,senior/within/strong',
   'each judgement stores its level, its fit and its verdict');
@@ -968,7 +1076,9 @@ reset role;
 select is(pg_temp.stored(pg_temp.cyc(1)), '-/below/no,-/unknown/maybe,lead/above/no,senior/within/strong',
   'and changes no stored level or fit');
 
--- A deployed worker: the old doors, which write nulls whatever the band.
+-- A deployed persona-band worker: the old doors, which write no fit. Its cycle pinned a version with a band, so
+-- the settlement cannot commit: nothing is stored, the batch stays claimed until the lease lapses, and the new
+-- worker judges it again.
 select pg_temp.mk_cycle(2);
 select pg_temp.mk_result(pg_temp.cyc(2), 'old-1');
 select pg_temp.mk_result(pg_temp.cyc(2), 'old-2');
@@ -977,12 +1087,50 @@ select pg_temp.pin(pg_temp.cyc(2));
 select is(pg_temp.jclaim(pg_temp.cyc(2)), 'claimed:1', 'the second cycle plans one batch');
 select is(pg_temp.jbegin(pg_temp.cyc(2), pg_temp.bat(pg_temp.cyc(2), 0)), 'admitted',
   'a deployed worker is admitted by the old begin door');
-select is(pg_temp.jset(pg_temp.bat(pg_temp.cyc(2), 0), 'answered', pg_catalog.jsonb_build_array(
+select is(pg_temp.settle_at_commit(pg_temp.bat(pg_temp.cyc(2), 0), pg_catalog.jsonb_build_array(
     pg_temp.jr(pg_temp.mem(pg_temp.bat(pg_temp.cyc(2), 0), 1), 'strong'),
-    pg_temp.jr(pg_temp.mem(pg_temp.bat(pg_temp.cyc(2), 0), 2), 'maybe', 'strong'))),
-  'settled:2:2:0:0:0:persisted', 'and settles through the old door with rows of the old shape');
+    pg_temp.jr(pg_temp.mem(pg_temp.bat(pg_temp.cyc(2), 0), 2), 'maybe', 'strong')), false),
+  'aborted:autonomous_sourcing_judgements_band_fit_check',
+  'the old settle door cannot commit judgements for a cycle whose pinned version has a band');
 reset role;
-select is(pg_temp.stored(pg_temp.cyc(2)), '-/-/maybe,-/-/strong',
+select is(pg_temp.stored(pg_temp.cyc(2)), '-', 'it left no judgement');
+select is(pg_temp.bstate(pg_temp.bat(pg_temp.cyc(2), 0)), 'claimed:1:0:-', 'the batch is still claimed on its first attempt');
+select is(pg_temp.rstate(pg_temp.mem(pg_temp.bat(pg_temp.cyc(2), 0), 1)) || ','
+  || pg_temp.rstate(pg_temp.mem(pg_temp.bat(pg_temp.cyc(2), 0), 2)),
+  'awaiting_judgement,awaiting_judgement', 'its results still await judgement, neither queued nor hidden');
+select is(pg_temp.q(pg_catalog.format($q$select run_row.status::text
+  from app.ai_runs as run_row where run_row.id = %L$q$,
+  (select run_id from pg_temp.begun where batch_id = pg_temp.bat(pg_temp.cyc(2), 0)))),
+  'processing', 'with its AI run still processing');
+select is(pg_temp.cstate(pg_temp.cyc(2)), 'judging:-:0:0:0', 'and the cycle counts nothing judged');
+select pg_temp.lapse(pg_temp.cyc(2));
+set local role provena_worker;
+select is(pg_temp.jclaim(pg_temp.cyc(2)), 'claimed:1', 'when the lease lapses the next claim offers the batch again');
+reset role;
+select is(pg_temp.bstate(pg_temp.bat(pg_temp.cyc(2), 0)), 'queued:1:200000:-',
+  'the lost attempt is charged the reserve and the batch has an attempt left');
+set local role provena_worker;
+select is(pg_temp.jbegin4(pg_temp.cyc(2), pg_temp.bat(pg_temp.cyc(2), 0)), 'admitted',
+  'the new worker is admitted for the second attempt');
+select is(pg_temp.settle_at_commit(pg_temp.bat(pg_temp.cyc(2), 0), pg_catalog.jsonb_build_array(
+    pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(2), 0), 1), 'strong', null, 'senior', 'within'),
+    pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(2), 0), 2), 'maybe', 'strong', null, 'unknown')), true),
+  'settled:2:2:0:0:0:persisted', 'and settles it through the new door, which commits');
+reset role;
+select is(pg_temp.stored(pg_temp.cyc(2)), '-/unknown/maybe,senior/within/strong',
+  'storing each judgement with its fit');
+
+-- The old doors on a cycle whose pinned version has no band: the settlement commits with no level and no fit.
+set local role provena_worker;
+select is(pg_temp.jbegin(pg_temp.cyc(5), pg_temp.bat(pg_temp.cyc(5), 0)), 'admitted',
+  'a deployed worker is admitted for the band-less cycle');
+select is(pg_temp.settle_at_commit(pg_temp.bat(pg_temp.cyc(5), 0), pg_catalog.jsonb_build_array(
+    pg_temp.jr(pg_temp.mem(pg_temp.bat(pg_temp.cyc(5), 0), 1), 'strong'),
+    pg_temp.jr(pg_temp.mem(pg_temp.bat(pg_temp.cyc(5), 0), 2), 'maybe', 'strong')), false),
+  'settled:2:2:0:0:0:persisted',
+  'and settles through the old door with rows of the old shape, which passes the commit check');
+reset role;
+select is(pg_temp.stored(pg_temp.cyc(5)), '-/-/maybe,-/-/strong',
   'which stores no level and no fit, and keeps the verdicts as the model gave them');
 
 -- A cycle that opened before the band existed pins a version with none.
@@ -1009,11 +1157,11 @@ select is(pg_temp.jset2(pg_temp.bat(pg_temp.cyc(3), 0), 'answered', pg_catalog.j
 select is(pg_temp.jset2(pg_temp.bat(pg_temp.cyc(3), 0), 'answered', pg_catalog.jsonb_build_array(
     pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(3), 0), 1), 'strong', null, 'senior', null))),
   'invalid_request:-:-:-:-:-:-', 'and so is a level');
-select is(pg_temp.jset2(pg_temp.bat(pg_temp.cyc(3), 0), 'answered', pg_catalog.jsonb_build_array(
+select is(pg_temp.settle_at_commit(pg_temp.bat(pg_temp.cyc(3), 0), pg_catalog.jsonb_build_array(
     pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(3), 0), 1), 'strong'),
-    pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(3), 0), 2), 'maybe', 'strong'))),
+    pg_temp.jr2(pg_temp.mem(pg_temp.bat(pg_temp.cyc(3), 0), 2), 'maybe', 'strong')), true),
   'settled:2:2:0:0:0:persisted',
-  'rows with no level and no fit settle, and the verdicts are as the model gave them');
+  'rows with no level and no fit settle, the verdicts are as the model gave them, and the settlement passes the commit check');
 reset role;
 select is(pg_temp.stored(pg_temp.cyc(3)), '-/-/maybe,-/-/strong',
   'which stores no level and no fit');

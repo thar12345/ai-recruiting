@@ -190,7 +190,9 @@ claim plans once through `private.plan_autonomous_sourcing_judgement_batches`.
    level off the ladder, a level without a fit that places it, a fit of `below` or
    `above` beside a verdict other than `no`, and a fit that is null when the pinned
    version has a band or set when it has none, as `invalid_request`. The first door
-   stays and writes nulls for a build that does not send them. The door is fenced by the batch
+   stays for a build that does not send the two keys and writes nulls, which the
+   table accepts only for a cycle whose pinned version has no band, see
+   [The fit and the old door](#the-fit-and-the-old-door). The door is fenced by the batch
    token, its run and the run being open, not by the cycle lease, because the call
    was paid. `answered` writes one judgement per row. Each judged row must cover
    every must-have of the pinned version and name only its anti-patterns, and the
@@ -204,6 +206,35 @@ claim plans once through `private.plan_autonomous_sourcing_judgement_batches`.
 
 A step settles every batch of a wave before it raises a failure. A refused settle
 throws, so the batch stays claimed until its lease lapses.
+
+### The fit and the old door
+
+A judged judgement has a `seniority_fit` exactly when the Role Brain version it was
+judged under has a band, and an invalid one carries none. The settle door checks that
+for the rows it is sent, and the table holds it for every writer: the deferred
+constraint trigger `autonomous_sourcing_judgements_band_fit_check` runs
+`private.assert_autonomous_sourcing_judgement_band_fit` at commit over each row an
+insert, or an update of its status, fit or version, touched, reading the row as the
+transaction leaves it. It is deferred because the version-2 door inserts through the
+first door and writes the level and fit afterwards. A check cannot do this, since the
+band is on another table, and no session setting takes part, so no runtime can switch it
+off. The function is granted to no runtime. An update that touches none of those
+columns, such as the redaction of a rejected profile's evidence, queues nothing, so an
+older judgement made before the band existed is never re-read.
+
+The first settle door stays granted to `provena_worker`, because a deployed worker
+still calls it, and it sends no fit. For a cycle whose pinned version has a band its
+transaction fails at commit for want of one, so it stores no judgement, writes no cost
+and moves no result. The batch stays claimed until the lease lapses, the next claim
+interrupts it and charges the reserve, and the worker of the current build judges it
+again through the version-4 begin door and the version-2 settle door as its second
+attempt. A deployed worker therefore cannot store an unbanded verdict for a cycle with a
+band while a rollout drains, and every cycle it judges that way costs one attempt and
+the paid call of the first. A batch the deployed worker settles on its second attempt
+becomes `not_judged` instead, as for any interrupted attempt. A cycle whose version has no band settles through the first
+door as before, with a null level and fit. The ledger floor does not move for this,
+because a deployed build still starts and reads; the worker must be rolled out with the
+migration.
 
 ## Cost and caps
 
@@ -229,7 +260,7 @@ judgement counts to the job run summary and the completion audit row.
 ## Authority
 
 The judgement doors, the band begin door and the level and fit settle door
-included, are granted to `provena_worker` only, and the helpers have no grant. Step outputs, events and logs carry ids, counts and codes, never a
+included, are granted to `provena_worker` only, and the helpers and the band fit trigger function have no grant. Step outputs, events and logs carry ids, counts and codes, never a
 reason, an excerpt or a profile. The judgements table holds quotes of profiles, so
 it has the profile snapshot's classification.
 
