@@ -64,6 +64,17 @@ prompt. `private.autonomous_sourcing_persona_json_is_valid` holds the exact key 
 and the limits as a table check, so a persona that is not this shape cannot be
 stored. It does not judge text.
 
+The draft is clamped to the seniority band of the Role Brain version the cycle
+pinned before it is stored. The rule is in
+`packages/domain/src/autonomous-sourcing/seniority.ts`. `experienceYears` becomes
+its overlap with the band's years, or the band's years when there is none, and a
+null `max` takes `yearsMax`. A title whose marker is outside the band's levels is
+dropped and a title with no marker is kept. A marker is a whole word: junior, mid,
+senior, lead (staff and principal too), manager (head of too), director, or
+executive (VP, chief, a C-suite title). "Member of Technical Staff" has none. A
+draft left with no title is `output_invalid`, and a version with no band clamps
+nothing. The stored shape, its check and the prompt are unchanged.
+
 ## Age and gender
 
 Text is refused in code, not left to the prompt. One function,
@@ -140,8 +151,11 @@ claim plans once and sets `personas_planned_at`.
 
 An attempt is persisted before the call and settled after it.
 
-1. `private.begin_autonomous_sourcing_persona_v2` wraps
-   `private.begin_autonomous_sourcing_persona`, which checks the claim and lease
+1. The worker calls `private.begin_autonomous_sourcing_persona_v3`, which wraps
+   `private.begin_autonomous_sourcing_persona_v2`, which wraps
+   `private.begin_autonomous_sourcing_persona`. The third door is in
+   `supabase/migrations/20261127053514_pro_671_persona_band.sql`. The first checks
+   the claim and lease
    (`stale`), that the company is `pending` with an attempt left
    (`already_settled`), the switch (`not_enabled`), the Role (`role_inactive`), the
    active prompt (`prompt_unavailable`) and both caps (`cycle_cap_reached`,
@@ -166,7 +180,10 @@ An attempt is persisted before the call and settled after it.
    its reason points at from `packages/domain/src/autonomous-sourcing/reason-clusters.ts`,
    drops any learnings line that names a protected category, and withholds the
    previous persona when a text in it names age or gender. The first door is
-   unchanged.
+   unchanged. The third door adds `seniorityBand` apart from the input, so the
+   model never reads it: the `seniority_band_json` of the Role Brain version the
+   cycle pinned, null when that version has none or when the attempt is not
+   admitted. The application clamps the answer with it before the complete door.
 3. One model call runs outside any transaction with a 30 second deadline.
 4. `private.complete_autonomous_sourcing_persona` settles the run. It is not
    fenced by the claim, because the call was paid.
@@ -239,6 +256,10 @@ reloaded from PostgreSQL and never carried by a step.
 - No pick says whether a person was too senior or too junior, so `wrong_level` has
   no direction and the agent reads it from the previous persona and the learnings.
 - An interrupted attempt is charged the reserve, not its cost.
+- A title is read by its markers alone. "Staff" in a function name such as
+  "Staff Accountant" reads as lead, and a title with no marker is kept at any level.
+- The clamp runs when a persona is written. A reused persona is not clamped again,
+  and a cycle that pinned a Role Brain version with no band clamps nothing.
 - No Member can edit a persona. `origin` allows `human_edit`, and no door writes
   one.
 - A company removed while its persona attempt is in flight still finishes that
