@@ -152,6 +152,39 @@ describe("CandidateStagesSection", () => {
     },
   );
 
+  it("notes a booked meeting and a cancelled one beside the candidate", () => {
+    const { container } = renderWithIntl(
+      <CandidateStagesSection
+        data={{
+          status: "ready",
+          view: {
+            rows: [
+              row(1, "Ada Stage", "scheduled", ["interviewing"]),
+              row(2, "Bea Stage", "scheduled", ["interviewing"]),
+              row(3, "Cy Stage", "introduced", ["scheduled"]),
+            ],
+          },
+        }}
+        roleId={roleId}
+        bookings={{
+          "00000000-0000-4000-8000-000000000001": {
+            startAt: "2026-12-01T15:00:00.000Z",
+            cancelled: false,
+          },
+          "00000000-0000-4000-8000-000000000002": {
+            startAt: "2026-12-02T15:00:00.000Z",
+            cancelled: true,
+          },
+        }}
+      />,
+    );
+    expect(
+      container.querySelectorAll("[data-calcom-meeting='booked']"),
+    ).toHaveLength(1);
+    expect(screen.getByText(/^Meeting Dec/)).toBeVisible();
+    expect(screen.getByText(copy.meetingCancelled)).toBeVisible();
+  });
+
   it("explains an empty Role", () => {
     renderWithIntl(
       <CandidateStagesSection

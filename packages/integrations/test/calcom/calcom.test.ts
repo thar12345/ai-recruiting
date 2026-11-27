@@ -258,3 +258,63 @@ describe("cal.com API adapter", () => {
     });
   });
 });
+
+describe("cal.com bookings list", () => {
+  it("reads one page with the versioned header and projects each booking", async () => {
+    const { calls, fetchApi } = fakeFetch([
+      json(200, {
+        status: "success",
+        data: [
+          {
+            uid: "b1",
+            title: "Intro with Ada",
+            status: "accepted",
+            start: "2026-12-01T15:00:00.000Z",
+            end: "2026-12-01T15:30:00.000Z",
+            eventTypeId: 7,
+            rescheduledFromUid: "b0",
+            updatedAt: "2026-11-25T10:00:00.000Z",
+            attendees: [{ email: "Ada@Example.test", name: "Ada" }],
+            metadata: { provena_ref: "AbCdEfGhIjKlMnOpQrStUv" },
+          },
+          { uid: "bad uid", start: "x" },
+        ],
+        pagination: { hasNextPage: true },
+      }),
+    ]);
+    const api = createCalcomApi({ fetchApi, oauth: null });
+    const result = await api.listBookings("k", {
+      updatedSince: "2026-11-24T00:00:00.000Z",
+      page: 2,
+    });
+    expect(result).toEqual({
+      outcome: "ok",
+      value: {
+        hasMore: true,
+        bookings: [
+          {
+            uid: "b1",
+            previousUid: "b0",
+            status: "accepted",
+            startAt: "2026-12-01T15:00:00.000Z",
+            endAt: "2026-12-01T15:30:00.000Z",
+            eventTypeId: 7,
+            attendeeEmails: ["ada@example.test"],
+            provenaRef: "AbCdEfGhIjKlMnOpQrStUv",
+            providerUpdatedAt: "2026-11-25T10:00:00.000Z",
+          },
+        ],
+      },
+    });
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.pathname).toBe("/v2/bookings");
+    expect(url.searchParams.get("afterUpdatedAt")).toBe(
+      "2026-11-24T00:00:00.000Z",
+    );
+    expect(url.searchParams.get("skip")).toBe("200");
+    expect(new Headers(calls[0]?.init.headers).get("cal-api-version")).toBe(
+      "2024-08-13",
+    );
+    expect(JSON.stringify(result)).not.toContain("Intro with Ada");
+  });
+});

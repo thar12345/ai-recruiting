@@ -3,6 +3,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type {
   CalcomConnectionWorkDependencies,
   CalcomConnectionWorkerPort,
+  CalcomReconcileDependencies,
+  CalcomReconcileStore,
 } from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import {
@@ -13,6 +15,7 @@ import {
 export type CalcomRuntime = Readonly<{
   available: boolean;
   dependencies: CalcomConnectionWorkDependencies | null;
+  reconcile: CalcomReconcileDependencies | null;
 }>;
 
 /**
@@ -30,7 +33,7 @@ export function createCalcomRuntime(
     | "calcomTokenEncryptionKey"
     | "calcomOAuth"
   >,
-  store: CalcomConnectionWorkerPort,
+  store: CalcomConnectionWorkerPort & CalcomReconcileStore,
   fetchApi: typeof fetch = fetch,
 ): CalcomRuntime {
   const hosted = config.appEnv === "staging" || config.appEnv === "production";
@@ -39,7 +42,11 @@ export function createCalcomRuntime(
     config.calcomTokenEncryptionKey === undefined ||
     config.workflowsOrigin === undefined
   )
-    return Object.freeze({ available: false, dependencies: null });
+    return Object.freeze({
+      available: false,
+      dependencies: null,
+      reconcile: null,
+    });
   const workflowsOrigin = new URL(config.workflowsOrigin).origin;
   const cipher = createCalcomSecretCipher([
     { version: 1, key: config.calcomTokenEncryptionKey },
@@ -67,6 +74,13 @@ export function createCalcomRuntime(
         `${workflowsOrigin}/api/webhooks/calcom/${publicId}`,
       newClaimToken: randomUUID,
       newWebhookSecret: () => randomBytes(32).toString("base64url"),
+      now: () => new Date(),
+    }),
+    reconcile: Object.freeze({
+      store,
+      api,
+      cipher,
+      newCorrelationId: randomUUID,
       now: () => new Date(),
     }),
   });

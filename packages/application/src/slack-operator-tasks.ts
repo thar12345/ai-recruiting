@@ -1,4 +1,4 @@
-import { slackTaskKinds } from "@provena/domain";
+import { isSlackTaskKind, slackTaskKinds } from "@provena/domain";
 import * as v from "./slack-client-values.ts";
 
 function readTask(value: unknown) {
@@ -82,7 +82,19 @@ function readLoadOperatorTasksResult(value: unknown) {
     "rows",
     "truncated",
   ]);
-  const rows = v.array(row.rows, readTask, 100);
+  // A schema newer than this build can hold task kinds it cannot name; those
+  // rows are left out rather than failing the whole page.
+  const known = Array.isArray(row.rows)
+    ? row.rows.filter(
+        (item: unknown) =>
+          typeof item !== "object" ||
+          item === null ||
+          !("type" in item) ||
+          typeof item.type !== "string" ||
+          isSlackTaskKind(item.type),
+      )
+    : row.rows;
+  const rows = v.array(known, readTask, 100);
   if (new Set(rows.map((row) => row.id)).size !== rows.length)
     return v.reject();
   return Object.freeze({

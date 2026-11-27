@@ -10,6 +10,7 @@ import {
   autonomousSourcingTargetListBuildRequestedEventName,
   genericOutboxEventNames,
   interestedReplyNotifyRequestedEventName,
+  calcomBookingAlertRequestedEventName,
   calcomConnectionSetupRequestedEventName,
   marketCompanyRefreshRequestedEventName,
   marketHeadcountBackfillRequestedEventName,
@@ -53,6 +54,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-learnings.update.requested.v1",
       "provena/autonomous-sourcing-target-company.confirm.requested.v1",
       "provena/autonomous-sourcing-target-list.build.requested.v1",
+      "provena/calcom.booking.alert.requested.v1",
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
@@ -870,6 +872,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-learnings.update.requested.v1",
       "provena/autonomous-sourcing-target-company.confirm.requested.v1",
       "provena/autonomous-sourcing-target-list.build.requested.v1",
+      "provena/calcom.booking.alert.requested.v1",
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
@@ -932,6 +935,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-learnings.update.requested.v1": true,
       "provena/autonomous-sourcing-target-company.confirm.requested.v1": true,
       "provena/autonomous-sourcing-target-list.build.requested.v1": true,
+      "provena/calcom.booking.alert.requested.v1": true,
       "provena/calcom.connection.setup.requested.v1": true,
       "provena/campaign-copy.draft.requested.v1": true,
       "provena/company-brain.generate.requested.v1": true,
@@ -990,6 +994,23 @@ describe("outbox event registry", () => {
     for (const name of triagePinnedNames) {
       expect(outboxEventNames).toContain(name);
     }
+  });
+
+  describe("provena/calcom.booking.alert.requested.v1", () => {
+    const name = "provena/calcom.booking.alert.requested.v1";
+    it("pins the producer's name and keys and refuses personal data", () => {
+      expect(calcomBookingAlertRequestedEventName).toBe(name);
+      expect(validateOutboxEvent(name, 1, envelope())).toMatchObject({
+        ok: true,
+      });
+      for (const invalid of [
+        envelope({ companyId: null }),
+        { ...envelope(), candidateName: "Ada Synthetic" },
+      ])
+        expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
+          ok: false,
+        });
+    });
   });
 
   describe("provena/calcom.connection.setup.requested.v1", () => {

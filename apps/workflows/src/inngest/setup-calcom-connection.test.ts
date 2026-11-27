@@ -29,6 +29,14 @@ const ids = {
 const apiKey = "cal_live_syntheticfixture0001";
 
 class MemoryStore implements CalcomConnectionWorkerPort {
+  claimCalcomReconcile = async () => [];
+  loadCalcomReconcileClaim = async () => null;
+  applyCalcomBooking = async () => ({
+    outcome: "dropped" as const,
+    bookingId: null,
+    candidacyId: null,
+  });
+  finishCalcomReconcile = async () => "settled" as const;
   readonly settlements: CalcomConnectionSettlement[] = [];
   constructor(private pending: CalcomConnectionWorkClaim[]) {}
   async claimCalcomConnectionWork(connectionId: string | null) {
@@ -84,8 +92,9 @@ function rig(
           newWebhookSecret: () => "synthetic-webhook-secret",
           now: () => new Date("2026-11-25T00:00:00Z"),
         },
+        reconcile: null,
       }
-    : { available: false, dependencies: null };
+    : { available: false, dependencies: null, reconcile: null };
   const fn = createSetupCalcomConnection(
     new Inngest({ id: "setup-calcom-connection-test", isDev: true }),
     runtime,
