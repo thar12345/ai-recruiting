@@ -4,10 +4,27 @@ import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
 
-import type { CompanyBrainGenerationPort } from "@provena/application";
-import { FakeCompanyBrainResearch } from "@provena/testkit";
+vi.mock("server-only", () => ({}));
+vi.mock("../observability", () => ({
+  workflowsLogger: {
+    debug: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+  },
+}));
 
-import { createGenerateCompanyBrain } from "./generate-company-brain";
+import type { CompanyBrainGenerationPort } from "@provena/application";
+import {
+  FakeCompanyBrainResearch,
+  FakeCompanyGrowth,
+  FakeExaCompanySearch,
+} from "@provena/testkit";
+
+import {
+  createGenerateCompanyBrain,
+  type ClientStageCapture,
+} from "./generate-company-brain";
 
 const ids = {
   aiRun: "00000000-0000-4000-8000-000000000901",
@@ -70,6 +87,32 @@ function database(): CompanyBrainGenerationPort {
   };
 }
 
+function clientStage() {
+  const doors = {
+    admitAutonomousSourcingStageCrustCall: vi
+      .fn()
+      .mockResolvedValue({ outcome: "admitted" }),
+    beginClientCompanyStageLookup: vi
+      .fn()
+      .mockResolvedValue({ outcome: "member_entered" }),
+    recordAutonomousSourcingStageLookup: vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" }),
+  };
+  const dependencies: ClientStageCapture = {
+    admission: {
+      admitExaCompanyLookup: vi
+        .fn()
+        .mockResolvedValue({ admissionId: ids.job, outcome: "admitted" }),
+      recordExaCompanyLookupCooldown: vi.fn().mockResolvedValue(undefined),
+    },
+    doors,
+    growth: new FakeCompanyGrowth(),
+    lookup: new FakeExaCompanySearch(),
+  };
+  return { dependencies, doors };
+}
+
 function event() {
   return {
     data: {
@@ -89,10 +132,12 @@ function event() {
 describe("Company Brain generation workflow", () => {
   it("registers the exact delivery before the sensitive fake-backed attempt", async () => {
     const db = database();
+    const stage = clientStage();
     const fn = createGenerateCompanyBrain(
       new Inngest({ id: "company-brain-test", isDev: true }),
       db,
       new FakeCompanyBrainResearch("partial"),
+      stage.dependencies,
       { claimToken: () => ids.claim },
     );
     const result = await new InngestTestEngine({ function: fn }).execute({
@@ -106,6 +151,36 @@ describe("Company Brain generation workflow", () => {
     });
     expect(db.registerCompanyBrainWorkflowRun).toHaveBeenCalledOnce();
     expect(JSON.stringify(result.result)).not.toContain("Example");
+    expect(stage.doors.beginClientCompanyStageLookup).toHaveBeenCalledWith({
+      jobRunId: ids.job,
+      kind: "exa_company",
+    });
+  });
+
+  it("reads the client's stage after the Brain is written and never lets a failed read undo it", async () => {
+    const db = database();
+    const stage = clientStage();
+    stage.doors.beginClientCompanyStageLookup.mockRejectedValue(
+      new Error("database unavailable"),
+    );
+    const fn = createGenerateCompanyBrain(
+      new Inngest({ id: "company-brain-stage-failure-test", isDev: true }),
+      db,
+      new FakeCompanyBrainResearch("partial"),
+      stage.dependencies,
+      { claimToken: () => ids.claim },
+    );
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event()],
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      itemCount: 1,
+      outcome: "completed",
+      versionId: ids.version,
+    });
+    expect(db.completeCompanyBrainGeneration).toHaveBeenCalledOnce();
+    expect(stage.doors.beginClientCompanyStageLookup).toHaveBeenCalledOnce();
   });
 
   it("does not claim a displaced duplicate delivery", async () => {
@@ -119,6 +194,7 @@ describe("Company Brain generation workflow", () => {
       new Inngest({ id: "company-brain-duplicate-test", isDev: true }),
       db,
       new FakeCompanyBrainResearch(),
+      clientStage().dependencies,
       { claimToken: () => ids.claim },
     );
     const result = await new InngestTestEngine({ function: fn }).execute({
@@ -141,10 +217,12 @@ describe("Company Brain generation workflow", () => {
       kind: "failure",
       retryable: false,
     });
+    const stage = clientStage();
     const fn = createGenerateCompanyBrain(
       new Inngest({ id: `company-brain-${errorCode}-test`, isDev: true }),
       db,
       research,
+      stage.dependencies,
       { claimToken: () => ids.claim },
     );
     const result = await new InngestTestEngine({ function: fn }).execute({
@@ -156,6 +234,7 @@ describe("Company Brain generation workflow", () => {
       expect.objectContaining({ errorCode }),
     );
     expect(db.completeCompanyBrainGeneration).not.toHaveBeenCalled();
+    expect(stage.doors.beginClientCompanyStageLookup).not.toHaveBeenCalled();
   });
 
   it("does not research stale Company scope", async () => {
@@ -166,10 +245,12 @@ describe("Company Brain generation workflow", () => {
       versionId: null,
     });
     const research = new FakeCompanyBrainResearch("full");
+    const stage = clientStage();
     const fn = createGenerateCompanyBrain(
       new Inngest({ id: "company-brain-stale-test", isDev: true }),
       db,
       research,
+      stage.dependencies,
       { claimToken: () => ids.claim },
     );
     const result = await new InngestTestEngine({ function: fn }).execute({
@@ -179,5 +260,6 @@ describe("Company Brain generation workflow", () => {
     expect(research.requests).toHaveLength(0);
     expect(db.failCompanyBrainGeneration).not.toHaveBeenCalled();
     expect(db.completeCompanyBrainGeneration).not.toHaveBeenCalled();
+    expect(stage.doors.beginClientCompanyStageLookup).not.toHaveBeenCalled();
   });
 });

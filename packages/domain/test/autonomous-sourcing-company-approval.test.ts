@@ -24,7 +24,7 @@ describe("autonomous sourcing company approval catalogue", () => {
     });
   });
 
-  it("lists the reasons a target company can carry, the approval drop last", () => {
+  it("lists the reasons a target company can carry, the stage and cluster reasons last", () => {
     expect([...autonomousSourcingTargetStatusReasons]).toEqual([
       "no_match",
       "lookup_failed",
@@ -33,6 +33,11 @@ describe("autonomous sourcing company approval catalogue", () => {
       "query_refused",
       "duplicate_company",
       "low_approval",
+      "above_client",
+      "above_client_growth_unknown",
+      "above_client_by_funding",
+      "stage_unknown",
+      "too_strong_rejects",
     ]);
   });
 });

@@ -250,12 +250,14 @@ export {
   FakeAutonomousSourcingPersonaAgent,
   FakeAutonomousSourcingProfileJudge,
   FakeAutonomousTargetCompanyAgent,
+  FakeCompanyGrowth,
   syntheticPersonaAgentOutput,
   syntheticTargetCompanyAgentOutput,
   type AutonomousSourcingLearningAgentFakeScenario,
   type AutonomousSourcingPersonaAgentFakeScenario,
   type AutonomousSourcingProfileJudgeFakeScenario,
   type AutonomousTargetCompanyAgentFakeScenario,
+  type CompanyGrowthFakeScenario,
 } from "./autonomous-sourcing-fakes.ts";
 export {
   FakeMarketNewsResearch,

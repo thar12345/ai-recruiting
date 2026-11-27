@@ -60,6 +60,7 @@ export const autonomousSourcingAdvanceWaitStates = [
   "waiting_for_decisions",
   "waiting_for_learning",
   "company_brain_missing",
+  "client_stage_unknown",
 ] as const;
 export type AutonomousSourcingAdvanceWaitState =
   (typeof autonomousSourcingAdvanceWaitStates)[number];
@@ -232,6 +233,8 @@ export type AutonomousSourcingAdvanceFacts = Readonly<{
   cycleOpen: boolean;
   buildActive: boolean;
   companyBrainCurrent: boolean;
+  /** The client's size or funding is recorded; see `company-stage.ts`. */
+  clientStageKnown: boolean;
   searchActive: boolean;
   /** The newest ended cycle created since the switch was last turned on. */
   latestCycle: Readonly<{
@@ -330,6 +333,13 @@ export function decideAutonomousSourcingAdvance(
       action: "wait",
       clear,
       state: "company_brain_missing",
+    });
+  }
+  if (!facts.clientStageKnown) {
+    return Object.freeze({
+      action: "wait",
+      clear,
+      state: "client_stage_unknown",
     });
   }
   if (facts.searchActive) {

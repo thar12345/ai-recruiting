@@ -24,7 +24,10 @@ import {
 } from "@provena/domain";
 
 import { providerCompanyDomainOf } from "./agent-company-lookup.ts";
-import { exaCompanyLookupPriceMicroUsd } from "./sourcing-company-facts-exa.ts";
+import {
+  exaCompanyLookupPriceMicroUsd,
+  snapshotFromEntity,
+} from "./sourcing-company-facts-exa.ts";
 import type { SourcingChatExaAdmission } from "./sourcing-chat-tools.ts";
 import type {
   SourcingCompanyLookupCompany,
@@ -45,6 +48,20 @@ export type AutonomousSourcingProviderRefusalCode =
 export type AutonomousSourcingLookupRecordedOutcome =
   "resolved" | "unresolved" | "failed" | "ambiguous" | "not_sent";
 
+/**
+ * What the matched company's Exa answer says about its size and funding, as the
+ * company stage rule reads it: kept instead of discarded, so the lookup a target
+ * passes is not paid for again. Every field is null when Exa gave none.
+ */
+export type AutonomousSourcingStageFacts = Readonly<{
+  headcount: number | null;
+  fundingTotalUsd: number | null;
+  /** A round token such as `series_b`. */
+  latestRound: string | null;
+  /** `YYYY-MM-DD`. */
+  latestRoundOn: string | null;
+}>;
+
 /** What one lookup cost and returned, as a record door keeps it. */
 export type AutonomousSourcingLookupRecord = Readonly<{
   outcome: AutonomousSourcingLookupRecordedOutcome;
@@ -52,11 +69,69 @@ export type AutonomousSourcingLookupRecord = Readonly<{
   providerCompanyId: string | null;
   name: string | null;
   domain: string | null;
+  /** Set for `resolved` only. */
+  facts: AutonomousSourcingStageFacts | null;
   costMicroUsd: number;
   /** False when `costMicroUsd` is the standard price or zero, not the provider's. */
   costReported: boolean;
   errorCode: SourcingRunSearchErrorCode | null;
 }>;
+
+export type RecordAutonomousSourcingStageFactsCommand = Readonly<{
+  providerCompanyId: string;
+}> &
+  AutonomousSourcingStageFacts;
+
+export type RecordAutonomousSourcingStageFactsPortResult = Readonly<{
+  outcome: "recorded" | "not_found" | "invalid_request";
+}>;
+
+/**
+ * What the record doors of a target lookup keep. The figures go to the stage door
+ * instead, so the lookup's own record keeps the shape the doors were written for.
+ */
+export function targetLookupFields<T extends AutonomousSourcingLookupRecord>(
+  record: T,
+): Omit<T, "facts"> {
+  const { facts, ...fields } = record;
+  void facts;
+  return fields;
+}
+
+export interface AutonomousSourcingStageFactsPort {
+  recordAutonomousSourcingStageFacts: (
+    command: RecordAutonomousSourcingStageFactsCommand,
+  ) => Promise<RecordAutonomousSourcingStageFactsPortResult>;
+}
+
+// ---------------------------------------------------------------------------
+// Keeping what a confirmation answer says
+// ---------------------------------------------------------------------------
+
+/**
+ * Keeps the figures a confirmed company's Exa answer carried. A confirmation that
+ * resolved nothing carries none. The record door has already settled the lookup, so a
+ * refusal or a thrown error here costs one later lookup at most: it is answered as
+ * `failed`, a closed code, and never raised, so it cannot fail or skip the step that
+ * confirmed.
+ */
+export async function keepConfirmedCompanyFacts(
+  port: AutonomousSourcingStageFactsPort,
+  record: Pick<AutonomousSourcingLookupRecord, "facts" | "providerCompanyId">,
+): Promise<"kept" | "nothing_to_keep" | "failed"> {
+  if (record.facts === null || record.providerCompanyId === null) {
+    return "nothing_to_keep";
+  }
+  try {
+    const kept = await port.recordAutonomousSourcingStageFacts({
+      ...record.facts,
+      providerCompanyId: record.providerCompanyId,
+    });
+    return kept.outcome === "recorded" ? "kept" : "failed";
+  } catch {
+    return "failed";
+  }
+}
 
 export type AutonomousSourcingConfirmationDependencies = Readonly<{
   admission: SourcingChatExaAdmission;
@@ -70,7 +145,18 @@ export type AutonomousSourcingConfirmationDependencies = Readonly<{
  * door refused with an outcome only the caller can word.
  */
 export type AutonomousSourcingConfirmationBegin<Refusal> =
-  | Readonly<{ admitted: true; lookupId: string }>
+  | Readonly<{
+      admitted: true;
+      lookupId: string;
+      /**
+       * The company text and the company to confirm, when only the begin door
+       * knows them (the client's own Company reads its name from the database).
+       * Text that mentions a protected attribute is then never sent, and the
+       * lookup is recorded as not sent.
+       */
+      queryText?: string;
+      company?: AutonomousSourcingCompanyToConfirm;
+    }>
   | Readonly<{ admitted: false; refusal: Refusal }>;
 
 export type AutonomousSourcingConfirmationResult<Refusal> =
@@ -164,6 +250,7 @@ type LookupCandidate = Readonly<{
   providerCompanyId: string;
   name: string;
   domain: string | null;
+  facts: AutonomousSourcingStageFacts;
 }>;
 
 /** Only rows with a usable provider id and name can become a target. */
@@ -179,8 +266,15 @@ function lookupCandidates(
       row.name !== null &&
       isCanonicalWireLiteral(row.name)
     ) {
+      const snapshot = snapshotFromEntity(row.providerCompanyId, row, row.name);
       candidates.push({
         domain: providerCompanyDomainOf(row.website),
+        facts: Object.freeze({
+          fundingTotalUsd: snapshot.totalInvestmentUsd,
+          headcount: snapshot.headcountTotal,
+          latestRound: snapshot.lastRoundType,
+          latestRoundOn: snapshot.lastFundraiseOn,
+        }),
         name: row.name,
         providerCompanyId: row.providerCompanyId,
       });
@@ -216,6 +310,12 @@ export async function confirmAutonomousSourcingTargetCompany<Refusal>(
   dependencies: AutonomousSourcingConfirmationDependencies,
   input: Readonly<{
     company: AutonomousSourcingCompanyToConfirm;
+    /**
+     * When set, only the returned company with this Exa id is accepted, as the stage
+     * lookup of a company the engine already identified does, and `company` only
+     * words the request.
+     */
+    acceptedProviderCompanyId?: string | null;
     /** The company text sent to the provider, at most 200 characters. */
     queryText: string;
     correlationId: string;
@@ -262,9 +362,34 @@ export async function confirmAutonomousSourcingTargetCompany<Refusal>(
       refusal: begun.refusal,
     });
   }
+  const queryText = begun.queryText ?? input.queryText;
+  const company = begun.company ?? input.company;
+  if (
+    begun.queryText !== undefined &&
+    textMentionsProtectedAttribute(queryText)
+  ) {
+    return Object.freeze({
+      kind: "looked_up" as const,
+      lookupId: begun.lookupId,
+      providerRefusal: null,
+      providerUnavailable: false,
+      rateLimited: false,
+      record: Object.freeze({
+        costMicroUsd: 0,
+        costReported: false,
+        domain: null,
+        errorCode: null,
+        facts: null,
+        name: null,
+        outcome: "not_sent" as const,
+        providerCompanyId: null,
+      }),
+      retryAfterMs: null,
+    });
+  }
 
   const outcome = await dependencies.lookup.lookup(
-    { numResults: lookupResultCount, query: input.queryText },
+    { numResults: lookupResultCount, query: queryText },
     {
       correlationId: input.correlationId,
       deadline: new Date(now().getTime() + lookupDeadlineMilliseconds),
@@ -279,31 +404,41 @@ export async function confirmAutonomousSourcingTargetCompany<Refusal>(
   if (outcome.outcome === "accepted") {
     const cost = chargedCost(outcome.metadata.costMicroUsd, true);
     const candidates = lookupCandidates(outcome.value);
-    const matched = matchConfirmedCompany(input.company, candidates);
-    const company = matched === null ? undefined : candidates[matched];
+    const accepted = input.acceptedProviderCompanyId ?? null;
+    const matched =
+      accepted === null
+        ? matchConfirmedCompany(company, candidates)
+        : candidates.findIndex(
+            (candidate) => candidate.providerCompanyId === accepted,
+          );
+    const matchedCompany =
+      matched === null || matched < 0 ? undefined : candidates[matched];
     record =
-      company === undefined
+      matchedCompany === undefined
         ? {
             ...cost,
             domain: null,
             errorCode: null,
+            facts: null,
             name: null,
             outcome: "unresolved",
             providerCompanyId: null,
           }
         : {
             ...cost,
-            domain: company.domain,
+            domain: matchedCompany.domain,
             errorCode: null,
-            name: company.name,
+            facts: matchedCompany.facts,
+            name: matchedCompany.name,
             outcome: "resolved",
-            providerCompanyId: company.providerCompanyId,
+            providerCompanyId: matchedCompany.providerCompanyId,
           };
   } else if (outcome.outcome === "ambiguous") {
     record = {
       ...chargedCost(outcome.metadata.costMicroUsd, true),
       domain: null,
       errorCode: outcome.errorCode,
+      facts: null,
       name: null,
       outcome: "ambiguous",
       providerCompanyId: null,
@@ -320,6 +455,7 @@ export async function confirmAutonomousSourcingTargetCompany<Refusal>(
       ...chargedCost(outcome.metadata.costMicroUsd, false),
       domain: null,
       errorCode: code,
+      facts: null,
       name: null,
       outcome: neverSent ? "not_sent" : "failed",
       providerCompanyId: null,
@@ -443,7 +579,9 @@ export type SettleAutonomousSourcingTargetConfirmationCommand = Readonly<{
   jobRunId: string;
   claimToken: string;
   lookup:
-    (AutonomousSourcingLookupRecord & Readonly<{ lookupId: string }>) | null;
+    | (Omit<AutonomousSourcingLookupRecord, "facts"> &
+        Readonly<{ lookupId: string }>)
+    | null;
   /** Null exactly when `release` is true. */
   resultCode: AutonomousSourcingTargetConfirmationResultCode | null;
   release: boolean;
@@ -475,6 +613,8 @@ export interface AutonomousSourcingTargetConfirmationWorkerPort {
 
 export type AutonomousSourcingTargetConfirmationStepDependencies = Readonly<{
   doors: AutonomousSourcingTargetConfirmationWorkerPort;
+  /** Keeps the size and funding the confirmed company's Exa answer carried. */
+  stage: AutonomousSourcingStageFactsPort;
   admission: SourcingChatExaAdmission;
   lookup: SourcingCompanyLookupPort;
   now?: () => Date;
@@ -717,9 +857,9 @@ export async function runAutonomousSourcingTargetConfirmationStep(
             : null,
         lookupId: confirmation.lookupId,
       };
-      return settle(
+      const settled = await settle(
         {
-          lookup: record,
+          lookup: targetLookupFields(record),
           release: resultCode === null,
           resultCode,
         },
@@ -731,6 +871,12 @@ export async function runAutonomousSourcingTargetConfirmationStep(
               : null,
         },
       );
+      // The company is a target now, so its figures can be kept; a stale claim
+      // wrote nothing, and a refused settle already threw.
+      if (settled.outcome === "settled") {
+        await keepConfirmedCompanyFacts(dependencies.stage, record);
+      }
+      return settled;
     }
   }
 }

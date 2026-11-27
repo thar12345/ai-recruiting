@@ -205,6 +205,18 @@ insert into app.companies (id, name, slug, primary_domain, created_by_member_id)
   (pg_temp.tid(23), 'Bd Gamma', 'bd-gamma', 'bdgamma.example.test', pg_temp.tid(11)),
   (pg_temp.tid(24), 'Bd Delta', 'bd-delta', 'bddelta.example.test', pg_temp.tid(11)),
   (pg_temp.tid(25), 'Bd Epsilon', 'bd-epsilon', 'bdepsilon.example.test', pg_temp.tid(11));
+-- A cycle needs the client's own stage, so each Company has one.
+insert into app.client_company_stages (company_id, headcount, source) values
+  (pg_temp.tid(21), 50, 'provider'), (pg_temp.tid(22), 50, 'provider'),
+  (pg_temp.tid(23), 50, 'provider'), (pg_temp.tid(24), 50, 'provider'),
+  (pg_temp.tid(25), 50, 'provider');
+-- Every company a build lists is smaller than the client, so the stage rule leaves it queued.
+insert into app.autonomous_sourcing_company_stages (provider_company_id, lookup_status,
+  headcount, facts_observed_at)
+select company_id, 'found', 10, pg_catalog.now()
+from pg_catalog.unnest(array['exa-acme', 'exa-dawn', 'exa-excl', 'exa-hex', 'exa-listed',
+  'exa-member', 'exa-new', 'exa-nile', 'exa-old', 'exa-pinned', 'exa-quartz',
+  'exa-removed', 'exa-yew', 'exa-zeta', 'exa-zinc']) as company_id;
 insert into app.company_brains (id, company_id) values (pg_temp.tid(41), pg_temp.tid(21)),
   (pg_temp.tid(42), pg_temp.tid(22)), (pg_temp.tid(43), pg_temp.tid(23)),
   (pg_temp.tid(44), pg_temp.tid(24));

@@ -245,6 +245,13 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
 insert into app.companies (id, name, slug, primary_domain, created_by_member_id) values
   (pg_temp.tid(21), 'Mk Alpha', 'mk-alpha', 'mkalpha.example.test', pg_temp.tid(11)),
   (pg_temp.tid(22), 'Mk Beta', 'mk-beta', 'mkbeta.example.test', pg_temp.tid(11));
+-- A cycle needs the client's own stage, so each Company has one.
+insert into app.client_company_stages (company_id, headcount, source) values
+  (pg_temp.tid(21), 50, 'provider'), (pg_temp.tid(22), 50, 'provider');
+-- The companies a build merges are smaller than the client, so the stage rule keeps them listed.
+insert into app.autonomous_sourcing_company_stages (provider_company_id, lookup_status,
+  headcount, facts_observed_at) values
+  ('exa-m-existing', 'found', 10, pg_catalog.now()), ('exa-m-new', 'found', 10, pg_catalog.now());
 insert into app.company_brains (id, company_id) values (pg_temp.tid(41), pg_temp.tid(21));
 insert into app.company_brain_versions (id, company_brain_id, version_number, source,
   schema_version, content_checksum, section_coverage_json, created_by_member_id) values

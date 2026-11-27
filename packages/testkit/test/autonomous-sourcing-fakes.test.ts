@@ -12,6 +12,7 @@ import {
   FakeAutonomousSourcingLearningAgent,
   FakeAutonomousSourcingProfileJudge,
   FakeAutonomousTargetCompanyAgent,
+  FakeCompanyGrowth,
   type AutonomousSourcingLearningAgentFakeScenario,
   type AutonomousSourcingProfileJudgeFakeScenario,
   type AutonomousTargetCompanyAgentFakeScenario,
@@ -400,5 +401,44 @@ describe("FakeAutonomousSourcingLearningAgent", () => {
       outcome: "failed",
     });
     expect(agent.requests).toHaveLength(2);
+  });
+});
+
+describe("FakeCompanyGrowth", () => {
+  const context = {
+    correlationId: "growth-fake",
+    deadline: new Date("2026-11-26T12:00:00Z"),
+  };
+
+  it("names one company and reads a clean growth by default, and records every call", async () => {
+    const growth = new FakeCompanyGrowth();
+    expect(
+      await growth.identify({ domain: "cursor.com", name: "Cursor" }, context),
+    ).toEqual({ crustCompanyId: 1001, outcome: "matched" });
+    expect(await growth.read(1001, context)).toEqual({
+      creditsUsedMilli: 50,
+      growthBasisPoints: 4_000,
+      outcome: "found",
+    });
+    expect(growth.identifications).toEqual([
+      { context, request: { domain: "cursor.com", name: "Cursor" } },
+    ]);
+    expect(growth.reads).toEqual([{ context, crustCompanyId: 1001 }]);
+  });
+
+  it("changes either answer between calls and keeps the other", async () => {
+    const growth = new FakeCompanyGrowth();
+    growth.setScenario({ identify: { outcome: "no_match" } });
+    expect(
+      await growth.identify({ domain: null, name: "Nobody" }, context),
+    ).toEqual({ outcome: "no_match" });
+    expect(await growth.read(1, context)).toMatchObject({ outcome: "found" });
+    growth.setScenario({
+      read: { creditsUsedMilli: null, outcome: "not_returned" },
+    });
+    expect(await growth.read(1, context)).toEqual({
+      creditsUsedMilli: null,
+      outcome: "not_returned",
+    });
   });
 });

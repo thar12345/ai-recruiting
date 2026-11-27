@@ -109,6 +109,14 @@ vi.mock("@provena/database", () => ({
     beginAutonomousSourcingTargetConfirmation: vi.fn(),
     settleAutonomousSourcingTargetConfirmation: vi.fn(),
     deadLetterAutonomousSourcingTargetConfirmation: vi.fn(),
+    claimAutonomousSourcingStageLookups: vi.fn(),
+    beginAutonomousSourcingStageLookup: vi.fn(),
+    beginClientCompanyStageLookup: vi.fn(),
+    admitAutonomousSourcingStageCrustCall: vi.fn(),
+    recordAutonomousSourcingStageFacts: vi.fn(),
+    recordAutonomousSourcingStageLookup: vi.fn(),
+    loadClientCompanyStage: vi.fn(),
+    setClientCompanyStage: vi.fn(),
     claimAutonomousSourcingTargetListBuild: vi.fn(),
     beginAutonomousSourcingTargetListResearch: vi.fn(),
     noteAutonomousSourcingTargetListAnswer: vi.fn(),
@@ -820,6 +828,33 @@ describe("Inngest serve route", () => {
     expect(
       vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![5],
     ).not.toBe(unavailableAutonomousSourcingProfileJudge);
+  });
+
+  it("gives the autonomous sourcing cycle a growth read that fails closed without the Crustdata key", async () => {
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const growth = vi.mocked(createRunAutonomousSourcingCycle).mock
+      .lastCall![6];
+    const context = {
+      correlationId: "route-test",
+      deadline: new Date(Date.now() + 1_000),
+    };
+    expect(
+      await growth.identify({ domain: null, name: "Cursor" }, context),
+    ).toEqual({
+      dispatched: false,
+      errorCode: "provider_not_configured",
+      outcome: "failed",
+    });
+    expect(await growth.read(5, context)).toMatchObject({
+      errorCode: "provider_not_configured",
+      outcome: "failed",
+    });
   });
 
   it("hands the judge evaluation the company facts store and a warning sink, and the scan the same sink", async () => {

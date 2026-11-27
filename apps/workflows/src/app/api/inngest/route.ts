@@ -86,6 +86,7 @@ import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run"
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
 import { createImportLinkedInProfiles } from "../../../inngest/import-linkedin-profiles";
 import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
+import { createAutonomousSourcingCompanyGrowth } from "../../../lib/autonomous-sourcing-company-growth";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
 import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
@@ -274,6 +275,10 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableMarketNewsResearch
       : createOpenAIMarketNewsResearch(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
+  // The size and growth of the client and of each target company and employer. Without the
+  // Crustdata key every growth read fails closed and a larger company stays above the client.
+  const autonomousSourcingCompanyGrowth =
+    createAutonomousSourcingCompanyGrowth(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
   // The scan takes the people search and the company lookup; the chat agent
   // takes the company lookup (PRO-484).
@@ -445,7 +450,12 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
-        createGenerateCompanyBrain(client, database, companyResearch),
+        createGenerateCompanyBrain(client, database, companyResearch, {
+          admission: database,
+          doors: database,
+          growth: autonomousSourcingCompanyGrowth,
+          lookup: exaSourcing.companyLookup,
+        }),
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
@@ -626,6 +636,7 @@ function createHandlers(config: WorkflowsConfig) {
           autonomousSourcingPersonaAgent,
           exaSourcing.peopleSearch,
           autonomousSourcingProfileJudge,
+          autonomousSourcingCompanyGrowth,
         ),
         createConfirmAutonomousSourcingTargetCompany(
           client,

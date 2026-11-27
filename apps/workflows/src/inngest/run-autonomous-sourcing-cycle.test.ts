@@ -33,6 +33,9 @@ vi.mock("@provena/application", async (importOriginal) => {
     runAutonomousSourcingSearchStep: vi.fn(
       actual.runAutonomousSourcingSearchStep,
     ),
+    runAutonomousSourcingStageStep: vi.fn(
+      actual.runAutonomousSourcingStageStep,
+    ),
   };
 });
 
@@ -40,6 +43,7 @@ import {
   runAutonomousSourcingJudgementStep,
   runAutonomousSourcingPersonaStep,
   runAutonomousSourcingSearchStep,
+  runAutonomousSourcingStageStep,
   type AutonomousSourcingCycleWorkerPort,
   type AutonomousSourcingJudgementStepResult,
   type AutonomousSourcingJudgementWorkerPort,
@@ -47,6 +51,8 @@ import {
   type AutonomousSourcingPersonaWorkerPort,
   type AutonomousSourcingPersonaStepResult,
   type AutonomousSourcingSearchWorkerPort,
+  type AutonomousSourcingStageStepResult,
+  type AutonomousSourcingStageWorkerPort,
   type BeginAutonomousSourcingPersonaPortResult,
   type ClaimAutonomousSourcingCyclePortResult,
   type ClaimAutonomousSourcingJudgementStagePortResult,
@@ -61,6 +67,7 @@ import {
   assertNoPersonalData,
   FakeAutonomousSourcingPersonaAgent,
   FakeAutonomousSourcingProfileJudge,
+  FakeCompanyGrowth,
   FakeExaCompanySearch,
   FakeExaPeopleSearch,
   type AutonomousSourcingPersonaAgentFakeScenario,
@@ -89,6 +96,7 @@ type Store = AutonomousSourcingCycleWorkerPort &
   AutonomousSourcingPersonaWorkerPort &
   AutonomousSourcingSearchWorkerPort &
   AutonomousSourcingJudgementWorkerPort &
+  AutonomousSourcingStageWorkerPort &
   SourcingChatExaAdmission &
   Pick<
     SourcingExaRunScanStore,
@@ -219,6 +227,29 @@ const pendingSearch = (index: number): AutonomousSourcingPendingSearch => ({
 
 function database(overrides: Partial<Store> = {}): Store {
   return {
+    admitAutonomousSourcingStageCrustCall: vi
+      .fn<Store["admitAutonomousSourcingStageCrustCall"]>()
+      .mockResolvedValue({ outcome: "admitted" }),
+    beginAutonomousSourcingStageLookup: vi
+      .fn<Store["beginAutonomousSourcingStageLookup"]>()
+      .mockResolvedValue({ outcome: "stale" }),
+    beginClientCompanyStageLookup: vi
+      .fn<Store["beginClientCompanyStageLookup"]>()
+      .mockResolvedValue({ outcome: "not_needed" }),
+    claimAutonomousSourcingStageLookups: vi
+      .fn<Store["claimAutonomousSourcingStageLookups"]>()
+      .mockResolvedValue({
+        claimToken: ids.claim,
+        leaseExpiresAt: "2026-11-19T12:11:00.000Z",
+        outcome: "claimed",
+        pending: [],
+      }),
+    recordAutonomousSourcingStageFacts: vi
+      .fn<Store["recordAutonomousSourcingStageFacts"]>()
+      .mockResolvedValue({ outcome: "recorded" }),
+    recordAutonomousSourcingStageLookup: vi
+      .fn<Store["recordAutonomousSourcingStageLookup"]>()
+      .mockResolvedValue({ outcome: "recorded" }),
     beginAutonomousSourcingJudgementBatch: vi
       .fn<Store["beginAutonomousSourcingJudgementBatch"]>()
       .mockResolvedValue({ outcome: "stale" }),
@@ -362,6 +393,7 @@ function workflow(
   people = new FakeExaPeopleSearch(),
   sleeps: readonly string[] = [],
   judge = new FakeAutonomousSourcingProfileJudge(),
+  growth = new FakeCompanyGrowth(),
 ) {
   const fn = createRunAutonomousSourcingCycle(
     new Inngest({ id: "run-autonomous-sourcing-cycle-test", isDev: true }),
@@ -370,6 +402,7 @@ function workflow(
     agent,
     people,
     judge,
+    growth,
   );
   // The engine does not resolve a sleep on its own, so each sleep a test reaches
   // is mocked as a step that completes at once.
@@ -416,6 +449,10 @@ beforeEach(() => {
   vi.mocked(runAutonomousSourcingJudgementStep).mockImplementation(
     actualApplication.runAutonomousSourcingJudgementStep,
   );
+  vi.mocked(runAutonomousSourcingStageStep).mockReset();
+  vi.mocked(runAutonomousSourcingStageStep).mockImplementation(
+    actualApplication.runAutonomousSourcingStageStep,
+  );
 });
 
 describe("run autonomous sourcing cycle workflow", () => {
@@ -427,6 +464,7 @@ describe("run autonomous sourcing cycle workflow", () => {
       new FakeAutonomousSourcingPersonaAgent(),
       new FakeExaPeopleSearch(),
       new FakeAutonomousSourcingProfileJudge(),
+      new FakeCompanyGrowth(),
     );
     const options = (
       fn as unknown as {
@@ -464,8 +502,9 @@ describe("run autonomous sourcing cycle workflow", () => {
       "Northwind Synthetic",
     ]);
     expect(db.recordAutonomousSourcingTargetLookup).toHaveBeenCalledTimes(2);
-    // The target, persona, search and judge rounds each claim and release the cycle.
-    expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledTimes(4);
+    // The target, target stage, persona, search, employer stage and judge rounds each
+    // claim and release the cycle.
+    expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledTimes(6);
     expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledWith({
       claimToken: ids.claim,
       cycleId: ids.cycle,
@@ -484,6 +523,202 @@ describe("run autonomous sourcing cycle workflow", () => {
       stopReason: null,
       targetsCount: 2,
       unresolvedCount: 1,
+    });
+  });
+
+  describe("stage lookups", () => {
+    const stageResult = (
+      overrides: Partial<AutonomousSourcingStageStepResult> = {},
+    ): AutonomousSourcingStageStepResult => ({
+      found: 0,
+      lookupsSent: 0,
+      outcome: "stage_done",
+      pending: 0,
+      retryAt: null,
+      stopReason: null,
+      ...overrides,
+    });
+
+    it("looks up the targets before the personas and the employers before the judge", async () => {
+      vi.mocked(db.claimAutonomousSourcingCycle)
+        .mockResolvedValueOnce(claimed())
+        .mockResolvedValueOnce(claimed([]));
+      const growth = new FakeCompanyGrowth();
+
+      const result = await workflow(
+        db,
+        fakeLookup(),
+        new FakeAutonomousSourcingPersonaAgent(),
+        new FakeExaPeopleSearch(),
+        [],
+        new FakeAutonomousSourcingProfileJudge(),
+        growth,
+      ).execute({ events: [event()] });
+
+      expect(result.error).toBeUndefined();
+      const stage = vi.mocked(runAutonomousSourcingStageStep);
+      expect(stage.mock.calls.map(([, command]) => command.scope)).toEqual([
+        "targets",
+        "employers",
+      ]);
+      expect(stage.mock.calls[0]![0].growth).toBe(growth);
+      expect(stage.mock.calls[0]![1]).toEqual({
+        correlationId: ids.correlation,
+        cycleId: ids.cycle,
+        scope: "targets",
+      });
+      const [targetsOrder, employersOrder] = stage.mock.invocationCallOrder;
+      expect(targetsOrder).toBeLessThan(
+        vi.mocked(runAutonomousSourcingPersonaStep).mock
+          .invocationCallOrder[0]!,
+      );
+      expect(employersOrder).toBeGreaterThan(
+        vi.mocked(runAutonomousSourcingSearchStep).mock.invocationCallOrder[0]!,
+      );
+      expect(employersOrder).toBeLessThan(
+        vi.mocked(runAutonomousSourcingJudgementStep).mock
+          .invocationCallOrder[0]!,
+      );
+      expect(db.claimAutonomousSourcingStageLookups).toHaveBeenNthCalledWith(
+        1,
+        ids.cycle,
+        "targets",
+      );
+      expect(db.claimAutonomousSourcingStageLookups).toHaveBeenNthCalledWith(
+        2,
+        ids.cycle,
+        "employers",
+      );
+    });
+
+    it("keeps the target stage going while it yields and stops it at the budget", async () => {
+      vi.mocked(runAutonomousSourcingStageStep).mockImplementation(
+        async (_dependencies, command) =>
+          command.scope === "targets"
+            ? stageResult({ outcome: "stage_yielded", pending: 3 })
+            : stageResult(),
+      );
+
+      const result = await workflow(db, fakeLookup()).execute({
+        events: [event()],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(
+        vi
+          .mocked(runAutonomousSourcingStageStep)
+          .mock.calls.filter(([, command]) => command.scope === "targets"),
+      ).toHaveLength(4);
+      expect(db.finalizeAutonomousSourcingCycle).toHaveBeenCalledWith(
+        expect.objectContaining({ stopReason: "lookup_budget_exhausted" }),
+      );
+      // The companies it did look up still get their personas.
+      expect(runAutonomousSourcingPersonaStep).toHaveBeenCalled();
+    });
+
+    it("keeps the employer stage going while it yields and ends the cycle at its budget", async () => {
+      vi.mocked(runAutonomousSourcingStageStep).mockImplementation(
+        async (_dependencies, command) =>
+          command.scope === "employers"
+            ? stageResult({ outcome: "stage_yielded", pending: 3 })
+            : stageResult(),
+      );
+
+      const result = await workflow(db, fakeLookup()).execute({
+        events: [event()],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(
+        vi
+          .mocked(runAutonomousSourcingStageStep)
+          .mock.calls.filter(([, command]) => command.scope === "employers"),
+      ).toHaveLength(6);
+      expect(db.finalizeAutonomousSourcingCycle).toHaveBeenCalledWith(
+        expect.objectContaining({ stopReason: "lookup_budget_exhausted" }),
+      );
+      // The people whose employer is known are still judged.
+      expect(runAutonomousSourcingJudgementStep).toHaveBeenCalled();
+    });
+
+    it("skips the personas, the searches and the employer lookups when a cap stops the target stage", async () => {
+      vi.mocked(runAutonomousSourcingStageStep).mockResolvedValueOnce(
+        stageResult({ stopReason: "monthly_cap_reached" }),
+      );
+
+      const result = await workflow(db, fakeLookup()).execute({
+        events: [event()],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(runAutonomousSourcingStageStep).toHaveBeenCalledOnce();
+      expect(runAutonomousSourcingPersonaStep).not.toHaveBeenCalled();
+      expect(runAutonomousSourcingSearchStep).not.toHaveBeenCalled();
+      // The profiles already stored are paid for, so they are still judged.
+      expect(runAutonomousSourcingJudgementStep).toHaveBeenCalled();
+      expect(db.finalizeAutonomousSourcingCycle).toHaveBeenCalledWith(
+        expect.objectContaining({ stopReason: "monthly_cap_reached" }),
+      );
+    });
+
+    it("lets a provider stop in the target stage still reach the personas", async () => {
+      vi.mocked(runAutonomousSourcingStageStep).mockImplementation(
+        async (_dependencies, command) =>
+          command.scope === "targets"
+            ? stageResult({ stopReason: "provider_unavailable" })
+            : stageResult(),
+      );
+
+      await workflow(db, fakeLookup()).execute({ events: [event()] });
+
+      expect(runAutonomousSourcingPersonaStep).toHaveBeenCalled();
+    });
+
+    it("ends the function when a stage step finds the cycle gone", async () => {
+      vi.mocked(runAutonomousSourcingStageStep).mockResolvedValueOnce(
+        stageResult({ outcome: "stale" }),
+      );
+
+      const result = await workflow(db, fakeLookup()).execute({
+        events: [event()],
+      });
+
+      expect(result.result).toEqual({
+        cycleId: ids.cycle,
+        outcome: "stale",
+        stopReason: null,
+      });
+      expect(runAutonomousSourcingPersonaStep).not.toHaveBeenCalled();
+      expect(db.finalizeAutonomousSourcingCycle).not.toHaveBeenCalled();
+    });
+
+    it("hands a busy claim back to the engine to retry after the lease", async () => {
+      vi.mocked(runAutonomousSourcingStageStep).mockResolvedValueOnce(
+        stageResult({
+          outcome: "busy",
+          retryAt: "2026-11-19T12:11:00.000Z",
+        }),
+      );
+
+      const result = await workflow(db, fakeLookup()).execute({
+        events: [event()],
+      });
+
+      expect(result.error).toBeDefined();
+      expect(runAutonomousSourcingPersonaStep).not.toHaveBeenCalled();
+    });
+
+    it("carries no company text in the stage step logs", async () => {
+      await workflow(db, fakeLookup()).execute({ events: [event()] });
+
+      const records = logged.filter(({ message }) =>
+        message.endsWith("_stage_step"),
+      );
+      expect(records.map(({ message }) => message)).toEqual([
+        "autonomous_sourcing_cycle_target_stage_step",
+        "autonomous_sourcing_cycle_employer_stage_step",
+      ]);
+      assertNoPersonalData("autonomous sourcing stage step logs", records);
     });
   });
 
@@ -520,10 +755,11 @@ describe("run autonomous sourcing cycle workflow", () => {
 
     expect(result.error).toBeUndefined();
     expect(lookup.requests).toHaveLength(0);
-    // Four target rounds, one persona round, one search round and one judge
-    // round claim and release, and the finalize step claims once more.
+    // Four target rounds, one target stage round, one persona round, one search round,
+    // one employer stage round and one judge round claim and release, and the finalize
+    // step claims once more.
     expect(db.claimAutonomousSourcingCycle).toHaveBeenCalledTimes(5);
-    expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledTimes(7);
+    expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledTimes(9);
     expect(db.finalizeAutonomousSourcingCycle).toHaveBeenCalledExactlyOnceWith({
       claimToken: ids.claim,
       cycleId: ids.cycle,

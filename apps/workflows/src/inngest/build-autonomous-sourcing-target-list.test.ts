@@ -22,6 +22,7 @@ vi.mock("../observability", () => ({
 
 import { autonomousSourcingTargetCompanyAgentJsonSchema } from "@provena/contracts";
 import {
+  type AutonomousSourcingStageFactsPort,
   type AutonomousSourcingTargetListBuildWorkerPort,
   type AutonomousTargetCompanyContext,
   type ClaimAutonomousSourcingTargetListBuildPortResult,
@@ -54,6 +55,7 @@ const secretCompany = "Quillfeather Analytics";
 const secretBrain = "Quillfeather private hiring plan";
 
 type Store = AutonomousSourcingTargetListBuildWorkerPort &
+  AutonomousSourcingStageFactsPort &
   SourcingChatExaAdmission;
 
 const context: AutonomousTargetCompanyContext = Object.freeze({
@@ -163,6 +165,9 @@ function database(overrides: Partial<Store> = {}): Store {
         outcome: "recorded",
         recommendedCount: 2,
       }),
+    recordAutonomousSourcingStageFacts: vi
+      .fn<Store["recordAutonomousSourcingStageFacts"]>()
+      .mockResolvedValue({ outcome: "recorded" }),
     recordAutonomousSourcingTargetLookup: vi
       .fn<Store["recordAutonomousSourcingTargetLookup"]>()
       .mockResolvedValue({ outcome: "recorded" }),
@@ -320,6 +325,45 @@ describe("build autonomous sourcing target list workflow", () => {
     expect(db.completeAutonomousSourcingTargetListBuild).toHaveBeenCalledWith({
       buildId: ids.build,
       claimToken: ids.claim,
+    });
+  });
+
+  it("keeps the size and funding a confirmed company's answer carried", async () => {
+    const lookup = new FakeExaCompanySearch({
+      kind: "ok",
+      rows: [
+        {
+          ...company(
+            `${secretCompany}, Inc.`,
+            "exa-quillfeather",
+            "https://quillfeather.example",
+          ),
+          fundingTotalUsd: 5_000_000,
+          headcount: 40,
+          latestRound: {
+            amountUsd: null,
+            date: "2026-01-02",
+            name: "Series A",
+          },
+        },
+      ],
+    });
+
+    const result = await workflow(
+      db,
+      new FakeAutonomousTargetCompanyAgent(),
+      lookup,
+    ).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(
+      db.recordAutonomousSourcingStageFacts,
+    ).toHaveBeenCalledExactlyOnceWith({
+      fundingTotalUsd: 5_000_000,
+      headcount: 40,
+      latestRound: "series_a",
+      latestRoundOn: "2026-01-02",
+      providerCompanyId: "exa-quillfeather",
     });
   });
 
