@@ -58,6 +58,7 @@ export function applicationCard(
       personaVersionId: "00000000-0000-4000-8000-000000000601",
       searchId: "00000000-0000-4000-8000-000000000701",
     },
+    seniority: { band: null, fit: null, level: null },
     shownAt: null,
     verdict: "strong",
     ...overrides,
@@ -133,6 +134,7 @@ export function cardView(
     reason: "Meets the first must-have and the second is not stated.",
     rejectSample: false,
     resultId,
+    seniority: null,
     verdict: "strong",
     ...overrides,
   };

@@ -3947,6 +3947,7 @@ export {
   type AutonomousSourcingReviewPort,
   type AutonomousSourcingReviewQueue,
   type AutonomousSourcingReviewReading,
+  type AutonomousSourcingReviewSeniority,
   type AutonomousSourcingReviewSourceGroup,
   type AutonomousSourcingReviewSummary,
   type AutonomousSourcingReviewVerdict,

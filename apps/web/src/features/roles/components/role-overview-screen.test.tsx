@@ -475,6 +475,7 @@ describe("RoleOverviewScreen publish checklist", () => {
             generation: null,
             latestApprovedVersionId: null,
             lockVersion: 0,
+            seniorityBand: null,
           }}
           roleBrainDiffIdempotencyKey="00000000-0000-4000-8000-000000000803"
           roleBrainGenerationIdempotencyKey="00000000-0000-4000-8000-000000000804"

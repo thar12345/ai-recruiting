@@ -61,6 +61,7 @@ export const autonomousSourcingAdvanceWaitStates = [
   "waiting_for_learning",
   "company_brain_missing",
   "client_stage_unknown",
+  "seniority_band_missing",
 ] as const;
 export type AutonomousSourcingAdvanceWaitState =
   (typeof autonomousSourcingAdvanceWaitStates)[number];
@@ -235,6 +236,8 @@ export type AutonomousSourcingAdvanceFacts = Readonly<{
   companyBrainCurrent: boolean;
   /** The client's size or funding is recorded; see `company-stage.ts`. */
   clientStageKnown: boolean;
+  /** The approved Role Brain version has a seniority band. */
+  seniorityBandPresent: boolean;
   searchActive: boolean;
   /** The newest ended cycle created since the switch was last turned on. */
   latestCycle: Readonly<{
@@ -304,7 +307,10 @@ export function firstAutonomousSourcingPauseReason(
  * with no ended cycle since it was switched on starts its first cycle at once,
  * which retries a first start the switch-on build could not make; after that a
  * cycle starts when enough of the last one is decided and no learning run is in
- * flight, so the next cycle reads what the last one taught.
+ * flight, so the next cycle reads what the last one taught. A Role without a Company
+ * Brain, or whose approved Role Brain version has no seniority band, waits instead of
+ * starting: the band is entered on the Role Brain and approved like any other edit, so
+ * the lack of one is no pause a Member could resume.
  */
 export function decideAutonomousSourcingAdvance(
   facts: AutonomousSourcingAdvanceFacts,
@@ -340,6 +346,13 @@ export function decideAutonomousSourcingAdvance(
       action: "wait",
       clear,
       state: "client_stage_unknown",
+    });
+  }
+  if (!facts.seniorityBandPresent) {
+    return Object.freeze({
+      action: "wait",
+      clear,
+      state: "seniority_band_missing",
     });
   }
   if (facts.searchActive) {

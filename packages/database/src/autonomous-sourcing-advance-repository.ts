@@ -57,6 +57,7 @@ const startBlockers = [
   "role_brain_not_approved",
   "company_brain_missing",
   "client_stage_unknown",
+  "seniority_band_missing",
   "cycle_active",
   "sourcing_search_active",
   "monthly_cap_reached",

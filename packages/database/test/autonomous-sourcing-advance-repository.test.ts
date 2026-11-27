@@ -140,6 +140,7 @@ describe("autonomous sourcing advance read", () => {
       "waiting_for_decisions",
       "waiting_for_learning",
       "company_brain_missing",
+      "seniority_band_missing",
     ];
     for (const state of states) {
       const { port } = webRepository([
@@ -182,6 +183,7 @@ describe("autonomous sourcing advance read", () => {
       "role_inactive",
       "role_brain_not_approved",
       "company_brain_missing",
+      "seniority_band_missing",
       "cycle_active",
       "sourcing_search_active",
       "monthly_cap_reached",
@@ -548,6 +550,7 @@ describe("autonomous sourcing advance worker doors", () => {
       visit({ state: "waiting_for_sourcing_run" }),
       visit({ state: "waiting_for_learning" }),
       visit({ state: "company_brain_missing" }),
+      visit({ state: "seniority_band_missing" }),
       visit({ state: "waiting_for_cycle" }),
       { ...started, clearedReason: "targets_exhausted" },
       visit({ outcome: "paused", state: "paused" }),

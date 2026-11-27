@@ -1,3 +1,5 @@
+import { autonomousSourcingJudgementProtectedAttributeFindings } from "@provena/contracts";
+import type { RoleBrainSeniorityBand } from "@provena/domain";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -169,6 +171,8 @@ type Options = Readonly<{
   brain?: AutonomousSourcingJudgementBrain;
   learnings?: readonly string[];
   examples?: readonly AutonomousSourcingJudgeExample[];
+  seniorityBand?: RoleBrainSeniorityBand | null;
+  rowFor?: (n: number) => AutonomousSourcingJudgementRow;
   begin?: (
     batchId: string,
   ) =>
@@ -198,7 +202,7 @@ function setup(options: Options = {}) {
     state.set(entry.batchId, {
       attempts: entry.attemptCount,
       awaiting: Array.from({ length: rowsPerBatch }, (_unused, position) =>
-        row(index * 10 + position + 1),
+        (options.rowFor ?? row)(index * 10 + position + 1),
       ),
       status: "queued",
     });
@@ -236,6 +240,7 @@ function setup(options: Options = {}) {
           reasoningEffort: "medium",
           roleBrain: options.brain ?? brain,
           rows: [...current.awaiting],
+          seniorityBand: options.seniorityBand ?? null,
         };
       },
     ),
@@ -537,8 +542,9 @@ describe("runAutonomousSourcingJudgementStep", () => {
       reasoningEffort: "medium",
       roleBrain: brain,
       rows: [row(1)],
+      seniorityBand: null,
     };
-    const { mapping, request } = buildAutonomousJudgeRequest(begun);
+    const { mapping, request } = buildAutonomousJudgeRequest(begun, now);
     expect(request.input.learnings).toHaveLength(50);
     expect(request.input.examples).toHaveLength(50);
     expect(mapping.learningsDropped).toBe(6);
@@ -568,8 +574,9 @@ describe("runAutonomousSourcingJudgementStep", () => {
       reasoningEffort: "medium",
       roleBrain: brain,
       rows: [row(1), row(2)],
+      seniorityBand: null,
     };
-    const { request } = buildAutonomousJudgeRequest(begun);
+    const { request } = buildAutonomousJudgeRequest(begun, now);
     expect(Object.keys(request.input).sort()).toEqual([
       "examples",
       "learnings",
@@ -943,8 +950,9 @@ describe("resolveAutonomousJudgeAnswer", () => {
     reasoningEffort: "medium",
     roleBrain: brain,
     rows: [row(1)],
+    seniorityBand: null,
   };
-  const { mapping, request } = buildAutonomousJudgeRequest(begun);
+  const { mapping, request } = buildAutonomousJudgeRequest(begun, now);
   const one = (output: unknown) =>
     resolveAutonomousJudgeAnswer(output, mapping)[0]!;
 
@@ -1072,5 +1080,462 @@ describe("pinAutonomousSourcingJudgementPrompt", () => {
         await pinAutonomousSourcingJudgementPrompt(door(outcome), { cycleId }),
       ).toBe(expected);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PRO-671: the seniority band caps the verdict
+// ---------------------------------------------------------------------------
+
+type FixtureProfile = Readonly<{
+  title: string;
+  /** Whole years of work to the cycle day, or null for a profile with no dated work. */
+  years: number | null;
+  /** Where the profile sits against the band the tests pin. */
+  fit: "below" | "within" | "above" | "unknown";
+  /** What the fake judge says before the band is applied. */
+  modelVerdict: "strong" | "maybe" | "no";
+}>;
+
+/**
+ * A profile whose current role carries the title and began the given years before the cycle day.
+ * Its text names the fixture entry, so a fake judge can tell which one it was handed.
+ */
+const rowOf = (n: number, profile: FixtureProfile, entry = n - 1) => {
+  const base = row(
+    n,
+    `Led a team of 12 engineers running card payment systems in London. Fixture entry ${String(entry)}.`,
+  );
+  return {
+    ...base,
+    profileJson: {
+      ...base.profileJson,
+      currentEmployment:
+        profile.years === null
+          ? []
+          : [
+              {
+                companyId: 7,
+                employerName: "Acme Payments",
+                endDate: null,
+                startDate: {
+                  precision: "month",
+                  value: `${String(2026 - profile.years)}-10`,
+                },
+                title: profile.title,
+              },
+            ],
+      currentTitle: profile.title,
+      schools: [],
+    },
+  } satisfies AutonomousSourcingJudgementRow;
+};
+
+const midToSeniorBand: RoleBrainSeniorityBand = {
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 12,
+  yearsMin: 4,
+};
+
+/** The verdicts a fake judge hands out in turn, so every verdict meets every kind of profile. */
+const verdictCycle = ["strong", "maybe", "no"] as const;
+const profile = (
+  title: string,
+  years: number | null,
+  fit: FixtureProfile["fit"],
+  index: number,
+): FixtureProfile => ({
+  fit,
+  modelVerdict: verdictCycle[index % verdictCycle.length]!,
+  title,
+  years,
+});
+
+/**
+ * A synthetic replay of the decisions in the ticket's local test: a "Software Engineer" Role at a
+ * Series B company. The 20 rejected as too senior carry the ticket's title
+ * counts (7 Member of Technical Staff, 5 Software Engineer, 2 Senior Software Engineer, 2
+ * Principal Engineer, 2 VP of Engineering, 1 Staff Software Engineer, 1 Technical Steering
+ * Committee Co-Chair), with years that make the unmarked titles too many. The 14 approved, with one more
+ * in-band profile to fill the fifth batch, are in band. Junior titles and unmarked titles with too few years stand for the other side of the band,
+ * and one profile has no dated work. The two "Senior Software Engineer" rejections read as senior,
+ * which is inside a mid to senior band, so the title decides and the judge keeps its verdict for
+ * them: the title wins over years by design, and a Member who finds them too senior still rejects.
+ */
+const tooSenior = [
+  ...[14, 15, 16, 17, 18, 20, 21].map(
+    (years) => ["Member of Technical Staff", years, "above"] as const,
+  ),
+  ...[13, 14, 16, 19, 21].map(
+    (years) => ["Software Engineer", years, "above"] as const,
+  ),
+  ["Principal Engineer", 9, "above"] as const,
+  ["Principal Engineer", 15, "above"] as const,
+  ["VP of Engineering", 12, "above"] as const,
+  ["VP of Engineering", 20, "above"] as const,
+  ["Staff Software Engineer", 8, "above"] as const,
+  ["Technical Steering Committee Co-Chair", 15, "above"] as const,
+  ["Senior Software Engineer", 13, "within"] as const,
+  ["Senior Software Engineer", 17, "within"] as const,
+];
+const approved = [
+  ...[6, 9, 12, 14].map(
+    (years) => ["Senior Software Engineer", years, "within"] as const,
+  ),
+  ...[4, 5, 6, 8, 10, 12].map(
+    (years) => ["Software Engineer", years, "within"] as const,
+  ),
+  ["Mid-Level Software Engineer", 4, "within"] as const,
+  ["Backend Engineer", 7, "within"] as const,
+  ["Backend Engineer", 9, "within"] as const,
+  ["Member of Technical Staff", 9, "within"] as const,
+  ["Senior Software Engineer", 5, "within"] as const,
+];
+const tooJunior = [
+  ["Junior Software Engineer", 2, "below"] as const,
+  ["Associate Software Engineer", 1, "below"] as const,
+  ["Software Engineer", 2, "below"] as const,
+  ["Software Engineer", 3, "below"] as const,
+  ["Software Engineer", null, "unknown"] as const,
+];
+const warpFixture: readonly FixtureProfile[] = [
+  ...tooSenior,
+  ...approved,
+  ...tooJunior,
+].map(([title, years, fit], index) => profile(title, years, fit, index));
+
+/** A fake judge that gives each profile the verdict its fixture entry names. */
+const fixtureJudge =
+  (profiles: readonly FixtureProfile[]) =>
+  (request: AutonomousSourcingProfileJudgeRequest) => {
+    const output = answer(request);
+    return succeeded({
+      profiles: output.profiles.map((entry, index) => {
+        const sent = JSON.stringify(request.input.profiles[index]!.profile);
+        const fixtureIndex = Number(/Fixture entry (\d+)\./u.exec(sent)![1]);
+        return { ...entry, verdict: profiles[fixtureIndex]!.modelVerdict };
+      }),
+    });
+  };
+
+/** A batch holds at most eight profiles, so a longer fixture is judged in several batches. */
+const batchSize = 8;
+
+describe("the judge and the seniority band", () => {
+  const settled = async (
+    profiles: readonly FixtureProfile[],
+    seniorityBand: RoleBrainSeniorityBand | null,
+  ) => {
+    const size = Math.min(profiles.length, batchSize);
+    const { commands, dependencies, requests } = setup({
+      batches: Array.from(
+        { length: Math.ceil(profiles.length / size) },
+        (_unused, index) => batch(index),
+      ),
+      judge: fixtureJudge(profiles),
+      // The fake numbers a batch's rows from ten times its index, so this reads that back.
+      rowFor: (n) => {
+        const entry = Math.floor((n - 1) / 10) * size + ((n - 1) % 10);
+        return rowOf(n, profiles[entry]!, entry);
+      },
+      rowsPerBatch: size,
+      seniorityBand,
+    });
+    await run(dependencies);
+    const byResult = new Map(
+      commands
+        .flatMap((command) => judgedRows(command))
+        .map((stored) => [stored.resultId, stored]),
+    );
+    expect(byResult.size).toBe(profiles.length);
+    const rows = profiles.map((_entry, entry) => {
+      const n = Math.floor(entry / size) * 10 + (entry % size) + 1;
+      return byResult.get(id(4000 + n))!;
+    });
+    return { requests, rows };
+  };
+
+  it("judges every profile outside the band no, and keeps the fake judge's verdict for every profile inside it", async () => {
+    expect(warpFixture).toHaveLength(40);
+    expect(warpFixture.filter((entry) => entry.fit === "above")).toHaveLength(
+      18,
+    );
+    const { rows } = await settled(warpFixture, midToSeniorBand);
+    for (const [index, entry] of warpFixture.entries()) {
+      const stored = rows[index]!;
+      expect(stored.seniorityFit, entry.title).toBe(entry.fit);
+      expect(stored.modelVerdict).toBe(entry.modelVerdict);
+      if (entry.fit === "above" || entry.fit === "below") {
+        expect(stored.verdict, `${entry.title} ${String(entry.years)}`).toBe(
+          "no",
+        );
+      } else {
+        expect(stored.verdict, `${entry.title} ${String(entry.years)}`).toBe(
+          entry.modelVerdict,
+        );
+      }
+    }
+    const outside = rows.filter(
+      (stored) =>
+        stored.seniorityFit === "above" || stored.seniorityFit === "below",
+    );
+    expect(outside).toHaveLength(22);
+    expect(outside.every((stored) => stored.verdict === "no")).toBe(true);
+    const inside = rows.filter(
+      (stored) =>
+        stored.seniorityFit === "within" || stored.seniorityFit === "unknown",
+    );
+    expect(inside).toHaveLength(18);
+    expect(
+      inside.every((stored) => stored.verdict === stored.modelVerdict),
+    ).toBe(true);
+  });
+
+  it("never raises a verdict: the same profiles under no band keep exactly the model's verdicts", async () => {
+    const { rows } = await settled(warpFixture, null);
+    for (const [index, entry] of warpFixture.entries()) {
+      expect(rows[index]).toMatchObject({
+        seniorityFit: null,
+        seniorityLevel: null,
+        verdict: entry.modelVerdict,
+      });
+      expect(rows[index]!.reason).toBe("Leads a payments team.");
+    }
+  });
+
+  it("records the title's level, and none when the years decided", async () => {
+    const { rows } = await settled(
+      [
+        profile("Principal Engineer", 9, "above", 0),
+        profile("Member of Technical Staff", 20, "above", 0),
+        profile("Junior Software Engineer", 2, "below", 0),
+        profile("Software Engineer", null, "unknown", 0),
+        profile("Mid-Level Software Engineer", 5, "within", 0),
+      ],
+      midToSeniorBand,
+    );
+    expect(
+      rows.map((stored) => [stored.seniorityLevel, stored.seniorityFit]),
+    ).toEqual([
+      ["lead", "above"],
+      [null, "above"],
+      ["junior", "below"],
+      [null, "unknown"],
+      ["mid", "within"],
+    ]);
+  });
+
+  it("reads the level from the title of the role held now and not from an earlier one", async () => {
+    const earlier = {
+      ...rowOf(1, profile("Software Engineer", 6, "within", 0)),
+    };
+    const withPastDirector = {
+      ...earlier,
+      profileJson: {
+        ...earlier.profileJson,
+        pastEmployment: [
+          {
+            companyId: 8,
+            employerName: "Beta Bank",
+            endDate: { precision: "month", value: "2020-01" },
+            startDate: { precision: "month", value: "2016-01" },
+            title: "VP of Engineering",
+          },
+        ],
+      },
+    };
+    const { commands, dependencies } = setup({
+      rowFor: () => withPastDirector,
+      rowsPerBatch: 1,
+      seniorityBand: midToSeniorBand,
+    });
+    await run(dependencies);
+    expect(judgedRows(commands[0]!)[0]).toMatchObject({
+      seniorityFit: "within",
+      seniorityLevel: null,
+      verdict: "strong",
+    });
+  });
+
+  it("writes a true reason when the band made the verdict no, and keeps the model's reason otherwise", async () => {
+    const { rows } = await settled(
+      [
+        {
+          fit: "above",
+          modelVerdict: "strong",
+          title: "VP of Engineering",
+          years: 20,
+        },
+        {
+          fit: "below",
+          modelVerdict: "maybe",
+          title: "Software Engineer",
+          years: 1,
+        },
+        {
+          fit: "above",
+          modelVerdict: "no",
+          title: "VP of Engineering",
+          years: 20,
+        },
+        {
+          fit: "within",
+          modelVerdict: "strong",
+          title: "Senior Engineer",
+          years: 6,
+        },
+      ],
+      midToSeniorBand,
+    );
+    expect(rows.map((stored) => stored.reason)).toEqual([
+      "The current title states a level above the seniority band of this Role.",
+      "The work history places this person below the seniority band of this Role.",
+      "Leads a payments team.",
+      "Leads a payments team.",
+    ]);
+    for (const stored of rows) {
+      expect(
+        autonomousSourcingJudgementProtectedAttributeFindings(stored.reason),
+      ).toHaveLength(0);
+      expect(stored.reason.length).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it("does not send the level, the fit, the band or the months to the model", async () => {
+    const { requests } = await settled(
+      warpFixture.slice(0, 6),
+      midToSeniorBand,
+    );
+    const sent = JSON.stringify(requests[0]);
+    for (const word of [
+      "seniorityFit",
+      "seniorityLevel",
+      "seniorityBand",
+      "levelMin",
+      "yearsMin",
+      "experienceMonths",
+    ]) {
+      expect(sent).not.toContain(word);
+    }
+  });
+
+  it("computes the months to the day the step runs, so the same dates read differently later", async () => {
+    const eleven = profile("Software Engineer", 12, "within", 0);
+    const { commands, dependencies } = setup({
+      rowFor: (n) => rowOf(n, eleven),
+      rowsPerBatch: 1,
+      seniorityBand: midToSeniorBand,
+    });
+    const later = new Date("2028-12-01T00:00:00.000Z");
+    await run({ ...dependencies, now: () => later });
+    expect(judgedRows(commands[0]!)[0]).toMatchObject({
+      seniorityFit: "above",
+      verdict: "no",
+    });
+  });
+
+  it("settles an invalid row without a level or a fit", async () => {
+    const { commands, dependencies } = setup({
+      judge: () => succeeded("nonsense"),
+      rowsPerBatch: 1,
+      seniorityBand: midToSeniorBand,
+    });
+    await run(dependencies);
+    const [invalid] = commands[0]!.rows ?? [];
+    expect(invalid).toMatchObject({ status: "invalid" });
+    expect(Object.keys(invalid!)).not.toContain("seniorityFit");
+  });
+
+  it("reads a title that spans levels as a span: Head of Engineering is above a mid to senior band at manager and within a director to executive one at director", () => {
+    const seniorityUnder = (band: RoleBrainSeniorityBand) =>
+      [
+        ...buildAutonomousJudgeRequest(
+          {
+            examples: [],
+            jsonSchema: {},
+            learnings: [],
+            model: "gpt-6-sol",
+            promptTemplate: "template",
+            reasoningEffort: null,
+            roleBrain: brain,
+            rows: [rowOf(1, profile("Head of Engineering", 9, "above", 0))],
+            seniorityBand: band,
+          },
+          now,
+        ).mapping.profiles.values(),
+      ].map((entry) => entry.seniority);
+    expect(seniorityUnder(midToSeniorBand)).toEqual([
+      { fit: "above", level: "manager" },
+    ]);
+    expect(
+      seniorityUnder({
+        levelMax: "executive",
+        levelMin: "director",
+        yearsMax: 30,
+        yearsMin: 8,
+      }),
+    ).toEqual([{ fit: "within", level: "director" }]);
+  });
+
+  it("throws when the door refuses a fit that disagrees with the pinned band, after every batch of the wave has settled and with the cycle's claim unreleased", async () => {
+    const { dependencies, doors, judge } = setup({
+      batches: [batch(0), batch(1)],
+      rowFor: (n) =>
+        rowOf(n, profile("Senior Software Engineer", 6, "within", n)),
+      seniorityBand: midToSeniorBand,
+    });
+    // The stage read a band at begin and so sends a fit with each row, while the settle door's
+    // pinned version has none, so it answers invalid_request and stores nothing.
+    doors.settleAutonomousSourcingJudgementBatch.mockResolvedValueOnce({
+      outcome: "invalid_request",
+    } as never);
+
+    await expect(run(dependencies)).rejects.toThrow(
+      "autonomous_sourcing_judgement_settle_refused",
+    );
+
+    const [refused] =
+      doors.settleAutonomousSourcingJudgementBatch.mock.calls[0]!;
+    expect(judgedRows(refused)).not.toHaveLength(0);
+    expect(
+      judgedRows(refused).map((stored) => [
+        stored.seniorityLevel,
+        stored.seniorityFit,
+      ]),
+    ).toEqual(judgedRows(refused).map(() => ["senior", "within"]));
+    expect(doors.settleAutonomousSourcingJudgementBatch).toHaveBeenCalledTimes(
+      2,
+    );
+    // The paid answer is not sent again as the same attempt: each batch was called once, and the
+    // step ends without releasing the claim, so the batch waits for its lease to lapse.
+    expect(judge.judge).toHaveBeenCalledTimes(2);
+    expect(doors.releaseAutonomousSourcingCycle).not.toHaveBeenCalled();
+  });
+
+  it("maps the band onto the request's mapping once for each profile", () => {
+    const { mapping } = buildAutonomousJudgeRequest(
+      {
+        examples: [],
+        jsonSchema: {},
+        learnings: [],
+        model: "gpt-6-sol",
+        promptTemplate: "template",
+        reasoningEffort: null,
+        roleBrain: brain,
+        rows: [
+          rowOf(1, profile("VP of Engineering", 20, "above", 0)),
+          rowOf(2, profile("Software Engineer", 6, "within", 0)),
+        ],
+        seniorityBand: midToSeniorBand,
+      },
+      now,
+    );
+    expect(
+      [...mapping.profiles.values()].map((entry) => entry.seniority),
+    ).toEqual([
+      { fit: "above", level: "executive" },
+      { fit: "within", level: null },
+    ]);
   });
 });

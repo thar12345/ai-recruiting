@@ -277,6 +277,39 @@ export async function createAutonomousSourcingCycleFixture(
 }
 
 /**
+ * A switched-on Role with target companies whose approved Role Brain has no seniority band, so
+ * no cycle can start. It is made only by the story that needs it, because the Autonomous
+ * sourcing page lists the first 500 active Roles and every call of the fixture above adds Roles.
+ */
+export async function createAutonomousSourcingNoBandRoleFixture(
+  memberId: string,
+): Promise<AutonomousSourcingRole> {
+  return withMigrator(async (owner) => {
+    sharedCompany ??= insertCompany(owner, memberId, true);
+    const company = await sharedCompany.catch((error: unknown) => {
+      sharedCompany = undefined;
+      throw error;
+    });
+    const created = await insertRole(
+      owner,
+      memberId,
+      company.companyId,
+      "Cycle No Band Role",
+      "active",
+      "approved",
+      "none",
+    );
+    await addTargetCompanies(owner, memberId, created.roleId, [
+      "Stripe",
+      "Quill Data",
+      "Northwind Synthetic",
+    ]);
+    await switchOn(owner, memberId, created.roleId);
+    return created;
+  });
+}
+
+/**
  * The source row the cycle claim writes for a mentioned company: its reason is
  * the Role Brain item text, at the item's place in the list (ordinal 1 is the
  * item at position 0). A Role whose Brain has no item there gets one, so the row
@@ -2049,6 +2082,8 @@ export type AutonomousSourcingTargetListBuildFixture = Readonly<{
   race: () => Promise<AutonomousSourcingRole>;
   /** On, with no cycle and no company: its build fails and leaves the list empty. */
   failed: () => Promise<AutonomousSourcingRole>;
+  /** On, with one company, but its approved Role Brain has no seniority band. */
+  noBand: () => Promise<AutonomousSourcingRole>;
   /**
    * On, with a finished cycle and four listed companies: a pinned one, one a
    * Member removed, a plain one and a name the build adds.
@@ -2148,6 +2183,22 @@ export function createAutonomousSourcingTargetListBuildFixture(
         "active",
         "approved",
       );
+      await switchOn(owner, memberId, role.roleId);
+      return role;
+    }),
+    noBand: once(async (owner, companyId) => {
+      const role = await insertRole(
+        owner,
+        memberId,
+        companyId,
+        "Build No Band Role",
+        "active",
+        "approved",
+        "none",
+      );
+      await addTargetCompanies(owner, memberId, role.roleId, [
+        "Aurora Synthetic",
+      ]);
       await switchOn(owner, memberId, role.roleId);
       return role;
     }),
