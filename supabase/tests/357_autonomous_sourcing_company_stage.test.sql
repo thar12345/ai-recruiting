@@ -8,7 +8,7 @@ begin;
 select plan(259);
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261126165224'
+  where revision.revision = '20261127011544'
     and revision.minimum_runtime_revision = '20261117030958'
     and revision.release_sha is null),
   'the revision row keeps the ledger floor because the change is additive');

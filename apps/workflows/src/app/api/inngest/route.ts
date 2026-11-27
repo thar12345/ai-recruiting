@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   loadWorkflowsConfig,
   type WorkflowsConfig,
@@ -125,6 +126,12 @@ import { createRaisePendingClientChases } from "../../../inngest/raise-pending-c
 import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-channel-member";
 import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
 import { createNotifyInterestedReply } from "../../../inngest/notify-interested-reply";
+import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-connection";
+import { createProcessCalcomInbox } from "../../../inngest/process-calcom-inbox";
+import { createRaiseUnbookedCandidateTasks } from "../../../inngest/raise-unbooked-candidate-tasks";
+import { createReconcileCalcomBookings } from "../../../inngest/reconcile-calcom-bookings";
+import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-booking";
+import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
 import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
@@ -315,6 +322,7 @@ function createHandlers(config: WorkflowsConfig) {
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
   const triageReply = createTriageReplySendPort(config, { fetchApi: fetch });
   const clientMailboxProviders = createClientMailboxProviders(config);
+  const calcom = createCalcomRuntime(config, database);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -675,6 +683,17 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           config.slackClientApprovalEnabled === true,
         ),
+        createSetupCalcomConnection(client, calcom),
+        createProcessCalcomInbox(client, database),
+        createReconcileCalcomBookings(client, calcom, database),
+        createNotifyCalcomBooking(client, {
+          store: database,
+          slack,
+          channelId: config.slackBookingAlertChannelId ?? null,
+          appOrigin: config.appOrigin,
+          claimToken: randomUUID,
+        }),
+        createRaiseUnbookedCandidateTasks(client, database),
       ],
     }),
   };

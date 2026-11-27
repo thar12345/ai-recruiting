@@ -64,7 +64,7 @@ unknown.
 | Application            | `packages/application/src/autonomous-sourcing-company-stage.ts`                             |
 | Confirmation reuse     | `packages/application/src/autonomous-sourcing-company-confirmation.ts`                      |
 | Worker and web adapter | `packages/database/src/autonomous-sourcing-company-stage-repository.ts`                     |
-| Migration              | `supabase/migrations/20261126165224_autonomous_sourcing_company_stage.sql`                  |
+| Migration              | `supabase/migrations/20261127011544_autonomous_sourcing_company_stage.sql`                  |
 | Growth composition     | `apps/workflows/src/lib/autonomous-sourcing-company-growth.ts`                              |
 | Cycle workflow         | `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts`                               |
 | Brain workflow         | `apps/workflows/src/inngest/generate-company-brain.ts`                                      |

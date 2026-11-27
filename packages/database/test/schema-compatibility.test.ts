@@ -1074,6 +1074,18 @@ describe("schema compatibility", () => {
     // learns calls them, so an older database must fail that worker's readiness and not a replay: the
     // worker minimum moves to this revision, which is also the head. No web build calls anything new,
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
+    // The cal.com connection migration adds tables and new doors only, so the
+    // ledger floor stays put; both runtimes call its doors, so both minimums move.
+    // Receiving cal.com bookings adds a table and worker-only doors and lets the
+    // shared webhook claim admit calcom, so the floor stays put and only the worker minimum moves.
+    // Personal booking links add a table, a trigger and helpers and replace three
+    // doors with the same signatures and shapes, so the floor and both minimums stay put.
+    // 20261126214100 adds the booking alert, task and review doors the web Candidates
+    // tab, the Company booking card and the booking alert worker call, so both
+    // minimums move to it.
+    // 20261126214200 adds the not-booked task sweep the worker calls and a task type the
+    // web reads through load_operator_task_page, whose reader skips kinds it cannot name,
+    // while load_operator_tasks keeps it from older builds, so only the worker minimum moves.
     // The company stage adds three tables, nine worker doors, two web doors, a third target list door
     // and sixteen helpers, and replaces a score of bodies with the same signatures and shapes. The
     // changes a deployed build could meet are new values from doors it calls: the cycle start gate
@@ -1087,9 +1099,9 @@ describe("schema compatibility", () => {
     // new worker calls the lookup doors and the doors the wrappers now hold under a new name, so each
     // must fail readiness against a database without them: both minimums move to this revision,
     // which is also the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261126165224");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126165224");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126165224");
+    expect(MAX_SCHEMA_REVISION).toBe("20261127011544");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127011544");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127011544");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1137,7 +1149,7 @@ describe("schema compatibility", () => {
     const outcomeMetricsRevision = "20261125001916";
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
-      ["20261125001916", "compatible"],
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(

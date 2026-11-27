@@ -136,6 +136,12 @@ export {
   triageClassificationRunRequestedEventName,
   triageReplySendRequestedEnvelopeSchema,
   triageReplySendRequestedEventName,
+  calcomBookingAlertRequestedEnvelopeSchema,
+  calcomBookingAlertRequestedEventName,
+  type CalcomBookingAlertRequestedEnvelope,
+  calcomConnectionSetupRequestedEnvelopeSchema,
+  calcomConnectionSetupRequestedEventName,
+  type CalcomConnectionSetupRequestedEnvelope,
   interestedReplyNotifyRequestedEnvelopeSchema,
   interestedReplyNotifyRequestedEventName,
   type InterestedReplyNotifyRequestedEnvelope,
@@ -835,6 +841,18 @@ export {
   type AgentCompanyLookupRequest,
   type AgentCompanyLookupResponse,
 } from "./agent-company-lookup.ts";
+export {
+  calcomBookingProjectionSchema,
+  calcomBookingStatus,
+  calcomWebhookTriggerSchema,
+  maximumCalcomWebhookBodyBytes,
+  projectCalcomWebhook,
+  provenaBookingRefSchema,
+  readProvenaBookingRef,
+  type CalcomBookingProjection,
+  type CalcomWebhookProjection,
+  type CalcomWebhookTrigger,
+} from "./calcom-webhooks.ts";
 export {
   autonomousSourcingPersonaAgentJsonSchema,
   autonomousSourcingPersonaAgentOutputSchema,

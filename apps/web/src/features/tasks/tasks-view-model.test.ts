@@ -23,6 +23,34 @@ describe("Tasks projection", () => {
         ),
       ).toBe("/companies/synthetic-company#slack-channel");
   });
+  it("links booking-sync tasks to the Company card or the Role's Candidates tab", () => {
+    const roleId = "00000000-0000-4000-8000-000000000031";
+    for (const type of [
+      "calcom_booking_ambiguous",
+      "calcom_connection_unhealthy",
+    ] as const)
+      expect(
+        taskDestination(
+          taskFixture({ type, companySlug: "synthetic-company" }),
+        ),
+      ).toBe("/companies/synthetic-company#booking-sync");
+    for (const type of [
+      "candidate_meeting_cancelled",
+      "candidate_not_booked",
+    ] as const)
+      expect(taskDestination(taskFixture({ type, roleId }))).toBe(
+        `/roles/${roleId}/candidates`,
+      );
+    expect(
+      taskDestination(
+        taskFixture({
+          type: "candidate_meeting_cancelled",
+          roleId: null,
+          companySlug: "synthetic-company",
+        }),
+      ),
+    ).toBe("/companies/synthetic-company#booking-sync");
+  });
   it("leaves missing Triage and card destinations unavailable", () => {
     expect(taskDestination(taskFixture({ conversationId: null }))).toBeNull();
     expect(

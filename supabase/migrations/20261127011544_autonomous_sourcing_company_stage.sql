@@ -3252,7 +3252,7 @@ $check$;
 -- value from a door it calls, is mapped by the wrapper that now holds the old name. The ledger floor stays at
 -- the previous head's. Both runtimes' new builds call a door that exists only here, so both minimums move.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261126165224', '20261117030958', null);
+values ('20261127011544', '20261117030958', null);
 
 reset search_path;
 reset role;
