@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { V2PlaceholderPage } from "@/features/v2/shell/v2-placeholder-page";
+import { TriageScreen } from "@/features/v2/triage/components/triage-screen";
+import { parseV2TriageSearchParams } from "@/features/v2/triage/triage-search-params";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("V2.Triage");
@@ -9,8 +10,14 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("documentTitle") };
 }
 
-export default async function V2TriagePage() {
-  const t = await getTranslations("V2.Triage");
+export default async function V2TriagePage(props: PageProps<"/v2/triage">) {
+  const { focus, view } = parseV2TriageSearchParams(await props.searchParams);
 
-  return <V2PlaceholderPage title={t("title")} />;
+  return (
+    <TriageScreen
+      key={`${focus.companyId}:${focus.roleId}:${view}`}
+      initialFocus={focus}
+      initialView={view}
+    />
+  );
 }
