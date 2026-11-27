@@ -1076,9 +1076,19 @@ describe("schema compatibility", () => {
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
     // The cal.com connection migration adds tables and new doors only, so the
     // ledger floor stays put; both runtimes call its doors, so both minimums move.
-    expect(MAX_SCHEMA_REVISION).toBe("20261126213800");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126213800");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126213800");
+    // Receiving cal.com bookings adds a table and worker-only doors and lets the
+    // shared webhook claim admit calcom, so the floor stays put and only the worker minimum moves.
+    // Personal booking links add a table, a trigger and helpers and replace three
+    // doors with the same signatures and shapes, so the floor and both minimums stay put.
+    // 20261126214100 adds the booking alert, task and review doors the web Candidates
+    // tab, the Company booking card and the booking alert worker call, so both
+    // minimums move to it.
+    // 20261126214200 adds the not-booked task sweep the worker calls and a task type the
+    // web reads through load_operator_task_page, whose reader skips kinds it cannot name,
+    // while load_operator_tasks keeps it from older builds, so only the worker minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261126214200");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126214100");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126214200");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {

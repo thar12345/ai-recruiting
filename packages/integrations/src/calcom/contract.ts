@@ -80,3 +80,37 @@ export const calcomTokenResponseSchema = z
     expires_in: z.number().int().positive().max(31_536_000).optional(),
   })
   .passthrough();
+
+/** The bookings endpoint is versioned by header. */
+export const calcomBookingsApiVersion = "2024-08-13" as const;
+export const calcomBookingsPageSize = 100;
+
+const apiBookingSchema = z
+  .object({
+    uid: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/u),
+    status: z.string().max(32).nullable().optional(),
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    eventTypeId: z.number().int().nonnegative().nullable().optional(),
+    rescheduledFromUid: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,128}$/u)
+      .nullable()
+      .optional(),
+    updatedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    attendees: z
+      .array(z.object({ email: z.string().max(254) }).passthrough())
+      .max(50),
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+  })
+  .passthrough();
+
+export const calcomBookingListResponseSchema = z
+  .object({
+    status: z.literal("success"),
+    data: z.array(z.unknown()).max(calcomBookingsPageSize),
+    pagination: z.object({ hasNextPage: z.boolean() }).passthrough().optional(),
+  })
+  .passthrough();
+
+export const calcomApiBookingSchema = apiBookingSchema;
