@@ -1,3 +1,5 @@
+import type { CalcomBookingProjection } from "@provena/contracts";
+
 import type { OutreachActor } from "./outreach-sending.ts";
 
 /** What a cal.com secret is for. Each purpose is bound into its envelope, so a
@@ -195,6 +197,11 @@ export type CalcomWebhook = Readonly<{
   subscriberUrl: string;
 }>;
 
+export type CalcomBookingPage = Readonly<{
+  bookings: readonly CalcomBookingProjection[];
+  hasMore: boolean;
+}>;
+
 /** The booking events Provena subscribes to. */
 export const calcomWebhookTriggers = Object.freeze([
   "BOOKING_CREATED",
@@ -222,6 +229,11 @@ export interface CalcomApiPort {
     accessToken: string,
     webhookId: string,
   ): Promise<CalcomApiResult<null>>;
+  /** Bookings updated at or after `updatedSince`, oldest update first. */
+  listBookings(
+    accessToken: string,
+    query: Readonly<{ updatedSince: string; page: number }>,
+  ): Promise<CalcomApiResult<CalcomBookingPage>>;
 }
 
 export type CalcomConnectionWorkDependencies = Readonly<{

@@ -129,8 +129,11 @@ test("the state read names exactly the domain's six waits, beside paused and sta
 });
 
 test("a visit answers exactly the domain's six outcomes", async () => {
+  // The migration that gave the door a second name left a wrapper under this one, so the body that
+  // holds the outcomes is the newest definition that has them.
   const sql = await newestMigrationContaining(
     "create function private.advance_autonomous_sourcing_role(",
+    "refused_reason := case opened_record.outcome",
   );
   const body = functionBody(sql, "advance_autonomous_sourcing_role");
   const outcomes = Array.from(
@@ -144,8 +147,11 @@ test("a visit answers exactly the domain's six outcomes", async () => {
 });
 
 test("Run next cycle now refuses with exactly the domain's two extra reasons", async () => {
+  // The migration that gave the door a third name left a wrapper under this one, so the body that
+  // holds the refusals is the newest definition that has them.
   const sql = await newestMigrationContaining(
     "create function private.request_autonomous_sourcing_cycle_v2(",
+    "refusal := 'too_few_decisions'",
   );
   const body = functionBody(sql, "request_autonomous_sourcing_cycle_v2");
   const refusals = Array.from(

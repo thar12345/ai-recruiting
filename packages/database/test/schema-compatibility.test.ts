@@ -1080,6 +1080,29 @@ describe("schema compatibility", () => {
     // and the web minimum stays at the outcome metrics revision whose door it decodes.
     // The cal.com connection migration adds tables and new doors only, so the
     // ledger floor stays put; both runtimes call its doors, so both minimums move.
+    // Receiving cal.com bookings adds a table and worker-only doors and lets the
+    // shared webhook claim admit calcom, so the floor stays put and only the worker minimum moves.
+    // Personal booking links add a table, a trigger and helpers and replace three
+    // doors with the same signatures and shapes, so the floor and both minimums stay put.
+    // 20261126214100 adds the booking alert, task and review doors the web Candidates
+    // tab, the Company booking card and the booking alert worker call, so both
+    // minimums move to it.
+    // 20261126214200 adds the not-booked task sweep the worker calls and a task type the
+    // web reads through load_operator_task_page, whose reader skips kinds it cannot name,
+    // while load_operator_tasks keeps it from older builds, so only the worker minimum moves.
+    // The company stage adds three tables, nine worker doors, two web doors, a third target list door
+    // and sixteen helpers, and replaces a score of bodies with the same signatures and shapes. The
+    // changes a deployed build could meet are new values from doors it calls: the cycle start gate
+    // saying client_stage_unknown, the target list showing five new status reasons, and the new quick
+    // pick company_too_strong in the documents of five doors that return decisions (the judgement
+    // batch, the learning attempt, the Learnings read, the review queue and the Role Brain
+    // suggestions), whose readers refuse a pick they do not know. Each such door is renamed to a
+    // new-build name and the old name is a wrapper that reads the code as the nearest one the old build
+    // knows, wrong_company_type for the pick, and the first target list doors leave the reasons out,
+    // so the ledger floor stays. The new web build calls the Company stage doors and the third list door, and the
+    // new worker calls the lookup doors and the doors the wrappers now hold under a new name, so each
+    // must fail readiness against a database without them: both minimums move to this revision,
+    // which is also the head.
     // LinkedIn Members adds versioned web read doors; legacy readers and the
     // worker contract remain compatible, so only the web minimum and maximum move.
     // Polling transport adds worker-only fenced doors; the web minimum and
@@ -1113,7 +1136,7 @@ describe("schema compatibility", () => {
     // floor stays at the authority migration.
     // The company workspace link adds one operator-only door that no runtime
     // role calls, so every runtime minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261126221700");
+    expect(MAX_SCHEMA_REVISION).toBe("20261127021700");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1156,8 +1179,8 @@ describe("schema compatibility", () => {
   });
   it("refuses a web build against a database that lacks the outcome metrics door", () => {
     // The Metrics pages call the door the outcome metrics revision added and decode its document
-    // by exact keys. A later head may raise the web minimum past that revision.
-    expect(WEB_MIN_SCHEMA_REVISION >= "20261125001916").toBe(true);
+    // by exact keys. The web minimum has moved on since, so the revision they need is named here.
+    const outcomeMetricsRevision = "20261125001916";
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
       [WEB_MIN_SCHEMA_REVISION, "compatible"],
@@ -1171,7 +1194,7 @@ describe("schema compatibility", () => {
             currentRevision,
             minimumRuntimeRevision: autonomousSourcingLedgerFloor,
           },
-          WEB_MIN_SCHEMA_REVISION,
+          outcomeMetricsRevision,
         ).status,
       ).toBe(status);
     }
@@ -1186,9 +1209,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261126221500");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261126221600");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261126221500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127021500");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127021600");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127021500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

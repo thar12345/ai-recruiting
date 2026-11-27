@@ -164,6 +164,11 @@ function setup(names: readonly string[], options: Setup = {}) {
   const sleep = vi.fn(async (milliseconds: number) => {
     clock += milliseconds;
   });
+  const stage = {
+    recordAutonomousSourcingStageFacts: vi.fn(async () => ({
+      outcome: "recorded" as const,
+    })),
+  };
   const dependencies: AutonomousSourcingTargetStepDependencies = {
     admission,
     ...(options.budgetMilliseconds === undefined
@@ -171,6 +176,7 @@ function setup(names: readonly string[], options: Setup = {}) {
       : { budgetMilliseconds: options.budgetMilliseconds }),
     doors,
     lookup: { lookup, provider: "exa" },
+    stage,
     now: () => {
       const value = new Date(clock);
       clock += options.clockStepMilliseconds ?? 0;
@@ -178,7 +184,7 @@ function setup(names: readonly string[], options: Setup = {}) {
     },
     sleep,
   };
-  return { admission, dependencies, doors, lookup, sleep };
+  return { admission, dependencies, doors, lookup, sleep, stage };
 }
 
 const run = (dependencies: AutonomousSourcingTargetStepDependencies) =>
@@ -510,6 +516,45 @@ describe("runAutonomousSourcingTargetStep", () => {
       });
     },
   );
+
+  it("does not let a refused or failed keep of a confirmed company's figures fail or skip the step", async () => {
+    for (const failure of ["throws", "refuses"] as const) {
+      const { dependencies, doors, lookup, stage } = setup(
+        ["Stripe", "Quill"],
+        {
+          lookups: [
+            accepted([company({ headcount: 900, providerCompanyId: "exa-s" })]),
+            accepted([
+              company({
+                headcount: 40,
+                name: "Quill",
+                providerCompanyId: "exa-q",
+                website: null,
+              }),
+            ]),
+          ],
+        },
+      );
+      if (failure === "throws") {
+        stage.recordAutonomousSourcingStageFacts.mockRejectedValue(
+          new Error("database unavailable"),
+        );
+      } else {
+        stage.recordAutonomousSourcingStageFacts.mockResolvedValue({
+          outcome: "not_found",
+        } as never);
+      }
+      const result = await run(dependencies);
+      // Both companies are still looked up and recorded, and the claim is released.
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(doors.recordAutonomousSourcingTargetLookup).toHaveBeenCalledTimes(
+        2,
+      );
+      expect(stage.recordAutonomousSourcingStageFacts).toHaveBeenCalledTimes(2);
+      expect(doors.releaseAutonomousSourcingCycle).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ outcome: "targets_done", resolved: 2 });
+    }
+  });
 
   it("refuses a protected-attribute query without calling the gate or the provider", async () => {
     const { admission, dependencies, doors, lookup } = setup([

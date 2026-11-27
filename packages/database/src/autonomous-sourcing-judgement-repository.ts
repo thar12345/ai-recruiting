@@ -686,7 +686,7 @@ export function createAutonomousSourcingJudgementWorkerRepository(
             opened.learnings_version_id as "learningsVersionId",
             opened.learnings_json as "learningsJson",
             opened.examples_json as "examplesJson"
-          from private.begin_autonomous_sourcing_judgement_batch_v2(
+          from private.begin_autonomous_sourcing_judgement_batch_v3(
             ${cycleId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${batchId}::pg_catalog.uuid) as opened
         `;

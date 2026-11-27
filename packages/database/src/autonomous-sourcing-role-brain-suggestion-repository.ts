@@ -368,7 +368,7 @@ export function createAutonomousSourcingRoleBrainSuggestionsRepository(
         }
         const rows = await execute`
           select loaded.outcome, loaded.suggestions_json as "suggestionsJson"
-          from private.load_autonomous_sourcing_role_brain_suggestions(
+          from private.load_autonomous_sourcing_role_brain_suggestions_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;

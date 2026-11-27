@@ -41,7 +41,12 @@ const id = (n: number) =>
 
 const roleId = id(900);
 
-const noStatus = { cycleNumber: null, profilesFound: null, reason: null };
+const noStatus = {
+  aboveReason: null,
+  cycleNumber: null,
+  profilesFound: null,
+  reason: null,
+};
 function company(
   overrides: Partial<AutonomousSourcingListedCompanyView> = {},
 ): AutonomousSourcingListedCompanyView {
@@ -54,9 +59,11 @@ function company(
     market: { status: "untracked" },
     name: "Aurora Pay",
     pinned: false,
+    pinnedAboveClient: false,
     position: 1,
     removed: false,
     sources: [{ group: "mentioned", reason: "Aurora Pay, payments" }],
+    stage: null,
     status: { ...noStatus, key: "notSearched" },
     targetCompanyId: id(1),
     ...overrides,
@@ -73,6 +80,15 @@ function ready(
         build: null,
         refresh: { allowed: true, blocker: null },
         status: "loaded",
+      },
+      client: {
+        name: "Warp",
+        stage: {
+          fundingUsd: 12_000_000,
+          growthRatio: 1.8,
+          headcount: 20,
+          round: "series_a",
+        },
       },
       companies: [company()],
       cycleNumber: 2,
@@ -95,6 +111,7 @@ const full = ready({
         { group: "recommended", reason: "Recommended for payments depth" },
       ],
       status: {
+        aboveReason: null,
         cycleNumber: 2,
         key: "searched",
         profilesFound: 12,
@@ -175,6 +192,157 @@ describe("AutonomousSourcingCompanyList", () => {
     expect(rows[2]?.[4]).toBe(
       `Not identified. It won't be searched. ${copy.reasons.no_match}${copy.approval.none}`,
     );
+  });
+
+  describe("a company stronger than the client", () => {
+    const stage = {
+      fundingUsd: 90_000_000,
+      growthRatio: 2.5,
+      headcount: 900,
+      round: "series_c",
+    };
+    const row = (overrides: Partial<AutonomousSourcingListedCompanyView>) => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({ companies: [company(overrides)] })}
+        />,
+      );
+      return rowsOf()[0]!;
+    };
+
+    it("says why in words and shows both companies' figures, with a badge that is text", () => {
+      const only = row({
+        name: "Anthropic",
+        stage,
+        status: {
+          ...noStatus,
+          aboveReason: "above_client",
+          key: "droppedAboveClient",
+        },
+      });
+      expect(
+        within(only).getByText(copy.badges.aboveClient, { exact: true }),
+      ).toBeVisible();
+      expect(
+        within(only).getByText(
+          copy.status.droppedAboveClient.above_client.replace(
+            "{client}",
+            "Warp",
+          ),
+        ),
+      ).toBeVisible();
+      expect(
+        within(only).getByText(
+          "Anthropic: 900 people, growing 250% a year, Series C, $90M raised.",
+        ),
+      ).toBeVisible();
+      expect(
+        within(only).getByText(
+          "Warp: 20 people, growing 180% a year, Series A, $12M raised.",
+        ),
+      ).toBeVisible();
+    });
+
+    it.each([
+      "above_client",
+      "above_client_growth_unknown",
+      "above_client_by_funding",
+    ] as const)("words %s with its own sentence", (aboveReason) => {
+      const only = row({
+        status: { ...noStatus, aboveReason, key: "droppedAboveClient" },
+      });
+      expect(
+        within(only).getByText(
+          copy.status.droppedAboveClient[aboveReason].replace(
+            "{client}",
+            "Warp",
+          ),
+        ),
+      ).toBeVisible();
+    });
+
+    it("leaves out the figures that are not known and says a missing headcount is unknown", () => {
+      const only = row({
+        name: "Cursor",
+        stage: {
+          fundingUsd: null,
+          growthRatio: null,
+          headcount: null,
+          round: "grant",
+        },
+        status: {
+          ...noStatus,
+          aboveReason: "above_client_by_funding",
+          key: "droppedAboveClient",
+        },
+      });
+      expect(
+        within(only).getByText(
+          "Cursor: headcount unknown, Another kind of round.",
+        ),
+      ).toBeVisible();
+    });
+
+    it("offers Pin to search it anyway, and says a pinned one is searched despite the rule", async () => {
+      const only = row({
+        status: {
+          ...noStatus,
+          aboveReason: "above_client",
+          key: "droppedAboveClient",
+        },
+      });
+      expect(
+        within(only).getByRole("button", {
+          name: copy.menu.label.replace("{company}", "Aurora Pay"),
+        }),
+      ).toBeVisible();
+    });
+
+    it("says a pinned company the rule would drop is searched anyway", () => {
+      const only = row({
+        pinned: true,
+        pinnedAboveClient: true,
+        stage,
+      });
+      expect(
+        within(only).getByText(
+          copy.approval.pinnedAboveClient.replace("{client}", "Warp"),
+        ),
+      ).toBeVisible();
+    });
+
+    it("holds a company whose size is not known, and names the Members' too strong rejects", () => {
+      const held = row({
+        status: { ...noStatus, key: "droppedStageUnknown" },
+      });
+      expect(
+        within(held).getByText(copy.badges.stageUnknown, { exact: true }),
+      ).toBeVisible();
+      expect(
+        within(held).getByText(copy.status.droppedStageUnknown),
+      ).toBeVisible();
+    });
+
+    it("names a company the Members rejected as too strong", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({
+            companies: [
+              company({ status: { ...noStatus, key: "droppedTooStrong" } }),
+            ],
+          })}
+        />,
+      );
+      const only = rowsOf()[0]!;
+      expect(
+        within(only).getByText(copy.badges.tooStrong, { exact: true }),
+      ).toBeVisible();
+      expect(
+        within(only).getByText(copy.status.droppedTooStrong),
+      ).toBeVisible();
+    });
   });
 
   it("words a market company's reason as a sentence about the industries it shares with the Role's companies", () => {
@@ -275,6 +443,7 @@ describe("AutonomousSourcingCompanyList", () => {
     [
       "searched with one profile",
       {
+        aboveReason: null,
         cycleNumber: 3,
         key: "searched" as const,
         profilesFound: 1,
@@ -285,6 +454,7 @@ describe("AutonomousSourcingCompanyList", () => {
     [
       "searched with none",
       {
+        aboveReason: null,
         cycleNumber: 3,
         key: "searched" as const,
         profilesFound: 0,

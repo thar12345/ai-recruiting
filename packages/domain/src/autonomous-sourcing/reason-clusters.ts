@@ -18,8 +18,9 @@ type AutonomousSourcingRejectReasonCode =
 
 /**
  * The quick picks that can start a rewrite, in the order a tie is broken.
- * `wrong_company_type` is about the company, which the approval rate already
- * answers, and `other` means nothing without its note.
+ * `wrong_company_type` and `company_too_strong` are about the company, which the
+ * approval rate and the company cluster answer, and `other` means nothing without
+ * its note.
  */
 export const autonomousSourcingPersonaRewriteReasonCodes = Object.freeze([
   "wrong_level",
@@ -71,6 +72,7 @@ export const autonomousSourcingRejectReasonPersonaHints: Readonly<
     fields: Object.freeze(["titles", "education"] as const),
   }),
   wrong_company_type: null,
+  company_too_strong: null,
   wrong_level: Object.freeze({
     direction: null,
     fields: Object.freeze(["experienceYears", "titles"] as const),
@@ -127,4 +129,34 @@ export function findAutonomousSourcingRejectClusters(
   return Object.freeze(
     clusters.sort((left, right) => right.rejects - left.rejects),
   );
+}
+
+/** The quick pick that says a person's company is stronger than the client. */
+export const autonomousSourcingCompanyTooStrongReasonCode =
+  "company_too_strong" as const satisfies AutonomousSourcingRejectReasonCode;
+
+/**
+ * Whether the Members' rejections of one target company's results agree that the
+ * company is too strong for the Role. Each element is the quick picks of one
+ * current reject of the company, and the caller has already removed the pick from
+ * a reject whose person no longer works at the searched company, because that
+ * person said nothing about it. The rule is the cluster rule of a persona, with the
+ * same minimum and share from the same policy columns: at least `minRejects`
+ * rejects, and `company_too_strong` on at least `sharePercent` percent of them. A
+ * pinned company never is: a Member who pinned it asked for it to be searched.
+ *
+ * `private.autonomous_sourcing_company_too_strong_clusters` runs the same rule in
+ * SQL, and `reason-clusters.vectors.json` is executed by both.
+ */
+export function isAutonomousSourcingCompanyTooStrong(
+  rejectPicks: readonly (readonly string[])[],
+  rule: AutonomousSourcingRejectClusterRule,
+  pinned: boolean,
+): boolean {
+  const total = rejectPicks.length;
+  if (pinned || total < rule.minRejects) return false;
+  const rejects = rejectPicks.filter((picks) =>
+    picks.includes(autonomousSourcingCompanyTooStrongReasonCode),
+  ).length;
+  return rejects > 0 && rejects * 100 >= rule.sharePercent * total;
 }

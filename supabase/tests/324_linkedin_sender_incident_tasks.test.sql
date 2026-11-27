@@ -37,7 +37,7 @@ create function pg_temp.keys(p_document jsonb) returns text[] language sql immut
 select pg_catalog.array_agg(key order by key collate "C") from pg_catalog.jsonb_object_keys(p_document) key;
 $function$;
 
-select ok(exists(select 1 from app.schema_revisions where revision='20261126221200' and minimum_runtime_revision='20261117030958' and release_sha is null),
+select ok(exists(select 1 from app.schema_revisions where revision='20261127021200' and minimum_runtime_revision='20261117030958' and release_sha is null),
   'the sender incident revision keeps the ledger floor');
 
 select has_function('private','load_linkedin_sender_tasks',array['uuid','uuid','integer'],'the task page door exists');
@@ -87,6 +87,11 @@ select is(pg_catalog.pg_get_indexdef('app.operator_tasks_linkedin_sender_inciden
   'one task per incident in any status, keyed like the incident foreign key');
 select ok((select pg_catalog.pg_get_constraintdef(oid) like '%linkedin_sender_disconnected%' from pg_catalog.pg_constraint
   where conname='operator_tasks_type_check' and conrelid='app.operator_tasks'::pg_catalog.regclass),'the task type vocabulary admits LinkedIn sender tasks');
+select ok((select bool_and(pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%'''||task_type||'''%')
+  from pg_catalog.pg_constraint constraint_row,
+    pg_catalog.unnest(array['client_passed','calcom_booking_ambiguous','candidate_meeting_cancelled','calcom_connection_unhealthy','candidate_not_booked']) task_type
+  where constraint_row.conname='operator_tasks_type_check' and constraint_row.conrelid='app.operator_tasks'::pg_catalog.regclass),
+  'the LinkedIn vocabulary keeps every task type earlier migrations admit');
 select ok(exists(select 1 from pg_catalog.pg_constraint where conname='operator_tasks_linkedin_sender_incident_check'
   and conrelid='app.operator_tasks'::pg_catalog.regclass),'the LinkedIn task subject check exists');
 select ok(exists(select 1 from pg_catalog.pg_trigger where tgname='linkedin_sender_accounts_incident_status' and not tgisinternal

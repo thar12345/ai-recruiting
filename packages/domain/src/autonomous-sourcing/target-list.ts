@@ -20,10 +20,14 @@ export type AutonomousSourcingTargetSourceGroup =
   (typeof autonomousSourcingTargetSourceGroups)[number];
 
 /**
- * Why a target company is `not_found` or `dropped`. `low_approval` is the only
- * reason a Member's decisions can write, and only on `dropped`: the cycle
- * planner drops a company the Members keep rejecting, and a pin or a recovered
- * approval rate puts it back in the queue.
+ * Why a target company is `not_found` or `dropped`. Only a `dropped` company
+ * carries the last six. `low_approval` and `too_strong_rejects` are the two a
+ * Member's decisions can write: the cycle planner drops a company the Members keep
+ * rejecting, or keep rejecting as too strong for the Role, and a pin or a recovered
+ * rate puts it back in the queue. The three `above_client` reasons and
+ * `stage_unknown` come from the company stage rule, see `company-stage.ts`: a
+ * company stronger than the client is left out, and one whose size is not known is
+ * held for a lookup. A pin puts all of them back.
  *
  * The status reason CHECK on the target table holds the same list, and
  * `scripts/database/autonomous-sourcing-company-approval-catalogue.test.ts`
@@ -37,6 +41,11 @@ export const autonomousSourcingTargetStatusReasons = [
   "query_refused",
   "duplicate_company",
   "low_approval",
+  "above_client",
+  "above_client_growth_unknown",
+  "above_client_by_funding",
+  "stage_unknown",
+  "too_strong_rejects",
 ] as const;
 export type AutonomousSourcingTargetStatusReason =
   (typeof autonomousSourcingTargetStatusReasons)[number];

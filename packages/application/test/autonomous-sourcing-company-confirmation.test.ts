@@ -150,14 +150,20 @@ function setup(options: Setup = {}) {
   const sleep = vi.fn(async (milliseconds: number) => {
     clock += milliseconds;
   });
+  const stage = {
+    recordAutonomousSourcingStageFacts: vi.fn(async () => ({
+      outcome: "recorded" as const,
+    })),
+  };
   const dependencies: AutonomousSourcingTargetConfirmationStepDependencies = {
     admission,
     doors,
     lookup: { lookup, provider: "exa" },
     now: () => new Date(clock),
     sleep,
+    stage,
   };
-  return { admission, dependencies, doors, lookup, sleep };
+  return { admission, dependencies, doors, lookup, sleep, stage };
 }
 
 const runStep = (

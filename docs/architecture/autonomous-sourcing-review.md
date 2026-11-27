@@ -81,7 +81,9 @@ Constraints that carry the design:
   `private.autonomous_sourcing_review_picks_valid`, which holds the quick picks of
   each side. An approval takes `great_fit`, `strong_company` and `other`. A
   rejection takes `wrong_level`, `wrong_background`, `wrong_company_type`,
-  `job_hopper`, `location` and `other`. A catalogue test in
+  `company_too_strong`, `job_hopper`, `location` and `other`. A cluster of
+  `company_too_strong` rejects drops the searched company, see
+  [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md). A catalogue test in
   `scripts/database/autonomous-sourcing-review-reason-catalogue.test.ts` compares
   the literals with the domain lists.
 - `autonomous_sourcing_results_shown_check` allows `shown_at` only on a result the

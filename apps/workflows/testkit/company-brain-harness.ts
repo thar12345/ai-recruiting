@@ -1,6 +1,7 @@
 import { Inngest } from "inngest";
 
 import type {
+  AutonomousSourcingStageWorkerPort,
   CompanyBrainGenerationPort,
   CompanyBrainOutboxDispatchPort,
   OperatorAlertPort,
@@ -8,6 +9,8 @@ import type {
 } from "@provena/application";
 import {
   FakeCompanyBrainResearch,
+  FakeCompanyGrowth,
+  FakeExaCompanySearch,
   type CompanyBrainFakeScenario,
 } from "@provena/testkit";
 
@@ -17,7 +20,13 @@ import { createGenerateCompanyBrain } from "../src/inngest/generate-company-brai
 export function createCompanyBrainTestHarness(
   database: CompanyBrainGenerationPort &
     CompanyBrainOutboxDispatchPort &
-    OperatorAlertPort,
+    OperatorAlertPort &
+    Pick<
+      AutonomousSourcingStageWorkerPort,
+      | "admitAutonomousSourcingStageCrustCall"
+      | "beginClientCompanyStageLookup"
+      | "recordAutonomousSourcingStageLookup"
+    >,
   options: Readonly<{
     claimToken: string;
     now: Date;
@@ -36,9 +45,24 @@ export function createCompanyBrainTestHarness(
       now: () => options.now,
       publisher: options.publisher,
     }),
-    generator: createGenerateCompanyBrain(inngest, database, research, {
-      claimToken: () => options.claimToken,
-    }),
+    generator: createGenerateCompanyBrain(
+      inngest,
+      database,
+      research,
+      {
+        admission: {
+          admitExaCompanyLookup: async () => ({
+            admissionId: options.claimToken,
+            outcome: "admitted",
+          }),
+          recordExaCompanyLookupCooldown: async () => undefined,
+        },
+        doors: database,
+        growth: new FakeCompanyGrowth(),
+        lookup: new FakeExaCompanySearch(),
+      },
+      { claimToken: () => options.claimToken },
+    ),
     research,
   });
 }

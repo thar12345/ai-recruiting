@@ -46,6 +46,12 @@ import {
 import type {
   CalcomConnectionPort,
   CalcomConnectionWorkerPort,
+  CalcomBookingAlertStore,
+  CalcomBookingReviewPort,
+  CalcomRetentionStore,
+  UnbookedCandidateSweepStore,
+  CalcomInboxStore,
+  CalcomReconcileStore,
   ClientMailboxPort,
   ClientMailboxWorkerPort,
 } from "@provena/application";
@@ -53,6 +59,14 @@ import {
   createCalcomConnectionRepository,
   createCalcomConnectionWorkerRepository,
 } from "./calcom-connection-repository.ts";
+import {
+  createCalcomBookingRepository,
+  type CalcomWebhookIntakeStore,
+} from "./calcom-booking-repository.ts";
+import {
+  createCalcomBookingAlertRepository,
+  createCalcomBookingReviewRepository,
+} from "./calcom-booking-review-repository.ts";
 import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
@@ -156,6 +170,8 @@ import type {
   AutonomousSourcingTargetListPort,
   AutonomousSourcingTargetListBuildWorkerPort,
   AutonomousSourcingTargetConfirmationWorkerPort,
+  AutonomousSourcingStageWorkerPort,
+  ClientCompanyStagePort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
   MarketDataRefreshPort,
@@ -315,6 +331,10 @@ import {
   createAutonomousSourcingRoleBrainSuggestionsWorkerRepository,
 } from "./autonomous-sourcing-role-brain-suggestion-repository.ts";
 import { createAutonomousSourcingTargetConfirmationWorkerRepository } from "./autonomous-sourcing-target-confirmation-repository.ts";
+import {
+  createAutonomousSourcingCompanyStageWorkerRepository,
+  createClientCompanyStageRepository,
+} from "./autonomous-sourcing-company-stage-repository.ts";
 import { createAutonomousSourcingLearningRunWorkerRepository } from "./autonomous-sourcing-learning-run-repository.ts";
 import { createAutonomousSourcingTargetListBuildWorkerRepository } from "./autonomous-sourcing-target-list-build-repository.ts";
 import { createMarketHeadcountBackfillWorkerRepository } from "./market-headcount-backfill-repository.ts";
@@ -596,6 +616,8 @@ export interface Database
     AutonomousSourcingTargetListPort,
     AutonomousSourcingTargetListBuildWorkerPort,
     AutonomousSourcingTargetConfirmationWorkerPort,
+    AutonomousSourcingStageWorkerPort,
+    ClientCompanyStagePort,
     MarketHeadcountBackfillWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketDataRefreshPort,
@@ -711,6 +733,13 @@ export interface Database
     ClientMailboxWorkerPort,
     CalcomConnectionPort,
     CalcomConnectionWorkerPort,
+    CalcomWebhookIntakeStore,
+    CalcomInboxStore,
+    CalcomReconcileStore,
+    CalcomBookingReviewPort,
+    CalcomBookingAlertStore,
+    CalcomRetentionStore,
+    UnbookedCandidateSweepStore,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -1248,6 +1277,15 @@ export function createDatabase(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
+  const autonomousSourcingCompanyStageWorker =
+    createAutonomousSourcingCompanyStageWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const clientCompanyStage = createClientCompanyStageRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const autonomousSourcingTargetListBuild =
     createAutonomousSourcingTargetListBuildWorkerRepository(
       executeMemberAccessQuery,
@@ -1615,6 +1653,18 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const calcomConnectionWorker = createCalcomConnectionWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const calcomBookings = createCalcomBookingRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const calcomBookingReview = createCalcomBookingReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const calcomBookingAlerts = createCalcomBookingAlertRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2965,6 +3015,117 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return calcomConnectionWorker.settleCalcomConnectionWork(...args);
+    },
+    loadCalcomWebhookSecret: async (
+      ...args: Parameters<CalcomWebhookIntakeStore["loadCalcomWebhookSecret"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.loadCalcomWebhookSecret(...args);
+    },
+    acceptCalcomWebhook: async (
+      ...args: Parameters<CalcomWebhookIntakeStore["acceptCalcomWebhook"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.acceptCalcomWebhook(...args);
+    },
+    claimCalcomWebhooks: async (
+      ...args: Parameters<CalcomInboxStore["claimCalcomWebhooks"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.claimCalcomWebhooks(...args);
+    },
+    processCalcomWebhook: async (
+      ...args: Parameters<CalcomInboxStore["processCalcomWebhook"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.processCalcomWebhook(...args);
+    },
+    recordCalcomWebhookFailure: async (
+      ...args: Parameters<CalcomInboxStore["recordCalcomWebhookFailure"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.recordCalcomWebhookFailure(...args);
+    },
+    claimCalcomReconcile: async (
+      ...args: Parameters<CalcomReconcileStore["claimCalcomReconcile"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.claimCalcomReconcile(...args);
+    },
+    loadCalcomReconcileClaim: async (
+      ...args: Parameters<CalcomReconcileStore["loadCalcomReconcileClaim"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.loadCalcomReconcileClaim(...args);
+    },
+    applyCalcomBooking: async (
+      ...args: Parameters<CalcomReconcileStore["applyCalcomBooking"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.applyCalcomBooking(...args);
+    },
+    finishCalcomReconcile: async (
+      ...args: Parameters<CalcomReconcileStore["finishCalcomReconcile"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookings.finishCalcomReconcile(...args);
+    },
+    loadRoleCalcomBookings: async (
+      ...args: Parameters<CalcomBookingReviewPort["loadRoleCalcomBookings"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomBookingReview.loadRoleCalcomBookings(...args);
+    },
+    loadCalcomAmbiguousBookings: async (
+      ...args: Parameters<
+        CalcomBookingReviewPort["loadCalcomAmbiguousBookings"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomBookingReview.loadCalcomAmbiguousBookings(...args);
+    },
+    resolveCalcomBooking: async (
+      ...args: Parameters<CalcomBookingReviewPort["resolveCalcomBooking"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return calcomBookingReview.resolveCalcomBooking(...args);
+    },
+    claimCalcomBookingAlert: async (
+      ...args: Parameters<CalcomBookingAlertStore["claimCalcomBookingAlert"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookingAlerts.claimCalcomBookingAlert(...args);
+    },
+    settleCalcomBookingAlert: async (
+      ...args: Parameters<CalcomBookingAlertStore["settleCalcomBookingAlert"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookingAlerts.settleCalcomBookingAlert(...args);
+    },
+    redactDismissedCalcomBookings: async () => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookingAlerts.redactDismissedCalcomBookings();
+    },
+    raiseUnbookedCandidateTasks: async (
+      ...args: Parameters<
+        UnbookedCandidateSweepStore["raiseUnbookedCandidateTasks"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return calcomBookingAlerts.raiseUnbookedCandidateTasks(...args);
     },
     commandClientMailbox: async (
       ...args: Parameters<ClientMailboxPort["commandClientMailbox"]>
@@ -5398,6 +5559,92 @@ export function createDatabase(
       return autonomousSourcingTargetConfirmation.deadLetterAutonomousSourcingTargetConfirmation(
         ...arguments_,
       );
+    },
+    claimAutonomousSourcingStageLookups: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["claimAutonomousSourcingStageLookups"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.claimAutonomousSourcingStageLookups(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingStageLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["beginAutonomousSourcingStageLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.beginAutonomousSourcingStageLookup(
+        ...arguments_,
+      );
+    },
+    beginClientCompanyStageLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["beginClientCompanyStageLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.beginClientCompanyStageLookup(
+        ...arguments_,
+      );
+    },
+    admitAutonomousSourcingStageCrustCall: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["admitAutonomousSourcingStageCrustCall"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.admitAutonomousSourcingStageCrustCall(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingStageFacts: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["recordAutonomousSourcingStageFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.recordAutonomousSourcingStageFacts(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingStageLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["recordAutonomousSourcingStageLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.recordAutonomousSourcingStageLookup(
+        ...arguments_,
+      );
+    },
+    loadClientCompanyStage: async (
+      ...arguments_: Parameters<
+        ClientCompanyStagePort["loadClientCompanyStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientCompanyStage.loadClientCompanyStage(...arguments_);
+    },
+    setClientCompanyStage: async (
+      ...arguments_: Parameters<ClientCompanyStagePort["setClientCompanyStage"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientCompanyStage.setClientCompanyStage(...arguments_);
     },
     loadAutonomousSourcingTargetListBuild: async (
       ...arguments_: Parameters<
