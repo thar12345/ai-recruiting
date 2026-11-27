@@ -6851,6 +6851,10 @@
       "data": {
         "title": "Data and loading",
         "description": "Chart colours, structural tokens, and the shared loading treatment."
+      },
+      "v2": {
+        "title": "UI refresh preview",
+        "description": "Colours and type for the sample-data screens under /v2. They keep one accent in every environment."
       }
     },
     "colors": {
@@ -6879,7 +6883,20 @@
       "chart2": "Chart 2",
       "chart3": "Chart 3",
       "chart4": "Chart 4",
-      "chart5": "Chart 5"
+      "chart5": "Chart 5",
+      "v2Surface": "UI refresh surface and text",
+      "v2Subtle": "UI refresh sidebar and subtle panel",
+      "v2TableHeader": "UI refresh table header",
+      "v2Accent": "UI refresh accent",
+      "v2AccentHover": "UI refresh accent hover",
+      "v2AccentTint": "UI refresh accent tint",
+      "v2Track": "UI refresh track and neutral tag",
+      "v2Warning": "UI refresh warning tint",
+      "v2Error": "UI refresh error text",
+      "v2Border": "UI refresh border",
+      "v2Input": "UI refresh input border",
+      "v2Chart1": "UI refresh chart series one",
+      "v2Chart2": "UI refresh chart series two"
     },
     "typography": {
       "heroTitle": "Hero title",
@@ -6905,7 +6922,25 @@
       "caption": "Caption",
       "captionSample": "Updated 2 minutes ago",
       "tableHeading": "Table heading",
-      "tableHeadingSample": "Company"
+      "tableHeadingSample": "Company",
+      "v2PageTitle": "V2 page title",
+      "v2PageTitleSample": "Sourcing",
+      "v2SectionTitle": "V2 section title",
+      "v2SectionTitleSample": "Active roles",
+      "v2Figure": "V2 figure",
+      "v2FigureSample": "24",
+      "v2FigureCompact": "V2 compact figure",
+      "v2FigureCompactSample": "86%",
+      "v2Wordmark": "V2 wordmark",
+      "v2WordmarkSample": "Provena",
+      "v2Body": "V2 body",
+      "v2BodySample": "Approved candidates enter the Ready pool.",
+      "v2Small": "V2 small",
+      "v2SmallSample": "Founding Engineer, String, 4 business days",
+      "v2Label": "V2 label",
+      "v2LabelSample": "Ready pool",
+      "v2Mono": "V2 monospace",
+      "v2MonoSample": "SELECT * FROM market_signals;"
     },
     "controls": {
       "buttons": "Buttons",
@@ -7135,6 +7170,97 @@
         "personAllowed": "Synthetic person B",
         "personUnchecked": "Synthetic person C"
       }
+    }
+  },
+  "V2": {
+    "Shell": {
+      "skipLink": "Skip to content",
+      "navLabel": "Primary",
+      "homeLabel": "Provena home",
+      "wordmark": "Provena",
+      "triageCount": "Triage, {count, plural, one {# held reply} other {# held replies}}",
+      "nav": {
+        "home": "Home",
+        "roles": "Roles",
+        "companies": "Companies",
+        "sourcing": "Sourcing",
+        "candidates": "Candidates",
+        "outreach": "Outreach",
+        "triage": "Triage",
+        "metrics": "Metrics",
+        "database": "Database",
+        "settings": "Settings"
+      },
+      "environment": {
+        "local": "Local",
+        "staging": "Staging"
+      },
+      "account": {
+        "sampleNote": "Sample data preview",
+        "openCurrentApp": "Open the current app"
+      },
+      "toast": {
+        "dismiss": "Dismiss"
+      }
+    },
+    "Kit": {
+      "placeholder": {
+        "title": "This screen is coming next",
+        "description": "It is part of the UI refresh preview and shows sample data only."
+      },
+      "focusChips": {
+        "company": "Company",
+        "role": "Role",
+        "allCompanies": "All companies",
+        "allRoles": "All roles",
+        "noRoles": "This company has no roles yet."
+      },
+      "segmented": {
+        "withCount": "{label} {count, number}"
+      },
+      "tableCard": {
+        "rows": "{count, plural, one {# row} other {# rows}}"
+      }
+    },
+    "Home": {
+      "documentTitle": "Home – Provena OS",
+      "title": "Home"
+    },
+    "Roles": {
+      "documentTitle": "Roles – Provena OS",
+      "title": "Roles"
+    },
+    "Companies": {
+      "documentTitle": "Companies – Provena OS",
+      "title": "Companies"
+    },
+    "Sourcing": {
+      "documentTitle": "Sourcing – Provena OS",
+      "title": "Sourcing"
+    },
+    "Candidates": {
+      "documentTitle": "Candidates – Provena OS",
+      "title": "Candidates"
+    },
+    "Outreach": {
+      "documentTitle": "Outreach – Provena OS",
+      "title": "Outreach"
+    },
+    "Triage": {
+      "documentTitle": "Triage – Provena OS",
+      "title": "Triage"
+    },
+    "Metrics": {
+      "documentTitle": "Metrics – Provena OS",
+      "title": "Metrics"
+    },
+    "Database": {
+      "documentTitle": "Database – Provena OS",
+      "title": "Database"
+    },
+    "Settings": {
+      "documentTitle": "Settings – Provena OS",
+      "title": "Settings"
     }
   }
 }

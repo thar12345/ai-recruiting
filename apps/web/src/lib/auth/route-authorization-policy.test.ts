@@ -39,10 +39,28 @@ describe("web authorization inventory", () => {
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 
+    // The sample-data UI preview under /v2 reads no database. The proxy still
+    // gates it behind a verified Member session, so these pages must stay free
+    // of the Member allowlist read and of every backend import.
+    const backendImports = [
+      "requireMember",
+      "@/lib/auth",
+      "@/lib/supabase",
+      "@provena/",
+      "createDatabase",
+    ];
+
     expect(pages).toContain("(auth)/login/page.tsx");
+    expect(pages).toContain("v2/page.tsx");
     for (const page of pages) {
       const source = readFileSync(path.join(appDirectory, page), "utf8");
-      if (publicOrTransitionPages.has(page)) {
+      if (page.startsWith("v2/")) {
+        for (const forbidden of backendImports) {
+          expect(source, `${page} must not use ${forbidden}`).not.toContain(
+            forbidden,
+          );
+        }
+      } else if (publicOrTransitionPages.has(page)) {
         expect(source, page).not.toContain("requireMember");
       } else {
         expect(source, page).toContain(

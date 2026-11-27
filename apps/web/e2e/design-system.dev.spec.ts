@@ -192,6 +192,47 @@ test("colour book supports accessible light and dark themes", async ({
     "600",
   );
 
+  for (const [role, size] of [
+    ["v2-page-title", "40px"],
+    ["v2-section-title", "22px"],
+    ["v2-figure", "44px"],
+    ["v2-figure-compact", "34px"],
+    ["v2-wordmark", "24px"],
+    ["v2-body", "14px"],
+    ["v2-small", "13px"],
+    ["v2-label", "12px"],
+    ["v2-mono", "12.5px"],
+  ] as const) {
+    await expect(page.locator(`[data-typography="${role}"]`)).toHaveCSS(
+      "font-size",
+      size,
+    );
+  }
+  for (const role of [
+    "v2-page-title",
+    "v2-section-title",
+    "v2-figure",
+    "v2-figure-compact",
+    "v2-wordmark",
+  ]) {
+    await expect(page.locator(`[data-typography="${role}"]`)).toHaveCSS(
+      "font-family",
+      /Fraunces/i,
+    );
+  }
+  await expect(page.locator('[data-typography="v2-page-title"]')).toHaveCSS(
+    "font-weight",
+    "350",
+  );
+  await expect(page.locator('[data-typography="v2-body"]')).toHaveCSS(
+    "font-family",
+    /Figtree/i,
+  );
+  // The refresh accent is green in every environment; this suite runs local.
+  expect(await computedBackground(page, "UI refresh accent")).toBe(
+    "rgb(42, 59, 38)",
+  );
+
   const primaryButton = page.getByRole("button", {
     name: "Default",
     exact: true,
@@ -232,6 +273,9 @@ test("colour book supports accessible light and dark themes", async ({
   );
 
   expect(darkPrimaryBackground).toBe("rgb(74, 134, 255)");
+  expect(await computedBackground(page, "UI refresh accent")).toBe(
+    "rgb(169, 199, 156)",
+  );
   expect(await computedWarningBackground(page)).toBe("rgb(121, 169, 255)");
   expect(darkPrimaryHoverBackground).not.toBe(darkPrimaryBackground);
   await primaryButton.hover();
