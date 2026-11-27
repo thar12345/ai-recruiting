@@ -97,7 +97,7 @@ export function NewRoleModal({
 
   const formId = useId();
   const companyLabelId = useId();
-  const jdLabelId = useId();
+  const jdInputId = useId();
   const jdDescriptionId = useId();
   const csvDescriptionId = useId();
   const trainingUseId = useId();
@@ -391,9 +391,9 @@ export function NewRoleModal({
             </div>
 
             <div className="flex flex-col gap-2">
-              <span id={jdLabelId} className="font-semibold">
+              <label htmlFor={jdInputId} className="font-semibold">
                 {t("jd.label")}
-              </span>
+              </label>
               <V2Segmented
                 label={t("jd.label")}
                 className="self-start"
@@ -407,7 +407,7 @@ export function NewRoleModal({
               {values.jdMode === "paste" ? (
                 <>
                   <textarea
-                    aria-labelledby={jdLabelId}
+                    id={jdInputId}
                     aria-describedby={jdDescriptionId}
                     rows={5}
                     placeholder={t("jd.pastePlaceholder")}
@@ -426,7 +426,7 @@ export function NewRoleModal({
                 <>
                   <input
                     type="url"
-                    aria-labelledby={jdLabelId}
+                    id={jdInputId}
                     aria-describedby={jdDescriptionId}
                     placeholder={t("jd.urlPlaceholder")}
                     value={values.jdUrl}

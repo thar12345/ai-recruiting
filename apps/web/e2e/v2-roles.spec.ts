@@ -197,9 +197,11 @@ test.describe("v2 roles on desktop", () => {
     await expect(page.getByText(productRoles.empty.draft.title)).toBeVisible();
 
     await page.goto("/v2/roles?state=unavailable");
-    await expect(page.getByRole("alert")).toContainText(
-      productRoles.unavailable.title,
-    );
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: productRoles.unavailable.title }),
+    ).toBeVisible();
     await expect(newRoleButton(page)).toBeDisabled();
     await page.getByRole("link", { name: roles.retry }).click();
     await expect(page).toHaveURL("/v2/roles");

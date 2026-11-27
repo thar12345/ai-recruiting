@@ -35,7 +35,7 @@ const outcomeTone = {
 export type RolesTableView = "active" | "draft" | "archived";
 
 const linkClassName =
-  "rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-accent";
+  "inline-flex min-h-6 items-center rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-accent";
 
 function RolesTableRegion({
   children,
