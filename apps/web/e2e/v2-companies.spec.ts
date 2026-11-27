@@ -112,12 +112,16 @@ test.describe("v2 companies on desktop", () => {
 
     for (let step = 0; step < 8; step += 1) {
       await page.keyboard.press("Tab");
-      const inside = await page.evaluate(
-        () =>
-          document.activeElement?.closest('[role="dialog"]') !== null &&
-          document.activeElement?.closest('[role="dialog"]') !== undefined,
-      );
-      expect(inside, `Tab ${step + 1}`).toBe(true);
+      // Base UI's focus guards hold focus for a frame before sending it back in.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () => document.activeElement?.closest('[role="dialog"]') != null,
+            ),
+          { message: `Tab ${step + 1}` },
+        )
+        .toBe(true);
     }
 
     await page.keyboard.press("Escape");
@@ -179,7 +183,10 @@ test.describe("v2 companies on desktop", () => {
       create.errors.unavailable,
     );
     await expect(dialog).toBeVisible();
-    await expect(cards(page)).toHaveCount(4, { timeout: 5_000 });
+    // The page behind a modal is hidden from the role tree.
+    await expect(
+      page.getByRole("article", { includeHidden: true }),
+    ).toHaveCount(4);
   });
 
   test("v2 companies reaches the empty and unavailable states from the address", async ({
