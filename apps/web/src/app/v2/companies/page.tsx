@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { V2PlaceholderPage } from "@/features/v2/shell/v2-placeholder-page";
+import { parseCompaniesState } from "@/features/v2/companies/companies-state";
+import { CompaniesScreen } from "@/features/v2/companies/components/companies-screen";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("V2.Companies");
@@ -9,8 +10,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("documentTitle") };
 }
 
-export default async function V2CompaniesPage() {
-  const t = await getTranslations("V2.Companies");
+export default async function V2CompaniesPage(
+  props: PageProps<"/v2/companies">,
+) {
+  const { state } = await props.searchParams;
 
-  return <V2PlaceholderPage title={t("title")} />;
+  return <CompaniesScreen state={parseCompaniesState(state)} />;
 }
