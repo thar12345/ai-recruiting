@@ -34,7 +34,7 @@ function FocusTarget({
     <div
       ref={targetRef}
       tabIndex={-1}
-      className="rounded-[1rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-accent"
+      className="rounded-[1rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-accent *:data-[slot=v2-card]:h-full"
     >
       {children}
     </div>
