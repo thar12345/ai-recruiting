@@ -61,6 +61,9 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "HEYREACH_CONNECTION_ENABLED",
   "SLACK_BOT_TOKEN",
   "OPENAI_API_KEY",
+  "CALCOM_TOKEN_ENCRYPTION_KEY",
+  "CALCOM_OAUTH_CLIENT_ID",
+  "CALCOM_OAUTH_CLIENT_SECRET",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -107,6 +110,9 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "SLACK_CORE_MEMBER_USER_IDS",
   "SLACK_INTERESTED_REPLY_CHANNEL_ID",
   "SLACK_SIGNING_SECRET",
+  "CALCOM_TOKEN_ENCRYPTION_KEY",
+  "CALCOM_OAUTH_CLIENT_ID",
+  "CALCOM_OAUTH_CLIENT_SECRET",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -149,6 +155,9 @@ const webServerSchema = z.object({
   HEYREACH_CONNECTION_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   OPENAI_API_KEY: optionalStringSchema,
+  CALCOM_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
+  CALCOM_OAUTH_CLIENT_ID: optionalStringSchema,
+  CALCOM_OAUTH_CLIENT_SECRET: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -197,6 +206,9 @@ const workflowsSchema = z.object({
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
   SLACK_INTERESTED_REPLY_CHANNEL_ID: optionalStringSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
+  CALCOM_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
+  CALCOM_OAUTH_CLIENT_ID: optionalStringSchema,
+  CALCOM_OAUTH_CLIENT_SECRET: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -266,6 +278,18 @@ export interface WebServerConfig {
    * environment activates the `agent_chat_turn` prompt.
    */
   readonly openAiApiKey?: string;
+  /**
+   * `CALCOM_TOKEN_ENCRYPTION_KEY`: 32 bytes in base64, the AES-256-GCM key
+   * for every stored cal.com secret. Unset, cal.com connections are not
+   * offered and the worker settles nothing.
+   */
+  readonly calcomTokenEncryptionKey?: string;
+  /**
+   * `CALCOM_OAUTH_CLIENT_ID` and `CALCOM_OAUTH_CLIENT_SECRET`, always set
+   * together. With them the connect page offers cal.com OAuth; without them it
+   * offers only a pasted API key.
+   */
+  readonly calcomOAuth?: Readonly<{ clientId: string; clientSecret: string }>;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -350,6 +374,19 @@ export interface WorkflowsConfig
    */
   readonly slackInterestedReplyChannelId?: string;
   readonly slackSigningSecret?: string;
+  /**
+   * `CALCOM_TOKEN_ENCRYPTION_KEY`: 32 bytes in base64, the AES-256-GCM key
+   * for every stored cal.com secret. Unset, cal.com connections are not
+   * offered and the worker settles nothing.
+   */
+  readonly calcomTokenEncryptionKey?: string;
+  /**
+   * `CALCOM_OAUTH_CLIENT_ID` and `CALCOM_OAUTH_CLIENT_SECRET`, always set
+   * together. With them the connect page offers cal.com OAuth; without them it
+   * offers only a pasted API key.
+   */
+  readonly calcomOAuth?: Readonly<{ clientId: string; clientSecret: string }>;
+
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -471,6 +508,77 @@ function validateCommonRuntime(
   validateTelemetry(appEnv, sentryDsn, otlpEndpoint, otlpHeaders, issues);
 }
 
+type CalcomEnvironment = Readonly<{
+  CALCOM_TOKEN_ENCRYPTION_KEY?: string | undefined;
+  CALCOM_OAUTH_CLIENT_ID?: string | undefined;
+  CALCOM_OAUTH_CLIENT_SECRET?: string | undefined;
+}>;
+
+/** 32 bytes of standard base64; the same check the cal.com cipher applies. */
+function isCalcomEncryptionKey(value: string): boolean {
+  return (
+    /^[A-Za-z0-9+/]{43}=$/u.test(value) &&
+    Buffer.from(value, "base64").byteLength === 32
+  );
+}
+
+function validateCalcom(
+  parsed: CalcomEnvironment,
+  issues: ConfigIssue[],
+): void {
+  if (
+    parsed.CALCOM_TOKEN_ENCRYPTION_KEY !== undefined &&
+    !isCalcomEncryptionKey(parsed.CALCOM_TOKEN_ENCRYPTION_KEY)
+  )
+    issues.push(
+      configIssue(
+        "CALCOM_TOKEN_ENCRYPTION_KEY",
+        "must be 32 bytes encoded as base64",
+      ),
+    );
+  const id = parsed.CALCOM_OAUTH_CLIENT_ID;
+  const secret = parsed.CALCOM_OAUTH_CLIENT_SECRET;
+  if ((id === undefined) !== (secret === undefined))
+    issues.push(
+      configIssue(
+        id === undefined
+          ? "CALCOM_OAUTH_CLIENT_ID"
+          : "CALCOM_OAUTH_CLIENT_SECRET",
+        "must be set together with its OAuth pair",
+      ),
+    );
+  if (
+    (id !== undefined || secret !== undefined) &&
+    parsed.CALCOM_TOKEN_ENCRYPTION_KEY === undefined
+  )
+    issues.push(
+      configIssue(
+        "CALCOM_TOKEN_ENCRYPTION_KEY",
+        "is required when cal.com OAuth is configured",
+      ),
+    );
+}
+
+function calcomConfig(parsed: CalcomEnvironment): Readonly<{
+  calcomTokenEncryptionKey?: string;
+  calcomOAuth?: Readonly<{ clientId: string; clientSecret: string }>;
+}> {
+  return {
+    ...(parsed.CALCOM_TOKEN_ENCRYPTION_KEY === undefined
+      ? {}
+      : { calcomTokenEncryptionKey: parsed.CALCOM_TOKEN_ENCRYPTION_KEY }),
+    ...(parsed.CALCOM_OAUTH_CLIENT_ID === undefined ||
+    parsed.CALCOM_OAUTH_CLIENT_SECRET === undefined
+      ? {}
+      : {
+          calcomOAuth: Object.freeze({
+            clientId: parsed.CALCOM_OAUTH_CLIENT_ID,
+            clientSecret: parsed.CALCOM_OAUTH_CLIENT_SECRET,
+          }),
+        }),
+  };
+}
+
 export function parseWebServerEnv(environment: Environment): WebServerConfig {
   const scope = "web server";
   const publicConfig = parseWebPublicEnv(environment);
@@ -498,6 +606,9 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     HEYREACH_CONNECTION_ENABLED: environment.HEYREACH_CONNECTION_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     OPENAI_API_KEY: environment.OPENAI_API_KEY,
+    CALCOM_TOKEN_ENCRYPTION_KEY: environment.CALCOM_TOKEN_ENCRYPTION_KEY,
+    CALCOM_OAUTH_CLIENT_ID: environment.CALCOM_OAUTH_CLIENT_ID,
+    CALCOM_OAUTH_CLIENT_SECRET: environment.CALCOM_OAUTH_CLIENT_SECRET,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -610,6 +721,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     parsed.INNGEST_BASE_URL,
     issues,
   );
+  validateCalcom(parsed, issues);
   throwForIssues(scope, issues);
 
   return Object.freeze({
@@ -651,6 +763,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     ...(parsed.OPENAI_API_KEY === undefined
       ? {}
       : { openAiApiKey: parsed.OPENAI_API_KEY }),
+    ...calcomConfig(parsed),
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
@@ -710,6 +823,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     SLACK_INTERESTED_REPLY_CHANNEL_ID:
       environment.SLACK_INTERESTED_REPLY_CHANNEL_ID,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
+    CALCOM_TOKEN_ENCRYPTION_KEY: environment.CALCOM_TOKEN_ENCRYPTION_KEY,
+    CALCOM_OAUTH_CLIENT_ID: environment.CALCOM_OAUTH_CLIENT_ID,
+    CALCOM_OAUTH_CLIENT_SECRET: environment.CALCOM_OAUTH_CLIENT_SECRET,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -910,6 +1026,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     parsed.INNGEST_BASE_URL,
     issues,
   );
+  validateCalcom(parsed, issues);
   throwForIssues(scope, issues);
 
   return Object.freeze({
@@ -932,6 +1049,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.OPENAI_API_KEY === undefined
       ? {}
       : { openAiApiKey: parsed.OPENAI_API_KEY }),
+    ...calcomConfig(parsed),
     snd06InactiveCampaignEnabled:
       parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",

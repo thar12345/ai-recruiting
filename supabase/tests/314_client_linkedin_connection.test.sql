@@ -1,6 +1,6 @@
 begin;
 select no_plan();
-select ok(exists(select 1 from app.schema_revisions where revision='20261126060200'),'connection schema revision');
+select ok(exists(select 1 from app.schema_revisions where revision='20261126220200'),'connection schema revision');
 select ok(not pg_catalog.has_function_privilege('provena_worker','private.claim_client_linkedin_attempt(text,text,uuid,bigint)','EXECUTE'),'worker cannot submit credentials or PIN');
 select ok(not pg_catalog.has_function_privilege('anon','private.load_client_linkedin_invitation(text)','EXECUTE'),'raw anonymous database calls unavailable');
 select ok(not exists(select 1 from (values ('linkedin_company_workspaces'),('linkedin_physical_senders'),('linkedin_sender_accounts'),('linkedin_role_senders'),('client_linkedin_invitations'),('client_linkedin_attempts')) t(name) cross join (values ('provena_web'),('provena_worker'),('anon'),('authenticated')) r(name) where pg_catalog.has_table_privilege(r.name,'app.'||t.name,'SELECT,INSERT,UPDATE,DELETE')),'runtime roles cannot touch durable connection tables');

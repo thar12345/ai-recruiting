@@ -22,6 +22,10 @@ import {
   CompanySlackChannelSkeleton,
   CompanySlackChannelSlot,
 } from "@/features/companies/components/company-slack-channel-slot";
+import {
+  CompanyCalcomSkeleton,
+  CompanyCalcomSlot,
+} from "@/features/calcom/components/company-calcom-slot";
 import { requireMember } from "@/lib/auth/require-member";
 
 export default async function CompanyPage(
@@ -73,6 +77,9 @@ export default async function CompanyPage(
               name={identity.name}
               slug={identity.slug}
             />
+          </Suspense>
+          <Suspense fallback={<CompanyCalcomSkeleton />}>
+            <CompanyCalcomSlot companyId={identity.companyId} />
           </Suspense>
           <Suspense fallback={<CompanyOperationsSkeleton />}>
             <CompanyOperationsSlot
