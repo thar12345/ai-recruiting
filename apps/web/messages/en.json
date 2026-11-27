@@ -7293,7 +7293,75 @@
     },
     "Roles": {
       "documentTitle": "Roles – Provena OS",
-      "title": "Roles"
+      "title": "Roles",
+      "tabs": {
+        "label": "Role status",
+        "active": "Active",
+        "draft": "Draft",
+        "archived": "Archived"
+      },
+      "search": {
+        "label": "Search roles",
+        "placeholder": "Search roles or companies",
+        "noMatches": "No roles match “{query}”."
+      },
+      "columns": {
+        "role": "Role",
+        "stage": "Stage",
+        "readyPool": "Ready pool",
+        "outreach": "Outreach",
+        "withClient": "With client",
+        "cpl": "CPL",
+        "setup": "Setup",
+        "missing": "Missing before it can start",
+        "outcome": "Outcome",
+        "closed": "Closed"
+      },
+      "stage": {
+        "sourcing": "Round {round, number} · sourcing",
+        "outreach": "Round {round, number} · outreach",
+        "interviewing": "Interviewing"
+      },
+      "readyPool": {
+        "progress": "{count, number} of {target, number}",
+        "label": "Ready pool for {title}",
+        "targetReached": "Target reached"
+      },
+      "outreach": {
+        "contacted": "{count, number} contacted",
+        "replied": "{count, number} replied",
+        "templateAwaiting": "Template awaiting approval",
+        "nothingSent": "Nothing sent yet"
+      },
+      "withClient": {
+        "overdue": "{days, plural, one {Overdue · # business day} other {Overdue · # business days}}",
+        "age": "{days, plural, one {# business day} other {# business days}}"
+      },
+      "draft": {
+        "setup": {
+          "roleBrainBuilding": "Role Brain building",
+          "awaitingJobDescription": "Awaiting job description"
+        },
+        "missing": {
+          "salaryBand": "Salary band",
+          "hiringManager": "Hiring manager",
+          "jobDescription": "Job description",
+          "schedulingLink": "Scheduling link"
+        },
+        "separator": " · ",
+        "nothingMissing": "Nothing missing"
+      },
+      "archived": {
+        "outcome": {
+          "hired": "Hired",
+          "cancelled": "Cancelled"
+        }
+      },
+      "retry": "Try again",
+      "loading": "Loading roles",
+      "toast": {
+        "created": "{title} at {company} was created as a Draft."
+      }
     },
     "Companies": {
       "documentTitle": "Companies – Provena OS",
