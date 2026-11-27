@@ -7269,10 +7269,6 @@
       }
     },
     "Kit": {
-      "placeholder": {
-        "title": "This screen is coming next",
-        "description": "It is part of the UI refresh preview and shows sample data only."
-      },
       "focusChips": {
         "company": "Company",
         "role": "Role",
