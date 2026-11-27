@@ -1,5 +1,7 @@
+import type { CalcomBookingProjection } from "@provena/contracts";
 import type {
   CalcomApiPort,
+  CalcomBookingPage,
   CalcomApiResult,
   CalcomProfile,
   CalcomSecretCipher,
@@ -11,7 +13,21 @@ import type {
 type FakeAccount = {
   profile: CalcomProfile;
   webhooks: Map<string, CalcomWebhook & { secret: string }>;
+  bookings: CalcomBookingProjection[];
 };
+
+/**
+ * cal.com refuses attendee addresses it cannot deliver to; the 25 Nov test
+ * booking was refused for example.com. The fake refuses the same reserved
+ * domains so a story cannot pass on an address the real booking page rejects.
+ * Synthetic `.test` addresses stay bookable because fixtures must never name a
+ * deliverable inbox.
+ */
+const refusedAttendeeDomains = new Set([
+  "example.com",
+  "example.net",
+  "example.org",
+]);
 
 type FakeOperation = keyof CalcomApiPort;
 
@@ -31,7 +47,11 @@ export class FakeCalcomApi implements CalcomApiPort {
   private nextWebhookId = 1;
 
   addAccount(credential: string, profile: CalcomProfile): void {
-    this.accounts.set(credential, { profile, webhooks: new Map() });
+    this.accounts.set(credential, {
+      profile,
+      webhooks: new Map(),
+      bookings: [],
+    });
   }
 
   /** An OAuth code that exchanges once for `accessToken` on `credential`'s account. */
@@ -48,6 +68,21 @@ export class FakeCalcomApi implements CalcomApiPort {
     result: Exclude<CalcomApiResult<unknown>, { outcome: "ok" }>,
   ): void {
     this.failures.set(operation, result);
+  }
+
+  /** Records a booking as cal.com would, refusing undeliverable attendees. */
+  book(credential: string, booking: CalcomBookingProjection): void {
+    const account = this.accounts.get(credential);
+    if (account === undefined) throw new Error("calcom_account_missing");
+    for (const email of booking.attendeeEmails) {
+      const domain = email.split("@")[1]?.toLowerCase() ?? "";
+      if (refusedAttendeeDomains.has(domain))
+        throw new Error("calcom_email_refused");
+    }
+    account.bookings = account.bookings.filter(
+      (item) => item.uid !== booking.uid,
+    );
+    account.bookings.push(booking);
   }
 
   webhooksFor(
@@ -136,6 +171,35 @@ export class FakeCalcomApi implements CalcomApiPort {
     const id = String(this.nextWebhookId++);
     account.webhooks.set(id, { id, ...webhook });
     return { outcome: "ok", value: { id } };
+  }
+
+  async listBookings(
+    accessToken: string,
+    query: Readonly<{ updatedSince: string; page: number }>,
+  ): Promise<CalcomApiResult<CalcomBookingPage>> {
+    const failed = this.failure<CalcomBookingPage>("listBookings");
+    if (failed !== null) return failed;
+    const account = this.account(accessToken);
+    if (account === null) return { outcome: "unauthorized" };
+    const since = Date.parse(query.updatedSince);
+    const updated = (booking: CalcomBookingProjection) =>
+      booking.providerUpdatedAt === null
+        ? 0
+        : Date.parse(booking.providerUpdatedAt);
+    const matching = account.bookings
+      .filter((booking) => updated(booking) >= since)
+      .sort((a, b) => updated(a) - updated(b));
+    const pageSize = 2;
+    return {
+      outcome: "ok",
+      value: {
+        bookings: matching.slice(
+          query.page * pageSize,
+          (query.page + 1) * pageSize,
+        ),
+        hasMore: matching.length > (query.page + 1) * pageSize,
+      },
+    };
   }
 
   async deleteWebhook(

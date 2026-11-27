@@ -89,6 +89,14 @@ vi.mock("@provena/database", () => ({
     beginAutonomousSourcingTargetConfirmation: vi.fn(),
     settleAutonomousSourcingTargetConfirmation: vi.fn(),
     deadLetterAutonomousSourcingTargetConfirmation: vi.fn(),
+    claimAutonomousSourcingStageLookups: vi.fn(),
+    beginAutonomousSourcingStageLookup: vi.fn(),
+    beginClientCompanyStageLookup: vi.fn(),
+    admitAutonomousSourcingStageCrustCall: vi.fn(),
+    recordAutonomousSourcingStageFacts: vi.fn(),
+    recordAutonomousSourcingStageLookup: vi.fn(),
+    loadClientCompanyStage: vi.fn(),
+    setClientCompanyStage: vi.fn(),
     claimAutonomousSourcingTargetListBuild: vi.fn(),
     beginAutonomousSourcingTargetListResearch: vi.fn(),
     noteAutonomousSourcingTargetListAnswer: vi.fn(),
@@ -515,7 +523,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 86,
+      function_count: 90,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -638,6 +646,33 @@ describe("Inngest serve route", () => {
     expect(
       vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![5],
     ).not.toBe(unavailableAutonomousSourcingProfileJudge);
+  });
+
+  it("gives the autonomous sourcing cycle a growth read that fails closed without the Crustdata key", async () => {
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const growth = vi.mocked(createRunAutonomousSourcingCycle).mock
+      .lastCall![6];
+    const context = {
+      correlationId: "route-test",
+      deadline: new Date(Date.now() + 1_000),
+    };
+    expect(
+      await growth.identify({ domain: null, name: "Cursor" }, context),
+    ).toEqual({
+      dispatched: false,
+      errorCode: "provider_not_configured",
+      outcome: "failed",
+    });
+    expect(await growth.read(5, context)).toMatchObject({
+      errorCode: "provider_not_configured",
+      outcome: "failed",
+    });
   });
 
   it("hands the judge evaluation the company facts store and a warning sink, and the scan the same sink", async () => {
@@ -1224,15 +1259,19 @@ describe("Inngest serve route", () => {
         ["provena-workflows-join-ready-sending-mailboxes-v1", 1],
         ["provena-workflows-launch-campaign-v1", 1],
         ["provena-workflows-launch-campaign-v1-failure", 1],
+        ["provena-workflows-notify-calcom-booking-v1", 2],
         ["provena-workflows-notify-interested-reply-v1", 2],
         ["provena-workflows-notify-interested-reply-v1-failure", 1],
         ["provena-workflows-post-submission-card-v1", 2],
+        ["provena-workflows-process-calcom-inbox-v1", 2],
         ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
         ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-provision-slack-channel-v1", 1],
         ["provena-workflows-provision-slack-channel-v1-failure", 1],
         ["provena-workflows-raise-pending-client-chases-v1", 1],
+        ["provena-workflows-raise-unbooked-candidate-tasks-v1", 1],
+        ["provena-workflows-reconcile-calcom-bookings-v1", 1],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
         ["provena-workflows-recover-scoped-sending-stops-v1", 1],

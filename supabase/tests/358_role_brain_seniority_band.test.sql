@@ -6,7 +6,7 @@ begin;
 select plan(88);
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261126215000'
+  where revision.revision = '20261127024117'
     and revision.minimum_runtime_revision = '20261117030958'
     and revision.release_sha is null),
   'the revision row keeps the ledger floor: only the web build depends on the new doors');

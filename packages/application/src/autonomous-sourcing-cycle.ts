@@ -16,8 +16,11 @@ import type { AutonomousSourcingTargetStatusReason as DomainAutonomousSourcingTa
 
 import {
   confirmAutonomousSourcingTargetCompany,
+  keepConfirmedCompanyFacts,
+  targetLookupFields,
   type AutonomousSourcingLookupRecordedOutcome,
   type AutonomousSourcingProviderRefusalCode,
+  type AutonomousSourcingStageFactsPort,
 } from "./autonomous-sourcing-company-confirmation.ts";
 import type { AutonomousSourcingActor } from "./autonomous-sourcing.ts";
 import type { SourcingChatExaAdmission } from "./sourcing-chat-tools.ts";
@@ -35,6 +38,7 @@ export type AutonomousSourcingStartBlocker =
   | "role_inactive"
   | "role_brain_not_approved"
   | "company_brain_missing"
+  | "client_stage_unknown"
   | "seniority_band_missing"
   | "cycle_active"
   | "sourcing_search_active"
@@ -358,6 +362,8 @@ export type AutonomousSourcingTargetStepDependencies = Readonly<{
     | "recordAutonomousSourcingTargetLookup"
     | "releaseAutonomousSourcingCycle"
   >;
+  /** Keeps the size and funding the matched company's Exa answer carried. */
+  stage: AutonomousSourcingStageFactsPort;
   admission: SourcingChatExaAdmission;
   lookup: SourcingCompanyLookupPort;
   now?: () => Date;
@@ -514,7 +520,7 @@ export async function runAutonomousSourcingTargetStep(
     else if (confirmed.providerUnavailable) stopReason = "provider_unavailable";
 
     const recorded = await doors.recordAutonomousSourcingTargetLookup({
-      ...confirmed.record,
+      ...targetLookupFields(confirmed.record),
       lookupId: confirmed.lookupId,
     });
     if (
@@ -525,6 +531,7 @@ export async function runAutonomousSourcingTargetStep(
       // step must not look the company up again: the lookup stays dispatching.
       throw new Error("autonomous_sourcing_lookup_record_refused");
     }
+    await keepConfirmedCompanyFacts(dependencies.stage, confirmed.record);
 
     if (failureCode !== null) {
       const failed = await doors.failAutonomousSourcingCycle({

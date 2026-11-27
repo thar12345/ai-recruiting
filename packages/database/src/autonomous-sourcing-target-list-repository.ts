@@ -8,7 +8,9 @@ import type {
   AutonomousSourcingTargetListApproval,
   AutonomousSourcingTargetListApprovalRule,
   AutonomousSourcingTargetListBuildView,
+  AutonomousSourcingTargetListClientStage,
   AutonomousSourcingTargetListCompany,
+  AutonomousSourcingTargetListCompanyStage,
   AutonomousSourcingTargetListLastSearch,
   AutonomousSourcingTargetListPort,
   AutonomousSourcingTargetListSearchStatus,
@@ -125,7 +127,29 @@ const listKeys = [
   "pauseReason",
   "cycleNumber",
   "approvalRule",
+  "clientName",
+  "clientStage",
 ] as const;
+const stageKeys = [
+  "headcount",
+  "growthBasisPoints",
+  "latestRound",
+  "fundingTotalUsd",
+] as const;
+const clientStageKeys = [...stageKeys, "source"] as const;
+const roundTokenPattern = /^[a-z0-9][a-z0-9_]{0,79}$/u;
+const maximumHeadcount = 10_000_000;
+const minimumGrowthBasisPoints = -10_000;
+const maximumGrowthBasisPoints = 100_000_000;
+/** A reason only a dropped company carries: the engine never marks one not found. */
+const droppedOnlyReasons: readonly AutonomousSourcingTargetStatusReason[] = [
+  "low_approval",
+  "above_client",
+  "above_client_growth_unknown",
+  "above_client_by_funding",
+  "stage_unknown",
+  "too_strong_rejects",
+];
 const approvalRuleKeys = ["minDecisions", "maxApprovalPercent"] as const;
 const approvalKeys = ["decidedCount", "approvedCount"] as const;
 /** Decisions are counted per company, so a count is far under this bound. */
@@ -138,6 +162,7 @@ const companyKeys = [
   "identified",
   "status",
   "statusReason",
+  "stage",
   "approval",
   "excluded",
   "pinned",
@@ -239,8 +264,15 @@ function readCompany(value: unknown): AutonomousSourcingTargetListCompany {
   if (statusReason !== null && status !== "not_found" && status !== "dropped") {
     fail();
   }
-  // Only the planner drops a company for low approval, and it never marks one not found.
-  if (statusReason === "low_approval" && status !== "dropped") fail();
+  // Only the planner drops a company for low approval, a cluster of rejects or the stage
+  // rule, and it never marks one not found for them.
+  if (
+    statusReason !== null &&
+    droppedOnlyReasons.includes(statusReason) &&
+    status !== "dropped"
+  ) {
+    fail();
+  }
   const identified = readBoolean(record.identified);
   // A company the provider did not identify is never queued or searched.
   if (!identified && identifiedStatuses.includes(status)) fail();
@@ -258,9 +290,45 @@ function readCompany(value: unknown): AutonomousSourcingTargetListCompany {
     pinned: readBoolean(record.pinned),
     position: readInteger(record.position, 1, maximumCompanies),
     sources: readSources(record.sources),
+    stage: record.stage === null ? null : readStage(record.stage),
     status,
     statusReason,
     targetCompanyId: readUuid(record.targetCompanyId),
+  });
+}
+
+function readStageFigures(
+  record: Readonly<Record<string, unknown>>,
+): AutonomousSourcingTargetListCompanyStage {
+  const latestRound = readNullableString(record.latestRound);
+  if (latestRound !== null && !roundTokenPattern.test(latestRound)) fail();
+  return Object.freeze({
+    fundingTotalUsd: readNullableInteger(
+      record.fundingTotalUsd,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    growthBasisPoints: readNullableInteger(
+      record.growthBasisPoints,
+      minimumGrowthBasisPoints,
+      maximumGrowthBasisPoints,
+    ),
+    headcount: readNullableInteger(record.headcount, 0, maximumHeadcount),
+    latestRound,
+  });
+}
+
+function readStage(value: unknown): AutonomousSourcingTargetListCompanyStage {
+  return readStageFigures(readRecord(value, stageKeys));
+}
+
+function readClientStage(
+  value: unknown,
+): AutonomousSourcingTargetListClientStage {
+  const record = readRecord(value, clientStageKeys);
+  return Object.freeze({
+    ...readStageFigures(record),
+    source: readMember(record.source, ["provider", "member"] as const),
   });
 }
 
@@ -300,8 +368,12 @@ function readView(
   }
   const truncated = readBoolean(row.truncated);
   if (truncated && companies.length !== maximumCompanies) fail();
+  const clientStage =
+    list.clientStage === null ? null : readClientStage(list.clientStage);
   return Object.freeze({
     approvalRule: readApprovalRule(list.approvalRule),
+    clientName: readNonEmptyString(list.clientName),
+    clientStage,
     companies: Object.freeze(companies),
     cycleNumber,
     enabled,
@@ -740,7 +812,7 @@ export function createAutonomousSourcingTargetListRepository(
           select loaded.outcome, loaded.list_json as "listJson",
             loaded.companies_json as "companiesJson",
             loaded.truncated as "truncated"
-          from private.load_autonomous_sourcing_target_list_v2(
+          from private.load_autonomous_sourcing_target_list_v3(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;
@@ -929,7 +1001,7 @@ export function createAutonomousSourcingTargetListRepository(
         const rows = await execute`
           select loaded.outcome, loaded.build_json as "buildJson",
             loaded.refresh_json as "refreshJson"
-          from private.load_autonomous_sourcing_target_list_build(
+          from private.load_autonomous_sourcing_target_list_build_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;

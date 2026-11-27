@@ -67,6 +67,7 @@ const startBlockers = [
   "role_inactive",
   "role_brain_not_approved",
   "company_brain_missing",
+  "client_stage_unknown",
   "seniority_band_missing",
   "cycle_active",
   "sourcing_search_active",
@@ -361,7 +362,7 @@ export function createAutonomousSourcingCycleRepository(
             loaded.cycle_json as "cycleJson", loaded.spend_json as "spendJson",
             loaded.targets_json as "targetsJson",
             loaded.targets_truncated as "targetsTruncated"
-          from private.load_autonomous_sourcing_role(
+          from private.load_autonomous_sourcing_role_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;
@@ -415,7 +416,7 @@ export function createAutonomousSourcingCycleRepository(
             requested.was_replayed as "wasReplayed",
             requested.decisions_since_cycle as "decisionsSinceCycle",
             requested.decision_batch_min as "decisionBatchMin"
-          from private.request_autonomous_sourcing_cycle_v2(
+          from private.request_autonomous_sourcing_cycle_v3(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${roleId}::pg_catalog.uuid, ${idempotencyKey}::pg_catalog.uuid,
             ${correlationId}::pg_catalog.uuid) as requested

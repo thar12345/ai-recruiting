@@ -429,8 +429,8 @@ describe("autonomous sourcing cycle request", () => {
     const { execute, port } = webRepository([requested]);
     await port.requestAutonomousSourcingCycle(command);
     const text = (execute.mock.calls[0]?.[0] as readonly string[]).join("?");
-    expect(text).toContain("private.request_autonomous_sourcing_cycle_v2(");
-    expect(text).not.toContain("private.request_autonomous_sourcing_cycle(");
+    expect(text).toContain("private.request_autonomous_sourcing_cycle_v3(");
+    expect(text).not.toContain("private.request_autonomous_sourcing_cycle_v2(");
     expect(text).toContain(
       'requested.decisions_since_cycle as "decisionsSinceCycle"',
     );

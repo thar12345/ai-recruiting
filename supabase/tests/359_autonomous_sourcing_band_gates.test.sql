@@ -5,10 +5,10 @@
 -- suite proves what the migration leaves in the catalogue: the ledger row, the patched bodies and
 -- their order, the widened check, the comments, and that no grant moved.
 begin;
-select plan(17);
+select plan(24);
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261126221736'
+  where revision.revision = '20261127041922'
     and revision.minimum_runtime_revision = '20261117030958'
     and revision.release_sha is null),
   'the revision row keeps the ledger floor: no deployed build writes anything that stops being valid');
@@ -68,14 +68,14 @@ select ok((select (pg_catalog.length(def.definition_text) - pg_catalog.length(
       pg_catalog.replace(def.definition_text, 'seniority_band_missing', '')))
     / pg_catalog.length('seniority_band_missing') = 2
   from (select pg_catalog.pg_get_functiondef(
-    'private.advance_autonomous_sourcing_role(uuid,uuid)'::pg_catalog.regprocedure)
+    'private.advance_autonomous_sourcing_role_v2(uuid,uuid)'::pg_catalog.regprocedure)
     as definition_text) as def),
   'the visit names the wait for a start the gate refused, once as the refusal and once as the state');
 
 select ok(pg_catalog.pg_get_constraintdef((select constraint_row.oid
     from pg_catalog.pg_constraint as constraint_row
     where constraint_row.conname = 'autonomous_sourcing_target_list_builds_outcome_check'))
-  like '%''company_brain_missing''::text, ''seniority_band_missing''::text, ''cycle_active''::text%',
+  like '%''client_stage_unknown''::text, ''seniority_band_missing''::text, ''cycle_active''::text%',
   'the builds table accepts the band refusal as the outcome of the first cycle, beside the others');
 select ok(pg_catalog.pg_get_constraintdef((select constraint_row.oid
     from pg_catalog.pg_constraint as constraint_row
@@ -94,12 +94,44 @@ select ok((select pg_catalog.bool_and(comment_text like '%seniority_band_missing
   'the gates and the two request doors list the band refusal among their answers');
 select ok(pg_catalog.obj_description(
     'private.autonomous_sourcing_advance_state(uuid)'::pg_catalog.regprocedure, 'pg_proc')
-  like '%one of seven waits%',
-  'the advance state''s comment counts seven waits');
+  like '%one of eight waits%',
+  'the advance state''s comment counts eight waits');
 select ok(pg_catalog.obj_description(
-    'private.advance_autonomous_sourcing_role(uuid,uuid)'::pg_catalog.regprocedure, 'pg_proc')
-  like 'PRO-649, PRO-671.%',
-  'the visit''s comment keeps its ticket and adds this one');
+    'private.advance_autonomous_sourcing_role_v2(uuid,uuid)'::pg_catalog.regprocedure, 'pg_proc')
+  like 'PRO-650, PRO-672, PRO-671.%',
+  'the visit''s comment keeps its tickets and adds this one');
+
+-- The old names a deployed build calls read the new code as one that build knows.
+select ok((select pg_catalog.bool_and(
+      pg_catalog.pg_get_functiondef(procedure_oid) like '%''seniority_band_missing''%'
+      and pg_catalog.pg_get_functiondef(procedure_oid) like '%''client_stage_unknown''%'
+      and pg_catalog.pg_get_functiondef(procedure_oid) like '%''company_brain_missing''%')
+  from (values
+    ('private.load_autonomous_sourcing_role(uuid,uuid,uuid)'::pg_catalog.regprocedure),
+    ('private.request_autonomous_sourcing_cycle_v2(uuid,uuid,uuid,uuid,uuid)'::pg_catalog.regprocedure),
+    ('private.load_autonomous_sourcing_advance(uuid,uuid,uuid)'::pg_catalog.regprocedure),
+    ('private.advance_autonomous_sourcing_role(uuid,uuid)'::pg_catalog.regprocedure),
+    ('private.complete_autonomous_sourcing_target_list_build(uuid,uuid)'::pg_catalog.regprocedure),
+    ('private.fail_autonomous_sourcing_target_list_build(uuid,uuid,text)'::pg_catalog.regprocedure),
+    ('private.load_autonomous_sourcing_target_list_build(uuid,uuid,uuid)'::pg_catalog.regprocedure))
+    as listed(procedure_oid)),
+  'each of the seven old-name wrappers reads both new codes as company_brain_missing');
+select function_privs_are('private', 'load_autonomous_sourcing_role',
+  array['uuid', 'uuid', 'uuid'], 'provena_web', array['EXECUTE'],
+  'the web runtime still reads a Role as a deployed build does');
+select function_privs_are('private', 'load_autonomous_sourcing_role',
+  array['uuid', 'uuid', 'uuid'], 'provena_worker', array[]::text[],
+  'and the worker runtime still cannot');
+select function_privs_are('private', 'complete_autonomous_sourcing_target_list_build',
+  array['uuid', 'uuid'], 'provena_worker', array['EXECUTE'],
+  'the worker runtime still ends a build as a deployed worker does');
+select function_privs_are('private', 'complete_autonomous_sourcing_target_list_build',
+  array['uuid', 'uuid'], 'provena_web', array[]::text[], 'and the web runtime still cannot');
+select function_privs_are('private', 'advance_autonomous_sourcing_role_v2',
+  array['uuid', 'uuid'], 'provena_worker', array['EXECUTE'],
+  'the worker runtime calls the visit the new build calls');
+select function_privs_are('private', 'advance_autonomous_sourcing_role_v2',
+  array['uuid', 'uuid'], 'provena_web', array[]::text[], 'and the web runtime cannot');
 
 -- No grant moved: the helpers stay closed and each door keeps its one runtime.
 select ok(not exists (

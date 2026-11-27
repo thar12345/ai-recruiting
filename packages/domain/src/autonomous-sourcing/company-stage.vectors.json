@@ -1,0 +1,827 @@
+{
+  "schemaVersion": 1,
+  "verdicts": [
+    {
+      "name": "a larger company growing faster is above",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 3500,
+        "growthBasisPoints": 18000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client"
+    },
+    {
+      "name": "a larger company growing at exactly the client's rate is above",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": 4000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client"
+    },
+    {
+      "name": "a larger company growing one basis point slower is below",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": 3999,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "a larger company shrinking is below",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 125,
+        "growthBasisPoints": -2000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "a larger company growing more slowly is below",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 750,
+        "growthBasisPoints": 3000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "a larger company with unknown growth is above",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 850,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client_growth_unknown"
+    },
+    {
+      "name": "a company with the client's headcount is below",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 60,
+        "growthBasisPoints": 99999,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "a smaller company is below however fast it grows",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 25,
+        "growthBasisPoints": 21000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "a larger company is above when the client's growth is unknown",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": -5000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client_growth_unknown"
+    },
+    {
+      "name": "a larger company is above when neither growth is known",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client_growth_unknown"
+    },
+    {
+      "name": "a smaller company is below when no growth is known",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 30,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "a client that shrinks is passed by a larger company that shrinks less",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": -1000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": -500,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client"
+    },
+    {
+      "name": "headcount decides before the round",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_a",
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 30,
+        "growthBasisPoints": null,
+        "latestRound": "series_d",
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "a later round is above when the target has no headcount",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_c",
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client_by_funding"
+    },
+    {
+      "name": "a later round is above when the client has no headcount",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_a",
+        "fundingTotalUsd": 5000000
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 1000000
+      },
+      "expected": "above_client_by_funding"
+    },
+    {
+      "name": "an earlier round is below even with more funding",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_c",
+        "fundingTotalUsd": 10000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_a",
+        "fundingTotalUsd": 90000000
+      },
+      "expected": "below"
+    },
+    {
+      "name": "the same round with more funding is above",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 74000000
+      },
+      "expected": "above_client_by_funding"
+    },
+    {
+      "name": "the same round with the same funding is below",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "expected": "below"
+    },
+    {
+      "name": "the same round with less funding is below",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 20000000
+      },
+      "expected": "below"
+    },
+    {
+      "name": "an unknown round compares the funding",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_a",
+        "fundingTotalUsd": 100000000
+      },
+      "expected": "above_client_by_funding"
+    },
+    {
+      "name": "a round with no place in the order compares the funding",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_unknown",
+        "fundingTotalUsd": 20000000
+      },
+      "expected": "below"
+    },
+    {
+      "name": "a round with no place in the order and more funding is above",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "venture_round",
+        "fundingTotalUsd": 90000000
+      },
+      "expected": "above_client_by_funding"
+    },
+    {
+      "name": "no headcount, no round and no funding on the target is unknown",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "stage_unknown"
+    },
+    {
+      "name": "funding on one side only is unknown",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "stage_unknown"
+    },
+    {
+      "name": "nothing comparable is unknown",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "stage_unknown"
+    },
+    {
+      "name": "a round on one side and funding on the other is unknown",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": 5000000
+      },
+      "expected": "stage_unknown"
+    },
+    {
+      "name": "Warp: Anthropic is above",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 3500,
+        "growthBasisPoints": 18000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client"
+    },
+    {
+      "name": "Warp: Cursor with no stated growth is above",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 850,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client_growth_unknown"
+    },
+    {
+      "name": "Warp: Cognition is above",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 350,
+        "growthBasisPoints": 50000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "above_client"
+    },
+    {
+      "name": "Warp: Vercel growing more slowly is below",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 750,
+        "growthBasisPoints": 3000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "Warp: Sourcegraph shrinking is below",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 125,
+        "growthBasisPoints": -2000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "Warp: Greptile is smaller",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 25,
+        "growthBasisPoints": 21000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "Warp: Cline is smaller",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 25,
+        "growthBasisPoints": 5000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "Warp: CodeRabbit at the client's size is below",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 60,
+        "growthBasisPoints": 15000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    },
+    {
+      "name": "Warp: Augment Code growing more slowly is below",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": "series_b",
+        "fundingTotalUsd": 73000000
+      },
+      "target": {
+        "headcount": 90,
+        "growthBasisPoints": 2000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": "below"
+    }
+  ],
+  "clientKnown": [
+    {
+      "name": "a headcount is a known stage",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": true
+    },
+    {
+      "name": "a round alone is a known stage",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": null
+      },
+      "expected": true
+    },
+    {
+      "name": "a funding alone is a known stage",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": 73000000
+      },
+      "expected": true
+    },
+    {
+      "name": "growth alone is not a known stage",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": 4000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": false
+    },
+    {
+      "name": "nothing is not a known stage",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a round with no place in the order is still a known stage",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_unknown",
+        "fundingTotalUsd": null
+      },
+      "expected": true
+    }
+  ],
+  "needsGrowth": [
+    {
+      "name": "a larger company with unknown growth needs growth",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": true
+    },
+    {
+      "name": "a larger company with known growth needs none",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": 3000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a smaller company needs none",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 30,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a company the client's size needs none",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 60,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": false
+    },
+    {
+      "name": "an unknown client growth makes any growth useless",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": false
+    },
+    {
+      "name": "no target headcount needs none",
+      "client": {
+        "headcount": 60,
+        "growthBasisPoints": 4000,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_c",
+        "fundingTotalUsd": null
+      },
+      "expected": false
+    },
+    {
+      "name": "no client headcount needs none",
+      "client": {
+        "headcount": null,
+        "growthBasisPoints": null,
+        "latestRound": "series_b",
+        "fundingTotalUsd": null
+      },
+      "target": {
+        "headcount": 100,
+        "growthBasisPoints": null,
+        "latestRound": null,
+        "fundingTotalUsd": null
+      },
+      "expected": false
+    }
+  ],
+  "rounds": [
+    {
+      "round": "pre_seed",
+      "rank": 0
+    },
+    {
+      "round": "angel",
+      "rank": 1
+    },
+    {
+      "round": "seed",
+      "rank": 2
+    },
+    {
+      "round": "series_a",
+      "rank": 3
+    },
+    {
+      "round": "series_b",
+      "rank": 4
+    },
+    {
+      "round": "series_c",
+      "rank": 5
+    },
+    {
+      "round": "series_d",
+      "rank": 6
+    },
+    {
+      "round": "series_e",
+      "rank": 7
+    },
+    {
+      "round": "series_f",
+      "rank": 8
+    },
+    {
+      "round": "series_g",
+      "rank": 9
+    },
+    {
+      "round": "series_h",
+      "rank": 10
+    },
+    {
+      "round": "series_i",
+      "rank": 11
+    },
+    {
+      "round": "series_j",
+      "rank": 12
+    },
+    {
+      "round": "series_unknown",
+      "rank": null
+    },
+    {
+      "round": "venture_round",
+      "rank": null
+    },
+    {
+      "round": "private_equity",
+      "rank": null
+    },
+    {
+      "round": "ipo",
+      "rank": null
+    },
+    {
+      "round": "grant",
+      "rank": null
+    },
+    {
+      "round": "Series_B",
+      "rank": null
+    },
+    {
+      "round": "",
+      "rank": null
+    },
+    {
+      "round": null,
+      "rank": null
+    }
+  ]
+}

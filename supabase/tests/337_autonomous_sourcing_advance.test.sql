@@ -6,7 +6,7 @@
 -- start one sooner after a batch of decisions. A full queue and low approval can be lifted
 -- with Resume, which covers the cycles already seen and never the next ones.
 begin;
-select plan(277);
+select plan(280);
 
 create temporary table advance_doors (signature text primary key, runtime_role text) on commit drop;
 insert into advance_doors (signature, runtime_role) values
@@ -179,6 +179,9 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
 insert into app.companies (id, name, slug, created_by_member_id) values
   (pg_temp.tid(21), 'Advance Alpha', 'advance-alpha', pg_temp.tid(11)),
   (pg_temp.tid(22), 'Advance Other', 'advance-other', pg_temp.tid(11));
+-- A cycle needs the client's own stage, so each Company has one.
+insert into app.client_company_stages (company_id, headcount, source) values
+  (pg_temp.tid(21), 50, 'provider'), (pg_temp.tid(22), 50, 'provider');
 insert into app.company_brains (id, company_id) values (pg_temp.tid(41), pg_temp.tid(21)),
   (pg_temp.tid(42), pg_temp.tid(22));
 insert into app.company_brain_versions (id, company_brain_id, version_number, source,
@@ -2157,18 +2160,55 @@ end
 $function$;
 grant execute on function pg_temp.set_band(integer, jsonb) to public;
 
+-- The doors a deployed build calls keep their names and read the band wait as a missing Company Brain; the
+-- doors the new build calls answer it as it is.
+create function pg_temp.sw2(p_role integer) returns text language sql as $function$
+  select pg_temp.visit_text(pg_temp.wcall(pg_catalog.format(
+    'select * from private.advance_autonomous_sourcing_role_v2(%L, %L)',
+    pg_temp.tid(p_role * 100), pg_catalog.gen_random_uuid())))
+$function$;
+create function pg_temp.page2(p_role integer) returns jsonb language plpgsql as $function$
+declare caller text := current_user; r record;
+begin
+  set local role provena_web;
+  select * into r from private.load_autonomous_sourcing_advance_v2(pg_temp.tid(11),
+    pg_temp.auth(11), pg_temp.tid(p_role * 100));
+  execute pg_catalog.format('set local role %I', caller);
+  return r.advance_json;
+end
+$function$;
+create function pg_temp.runnow3(p_role integer) returns jsonb language plpgsql as $function$
+declare caller text := current_user; r jsonb;
+begin
+  set local role provena_web;
+  select to_jsonb(call_row) into r from private.request_autonomous_sourcing_cycle_v3(pg_temp.tid(11),
+    pg_temp.auth(11), pg_temp.tid(p_role * 100), pg_catalog.gen_random_uuid(),
+    pg_catalog.gen_random_uuid()) as call_row;
+  execute pg_catalog.format('set local role %I', caller);
+  return r;
+end
+$function$;
+grant execute on function pg_temp.sw2(integer), pg_temp.page2(integer), pg_temp.runnow3(integer) to public;
+
 select pg_temp.new_role(93);
 select pg_temp.set_band(93, null);
 select is(pg_temp.adv(93), 'seniority_band_missing:-:-:-',
   'a Role whose approved Role Brain has no band waits for one instead of starting');
-select is(pg_temp.sw(93), 'waiting:seniority_band_missing:-',
+select is(pg_temp.sw2(93), 'waiting:seniority_band_missing:-',
   'the cron visits it, says what it waits for and starts nothing');
+select is(pg_temp.sw(93), 'waiting:company_brain_missing:-',
+  'and a deployed worker is told the nearest wait it knows');
 select is(pg_temp.ncyc(93), 0, 'so no cycle was opened');
-select is((pg_temp.page(93) -> 'json' ->> 'state') || ':' || (pg_temp.page(93) -> 'json' ->> 'runNowBlocker'),
+select is((pg_temp.page2(93) ->> 'state') || ':' || (pg_temp.page2(93) ->> 'runNowBlocker'),
   'seniority_band_missing:seniority_band_missing',
   'the Role page says what the engine waits for and why Run next cycle now is refused');
-select is(pg_temp.rntext(pg_temp.runnow(93)), 'seniority_band_missing:-:10:false',
+select is((pg_temp.page(93) -> 'json' ->> 'state') || ':' || (pg_temp.page(93) -> 'json' ->> 'runNowBlocker'),
+  'company_brain_missing:company_brain_missing',
+  'and a deployed build reads both as a missing Company Brain');
+select is(pg_temp.rntext(pg_temp.runnow3(93)), 'seniority_band_missing:-:10:false',
   'Run next cycle now is refused for it, with nothing written');
+select is(pg_temp.rntext(pg_temp.runnow(93)), 'company_brain_missing:-:10:false',
+  'and a deployed build reads the refusal as a missing Company Brain');
 select is(pg_temp.ncyc(93), 0, 'and still no cycle exists');
 select pg_temp.set_band(93, '{"levelMin": "mid", "levelMax": "senior", "yearsMin": 3, "yearsMax": 10}'::jsonb);
 select is(pg_temp.adv(93), 'starting:-:-:switch_on', 'once an approved version has a band the first cycle is due');
@@ -2185,7 +2225,7 @@ select pg_temp.end_builds(94);
 select pg_temp.end_cycle(94, 0);
 select is(pg_temp.adv(94), 'seniority_band_missing:-:-:-',
   'once it has ended the next cycle waits for a band, though the last one is decided');
-select is(pg_temp.sw(94), 'waiting:seniority_band_missing:-', 'the cron does not start it');
+select is(pg_temp.sw2(94), 'waiting:seniority_band_missing:-', 'the cron does not start it');
 select is(pg_temp.ncyc(94), 1, 'and no second cycle exists');
 select pg_temp.set_band(94, '{"levelMin": "senior", "levelMax": "lead", "yearsMin": 6, "yearsMax": 15}'::jsonb);
 select is(pg_temp.adv(94), 'starting:-:-:threshold', 'a new approved version with a band lets it go on');

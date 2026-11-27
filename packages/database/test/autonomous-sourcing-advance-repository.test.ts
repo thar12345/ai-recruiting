@@ -95,7 +95,7 @@ describe("autonomous sourcing advance read", () => {
     ]);
     const text = (execute.mock.calls[0]?.[0] as readonly string[]).join("?");
     expect(text).toContain(
-      "private.load_autonomous_sourcing_advance(\n            ?::pg_catalog.uuid, ?::pg_catalog.uuid,\n            ?::pg_catalog.uuid) as loaded",
+      "private.load_autonomous_sourcing_advance_v2(\n            ?::pg_catalog.uuid, ?::pg_catalog.uuid,\n            ?::pg_catalog.uuid) as loaded",
     );
   });
 
@@ -539,7 +539,7 @@ describe("autonomous sourcing advance worker doors", () => {
       ids.correlation,
     ]);
     const text = (execute.mock.calls[0]?.[0] as readonly string[]).join("?");
-    expect(text).toContain("private.advance_autonomous_sourcing_role(");
+    expect(text).toContain("private.advance_autonomous_sourcing_role_v2(");
   });
 
   it("returns every outcome with its state", async () => {

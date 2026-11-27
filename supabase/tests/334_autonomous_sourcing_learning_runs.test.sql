@@ -212,6 +212,34 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
    'run-revoked@example.test', 'Revoked Member', 'revoked', pg_catalog.now()),
   (pg_temp.tid(13), '00000000-0000-4000-8000-000000033403',
    'run-second@example.test', null, 'active', null);
+-- A cycle needs the client's own stage and the stage rule reads the size of every company it plans, so each
+-- Company gets a stage and each target company a smaller one, whichever way it is inserted.
+create function pg_temp.seed_client_stage() returns trigger language plpgsql
+as $function$
+begin
+  insert into app.client_company_stages (company_id, headcount, source)
+  values (new.id, 50, 'provider')
+  on conflict do nothing;
+  return new;
+end
+$function$;
+create trigger seed_client_stage after insert on app.companies
+  for each row execute function pg_temp.seed_client_stage();
+create function pg_temp.seed_target_stage() returns trigger language plpgsql
+as $function$
+begin
+  if new.provider_company_id is not null then
+    insert into app.autonomous_sourcing_company_stages (
+      provider_company_id, lookup_status, headcount, facts_observed_at)
+    values (new.provider_company_id, 'found', 10, pg_catalog.now())
+    on conflict do nothing;
+  end if;
+  return new;
+end
+$function$;
+create trigger seed_target_stage
+  after insert or update of provider_company_id on app.autonomous_sourcing_target_companies
+  for each row execute function pg_temp.seed_target_stage();
 insert into app.companies (id, name, slug, created_by_member_id) values
   (pg_temp.tid(21), 'Review Alpha', 'review-alpha', pg_temp.tid(11)),
   (pg_temp.tid(22), 'Review Other', 'review-other', pg_temp.tid(11));

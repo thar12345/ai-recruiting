@@ -56,6 +56,7 @@ const startBlockers = [
   "role_inactive",
   "role_brain_not_approved",
   "company_brain_missing",
+  "client_stage_unknown",
   "seniority_band_missing",
   "cycle_active",
   "sourcing_search_active",
@@ -191,7 +192,7 @@ export function createAutonomousSourcingAdvanceRepository(
         }
         const rows = await execute`
           select loaded.outcome, loaded.advance_json as "advanceJson"
-          from private.load_autonomous_sourcing_advance(
+          from private.load_autonomous_sourcing_advance_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;
@@ -342,7 +343,7 @@ export function createAutonomousSourcingAdvanceWorkerRepository(
             visited.cleared_reason as "clearedReason",
             visited.cycle_id as "cycleId",
             visited.outbox_event_id as "outboxEventId"
-          from private.advance_autonomous_sourcing_role(
+          from private.advance_autonomous_sourcing_role_v2(
             ${roleId}::pg_catalog.uuid, ${correlationId}::pg_catalog.uuid) as visited
         `;
         return readVisit(readSingleRow(rows, visitKeys));

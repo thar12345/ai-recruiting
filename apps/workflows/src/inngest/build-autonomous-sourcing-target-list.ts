@@ -5,6 +5,7 @@ import {
   deadLetterAutonomousSourcingTargetListBuild,
   runAutonomousSourcingProposalConfirmationStep,
   runAutonomousSourcingTargetListResearchStep,
+  type AutonomousSourcingStageFactsPort,
   type AutonomousSourcingTargetListBuildWorkerPort,
   type AutonomousTargetCompanyAgentPort,
   type SourcingChatExaAdmission,
@@ -27,7 +28,9 @@ export const autonomousSourcingTargetListBuildRequestedEvent = eventType(
 );
 
 type AutonomousSourcingTargetListBuildStore =
-  AutonomousSourcingTargetListBuildWorkerPort & SourcingChatExaAdmission;
+  AutonomousSourcingTargetListBuildWorkerPort &
+    AutonomousSourcingStageFactsPort &
+    SourcingChatExaAdmission;
 
 /**
  * Each round is one step of at most about 200 seconds of lookups, three at a
@@ -154,6 +157,7 @@ export function createBuildAutonomousSourcingTargetList(
                 admission: database,
                 doors: database,
                 lookup: companyLookup,
+                stage: database,
               },
               { buildId, correlationId: event.data.correlationId },
             );

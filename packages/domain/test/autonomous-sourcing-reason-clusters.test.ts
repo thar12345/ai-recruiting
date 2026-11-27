@@ -8,6 +8,7 @@ import {
   autonomousSourcingRejectReasonPersonaHints,
   autonomousSourcingRejectReasonCodes,
   findAutonomousSourcingRejectClusters,
+  isAutonomousSourcingCompanyTooStrong,
 } from "../src/index.js";
 
 describe("autonomous sourcing reject cluster catalogue", () => {
@@ -82,6 +83,32 @@ describe("shared SQL and TypeScript reject cluster vectors", () => {
       ).toEqual(expected);
     },
   );
+});
+
+describe("shared SQL and TypeScript company too strong vectors", () => {
+  it.each(vectors.tooStrong)(
+    "reads $name",
+    ({ expected, minRejects, pinned, rejects, sharePercent }) => {
+      expect(
+        isAutonomousSourcingCompanyTooStrong(
+          rejects,
+          { minRejects, sharePercent },
+          pinned,
+        ),
+      ).toBe(expected);
+    },
+  );
+
+  it("is a company pick no persona rewrite acts on", () => {
+    expect(
+      autonomousSourcingRejectReasonPersonaHints.company_too_strong,
+    ).toBeNull();
+    expect(
+      (
+        autonomousSourcingPersonaRewriteReasonCodes as readonly string[]
+      ).includes("company_too_strong"),
+    ).toBe(false);
+  });
 });
 
 describe("a reject that carries a code twice", () => {

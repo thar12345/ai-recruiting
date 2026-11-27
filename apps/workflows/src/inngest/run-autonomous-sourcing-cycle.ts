@@ -8,6 +8,7 @@ import {
   runAutonomousSourcingJudgementStep,
   runAutonomousSourcingPersonaStep,
   runAutonomousSourcingSearchStep,
+  runAutonomousSourcingStageStep,
   runAutonomousSourcingTargetStep,
   type AutonomousSourcingCycleWorkerPort,
   type AutonomousSourcingJudgementWorkerPort,
@@ -15,7 +16,9 @@ import {
   type AutonomousSourcingPersonaWorkerPort,
   type AutonomousSourcingProfileJudgePort,
   type AutonomousSourcingSearchWorkerPort,
+  type AutonomousSourcingStageWorkerPort,
   type AutonomousSourcingStopReason,
+  type CompanyGrowthPort,
   type DeadLetterAutonomousSourcingCyclePortResult,
   type ExaSourcingRunSearchPort,
   type SourcingChatExaAdmission,
@@ -38,6 +41,7 @@ type AutonomousSourcingCycleWorkerStore = AutonomousSourcingCycleWorkerPort &
   AutonomousSourcingPersonaWorkerPort &
   AutonomousSourcingSearchWorkerPort &
   AutonomousSourcingJudgementWorkerPort &
+  AutonomousSourcingStageWorkerPort &
   SourcingChatExaAdmission &
   Pick<
     SourcingExaRunScanStore,
@@ -53,6 +57,20 @@ type AutonomousSourcingCycleWorkerStore = AutonomousSourcingCycleWorkerPort &
  * remaining companies wait for the next cycle.
  */
 const maximumTargetRounds = 4;
+
+/**
+ * The stage lookups of the targets run in rounds of their own: the first reads the
+ * facts of each company, and a company whose headcount is above the client's gets its
+ * growth read in the next. A cycle still unfinished after the last round plans without
+ * them: a company with no facts is held, and the next cycle looks it up again.
+ */
+const maximumTargetStageRounds = 4;
+
+/**
+ * The same for the current employers of the people the searches found. A person whose
+ * employer has no facts yet is not judged, and stays waiting for the next cycle.
+ */
+const maximumEmployerStageRounds = 6;
 
 /**
  * Each persona round is one step of at most about 200 seconds of agent calls, so
@@ -186,6 +204,7 @@ export function createRunAutonomousSourcingCycle(
   personaAgent: AutonomousSourcingPersonaAgentPort,
   peopleSearch: ExaSourcingRunSearchPort,
   profileJudge: AutonomousSourcingProfileJudgePort,
+  companyGrowth: CompanyGrowthPort,
 ) {
   return inngest.createFunction(
     {
@@ -269,7 +288,12 @@ export function createRunAutonomousSourcingCycle(
       for (let round = 0; stagesMayRun; round += 1) {
         const built = await step.run(`build-target-list-${round}`, async () => {
           const attempt = await runAutonomousSourcingTargetStep(
-            { admission: database, doors: database, lookup: companyLookup },
+            {
+              admission: database,
+              doors: database,
+              lookup: companyLookup,
+              stage: database,
+            },
             { correlationId: event.data.correlationId, cycleId },
           );
           if (attempt.outcome === "busy") {
@@ -320,9 +344,73 @@ export function createRunAutonomousSourcingCycle(
         }
       }
 
-      // A switch, a Role or a cap that stopped the lookups stops the personas too.
-      const personasMayRun =
+      // A switch, a Role or a cap that stopped the lookups stops the stage lookups and
+      // the personas too.
+      const targetStageMayRun =
         stagesMayRun &&
+        (stopReason === null || !hardTargetStopReasons.has(stopReason));
+      for (let round = 0; targetStageMayRun; round += 1) {
+        const staged = await step.run(
+          `resolve-target-stage-${round}`,
+          async () => {
+            const attempt = await runAutonomousSourcingStageStep(
+              {
+                admission: database,
+                doors: database,
+                growth: companyGrowth,
+                lookup: companyLookup,
+              },
+              {
+                correlationId: event.data.correlationId,
+                cycleId,
+                scope: "targets",
+              },
+            );
+            if (attempt.outcome === "busy") {
+              if (attempt.retryAt === null) {
+                throw new Error("autonomous_sourcing_cycle_claim_busy");
+              }
+              throw new RetryAfterError(
+                "autonomous_sourcing_cycle_claim_busy",
+                afterLease(attempt.retryAt),
+              );
+            }
+            workflowsLogger.info(
+              {
+                cycle_id: cycleId,
+                found: attempt.found,
+                lookups_sent: attempt.lookupsSent,
+                outcome: attempt.outcome,
+                pending: attempt.pending,
+                round,
+                stop_reason: attempt.stopReason,
+              },
+              "autonomous_sourcing_cycle_target_stage_step",
+            );
+            return attempt;
+          },
+        );
+
+        if (staged.outcome === "stale" || staged.outcome === "not_found") {
+          return {
+            cycleId,
+            outcome: staged.outcome,
+            stopReason: staged.stopReason,
+          };
+        }
+        if (staged.outcome === "stage_done") {
+          // A stage stop replaces a softer one from the lookups.
+          if (staged.stopReason !== null) stopReason = staged.stopReason;
+          break;
+        }
+        if (round + 1 >= maximumTargetStageRounds) {
+          stopReason = "lookup_budget_exhausted";
+          break;
+        }
+      }
+
+      const personasMayRun =
+        targetStageMayRun &&
         (stopReason === null || !hardTargetStopReasons.has(stopReason));
       for (let round = 0; personasMayRun; round += 1) {
         const written = await step.run(`write-personas-${round}`, async () => {
@@ -448,6 +536,79 @@ export function createRunAutonomousSourcingCycle(
         stagesMayRun &&
         stopReason !== "role_inactive" &&
         stopReason !== "judge_prompt_unavailable";
+      // The employer of each person waiting is looked up before the judge reads them, so
+      // the judge sees only people whose employer is not above the client. A stop that
+      // already ended the paid work keeps the lookups from starting.
+      const employerStageMayRun =
+        judgementMayRun &&
+        (stopReason === null || !hardJudgeStopReasons.has(stopReason));
+      for (let round = 0; employerStageMayRun; round += 1) {
+        const staged = await step.run(
+          `resolve-employer-stage-${round}`,
+          async () => {
+            const attempt = await runAutonomousSourcingStageStep(
+              {
+                admission: database,
+                doors: database,
+                growth: companyGrowth,
+                lookup: companyLookup,
+              },
+              {
+                correlationId: event.data.correlationId,
+                cycleId,
+                scope: "employers",
+              },
+            );
+            if (attempt.outcome === "busy") {
+              if (attempt.retryAt === null) {
+                throw new Error("autonomous_sourcing_cycle_claim_busy");
+              }
+              throw new RetryAfterError(
+                "autonomous_sourcing_cycle_claim_busy",
+                afterLease(attempt.retryAt),
+              );
+            }
+            workflowsLogger.info(
+              {
+                cycle_id: cycleId,
+                found: attempt.found,
+                lookups_sent: attempt.lookupsSent,
+                outcome: attempt.outcome,
+                pending: attempt.pending,
+                round,
+                stop_reason: attempt.stopReason,
+              },
+              "autonomous_sourcing_cycle_employer_stage_step",
+            );
+            return attempt;
+          },
+        );
+
+        if (staged.outcome === "stale" || staged.outcome === "not_found") {
+          return {
+            cycleId,
+            outcome: staged.outcome,
+            stopReason: staged.stopReason,
+          };
+        }
+        if (staged.outcome === "stage_done") {
+          // A stage stop is kept unless a harder one already says why the cycle ended.
+          if (
+            staged.stopReason !== null &&
+            (stopReason === null || !hardJudgeStopReasons.has(stopReason))
+          ) {
+            stopReason = staged.stopReason;
+          }
+          break;
+        }
+        if (round + 1 >= maximumEmployerStageRounds) {
+          if (stopReason === null || !hardJudgeStopReasons.has(stopReason)) {
+            stopReason = "lookup_budget_exhausted";
+          }
+          break;
+        }
+      }
+
       let backoffs = 0;
       for (let round = 0; judgementMayRun; round += 1) {
         const judged = await step.run(`judge-results-${round}`, async () => {

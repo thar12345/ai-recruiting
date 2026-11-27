@@ -24,6 +24,14 @@ describe("loading a Role's target list", () => {
         pauseReason: null,
         cycleNumber: 2,
         approvalRule: { maxApprovalPercent: 10, minDecisions: 10 },
+        clientName: "Warp",
+        clientStage: {
+          fundingTotalUsd: 73_000_000,
+          growthBasisPoints: 4_000,
+          headcount: 60,
+          latestRound: "series_b",
+          source: "provider",
+        },
         truncated: false,
         companies: [
           {
@@ -34,6 +42,12 @@ describe("loading a Role's target list", () => {
             identified: true,
             status: "queued",
             statusReason: null,
+            stage: {
+              fundingTotalUsd: null,
+              growthBasisPoints: null,
+              headcount: 25,
+              latestRound: "seed",
+            },
             approval: { approvedCount: 3, decidedCount: 8 },
             excluded: false,
             pinned: true,

@@ -3,7 +3,7 @@
 -- paid lookup so a crash never sends it twice, and no application login reaches a
 -- table directly.
 begin;
-select plan(315);
+select plan(316);
 
 -- Objects, ledger and grants.
 select ok(exists (select 1 from app.schema_revisions as revision
@@ -105,6 +105,10 @@ insert into app.companies (id, name, slug, created_by_member_id) values
   (pg_temp.tid(21), 'Cycle Alpha', 'cycle-alpha', pg_temp.tid(11)),
   (pg_temp.tid(22), 'Cycle Beta', 'cycle-beta', pg_temp.tid(11)),
   (pg_temp.tid(23), 'Cycle Gamma', 'cycle-gamma', pg_temp.tid(11));
+-- A cycle needs the client's own stage, so each Company has one.
+insert into app.client_company_stages (company_id, headcount, source) values
+  (pg_temp.tid(21), 50, 'provider'), (pg_temp.tid(22), 50, 'provider'),
+  (pg_temp.tid(23), 50, 'provider');
 insert into app.company_brains (id, company_id) values (pg_temp.tid(41), pg_temp.tid(21));
 insert into app.company_brain_versions (id, company_brain_id, version_number, source,
   schema_version, content_checksum, section_coverage_json, created_by_member_id) values
@@ -1537,8 +1541,13 @@ set local role provena_web;
 select is(pg_temp.blocker(56), 'seniority_band_missing',
   'the gate names a missing band for a switched-on Role that is ready in every other way');
 select is(pg_temp.req(56), 'seniority_band_missing:-:false', 'the request door refuses it');
+select is((select loaded.role_json ->> 'startBlocker'
+  from private.load_autonomous_sourcing_role_v2(pg_temp.tid(11),
+    '00000000-0000-4000-8000-000000031401'::uuid, pg_temp.tid(56)) as loaded),
+  'seniority_band_missing', 'and the Role read the new build calls says why a cycle cannot start');
 select is((select loaded.role_json ->> 'startBlocker' from pg_temp.load_role(56) as loaded),
-  'seniority_band_missing', 'and the Role read says why a cycle cannot start');
+  'company_brain_missing',
+  'while the Role read a deployed build calls reads it as the nearest refusal that build knows');
 select is(pg_temp.req(57), 'company_brain_missing:-:false',
   'a missing Company Brain is named before a missing band');
 select is(pg_temp.req(58), 'seniority_band_missing:-:false',

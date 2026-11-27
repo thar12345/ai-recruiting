@@ -378,6 +378,10 @@ check before it requires to be the current one. See the blocker lists in
 [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md#states) and
 [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
 
+The client's size and funding are not a switch-on check. They gate the cycle: a Role
+whose client has no recorded stage can be switched on and cannot start a cycle. See
+[autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
+
 ## Web mapping
 
 The action accepts exactly `roleId`, `enabled`, `expectedLockVersion` and

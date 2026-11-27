@@ -7,7 +7,7 @@
 -- end the build by merging and opening the Role's first cycle. Every acceptance
 -- criterion of the ticket is one of the stories below.
 begin;
-select plan(285);
+select plan(286);
 
 -- Migration 20261123132103 retires version 1 of the persona and target company prompts and
 -- activates version 2 (suite 347). The story below starts from the lifecycle before it, so
@@ -205,6 +205,18 @@ insert into app.companies (id, name, slug, primary_domain, created_by_member_id)
   (pg_temp.tid(23), 'Bd Gamma', 'bd-gamma', 'bdgamma.example.test', pg_temp.tid(11)),
   (pg_temp.tid(24), 'Bd Delta', 'bd-delta', 'bddelta.example.test', pg_temp.tid(11)),
   (pg_temp.tid(25), 'Bd Epsilon', 'bd-epsilon', 'bdepsilon.example.test', pg_temp.tid(11));
+-- A cycle needs the client's own stage, so each Company has one.
+insert into app.client_company_stages (company_id, headcount, source) values
+  (pg_temp.tid(21), 50, 'provider'), (pg_temp.tid(22), 50, 'provider'),
+  (pg_temp.tid(23), 50, 'provider'), (pg_temp.tid(24), 50, 'provider'),
+  (pg_temp.tid(25), 50, 'provider');
+-- Every company a build lists is smaller than the client, so the stage rule leaves it queued.
+insert into app.autonomous_sourcing_company_stages (provider_company_id, lookup_status,
+  headcount, facts_observed_at)
+select company_id, 'found', 10, pg_catalog.now()
+from pg_catalog.unnest(array['exa-acme', 'exa-dawn', 'exa-excl', 'exa-hex', 'exa-listed',
+  'exa-member', 'exa-new', 'exa-nile', 'exa-old', 'exa-pinned', 'exa-quartz',
+  'exa-removed', 'exa-yew', 'exa-zeta', 'exa-zinc']) as company_id;
 insert into app.company_brains (id, company_id) values (pg_temp.tid(41), pg_temp.tid(21)),
   (pg_temp.tid(42), pg_temp.tid(22)), (pg_temp.tid(43), pg_temp.tid(23)),
   (pg_temp.tid(44), pg_temp.tid(24));
@@ -1570,8 +1582,8 @@ select is(pg_temp.cmp(pg_temp.bld(25)), 'completed:opened',
 select is(pg_temp.sw(27), 'enabled:false', 'Role 27 is switched on while its Role Brain has a band');
 select pg_temp.set_band(27, null);
 select pg_temp.claim(pg_temp.bld(27));
-select is(pg_temp.fl(pg_temp.bld(27), 'prompt_unavailable'), 'failed:seniority_band_missing',
-  'the refusal is recorded: the approved Role Brain has no band');
+select is(pg_temp.fl(pg_temp.bld(27), 'prompt_unavailable'), 'failed:company_brain_missing',
+  'a deployed worker is told the nearest refusal it knows: the approved Role Brain has no band');
 select is(pg_temp.bs(pg_temp.bld(27)), 'failed:prompt_unavailable:0:seniority_band_missing',
   'and the build says so');
 select is(pg_temp.count_of(pg_catalog.format($q$select pg_catalog.count(*)::text
@@ -1711,7 +1723,21 @@ select is(pg_temp.count_of(pg_catalog.format($q$select pg_catalog.count(*)::text
   'and the refusal wrote no build');
 select is((select r.refresh_json ->> 'blocker' || ':' || (r.refresh_json ->> 'allowed')
     from pg_temp.loadb(28) as r(outcome text, build_json jsonb, refresh_json jsonb)),
-  'seniority_band_missing:false', 'Refresh reads as blocked for the same reason');
+  'company_brain_missing:false',
+  'Refresh reads as blocked for a deployed build, with the nearest refusal it knows');
+create function pg_temp.loadb2(p_role integer) returns record language plpgsql as $function$
+declare caller text := current_user; result record;
+begin
+  set local role provena_web;
+  select * into result from private.load_autonomous_sourcing_target_list_build_v2(
+    pg_temp.tid(11), pg_temp.au(1), pg_temp.tid(p_role * 100));
+  execute pg_catalog.format('set local role %I', caller);
+  return result;
+end
+$function$;
+select is((select r.refresh_json ->> 'blocker' || ':' || (r.refresh_json ->> 'allowed')
+    from pg_temp.loadb2(28) as r(outcome text, build_json jsonb, refresh_json jsonb)),
+  'seniority_band_missing:false', 'and for the new build, with the real one');
 select is(pg_temp.reqc(28), 'seniority_band_missing', 'and so is a cycle');
 select pg_temp.set_band(28, '{"levelMin": "mid", "levelMax": "senior", "yearsMin": 3, "yearsMax": 10}'::jsonb);
 select is(pg_temp.req(28), 'requested:false', 'a version with a band lets the Member ask again');

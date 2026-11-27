@@ -67,6 +67,25 @@ export type AutonomousSourcingTargetListLastSearch = Readonly<{
   cycleNumber: number;
 }>;
 
+/**
+ * What is known of a company's size and funding, from the Exa answer that confirmed
+ * it and the Crustdata growth read for a company larger than the client. A field the
+ * providers did not state is null.
+ */
+export type AutonomousSourcingTargetListCompanyStage = Readonly<{
+  headcount: number | null;
+  /** 12-month headcount growth in basis points, 180% as 18000. */
+  growthBasisPoints: number | null;
+  /** A round token such as `series_b`. */
+  latestRound: string | null;
+  fundingTotalUsd: number | null;
+}>;
+
+/** The client's own stage, from a capture or a Member's entry. */
+export type AutonomousSourcingTargetListClientStage =
+  AutonomousSourcingTargetListCompanyStage &
+    Readonly<{ source: "provider" | "member" }>;
+
 export type AutonomousSourcingTargetListCompany = Readonly<{
   targetCompanyId: string;
   /** From 1, without a gap. */
@@ -77,6 +96,8 @@ export type AutonomousSourcingTargetListCompany = Readonly<{
   identified: boolean;
   status: AutonomousSourcingTargetStatus;
   statusReason: AutonomousSourcingTargetStatusReason | null;
+  /** Null until a lookup has read the company. */
+  stage: AutonomousSourcingTargetListCompanyStage | null;
   approval: AutonomousSourcingTargetListApproval;
   excluded: boolean;
   pinned: boolean;
@@ -93,6 +114,10 @@ export type AutonomousSourcingTargetListView = Readonly<{
   /** The Role's latest cycle, or null when it has never run one. */
   cycleNumber: number | null;
   approvalRule: AutonomousSourcingTargetListApprovalRule;
+  /** The client Company's name, which the stage reasons compare with. */
+  clientName: string;
+  /** Null while the client's stage is not known, which no cycle runs without. */
+  clientStage: AutonomousSourcingTargetListClientStage | null;
   companies: readonly AutonomousSourcingTargetListCompany[];
   /** True when more companies qualified than the list holds. */
   truncated: boolean;

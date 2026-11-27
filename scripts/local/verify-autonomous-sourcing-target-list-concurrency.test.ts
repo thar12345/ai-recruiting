@@ -667,6 +667,7 @@ test("the lane races a Member's listing day after the market group, each wait pr
   // They follow the invocation of main(), so no earlier scenario's body takes them in.
   const section = source.slice(
     source.indexOf("// A Member's listing day of a market company."),
+    source.indexOf("// The company stage: a stage row is the last lock"),
   );
   assert.ok(
     source.indexOf("process.argv[1]") <
@@ -838,4 +839,43 @@ test("the lane races an operator's settings change last, each wait proven by who
     cleanup.indexOf("delete from app.autonomous_sourcing_policy_versions") <
       cleanup.indexOf("delete from app.autonomous_sourcing_policy_changes"),
   );
+});
+
+test("the lane meets the stage row last, with the doors before it and with itself", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(
+    source.indexOf("async function main()"),
+    source.indexOf("// The daily Exa snapshots"),
+  );
+  assert.ok(
+    lane.indexOf("await cycleOpenAgainstAPolicySet(") <
+      lane.indexOf("await stageRowIsTheLastLock("),
+    "after the last settings scenario",
+  );
+  const start = source.indexOf(
+    "// The company stage: a stage row is the last lock",
+  );
+  assert.ok(source.indexOf("process.argv[1]") < start);
+  const body = source.slice(
+    source.indexOf("async function stageRowIsTheLastLock("),
+  );
+  assert.doesNotMatch(body, /setTimeout/u, "it never sleeps");
+  assert.equal(
+    body.match(/await blockedBy\(owner,/gu)?.length,
+    1,
+    "the two readings of one company prove their one wait with pg_blocking_pids",
+  );
+  assert.equal(
+    body.match(/cardinality\(pg_blocking_pids/gu)?.length,
+    2,
+    "the persona claim and the facts door beside a pin wait for nobody",
+  );
+  assert.match(body, /await first\.query\("rollback"\);/u);
+  assert.match(body, /stageHeadcount\(owner,/u);
 });

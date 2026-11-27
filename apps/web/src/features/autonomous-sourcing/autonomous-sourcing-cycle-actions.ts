@@ -40,6 +40,7 @@ const refusals: Readonly<
     >
   >
 > = Object.freeze({
+  client_stage_unknown: "client_stage_unknown",
   company_brain_missing: "company_brain_missing",
   cycle_active: "cycle_active",
   idempotency_conflict: "state_conflict",

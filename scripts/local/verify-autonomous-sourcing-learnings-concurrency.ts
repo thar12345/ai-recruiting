@@ -496,7 +496,9 @@ async function ensureCompanyBrain(owner: Client, world: World) {
     `insert into app.company_brains(id,company_id) values('${brain}','${world.company}');
      insert into app.company_brain_versions(id,company_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
        values('${version}','${brain}',1,'human_edit',1,'lane-${version}','{}'::jsonb,'${world.memberA.id}');
-     update app.company_brains set current_version_id='${version}' where id='${brain}';`,
+     update app.company_brains set current_version_id='${version}' where id='${brain}';
+     insert into app.client_company_stages(company_id,headcount,source,observed_at)
+       values('${world.company}',50,'provider',pg_catalog.now());`,
   );
 }
 
@@ -604,7 +606,12 @@ async function createCycleRole(
        status='queued',
        provider_company_id='exa-lane-'||target_update.rank::text,
        domain='company-'||target_update.rank::text||'.example.test'
-     where target_update.role_id='${roleId}' and target_update.status='pending_lookup';`,
+     where target_update.role_id='${roleId}' and target_update.status='pending_lookup';
+     insert into app.autonomous_sourcing_company_stages(provider_company_id,lookup_status,headcount,facts_observed_at)
+       select target_row.provider_company_id, 'found', 10, pg_catalog.now()
+         from app.autonomous_sourcing_target_companies as target_row
+        where target_row.role_id='${roleId}' and target_row.provider_company_id is not null
+       on conflict do nothing;`,
   );
   const target = await as<{ id: string; providerCompanyId: string }>(
     owner,

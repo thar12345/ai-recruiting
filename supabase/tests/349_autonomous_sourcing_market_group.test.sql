@@ -415,6 +415,9 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
    'Active Member', 'active', null);
 insert into app.companies (id, name, slug, primary_domain, created_by_member_id) values
   (pg_temp.tid(21), 'Mg Alpha', 'mg-alpha', 'mgalpha.example.test', pg_temp.tid(11));
+-- A cycle needs the client's own stage, so each Company has one.
+insert into app.client_company_stages (company_id, headcount, source) values
+  (pg_temp.tid(21), 50, 'provider');
 insert into app.company_brains (id, company_id) values (pg_temp.tid(41), pg_temp.tid(21));
 insert into app.company_brain_versions (id, company_brain_id, version_number, source,
   schema_version, content_checksum, section_coverage_json, created_by_member_id) values

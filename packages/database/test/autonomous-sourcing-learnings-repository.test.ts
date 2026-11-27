@@ -156,7 +156,7 @@ describe("autonomous sourcing learnings read", () => {
     await read(port);
     const [strings, ...values] = execute.mock.calls[0]!;
     const sql = strings.join("?");
-    expect(sql).toContain("private.load_autonomous_sourcing_learnings(");
+    expect(sql).toContain("private.load_autonomous_sourcing_learnings_v2(");
     expect(sql).not.toMatch(/\bapp\./u);
     expect(values).toEqual([ids.member, ids.user, ids.role]);
   });

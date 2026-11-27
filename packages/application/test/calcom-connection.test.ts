@@ -71,6 +71,10 @@ function api(overrides: Partial<CalcomApiPort> = {}): CalcomApiPort {
       .fn()
       .mockResolvedValue({ outcome: "ok", value: { id: "new" } }),
     deleteWebhook: vi.fn().mockResolvedValue({ outcome: "ok", value: null }),
+    listBookings: vi.fn().mockResolvedValue({
+      outcome: "ok",
+      value: { bookings: [], hasMore: false },
+    }),
     ...overrides,
   };
 }

@@ -3,14 +3,25 @@ import "server-only";
 import type {
   CalcomApiPort,
   CalcomApiResult,
+  CalcomBookingPage,
   CalcomTokens,
 } from "@provena/application";
+import {
+  calcomBookingProjectionSchema,
+  calcomBookingStatus,
+  readProvenaBookingRef,
+  type CalcomBookingProjection,
+} from "@provena/contracts";
 import { calcomWebhookTriggers } from "@provena/application";
 import type { z } from "zod";
 
 import { readJson } from "../crust/http.ts";
 import {
+  calcomApiBookingSchema,
   calcomApiOrigin,
+  calcomBookingListResponseSchema,
+  calcomBookingsApiVersion,
+  calcomBookingsPageSize,
   calcomProfileResponseSchema,
   calcomTokenPath,
   calcomTokenResponseSchema,
@@ -51,11 +62,15 @@ async function call<T>(
     accessToken: string | null;
     json?: unknown;
     form?: URLSearchParams;
+    headers?: Readonly<Record<string, string>>;
   }>,
   schema: z.ZodType<T> | null,
 ): Promise<CalcomApiResult<T | null>> {
   const signal = AbortSignal.timeout(timeoutMilliseconds);
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    ...request.headers,
+  };
   if (request.accessToken !== null)
     headers.authorization = `Bearer ${request.accessToken}`;
   let body: string | undefined;
@@ -241,8 +256,68 @@ export function createCalcomApi(options: CalcomApiOptions): CalcomApiPort {
         ? Object.freeze({ outcome: "ok" as const, value: null })
         : notOk<null>(result);
     },
+    async listBookings(accessToken, query) {
+      const params = new URLSearchParams({
+        afterUpdatedAt: query.updatedSince,
+        sortUpdatedAt: "asc",
+        take: String(calcomBookingsPageSize),
+        skip: String(query.page * calcomBookingsPageSize),
+      });
+      const result = await call(
+        options,
+        {
+          method: "GET",
+          path: `/v2/bookings?${params.toString()}`,
+          accessToken,
+          headers: { "cal-api-version": calcomBookingsApiVersion },
+        },
+        calcomBookingListResponseSchema,
+      );
+      if (result.outcome !== "ok") return notOk(result);
+      if (result.value === null)
+        return failed("calcom_response_invalid", false);
+      // A booking cal.com returns in a shape Provena cannot read is skipped
+      // rather than failing the page; its webhook or a later page still counts.
+      const bookings = result.value.data
+        .map(projectCalcomApiBooking)
+        .filter(
+          (booking): booking is CalcomBookingProjection => booking !== null,
+        );
+      const page: CalcomBookingPage = {
+        bookings,
+        hasMore:
+          result.value.pagination?.hasNextPage ??
+          result.value.data.length === calcomBookingsPageSize,
+      };
+      return Object.freeze({
+        outcome: "ok" as const,
+        value: Object.freeze(page),
+      });
+    },
   };
   return Object.freeze(port);
+}
+
+/** One API booking as the projection every Provena door reads, or null. */
+export function projectCalcomApiBooking(
+  value: unknown,
+): CalcomBookingProjection | null {
+  const parsed = calcomApiBookingSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const booking = calcomBookingProjectionSchema.safeParse({
+    uid: parsed.data.uid,
+    previousUid: parsed.data.rescheduledFromUid ?? null,
+    status: calcomBookingStatus(null, parsed.data.status),
+    startAt: parsed.data.start,
+    endAt: parsed.data.end,
+    eventTypeId: parsed.data.eventTypeId ?? null,
+    attendeeEmails: parsed.data.attendees.map((attendee) =>
+      attendee.email.trim().toLowerCase(),
+    ),
+    provenaRef: readProvenaBookingRef(parsed.data.metadata),
+    providerUpdatedAt: parsed.data.updatedAt ?? null,
+  });
+  return booking.success ? booking.data : null;
 }
 
 /** Fails closed when the worker has no encryption key to read credentials. */
@@ -255,4 +330,5 @@ export const unavailableCalcomApi: CalcomApiPort = Object.freeze({
   listWebhooks: async () => failed<never>("calcom_unconfigured", false),
   createWebhook: async () => failed<never>("calcom_unconfigured", false),
   deleteWebhook: async () => failed<null>("calcom_unconfigured", false),
+  listBookings: async () => failed<never>("calcom_unconfigured", false),
 });

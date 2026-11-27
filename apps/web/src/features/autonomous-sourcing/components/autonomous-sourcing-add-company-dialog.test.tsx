@@ -19,7 +19,12 @@ import { AutonomousSourcingAddCompanyDialog } from "./autonomous-sourcing-add-co
 const copy = englishMessages.Product.AutonomousSourcing.role.companies.add;
 const roleId = "00000000-0000-4000-8000-000000000900";
 const target = "00000000-0000-4000-8000-000000000301";
-const noStatus = { cycleNumber: null, profilesFound: null, reason: null };
+const noStatus = {
+  aboveReason: null,
+  cycleNumber: null,
+  profilesFound: null,
+  reason: null,
+};
 const keyPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
@@ -35,9 +40,11 @@ function row(
     market: { status: "untracked" },
     name: "Stripe",
     pinned: false,
+    pinnedAboveClient: false,
     position: 1,
     removed: false,
     sources: [{ group: "member", reason: "Stripe (stripe.example.test)" }],
+    stage: null,
     status: { ...noStatus, key: "awaitingLookup" },
     targetCompanyId: target,
     ...overrides,
@@ -264,6 +271,20 @@ describe("AutonomousSourcingAddCompanyDialog", () => {
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(
         "Stripe is excluded from this Role, so it won't be searched.",
+      ),
+    );
+    view.update([
+      row({
+        status: {
+          ...noStatus,
+          aboveReason: "above_client",
+          key: "droppedAboveClient",
+        },
+      }),
+    ]);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Confirmed as Stripe, but it is stronger than the client, so it won't be searched. Pin it from the list to search it anyway.",
       ),
     );
   });
