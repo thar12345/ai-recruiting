@@ -7317,7 +7317,185 @@
     },
     "Metrics": {
       "documentTitle": "Metrics – Provena OS",
-      "title": "Metrics"
+      "title": "Metrics",
+      "window": {
+        "label": "Time window",
+        "d30": "30 days",
+        "d90": "90 days",
+        "d365": "1 year",
+        "all": "All time"
+      },
+      "scope": {
+        "all": "All companies",
+        "company": "{company}, all roles",
+        "role": "{role} · {company}"
+      },
+      "windowLabel": {
+        "last": "Last {window}",
+        "allTime": "All time"
+      },
+      "empty": "No sourcing data for this company yet.",
+      "unavailable": {
+        "section": "This section could not be read, so no figure is shown.",
+        "value": "Unavailable",
+        "legend": "{label} (unavailable)"
+      },
+      "duration": {
+        "seconds": "{seconds, number}s",
+        "minutesSeconds": "{minutes, number}m {seconds, number}s"
+      },
+      "keyRates": {
+        "label": "Key rates",
+        "ofCount": "{count, number} of {total, number}",
+        "none": "—",
+        "approval": {
+          "label": "Approval rate",
+          "detail": "{approved, number} approved of {decided, number} decided",
+          "tooFew": "Rate shows from {needed, number} decided"
+        },
+        "reply": {
+          "label": "Reply rate",
+          "detail": "{replied, number} replied of {contacted, number} contacted",
+          "tooFew": "Rate shows from {needed, number} contacted"
+        },
+        "interested": {
+          "label": "Interested",
+          "detail": "{interested, number} of {replied, number} replies",
+          "tooFew": "Rate shows from {needed, number} replies"
+        },
+        "clientApproval": {
+          "label": "Client approval rate",
+          "detail": "{approved, number} of {sent, number} sent to the client",
+          "tooFew": "Rate shows from {needed, number} sent to the client",
+          "noneYet": "Nobody sent to the client yet"
+        },
+        "cost": {
+          "label": "Cost per approved candidate",
+          "detail": "{spend} spent on sourcing, second-look approvals included",
+          "detailFew": "{spend} spent on sourcing, second-look approvals included. Fewer than {needed, number} approvals.",
+          "noneYet": "No approvals yet"
+        },
+        "timeToDecide": {
+          "label": "Median time to decide",
+          "detail": "Slowest tenth: {time}",
+          "tooFew": "Too few decision times · {count, number} of {needed, number} needed"
+        },
+        "aiAnswered": {
+          "label": "Replies answered by AI",
+          "detail": "{answered, number} sent on its own, {held, number} held for you",
+          "tooFew": "Rate shows from {needed, number} replies handled",
+          "noneYet": "No replies handled yet"
+        }
+      },
+      "pipeline": {
+        "title": "Pipeline",
+        "scope": "{scope} · {window}",
+        "steps": {
+          "found": "Found",
+          "shown": "Shown for review",
+          "decided": "Decided",
+          "approved": "Approved",
+          "contacted": "Contacted",
+          "replied": "Replied",
+          "interested": "Interested",
+          "sentToClient": "Sent to client",
+          "clientApproved": "Client approved",
+          "interviewing": "Interviewing",
+          "hired": "Hired"
+        },
+        "conversion": "{rate} of {previous}",
+        "tooFew": "Too few for a rate"
+      },
+      "trend": {
+        "title": "Over time",
+        "weekly30": "Weekly, last 4 weeks",
+        "weekly90": "Weekly, last 13 weeks",
+        "monthly": "Monthly, since sourcing started in June",
+        "unitWeek": "week",
+        "unitMonth": "month",
+        "weekOf": "Week of",
+        "month": "Month",
+        "tooFew": "Too few",
+        "tooFewShort": "too few to show",
+        "viewAsTable": "View as table",
+        "fewApprovals": "{cost} · {approved, number} approved",
+        "period": "{label}: {values}"
+      },
+      "charts": {
+        "rates": {
+          "title": "Approval and reply rate",
+          "subtitle": "Approved of decided, and replied of contacted, each {unit}.",
+          "note": "A point needs at least 10 decided or 10 contacted that {unit}."
+        },
+        "approved": {
+          "title": "Candidates approved",
+          "subtitle": "Approved by a CPL each {unit}."
+        },
+        "cost": {
+          "title": "Cost per approved candidate",
+          "subtitle": "Sourcing spend divided by approvals each {unit}.",
+          "note": "A point needs at least one approval. Under 10 approvals the table adds the count."
+        },
+        "series": {
+          "approvalRate": "Approval rate",
+          "replyRate": "Reply rate",
+          "approved": "Approved",
+          "costPerApproval": "Cost per approval"
+        }
+      },
+      "breakdowns": {
+        "noRate": "—",
+        "detail": "{approved, number} of {decided, number}",
+        "needed": "{decided, number} of {needed, number} needed",
+        "verdict": {
+          "title": "Approval rate by judge verdict",
+          "note": "Second looks at sampled rejections: {approved, number} approved of {decided, number}. Never mixed into the queue figures."
+        },
+        "group": {
+          "title": "Approval rate by company group",
+          "note": "Why the company was on the target list."
+        },
+        "signal": {
+          "title": "Approval rate by market signal",
+          "note": "A search can carry several signals, so these overlap and have no total."
+        },
+        "cycle": {
+          "title": "Approval rate by cycle",
+          "note": "Does the learning loop improve each round?"
+        },
+        "rows": {
+          "strong": "Strong",
+          "maybe": "Maybe",
+          "mentioned": "Mentioned",
+          "member": "Member",
+          "recommended": "Recommended",
+          "market": "Market",
+          "layoffs": "Layoffs",
+          "headcountShrinking": "Headcount shrinking",
+          "downRound": "Down round",
+          "leadershipExits": "Leadership exits",
+          "none": "No signal",
+          "cycle": "Cycle {number, number}"
+        }
+      },
+      "byRole": {
+        "title": "By role",
+        "roleAndCompany": "{role} · {company}",
+        "tooFew": "{numerator, number} of {denominator, number}",
+        "fewApprovals": "{cost} · {approved, number} approved",
+        "noApprovals": "No approvals yet",
+        "columns": {
+          "role": "Role",
+          "decided": "Decided",
+          "approvalRate": "Approval rate",
+          "contacted": "Contacted",
+          "replyRate": "Reply rate",
+          "toClient": "To client",
+          "hires": "Hires",
+          "spend": "Spend",
+          "perApproval": "Per approval"
+        }
+      }
     },
     "Database": {
       "documentTitle": "Database – Provena OS",
