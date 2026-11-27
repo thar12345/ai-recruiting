@@ -136,6 +136,9 @@ export {
   triageClassificationRunRequestedEventName,
   triageReplySendRequestedEnvelopeSchema,
   triageReplySendRequestedEventName,
+  calcomBookingAlertRequestedEnvelopeSchema,
+  calcomBookingAlertRequestedEventName,
+  type CalcomBookingAlertRequestedEnvelope,
   calcomConnectionSetupRequestedEnvelopeSchema,
   calcomConnectionSetupRequestedEventName,
   type CalcomConnectionSetupRequestedEnvelope,
@@ -853,6 +856,18 @@ export {
   type LinkedInEnrollmentAdmittedEnvelope,
   type LinkedInStagePrepareRequestedEnvelope,
 } from "./outbox-events.ts";
+export {
+  calcomBookingProjectionSchema,
+  calcomBookingStatus,
+  calcomWebhookTriggerSchema,
+  maximumCalcomWebhookBodyBytes,
+  projectCalcomWebhook,
+  provenaBookingRefSchema,
+  readProvenaBookingRef,
+  type CalcomBookingProjection,
+  type CalcomWebhookProjection,
+  type CalcomWebhookTrigger,
+} from "./calcom-webhooks.ts";
 export {
   autonomousSourcingPersonaAgentJsonSchema,
   autonomousSourcingPersonaAgentOutputSchema,

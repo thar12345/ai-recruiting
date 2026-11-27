@@ -97,9 +97,13 @@ Schedules are in each function definition.
 
 See [booking-sync.md](booking-sync.md).
 
-| Id                           | Trigger                                      | Purpose                                                    |
-| ---------------------------- | -------------------------------------------- | ---------------------------------------------------------- |
-| `setup-calcom-connection-v1` | `calcom.connection.setup.requested.v1`, cron | Validate a cal.com credential, create or remove a webhook. |
+| Id                                  | Trigger                                      | Purpose                                                                |
+| ----------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------- |
+| `setup-calcom-connection-v1`        | `calcom.connection.setup.requested.v1`, cron | Validate a cal.com credential, create or remove a webhook.             |
+| `process-calcom-inbox-v1`           | `webhook.process.requested.v1`, cron         | Apply cal.com deliveries; drop and redact the rest.                    |
+| `reconcile-calcom-bookings-v1`      | cron, hourly                                 | Re-read updated bookings, refresh OAuth tokens, redact old dismissals. |
+| `notify-calcom-booking-v1`          | `calcom.booking.alert.requested.v1`, cron    | Post a booked or cancelled alert to the internal channel.              |
+| `raise-unbooked-candidate-tasks-v1` | cron, hourly                                 | Open or close the task for introduced candidates who have not booked.  |
 
 ## Agent chat
 

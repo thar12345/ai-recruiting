@@ -27,6 +27,7 @@ export default createBrowserSuite({
     "**/slack-phase2-journey.spec.ts",
     "**/slack-phase3-journey.spec.ts",
     "**/slack-tasks.spec.ts",
+    "**/calcom-tasks.spec.ts",
     "**/linkedin-sender-tasks.spec.ts",
     "**/publish-candidates.spec.ts",
     "**/triage-*.spec.ts",

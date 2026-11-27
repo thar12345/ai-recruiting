@@ -187,6 +187,7 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
@@ -194,8 +195,8 @@ jobs:
           HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
           HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
-          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
+          SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           MARKET_REFRESH_ENABLED: ${{ vars.MARKET_REFRESH_ENABLED }}
@@ -620,7 +621,7 @@ jobs:
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
             if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
               test "${SLACK_CONTRACT_BRIDGE}" = "false"
-              test "${TARGET_SCHEMA_HEAD}" = "20261126213800"
+              test "${TARGET_SCHEMA_HEAD}" = "20261126214200"
               test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261117030958"
               [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
               [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
@@ -1650,6 +1651,7 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
@@ -1657,8 +1659,8 @@ jobs:
           HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
           HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
-          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
+          SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           MARKET_REFRESH_ENABLED: ${{ vars.MARKET_REFRESH_ENABLED }}
@@ -1718,6 +1720,7 @@ jobs:
             --env="HEYREACH_CONTROLS_ENABLED=${HEYREACH_CONTROLS_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="SLACK_INTERESTED_REPLY_CHANNEL_ID=${SLACK_INTERESTED_REPLY_CHANNEL_ID}" \
+            --env="SLACK_BOOKING_ALERT_CHANNEL_ID=${SLACK_BOOKING_ALERT_CHANNEL_ID}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="EXA_API_KEY=${EXA_API_KEY}" \
             --env="MARKET_REFRESH_ENABLED=${MARKET_REFRESH_ENABLED}" \
@@ -1853,7 +1856,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 93 and
+            .function_count == 97 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -2045,7 +2048,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 93 and
+              .function_count == 97 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2184,7 +2187,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 93 and
+                .data.functionCount == 97 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2210,9 +2213,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=93" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=97" && \
               jq --exit-status '
-                (.data | length) == 93 and
+                (.data | length) == 97 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2268,11 +2271,13 @@ jobs:
               "join-ready-sending-mailboxes-v1",
               "launch-campaign-v1",
               "launch-campaign-v1-failure",
+              "notify-calcom-booking-v1",
               "notify-interested-reply-v1",
               "notify-interested-reply-v1-failure",
               "poll-linkedin-inbox-v1",
               "post-submission-card-v1",
               "prepare-linkedin-stage-v1",
+              "process-calcom-inbox-v1",
               "process-linkedin-controls-v1",
               "process-slack-inbox-v1",
               "process-webhook-inbox-v1",
@@ -2280,6 +2285,8 @@ jobs:
               "provision-slack-channel-v1",
               "provision-slack-channel-v1-failure",
               "raise-pending-client-chases-v1",
+              "raise-unbooked-candidate-tasks-v1",
+              "reconcile-calcom-bookings-v1",
               "reconcile-provider-v1",
               "reconcile-sending-v1",
               "recover-scoped-sending-stops-v1",
@@ -2363,11 +2370,13 @@ jobs:
               ["join-ready-sending-mailboxes-v1", 1],
               ["launch-campaign-v1", 1],
               ["launch-campaign-v1-failure", 1],
+              ["notify-calcom-booking-v1", 2],
               ["notify-interested-reply-v1", 2],
               ["notify-interested-reply-v1-failure", 1],
               ["poll-linkedin-inbox-v1", 1],
               ["post-submission-card-v1", 2],
               ["prepare-linkedin-stage-v1", 2],
+              ["process-calcom-inbox-v1", 2],
               ["process-linkedin-controls-v1", 1],
               ["process-slack-inbox-v1", 2],
               ["process-webhook-inbox-v1", 2],
@@ -2375,6 +2384,8 @@ jobs:
               ["provision-slack-channel-v1", 1],
               ["provision-slack-channel-v1-failure", 1],
               ["raise-pending-client-chases-v1", 1],
+              ["raise-unbooked-candidate-tasks-v1", 1],
+              ["reconcile-calcom-bookings-v1", 1],
               ["reconcile-provider-v1", 2],
               ["reconcile-sending-v1", 2],
               ["recover-scoped-sending-stops-v1", 1],

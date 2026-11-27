@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 93;
+export const workflowRuntimeFunctionCount = 97;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -138,10 +138,12 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["join-ready-sending-mailboxes-v1", 1],
     ["launch-campaign-v1", 1],
     ["launch-campaign-v1-failure", 1],
+    ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
     ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
+    ["process-calcom-inbox-v1", 2],
     ["prepare-linkedin-stage-v1", 2],
     ["process-linkedin-controls-v1", 1],
     ["process-slack-inbox-v1", 2],
@@ -150,6 +152,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["provision-slack-channel-v1", 1],
     ["provision-slack-channel-v1-failure", 1],
     ["raise-pending-client-chases-v1", 1],
+    ["raise-unbooked-candidate-tasks-v1", 1],
+    ["reconcile-calcom-bookings-v1", 1],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],

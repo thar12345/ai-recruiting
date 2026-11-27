@@ -738,13 +738,28 @@ export type CalcomConnectionSetupRequestedEnvelope = z.infer<
   typeof calcomConnectionSetupRequestedEnvelopeSchema
 >;
 
+export const calcomBookingAlertRequestedEventName =
+  "provena/calcom.booking.alert.requested.v1" as const;
+
 /**
- * `recordId` is the `app.linkedin_triage_replies.id`. The Member's text, the
- * original sender account and the provider conversation are frozen on that row
- * before the event exists; the event carries none of them.
+ * Written by `private.request_calcom_booking_alert` when a kept booking is
+ * booked or cancelled. `recordId` is the `app.calcom_booking_alerts.id`; the
+ * candidate's name and the meeting time are read inside the worker's claim.
  */
-export const linkedInReplySendRequestedEnvelopeSchema =
-  triageClassificationRunRequestedEnvelopeSchema;
+export const calcomBookingAlertRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type CalcomBookingAlertRequestedEnvelope = z.infer<
+  typeof calcomBookingAlertRequestedEnvelopeSchema
+>;
 
 export type LinkedInReplySendRequestedEnvelope = z.infer<
   typeof linkedInReplySendRequestedEnvelopeSchema
@@ -752,6 +767,13 @@ export type LinkedInReplySendRequestedEnvelope = z.infer<
 
 export const linkedInReplySendRequestedEventName =
   "provena/linkedin-reply.send.requested.v1" as const;
+/**
+ * `recordId` is the `app.linkedin_triage_replies.id`. The Member's text, the
+ * original sender account and the provider conversation are frozen on that row
+ * before the event exists; the event carries none of them.
+ */
+export const linkedInReplySendRequestedEnvelopeSchema =
+  triageClassificationRunRequestedEnvelopeSchema;
 export const interestedReplyNotifyRequestedEventName =
   "provena/interested-reply.notify.requested.v1" as const;
 
@@ -922,6 +944,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingTargetListBuildRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingTargetListBuildRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/calcom.booking.alert.requested.v1": Object.freeze({
+    lane: "integration",
+    schema: calcomBookingAlertRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/calcom.connection.setup.requested.v1": Object.freeze({
