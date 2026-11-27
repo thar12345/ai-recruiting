@@ -103,6 +103,7 @@ carry a `backup_select` policy.
 | `private.request_autonomous_sourcing_judge_replay`                                 | `provena_release_operator` | `estimated`, `requested`, `replayed`, `actor_forbidden`, `invalid_request`, `cost_cap_too_low`, `prompt_not_found`, `prompt_retired`, `role_not_found`, `replay_active`, `nothing_to_replay`, `idempotency_conflict`. |
 | `private.read_autonomous_sourcing_judge_replay_report`                             | `provena_release_operator` | `loaded`, `not_found`. Stable and lock free.                                                                                                                                                                          |
 | `private.claim_autonomous_sourcing_judge_replay`                                   | `provena_worker`           | `claimed`, `busy`, `stale`, `not_found`. The first claim plans the batches.                                                                                                                                           |
+| `private.begin_autonomous_sourcing_judge_replay_batch_v2`                          | `provena_worker`           | The first door's outcomes and columns, plus `seniority_band_json`, the band of the batch's Role Brain version or null, which is null on every outcome but `admitted`.                                                 |
 | `private.begin_autonomous_sourcing_judge_replay_batch`                             | `provena_worker`           | `admitted`, `already_settled`, `busy`, `prompt_unavailable`, `cost_cap_reached`, `stale`, `not_found`, `invalid_request`.                                                                                             |
 | `private.settle_autonomous_sourcing_judge_replay_batch`                            | `provena_worker`           | `settled`, `replayed`, `stale`, `not_found`, `invalid_request`.                                                                                                                                                       |
 | `private.release_`, `finalize_` and `dead_letter_autonomous_sourcing_judge_replay` | `provena_worker`           | `released`, `finalized`, `dead_lettered` and their stale and busy answers.                                                                                                                                            |
@@ -118,6 +119,13 @@ nothing has claimed, released or finished for 1 hour ends the same way as `run_l
 last sign of life is the end of a lapsed lease, or the release that cleared it. The
 sweep covers a cancelled run, which does not run `onFailure`, and a worker that was rolled
 back after its first claim.
+
+The band is applied as the engine's judge applies it: the worker passes it to
+`buildAutonomousJudgeRequest`, a person below or above it gets a replay verdict of
+`no`, and the model's verdict stays beside it. The level and fit are not stored, so
+the settle door and the replay tables are unchanged, and a `no` is always a verdict
+the replay check allows. A replay therefore scores what the engine would decide now,
+with the person's months counted to the day of the replay.
 
 The begin door writes the AI run before the paid call, with the idempotency key
 `autonomous-sourcing-judge-replay:<replay>:<batch>:<attempt>` and the capability

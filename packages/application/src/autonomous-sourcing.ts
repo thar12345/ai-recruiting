@@ -15,7 +15,10 @@ export type AutonomousSourcingPolicy = Readonly<{
 
 /** What stands between a Role and its switch; `ready` means switching on is allowed. */
 export type AutonomousSourcingReadiness =
-  "ready" | "role_brain_not_approved" | "company_brain_missing";
+  | "ready"
+  | "role_brain_not_approved"
+  | "company_brain_missing"
+  | "seniority_band_missing";
 
 export type AutonomousSourcingPauseReason =
   | "queue_full"
@@ -65,6 +68,7 @@ export type SetAutonomousSourcingOutcome =
   | "role_inactive"
   | "role_brain_not_approved"
   | "company_brain_missing"
+  | "seniority_band_missing"
   | "state_conflict"
   | "idempotency_conflict";
 
@@ -85,10 +89,10 @@ export interface AutonomousSourcingPort {
   >;
   /**
    * Switches autonomous sourcing on or off for one Role. Switching on is
-   * refused unless the Role is active, its Role Brain is approved and current
-   * and the Company has a Company Brain. A request for the state the Role
-   * already has answers `unchanged` and writes nothing. It opens no cycle and
-   * writes no outbox row.
+   * refused unless the Role is active, its Role Brain is approved and current,
+   * the Company has a Company Brain and the Role Brain has a seniority band. A
+   * request for the state the Role already has answers `unchanged` and writes
+   * nothing. It opens no cycle and writes no outbox row.
    */
   setAutonomousSourcing: (
     command: SetAutonomousSourcingCommand,

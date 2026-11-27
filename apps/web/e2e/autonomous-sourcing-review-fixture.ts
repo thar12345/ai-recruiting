@@ -33,6 +33,24 @@ const judgePromptVersionId = "a7000000-0000-4000-8000-000000000001";
 
 export type AutonomousSourcingReviewVerdict = "strong" | "maybe" | "no";
 
+/**
+ * What the judge recorded of a person's seniority against the Role Brain version's band, which
+ * every fixture Role has as mid to senior. A fit of below or above comes with a verdict of no,
+ * which the judgements' check requires.
+ */
+export type AutonomousSourcingReviewSeniority = Readonly<{
+  fit: "below" | "within" | "above" | "unknown";
+  level:
+    | "junior"
+    | "mid"
+    | "senior"
+    | "lead"
+    | "manager"
+    | "director"
+    | "executive"
+    | null;
+}>;
+
 export type AutonomousSourcingReviewPerson = Readonly<{
   fullName: string;
   personId: string;
@@ -125,6 +143,12 @@ export async function insertJudgedPerson(
     drawn?: boolean;
     /** The judge prompt version the judgement carries; the seeded one unless this says otherwise. */
     promptVersionId?: string;
+    /**
+     * What the judge recorded of the person's level. Under a Role Brain version with a band that is
+     * a fit of unknown, a person nobody placed, unless this says; under one with no band it is
+     * nothing, as before the band, because the judgements' trigger refuses a fit there.
+     */
+    seniority?: AutonomousSourcingReviewSeniority;
   }>,
 ): Promise<AutonomousSourcingReviewPerson> {
   const personId = randomUUID();
@@ -207,6 +231,14 @@ export async function insertJudgedPerson(
        where batch_row.cycle_id = $3::uuid`,
     [batchId, input.roleId, input.cycleId, resultId],
   );
+  const banded = await owner.query<{ banded: boolean }>(
+    `select seniority_band_json is not null as banded
+       from app.role_brain_versions where id = $1::uuid`,
+    [input.roleBrainVersionId],
+  );
+  const seniorityFit =
+    input.seniority?.fit ??
+    (banded.rows[0]?.banded === true ? "unknown" : null);
   const readings =
     input.verdict === "strong"
       ? [
@@ -256,10 +288,12 @@ export async function insertJudgedPerson(
     `insert into app.autonomous_sourcing_judgements (
        role_id, result_id, cycle_id, batch_id, attempt, status, verdict, model_verdict,
        must_have_readings_json, anti_patterns_json, reason, prompt_version_id,
-       role_brain_version_id, profile_snapshot_id, projection_version, created_at
+       role_brain_version_id, profile_snapshot_id, projection_version, created_at,
+       seniority_level, seniority_fit
      ) values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 1, 'judged', $5::text, $5::text,
        $6::jsonb, '[]'::jsonb, $7::text, $8::uuid, $9::uuid, $10::uuid, 1,
-       pg_catalog.now() - pg_catalog.make_interval(mins => $11::integer))`,
+       pg_catalog.now() - pg_catalog.make_interval(mins => $11::integer),
+       $12::text, $13::text)`,
     [
       input.roleId,
       resultId,
@@ -276,6 +310,8 @@ export async function insertJudgedPerson(
       input.roleBrainVersionId,
       snapshotId,
       input.judgedMinutesAgo,
+      input.seniority?.level ?? null,
+      seniorityFit,
     ],
   );
   // The engine pins the judge prompt on a cycle before it judges anything, and writes each
@@ -320,8 +356,11 @@ export async function insertReviewRole(
     drawn?: boolean;
     judgedMinutesAgo: number;
     name: string;
+    seniority?: AutonomousSourcingReviewSeniority;
     verdict: AutonomousSourcingReviewVerdict;
   }>[],
+  /** A Role Brain with no band judges nobody against one, as every judgement made before the band was. */
+  band: "banded" | "none" = "banded",
 ): Promise<AutonomousSourcingReviewRole> {
   const created = await insertRole(
     owner,
@@ -330,6 +369,7 @@ export async function insertReviewRole(
     label,
     "active",
     "approved",
+    band,
   );
   const version = await owner.query<{ versionId: string }>(
     `select latest_approved_version_id as "versionId"
@@ -400,6 +440,9 @@ export async function insertReviewRole(
         targetCompanyId: targetId,
         verdict: person.verdict,
         ...(person.drawn === undefined ? {} : { drawn: person.drawn }),
+        ...(person.seniority === undefined
+          ? {}
+          : { seniority: person.seniority }),
       }),
     );
   }
@@ -452,6 +495,7 @@ export async function createAutonomousSourcingReviewFixture(
       company,
       "Review Approve Role",
       [person("Approve Avery", "strong", 10)],
+      "none",
     );
     const rejectRole = await insertReviewRole(
       owner,
@@ -671,5 +715,73 @@ export async function readAutonomousSourcingReviewEvidence(
       resultsShown: Number(count?.resultsShown ?? "0"),
       reviewActions: Number(count?.reviewActions ?? "0"),
     });
+  });
+}
+
+export type AutonomousSourcingSeniorityFixture = Readonly<{
+  /**
+   * Four people the judge placed against the band: a strong one within it, a maybe one of unknown
+   * level, and two drawn judged-no people, one above it by title and one below it by work history.
+   */
+  seniorityRole: AutonomousSourcingReviewRole;
+  /** One drawn judged-no person above the band, for the phone-width stories. */
+  seniorityPhoneRole: AutonomousSourcingReviewRole;
+}>;
+
+/**
+ * The two Roles the seniority stories read. They are made apart from the review fixture, so a
+ * story that does not read them adds no Role to the list a Company's page is capped at.
+ */
+export async function createAutonomousSourcingSeniorityFixture(
+  memberId: string,
+): Promise<AutonomousSourcingSeniorityFixture> {
+  return withMigrator(async (owner) => {
+    sharedCompany ??= insertCompany(owner, memberId, true);
+    const company = await sharedCompany.catch((error: unknown) => {
+      sharedCompany = undefined;
+      throw error;
+    });
+    const suffix = randomUUID().slice(0, 8);
+    const person = (
+      first: string,
+      verdict: AutonomousSourcingReviewVerdict,
+      judgedMinutesAgo: number,
+      seniority: AutonomousSourcingReviewSeniority,
+      drawn?: boolean,
+    ) => ({
+      ...(drawn === undefined ? {} : { drawn }),
+      judgedMinutesAgo,
+      name: `${first} ${suffix}`,
+      seniority,
+      verdict,
+    });
+    const seniorityRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Seniority Role",
+      [
+        person("Level Lane", "strong", 10, { fit: "within", level: "senior" }),
+        person("Level Quinn", "maybe", 20, { fit: "unknown", level: null }),
+        person("Level Avery", "no", 40, { fit: "above", level: "lead" }, true),
+        person("Level Blake", "no", 30, { fit: "below", level: null }, true),
+      ],
+    );
+    const seniorityPhoneRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Seniority Phone Role",
+      [
+        person(
+          "Level Parker",
+          "no",
+          10,
+          { fit: "above", level: "executive" },
+          true,
+        ),
+      ],
+    );
+    return Object.freeze({ seniorityPhoneRole, seniorityRole });
   });
 }

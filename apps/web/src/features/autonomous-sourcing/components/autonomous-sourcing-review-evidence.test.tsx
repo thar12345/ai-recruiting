@@ -260,4 +260,172 @@ describe("the market signals of the company that found the person", () => {
       screen.getByRole("list", { name: "Last known signals, Nov 20, 2026" }),
     ).toBeVisible();
   });
+  describe("seniority", () => {
+    const seniority = copy.seniority;
+    const view = (
+      overrides: Partial<
+        NonNullable<ReturnType<typeof cardView>["seniority"]>
+      > = {},
+    ) => ({
+      bandLevelMax: "senior" as const,
+      bandLevelMin: "mid" as const,
+      fit: "within" as const,
+      level: "senior" as const,
+      ...overrides,
+    });
+    const section = () =>
+      screen
+        .getByRole("heading", { name: seniority.title })
+        .closest("section")!;
+
+    it("says nothing of level for a judgement that recorded none", () => {
+      renderWithIntl(<AutonomousSourcingReviewEvidence card={cardView()} />);
+
+      expect(
+        screen.queryByRole("heading", { name: seniority.title }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(seniority.fit.within)).not.toBeInTheDocument();
+    });
+
+    it("names the level the title states and says it is within the band", () => {
+      renderWithIntl(
+        <AutonomousSourcingReviewEvidence
+          card={cardView({ seniority: view() })}
+        />,
+      );
+
+      expect(
+        within(section()).getByText(seniority.fit.within),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).getByText("Current title reads as Senior."),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).getByText("The Role aims at Mid-level to Senior."),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).queryByText(seniority.aboveHint),
+      ).not.toBeInTheDocument();
+    });
+
+    it("reads a spanning title at the band's own level, so the card does not contradict itself", () => {
+      renderWithIntl(
+        <AutonomousSourcingReviewEvidence
+          card={cardView({
+            seniority: view({
+              bandLevelMax: "executive",
+              bandLevelMin: "director",
+              fit: "within",
+              level: "director",
+            }),
+          })}
+        />,
+      );
+
+      expect(
+        within(section()).getByText(seniority.fit.within),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).getByText("Current title reads as Director."),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).getByText("The Role aims at Director to Executive."),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).queryByText(/reads as Manager/u),
+      ).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["above", "lead", "Current title reads as Lead or staff."],
+      ["below", "junior", "Current title reads as Junior."],
+    ] as const)(
+      "says a person %s the band in words and why the verdict is no",
+      (fit, level, titleLine) => {
+        renderWithIntl(
+          <AutonomousSourcingReviewEvidence
+            card={cardView({
+              rejectSample: true,
+              seniority: view({ fit, level }),
+              verdict: "no",
+            })}
+          />,
+        );
+
+        expect(within(section()).getByText(seniority.fit[fit])).toBeVisible();
+        expect(within(section()).getByText(titleLine)).toBeVisible();
+        expect(
+          within(section()).getByText(seniority[`${fit}Hint`]),
+        ).toBeVisible();
+      },
+    );
+
+    it("says the work history decided when the title states no level", () => {
+      renderWithIntl(
+        <AutonomousSourcingReviewEvidence
+          card={cardView({
+            seniority: view({ fit: "above", level: null }),
+            verdict: "no",
+          })}
+        />,
+      );
+
+      expect(
+        within(section()).getByText(seniority.fromWorkHistory),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).queryByText(/Current title reads as/u),
+      ).not.toBeInTheDocument();
+    });
+
+    it("says the level is unknown when neither the title nor the work history places the person", () => {
+      renderWithIntl(
+        <AutonomousSourcingReviewEvidence
+          card={cardView({ seniority: view({ fit: "unknown", level: null }) })}
+        />,
+      );
+
+      expect(
+        within(section()).getByText(seniority.fit.unknown),
+      ).toBeInTheDocument();
+      expect(
+        within(section()).getByText(seniority.noLevel),
+      ).toBeInTheDocument();
+    });
+
+    it("names one level when the band is one", () => {
+      renderWithIntl(
+        <AutonomousSourcingReviewEvidence
+          card={cardView({
+            seniority: view({ bandLevelMax: "lead", bandLevelMin: "lead" }),
+          })}
+        />,
+      );
+
+      expect(
+        within(section()).getByText("The Role aims at Lead or staff."),
+      ).toBeInTheDocument();
+    });
+
+    it("never shows a number of years or an age", () => {
+      renderWithIntl(
+        <AutonomousSourcingReviewEvidence
+          card={cardView({ seniority: view({ fit: "below", level: null }) })}
+        />,
+      );
+
+      expect(section().textContent).not.toMatch(/\d|years?|age/iu);
+    });
+
+    it("gives the fit an icon the screen reader skips, so the word carries the meaning", () => {
+      renderWithIntl(
+        <AutonomousSourcingReviewEvidence
+          card={cardView({ seniority: view({ fit: "above", level: "lead" }) })}
+        />,
+      );
+
+      const badge = within(section()).getByText(seniority.fit.above);
+      expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    });
+  });
 });

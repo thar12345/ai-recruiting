@@ -115,6 +115,15 @@ export {
   type RoleBrainEditSnapshot,
 } from "./role-brain-review.ts";
 export {
+  isRoleBrainSeniorityLevel,
+  isValidRoleBrainSeniorityBand,
+  roleBrainSeniorityLevelRank,
+  roleBrainSeniorityLevels,
+  roleBrainSeniorityYearsMaximum,
+  type RoleBrainSeniorityBand,
+  type RoleBrainSeniorityLevel,
+} from "./role-brain-seniority-band.ts";
+export {
   groundRoleBrainGeneration,
   roleBrainSections,
   type GroundedRoleBrainDraft,
@@ -928,6 +937,19 @@ export {
   type AutonomousSourcingPersonaTarget,
   type AutonomousSourcingStoredPersona,
 } from "./autonomous-sourcing/persona.ts";
+export {
+  applySeniorityBandToPersonaDraft,
+  readTitleSeniorityLevel,
+  readTitleSeniorityRange,
+  type TitleSeniorityRange,
+} from "./autonomous-sourcing/seniority.ts";
+export {
+  autonomousSourcingSeniorityFits,
+  readAutonomousSourcingSeniority,
+  type AutonomousSourcingSeniorityFit,
+  type AutonomousSourcingSeniorityInput,
+  type AutonomousSourcingSeniorityReading,
+} from "./autonomous-sourcing/seniority-fit.ts";
 export {
   autonomousSourcingTargetSourceGroups,
   autonomousSourcingTargetStatusReasons,

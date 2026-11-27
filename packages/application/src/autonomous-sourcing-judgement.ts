@@ -16,6 +16,13 @@
  * a school date or any identifier: it is given the identity-stripped profile
  * projection under short refs, and the ids it answers with are mapped back here.
  *
+ * PRO-671. The judge also reads where each person sits against the seniority band of
+ * the Role Brain version the cycle pinned, and a person below or above it is `no`: the
+ * band can only lower a verdict. The level comes from the title of the role the person
+ * holds now, and when that title states none, from the months of professional experience
+ * the work dates give. Neither reaches the model, and the months are never shown. A
+ * version with no band leaves every verdict as the other rules made it.
+ *
  * A step carries counts and codes only: no reason, evidence or profile leaves it.
  */
 
@@ -32,15 +39,19 @@ import {
   autonomousSourcingLearningExamplesCeiling,
   autonomousSourcingLearningLinesCeiling,
   boundAutonomousVerdict,
+  readAutonomousSourcingSeniority,
   redactPersonalData,
   type AiRunCost,
   type AutonomousSourcingLearningExampleKind,
   type AutonomousSourcingReviewDecision,
   type AutonomousSourcingReviewReasonCode,
+  type AutonomousSourcingSeniorityReading,
   type AutonomousSourcingStoredAntiPatternHit,
   type AutonomousSourcingStoredReading,
   type AutonomousSourcingVerdict,
   type ModelUsage,
+  type PartialCalendarDate,
+  type RoleBrainSeniorityBand,
 } from "@provena/domain";
 
 import {
@@ -52,7 +63,9 @@ import type {
   AutonomousSourcingCycleWorkerPort,
   AutonomousSourcingStopReason,
 } from "./autonomous-sourcing-cycle.ts";
+import { currentEmployerEntry, readProfile } from "./sourcing-profile-facts.ts";
 import { toJudgeProfile } from "./sourcing-profile-projection.ts";
+import { professionalExperienceMonths } from "./sourcing-professional-experience.ts";
 
 // ---------------------------------------------------------------------------
 // The judge
@@ -246,6 +259,12 @@ export type BeginAutonomousSourcingJudgementBatchPortResult =
       learnings: readonly string[];
       /** That version's examples, without a note or a profile. */
       examples: readonly AutonomousSourcingJudgeExample[];
+      /**
+       * The seniority band of the Role Brain version the cycle pinned, or null
+       * when that version has none. It is read here for the code's verdict
+       * rules and is not part of what the model is given.
+       */
+      seniorityBand: RoleBrainSeniorityBand | null;
       rows: readonly AutonomousSourcingJudgementRow[];
     }>
   | Readonly<{
@@ -271,6 +290,10 @@ export type AutonomousSourcingJudgementSettleRow =
       mustHaveReadings: readonly AutonomousSourcingStoredReading[];
       antiPatternHits: readonly AutonomousSourcingStoredAntiPatternHit[];
       reason: string;
+      /** The ladder level the current title states; null when it states none or there is no band. */
+      seniorityLevel: AutonomousSourcingSeniorityReading["level"];
+      /** Null only when the pinned version has no band. */
+      seniorityFit: AutonomousSourcingSeniorityReading["fit"];
     }>
   | Readonly<{
       status: "invalid";
@@ -382,6 +405,34 @@ function withoutProtectedText<T extends Readonly<{ text: string }>>(
   return items.filter((item) => !textMentionsProtectedAttribute(item.text));
 }
 
+/**
+ * Where the person sits against the band, from the title of the role they hold
+ * now and from the work dates. `asOf` is the day the months are counted to. A
+ * version with no band assesses nothing, so no date is read for it.
+ */
+function readProfileSeniority(
+  profileJson: Readonly<Record<string, unknown>>,
+  band: RoleBrainSeniorityBand | null,
+  asOf: Date,
+): AutonomousSourcingSeniorityReading {
+  if (band === null)
+    return readAutonomousSourcingSeniority({
+      band,
+      currentTitle: null,
+      experienceMonths: null,
+    });
+  const profile = readProfile(profileJson);
+  const asOfDay: PartialCalendarDate = {
+    precision: "day",
+    value: asOf.toISOString().slice(0, 10),
+  };
+  return readAutonomousSourcingSeniority({
+    band,
+    currentTitle: currentEmployerEntry(profile)?.title ?? null,
+    experienceMonths: professionalExperienceMonths(profile, asOfDay),
+  });
+}
+
 export type AutonomousJudgeMapping = Readonly<{
   /** The stable key each short id stands for. */
   mustHaveKeys: ReadonlyMap<string, string>;
@@ -392,7 +443,12 @@ export type AutonomousJudgeMapping = Readonly<{
   learningsDropped: number;
   profiles: ReadonlyMap<
     string,
-    Readonly<{ resultId: string; texts: readonly string[] }>
+    Readonly<{
+      resultId: string;
+      texts: readonly string[];
+      /** Computed once for the batch's pinned band; not sent to the model. */
+      seniority: AutonomousSourcingSeniorityReading;
+    }>
   >;
 }>;
 
@@ -414,6 +470,7 @@ export type AutonomousJudgeRequestSource = Pick<
   | "reasoningEffort"
   | "roleBrain"
   | "rows"
+  | "seniorityBand"
 >;
 
 /**
@@ -424,9 +481,13 @@ export type AutonomousJudgeRequestSource = Pick<
  * Role's learnings pass, fail closed, after personal data is masked in it, so a
  * line that mentions a protected category never reaches the model even if it was
  * stored before a screen widened.
+ *
+ * `asOf` is the day the months of experience are counted to, which the caller
+ * passes in so the code that decides a verdict never reads the clock.
  */
 export function buildAutonomousJudgeRequest(
   begun: AutonomousJudgeRequestSource,
+  asOf: Date,
 ): Readonly<{
   request: AutonomousSourcingProfileJudgeRequest;
   mapping: AutonomousJudgeMapping;
@@ -472,7 +533,11 @@ export function buildAutonomousJudgeRequest(
 
   const profiles = new Map<
     string,
-    Readonly<{ resultId: string; texts: readonly string[] }>
+    Readonly<{
+      resultId: string;
+      texts: readonly string[];
+      seniority: AutonomousSourcingSeniorityReading;
+    }>
   >();
   const sent = begun.rows.map((row, index) => {
     const ref = `p${String(index + 1)}`;
@@ -481,6 +546,11 @@ export function buildAutonomousJudgeRequest(
       ref,
       Object.freeze({
         resultId: row.resultId,
+        seniority: readProfileSeniority(
+          row.profileJson,
+          begun.seniorityBand,
+          asOf,
+        ),
         texts: autonomousProfileTexts(profile),
       }),
     );
@@ -534,6 +604,21 @@ function invalidRows(
       }),
     ),
   );
+}
+
+/**
+ * The reason a judgement gets when the seniority band, and nothing else, made it
+ * `no`. The model's own sentence argued for a higher verdict, so it is not kept.
+ * The sentence says which side of the band and what it was read from, and names
+ * no age and no duration.
+ */
+function seniorityCapReason(
+  reading: AutonomousSourcingSeniorityReading,
+): string {
+  const side = reading.fit === "above" ? "above" : "below";
+  return reading.level === null
+    ? `The work history places this person ${side} the seniority band of this Role.`
+    : `The current title states a level ${side} the seniority band of this Role.`;
 }
 
 /**
@@ -612,14 +697,19 @@ export function resolveAutonomousJudgeAnswer(
           stableKey: mapping.mustHaveKeys.get(entry.id)!,
         }),
       ),
+      seniorityFit: sent.seniority.fit,
     });
     rows.push(
       Object.freeze({
         antiPatternHits: bound.antiPatternHits,
         modelVerdict: answer.verdict,
         mustHaveReadings: bound.readings,
-        reason: answer.reason,
+        reason: bound.seniorityCapped
+          ? seniorityCapReason(sent.seniority)
+          : answer.reason,
         resultId: sent.resultId,
+        seniorityFit: sent.seniority.fit,
+        seniorityLevel: sent.seniority.level,
         status: "judged" as const,
         verdict: bound.finalVerdict,
       }),
@@ -872,7 +962,10 @@ async function runBatch(
     }
     if (begun.outcome !== "admitted") return run({ stale: true });
 
-    const { mapping, request } = buildAutonomousJudgeRequest(begun);
+    const { mapping, request } = buildAutonomousJudgeRequest(
+      begun,
+      (dependencies.now ?? (() => new Date()))(),
+    );
     let outcome: AutonomousSourcingProfileJudgeOutcome;
     try {
       outcome = await dependencies.judge.judge(request);

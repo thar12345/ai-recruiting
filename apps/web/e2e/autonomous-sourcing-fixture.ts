@@ -46,6 +46,30 @@ export type AutonomousSourcingEvidence = Readonly<{
   outboxEvents: number;
 }>;
 
+/**
+ * What a Role Brain version with no items records for its nine sections. The Role page reads
+ * this document by exact keys, so a version a story opens there needs every section named.
+ */
+const emptyCoverage = Object.freeze({
+  anti_pattern: "not_covered",
+  location_rule: "not_covered",
+  must_have: "not_covered",
+  nice_to_have: "not_covered",
+  salary_band: "not_covered",
+  selling_point: "not_covered",
+  seniority: "not_covered",
+  target_background: "not_covered",
+  target_company: "not_covered",
+});
+
+/** The band every fixture Role Brain has unless a story needs it to have none. */
+const fixtureBand = Object.freeze({
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 10,
+  yearsMin: 3,
+});
+
 export async function withMigrator<T>(
   operation: (owner: Client) => Promise<T>,
 ): Promise<T> {
@@ -148,6 +172,7 @@ export async function insertRole(
   label: string,
   status: "active" | "draft" | "paused",
   brain: "approved" | "unapproved",
+  band: "banded" | "none" = "banded",
 ): Promise<AutonomousSourcingRole> {
   const roleId = randomUUID();
   const roleTitle = `${label} ${randomUUID().slice(0, 8)}`;
@@ -173,10 +198,19 @@ export async function insertRole(
   await owner.query(
     `insert into app.role_brain_versions (
        id, role_brain_id, version_number, source, schema_version,
-       content_checksum, section_coverage_json, created_by_member_id
+       content_checksum, section_coverage_json, created_by_member_id,
+       seniority_band_json
      ) values ($1::uuid, $2::uuid, 1, 'human_edit'::app.brain_version_source, 1,
-       'autonomous-sourcing-fixture', '{}'::jsonb, $3::uuid)`,
-    [versionId, brainId, memberId],
+       'autonomous-sourcing-fixture', $6::jsonb, $3::uuid,
+       case when $4::text = 'banded' then $5::jsonb else null end)`,
+    [
+      versionId,
+      brainId,
+      memberId,
+      band,
+      JSON.stringify(fixtureBand),
+      JSON.stringify(emptyCoverage),
+    ],
   );
   await owner.query(
     `update app.role_brains
@@ -244,6 +278,41 @@ export async function createAutonomousSourcingFixture(
 }
 
 /**
+ * The Roles a seniority band story needs: one active Role whose approved Role Brain has no
+ * band and one that has a band, in a single Company with a Company Brain. The Role Brains
+ * record complete coverage, so the Role page can open them.
+ */
+export async function createSeniorityBandFixture(memberId: string): Promise<
+  Readonly<{
+    noBandRole: AutonomousSourcingRole;
+    readyRole: AutonomousSourcingRole;
+  }>
+> {
+  return withMigrator(async (owner) => {
+    const company = await insertCompany(owner, memberId, true);
+    return Object.freeze({
+      noBandRole: await insertRole(
+        owner,
+        memberId,
+        company.companyId,
+        "No Band Role",
+        "active",
+        "approved",
+        "none",
+      ),
+      readyRole: await insertRole(
+        owner,
+        memberId,
+        company.companyId,
+        "Ready Role",
+        "active",
+        "approved",
+      ),
+    });
+  });
+}
+
+/**
  * A queued company the market group added to a Role's list, with the one market source the
  * claim writes for it: the industries the company shares with the Role's companies. Written
  * directly, as the other rows of the list are, so a browser story can read the reason a Member
@@ -277,6 +346,35 @@ export async function withdrawRoleBrainApproval(roleId: string): Promise<void> {
     await owner.query(
       `update app.role_brains set latest_approved_version_id = null where role_id = $1::uuid`,
       [roleId],
+    );
+  });
+}
+
+/**
+ * The Role Brain moves on to a version with no band that is current and approved, as an
+ * approved edit that cleared the band would leave it. Versions are immutable, so the old
+ * version stays and the Role Brain points at a new one.
+ */
+export async function replaceRoleBrainWithBandlessVersion(
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  await withMigrator(async (owner) => {
+    const versionId = randomUUID();
+    await owner.query(
+      `insert into app.role_brain_versions (
+         id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) select $1::uuid, brain.id, 2, 'human_edit'::app.brain_version_source, 1,
+           'autonomous-sourcing-fixture-bandless', '{}'::jsonb, $3::uuid
+         from app.role_brains as brain where brain.role_id = $2::uuid`,
+      [versionId, roleId, memberId],
+    );
+    await owner.query(
+      `update app.role_brains
+          set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+        where role_id = $2::uuid`,
+      [versionId, roleId],
     );
   });
 }

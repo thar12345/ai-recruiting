@@ -4,7 +4,11 @@ import type {
   AutonomousSourcingReviewSourceGroup,
   AutonomousSourcingReviewVerdict,
 } from "@provena/application";
-import type { AutonomousSourcingReviewReasonCode } from "@provena/domain";
+import type {
+  AutonomousSourcingReviewReasonCode,
+  AutonomousSourcingSeniorityFit,
+  RoleBrainSeniorityLevel,
+} from "@provena/domain";
 
 import type { TargetMarketCellView } from "@/features/market-signals/market-signals-state";
 
@@ -22,6 +26,20 @@ export type AutonomousSourcingReviewAntiPatternView = Readonly<{
   evidence: string;
 }>;
 
+/**
+ * Where the judge placed the person against the seniority band it read, for the card. Only levels
+ * cross to the client: the band's years are an experience range, never shown, and a person's years
+ * are never sent. Null for a judgement that recorded no fit: one made before the band existed or
+ * under a Role Brain version with none, which the card says nothing of.
+ */
+export type AutonomousSourcingReviewSeniorityView = Readonly<{
+  fit: AutonomousSourcingSeniorityFit;
+  /** The ladder level the current title states; null when the title states none. */
+  level: RoleBrainSeniorityLevel | null;
+  bandLevelMin: RoleBrainSeniorityLevel;
+  bandLevelMax: RoleBrainSeniorityLevel;
+}>;
+
 /** One card of the queue. Serialisable, for client components. */
 export type AutonomousSourcingReviewCardView = Readonly<{
   resultId: string;
@@ -33,6 +51,7 @@ export type AutonomousSourcingReviewCardView = Readonly<{
   rejectSample: boolean;
   /** One sentence, as the judge wrote it. */
   reason: string;
+  seniority: AutonomousSourcingReviewSeniorityView | null;
   mustHaves: readonly AutonomousSourcingReviewMustHaveView[];
   antiPatterns: readonly AutonomousSourcingReviewAntiPatternView[];
   /** The company whose search found the person, and that company's group. */
