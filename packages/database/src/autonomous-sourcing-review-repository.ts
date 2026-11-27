@@ -488,7 +488,7 @@ export function createAutonomousSourcingReviewRepository(
         const rows = await execute`
           select loaded.outcome, loaded.summary_json as "summaryJson",
             loaded.cards_json as "cardsJson", loaded.decided_json as "decidedJson"
-          from private.load_autonomous_sourcing_review_queue_v2(
+          from private.load_autonomous_sourcing_review_queue_v3(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;

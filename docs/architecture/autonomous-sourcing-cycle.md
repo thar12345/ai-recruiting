@@ -77,10 +77,11 @@ button and the command agree. The door refuses with the code and writes nothing.
 | 3     | `role_inactive`           | The Role is not `active`, or the Role or its Company is archived.                                                                                            |
 | 4     | `role_brain_not_approved` | `current_version_id` is null or differs from `latest_approved_version_id`.                                                                                   |
 | 5     | `company_brain_missing`   | The Company Brain has no current version.                                                                                                                    |
-| 6     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                                                                          |
-| 7     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`.                                                         |
-| 8     | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                                                                            |
-| 9     | `no_target_companies`     | The approved version has no non-blank `target_company` item, no company of another group is `queued` and not excluded, and no market company could be added. |
+| 6     | `client_stage_unknown`    | The Company has no recorded headcount, round or total funding. The first door reads this as `company_brain_missing` for a build that does not know the code. |
+| 7     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                                                                          |
+| 8     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`.                                                         |
+| 9     | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                                                                            |
+| 10    | `no_target_companies`     | The approved version has no non-blank `target_company` item, no company of another group is `queued` and not excluded, and no market company could be added. |
 
 The request door adds `actor_forbidden`, `invalid_request`, `role_not_found`,
 `idempotency_conflict`, `replayed` and `requested`. It locks the Company, the

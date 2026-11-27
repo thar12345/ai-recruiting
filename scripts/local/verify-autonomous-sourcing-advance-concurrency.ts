@@ -148,7 +148,9 @@ async function createWorld(owner: Client): Promise<World> {
      insert into app.company_brains(id,company_id) values('${brain}','${company}');
      insert into app.company_brain_versions(id,company_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
        values('${version}','${brain}',1,'human_edit',1,'lane-${version}','{}'::jsonb,'${id}');
-     update app.company_brains set current_version_id='${version}' where id='${brain}';`,
+     update app.company_brains set current_version_id='${version}' where id='${brain}';
+     insert into app.client_company_stages(company_id,headcount,source,observed_at)
+       values('${company}',50,'provider',pg_catalog.now());`,
   );
   return { company, member: { auth, id } };
 }
@@ -181,7 +183,9 @@ async function createRole(owner: Client, world: World): Promise<string> {
      insert into app.autonomous_sourcing_settings(role_id,enabled,enabled_changed_by_member_id,enabled_changed_at)
        values('${roleId}',true,'${member}',pg_catalog.now());
      insert into app.autonomous_sourcing_target_companies(role_id,provider,provider_company_id,name,domain,source_group,status)
-       values('${roleId}','exa','exa-lane-${roleId}','Lane Pay','lane-${roleId}.example.test','recommended','queued');`,
+       values('${roleId}','exa','exa-lane-${roleId}','Lane Pay','lane-${roleId}.example.test','recommended','queued');
+     insert into app.autonomous_sourcing_company_stages(provider_company_id,lookup_status,headcount,facts_observed_at)
+       values('exa-lane-${roleId}','found',10,pg_catalog.now());`,
   );
   return roleId;
 }
@@ -980,6 +984,8 @@ async function createSearchingCycle(
     `update app.autonomous_sourcing_target_companies set status='queued',
        provider_company_id='exa-cap-${claim.targetId}', domain='cap-${claim.targetId}.example.test'
        where id='${claim.targetId}';
+     insert into app.autonomous_sourcing_company_stages(provider_company_id,lookup_status,headcount,facts_observed_at)
+       values('exa-cap-${claim.targetId}','found',10,pg_catalog.now());
      insert into app.autonomous_sourcing_persona_versions(id,role_id,target_company_id,version_number,origin,schema_version,persona_json,rationale,created_by_member_id,role_brain_version_id)
        values('${version}','${claim.roleId}','${claim.targetId}',1,'human_edit',1,'${persona}'::jsonb,
          'Senior engineers who run payment systems at scale.','${world.member.id}',

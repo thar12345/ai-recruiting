@@ -45,7 +45,12 @@ import { AutonomousSourcingCompanyRowMenu } from "./autonomous-sourcing-company-
 
 const copy = englishMessages.Product.AutonomousSourcing.role.companies;
 const roleId = "00000000-0000-4000-8000-000000000900";
-const noStatus = { cycleNumber: null, profilesFound: null, reason: null };
+const noStatus = {
+  aboveReason: null,
+  cycleNumber: null,
+  profilesFound: null,
+  reason: null,
+};
 
 function company(
   overrides: Partial<AutonomousSourcingListedCompanyView> = {},
@@ -59,9 +64,11 @@ function company(
     market: { status: "untracked" },
     name: "Aurora Pay",
     pinned: false,
+    pinnedAboveClient: false,
     position: 1,
     removed: false,
     sources: [{ group: "mentioned", reason: "Aurora Pay" }],
+    stage: null,
     status: { ...noStatus, key: "notSearched" },
     targetCompanyId: "00000000-0000-4000-8000-000000000301",
     ...overrides,

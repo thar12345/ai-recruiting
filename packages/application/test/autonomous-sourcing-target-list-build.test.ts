@@ -725,6 +725,15 @@ function confirmationDoors(
   return { ...base, ...overrides } as typeof base;
 }
 
+/** The door that keeps what a confirmation answer says about the company's size. */
+function stageDoor() {
+  return {
+    recordAutonomousSourcingStageFacts: vi.fn(async () => ({
+      outcome: "recorded" as const,
+    })),
+  };
+}
+
 describe("runAutonomousSourcingProposalConfirmationStep", () => {
   it("confirms each proposal with one lookup and releases", async () => {
     const pending = [proposal(1), proposal(2)];
@@ -735,7 +744,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
       lookup: vi.fn(async () => accepted([row()])),
     };
     const result = await runAutonomousSourcingProposalConfirmationStep(
-      { admission, doors, lookup },
+      { admission, doors, lookup, stage: stageDoor() },
       { buildId, correlationId },
     );
     expect(lookup.lookup).toHaveBeenCalledTimes(2);
@@ -776,7 +785,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
       ),
     };
     const result = await runAutonomousSourcingProposalConfirmationStep(
-      { admission, doors, lookup },
+      { admission, doors, lookup, stage: stageDoor() },
       { buildId, correlationId },
     );
     expect(
@@ -805,7 +814,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
       }),
     };
     const result = await runAutonomousSourcingProposalConfirmationStep(
-      { admission, doors, lookup },
+      { admission, doors, lookup, stage: stageDoor() },
       { buildId, correlationId },
     );
     expect(autonomousSourcingProposalConfirmationConcurrency).toBe(3);
@@ -824,7 +833,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
     const { admission } = admissionAlways();
     const lookup = { lookup: vi.fn(), provider: "exa" as const };
     const result = await runAutonomousSourcingProposalConfirmationStep(
-      { admission, doors, lookup },
+      { admission, doors, lookup, stage: stageDoor() },
       { buildId, correlationId },
     );
     expect(lookup.lookup).not.toHaveBeenCalled();
@@ -861,7 +870,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
       })),
     };
     const result = await runAutonomousSourcingProposalConfirmationStep(
-      { admission, doors, lookup },
+      { admission, doors, lookup, stage: stageDoor() },
       { buildId, correlationId },
     );
     expect(recordExaCompanyLookupCooldown).toHaveBeenCalledWith(
@@ -894,7 +903,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
     };
     expect(
       await runAutonomousSourcingProposalConfirmationStep(
-        { admission, doors, lookup },
+        { admission, doors, lookup, stage: stageDoor() },
         { buildId, correlationId },
       ),
     ).toMatchObject({
@@ -916,7 +925,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
     };
     await expect(
       runAutonomousSourcingProposalConfirmationStep(
-        { admission, doors, lookup },
+        { admission, doors, lookup, stage: stageDoor() },
         { buildId, correlationId },
       ),
     ).rejects.toThrow("autonomous_sourcing_proposal_lookup_record_refused");
@@ -944,7 +953,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
     const { admission } = admissionAlways();
     const lookup = { lookup: vi.fn(), provider: "exa" as const };
     const result = await runAutonomousSourcingProposalConfirmationStep(
-      { admission, doors, lookup },
+      { admission, doors, lookup, stage: stageDoor() },
       { buildId, correlationId },
     );
     expect(lookup.lookup).not.toHaveBeenCalled();
@@ -964,7 +973,13 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
       lookup: vi.fn(async () => accepted([row()])),
     };
     const result = await runAutonomousSourcingProposalConfirmationStep(
-      { admission, budgetMilliseconds: 1_000, doors, lookup },
+      {
+        admission,
+        budgetMilliseconds: 1_000,
+        doors,
+        lookup,
+        stage: stageDoor(),
+      },
       { buildId, correlationId },
     );
     expect(lookup.lookup).not.toHaveBeenCalled();
@@ -986,6 +1001,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
         admission,
         doors,
         lookup: { lookup: vi.fn(), provider: "exa" as const },
+        stage: stageDoor(),
       },
       { buildId, correlationId },
     );
@@ -1008,6 +1024,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
             })),
           }),
           lookup: { lookup: vi.fn(), provider: "exa" as const },
+          stage: stageDoor(),
         },
         { buildId, correlationId },
       ),
@@ -1022,6 +1039,7 @@ describe("runAutonomousSourcingProposalConfirmationStep", () => {
             })),
           }),
           lookup: { lookup: vi.fn(), provider: "exa" as const },
+          stage: stageDoor(),
         },
         { buildId, correlationId },
       ),

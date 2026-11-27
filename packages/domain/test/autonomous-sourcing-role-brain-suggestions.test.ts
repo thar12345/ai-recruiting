@@ -36,9 +36,11 @@ describe("autonomous sourcing Role Brain suggestion catalogue", () => {
     ]);
   });
 
-  it("takes every reject quick pick but other as a subject", () => {
+  it("takes every reject quick pick but other and company too strong as a subject", () => {
     expect([...autonomousSourcingRoleBrainSuggestionRejectPicks]).toEqual(
-      autonomousSourcingRejectReasonCodes.filter((code) => code !== "other"),
+      autonomousSourcingRejectReasonCodes.filter(
+        (code) => code !== "other" && code !== "company_too_strong",
+      ),
     );
   });
 

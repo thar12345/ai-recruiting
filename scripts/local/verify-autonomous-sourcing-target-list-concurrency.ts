@@ -163,6 +163,10 @@ async function createWorld(owner: Client): Promise<World> {
     "update app.company_brains set current_version_id=$1::uuid where id=$2::uuid",
     [version, brain],
   );
+  await owner.query(
+    "insert into app.client_company_stages(company_id,headcount,source,observed_at) values($1::uuid,50,'provider',pg_catalog.now())",
+    [company],
+  );
   await owner.query("commit");
   return { company, first: people[0]!, second: people[1]! };
 }
@@ -269,6 +273,14 @@ async function createCycle(
             domain='company-'||rank::text||'.example.test'
       where role_id=$1::uuid and status='pending_lookup'`,
     [roleId, label],
+  );
+  await owner.query(
+    `insert into app.autonomous_sourcing_company_stages(provider_company_id,lookup_status,headcount,facts_observed_at)
+     select target_row.provider_company_id, 'found', 10, pg_catalog.now()
+       from app.autonomous_sourcing_target_companies as target_row
+      where target_row.role_id=$1::uuid and target_row.provider_company_id is not null
+     on conflict do nothing`,
+    [roleId],
   );
   if (stage === "plan") {
     // The persona stage has not claimed the cycle: its companies are queued and
@@ -3002,6 +3014,7 @@ async function main() {
     await twoPolicySets(owner, first, second, world);
     await policySetAgainstTheActorRow(owner, first, second, world);
     await cycleOpenAgainstAPolicySet(owner, first, second, world);
+    await stageRowIsTheLastLock(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -6604,4 +6617,132 @@ async function twoMemberSetsWithOneLockVersion(
   }
   await listingRecordsCleanup(owner);
   await snapshotCleanup(owner);
+}
+
+// ---------------------------------------------------------------------------
+// The company stage: a stage row is the last lock a door takes. The doors that write one take
+// nothing before it that another door holds, and the rule that reads one takes no lock on it.
+// ---------------------------------------------------------------------------
+
+const recordFactsSql =
+  "select outcome from private.record_autonomous_sourcing_stage_facts($1::text,$2::integer,null,'seed',null)";
+
+async function stageProvider(owner: Client, targetId: string) {
+  const found = await as<{ provider: string }>(
+    owner,
+    "provena_migrator",
+    "select provider_company_id as provider from app.autonomous_sourcing_target_companies where id=$1::uuid",
+    [targetId],
+  );
+  const provider = found.rows[0]?.provider;
+  assert.ok(provider);
+  return provider;
+}
+
+async function stageHeadcount(owner: Client, provider: string) {
+  const row = await as<{ headcount: number }>(
+    owner,
+    "provena_migrator",
+    "select headcount from app.autonomous_sourcing_company_stages where provider='exa' and provider_company_id=$1",
+    [provider],
+  );
+  return row.rows[0]?.headcount;
+}
+
+/**
+ * Three meetings of the stage row with the doors before it. A worker that has written a company's
+ * facts and holds the stage row does not stop the persona claim from planning that company, because
+ * the claim reads the row without a lock; and a Member's pin that holds the cycle and the target does
+ * not stop the facts door, which takes only the stage row. Two readings of one company meet at the
+ * row: the second waits for the first, then replaces it, so the newer reading is the one kept and
+ * neither door raises a deadlock.
+ */
+async function stageRowIsTheLastLock(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const held = await createCycle(owner, world, "stage-lock-held", "plan");
+  const heldProvider = await stageProvider(owner, held.targets[0]!);
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const written = await first.query<{ outcome: string }>(recordFactsSql, [
+    heldProvider,
+    11,
+  ]);
+  assert.equal(written.rows[0]?.outcome, "recorded");
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const claimed = await second.query<{ outcome: string }>(personaClaimSql, [
+    held.cycleId,
+  ]);
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const secondPid = await backendPid(second);
+  const waits = await owner.query<{ blockers: number }>(
+    "select cardinality(pg_blocking_pids($1::integer))::integer as blockers",
+    [secondPid],
+  );
+  assert.equal(waits.rows[0]?.blockers, 0);
+  await first.query("commit");
+  await second.query("commit");
+  assert.equal(await stageHeadcount(owner, heldProvider), 11);
+
+  const pinned = await createCycle(owner, world, "stage-lock-pin", "plan");
+  const pinnedProvider = await stageProvider(owner, pinned.targets[0]!);
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const pin = await first.query<{ outcome: string }>(
+    pinSql,
+    editArguments(world.first, pinned, pinned.targets[0]!, 0),
+  );
+  assert.equal(pin.rows[0]?.outcome, "pinned");
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const recorded = await second.query<{ outcome: string }>(recordFactsSql, [
+    pinnedProvider,
+    12,
+  ]);
+  assert.equal(recorded.rows[0]?.outcome, "recorded");
+  const pinWaits = await owner.query<{ blockers: number }>(
+    "select cardinality(pg_blocking_pids($1::integer))::integer as blockers",
+    [secondPid],
+  );
+  assert.equal(pinWaits.rows[0]?.blockers, 0);
+  await first.query("commit");
+  await second.query("commit");
+  assert.equal(await stageHeadcount(owner, pinnedProvider), 12);
+  assert.deepEqual(await targetState(owner, pinned.targets[0]!), {
+    lock: 1,
+    pinned: true,
+    removed: false,
+  });
+
+  const twice = await createCycle(owner, world, "stage-lock-twice", "plan");
+  const twiceProvider = await stageProvider(owner, twice.targets[0]!);
+  const firstPid = await backendPid(first);
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const early = await first.query<{ outcome: string }>(recordFactsSql, [
+    twiceProvider,
+    13,
+  ]);
+  assert.equal(early.rows[0]?.outcome, "recorded");
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const later = second.query<{ outcome: string }>(recordFactsSql, [
+    twiceProvider,
+    14,
+  ]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await later.catch(() => undefined);
+    throw error;
+  }
+  assert.equal((await later).rows[0]?.outcome, "recorded");
+  await second.query("commit");
+  assert.equal(await stageHeadcount(owner, twiceProvider), 14);
 }

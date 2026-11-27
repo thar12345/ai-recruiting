@@ -123,8 +123,12 @@ live. A lapsed lease first settles what the claimant left in flight. The first
 claim plans once through `private.plan_autonomous_sourcing_judgement_batches`.
 
 - It takes the Role's `awaiting_judgement` results, and its `not_judged` ones from
-  earlier cycles (they wait again), that have a profile snapshot not redacted and
-  whose company no active Role exclusion covers. A result left out stays as it is,
+  earlier cycles (they wait again), that have a profile snapshot not redacted,
+  whose company no active Role exclusion covers and whose current employer is
+  `clear` under `private.autonomous_sourcing_employer_state`. A person whose employer
+  is above the client is never judged, and one whose employer is not looked up yet
+  waits for the next cycle. See
+  [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md). A result left out stays as it is,
   and the cycle's completion counts only the results in its batches.
   This cycle's results come first, then the oldest, up to the pinned policy's
   companies per cycle times profiles per company.

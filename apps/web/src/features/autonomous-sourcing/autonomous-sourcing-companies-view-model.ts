@@ -2,12 +2,17 @@ import type {
   AutonomousSourcingExclusionsView,
   AutonomousSourcingTargetListBuildView,
   AutonomousSourcingTargetListApprovalRule,
+  AutonomousSourcingTargetListClientStage,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
   LoadAutonomousSourcingTargetListBuildPortResult,
   LoadAutonomousSourcingTargetMarketSignalsPortResult,
 } from "@provena/application";
-import { isAutonomousSourcingCompanyLowApproval } from "@provena/domain";
+import {
+  autonomousSourcingStageVerdict,
+  isAutonomousSourcingCompanyLowApproval,
+  isAutonomousSourcingStageAbove,
+} from "@provena/domain";
 
 import type { TargetMarketCellView } from "@/features/market-signals/market-signals-state";
 import { toTargetMarketCells } from "@/features/market-signals/market-signals-view-model";
@@ -16,6 +21,9 @@ import type {
   AutonomousSourcingAddedCompanyOutcomeKey,
   AutonomousSourcingCompaniesEmptyKey,
   AutonomousSourcingCompaniesView,
+  AutonomousSourcingCompanyAboveReason,
+  AutonomousSourcingCompanyNotIdentifiedReason,
+  AutonomousSourcingStageFiguresView,
   AutonomousSourcingCompanyStatusView,
   AutonomousSourcingListedCompanyView,
   AutonomousSourcingTargetListBuildPanelView,
@@ -27,11 +35,61 @@ import {
   toAutonomousSourcingExclusionSectionView,
 } from "./autonomous-sourcing-exclusions-view-model";
 
+const aboveReasons: readonly AutonomousSourcingCompanyAboveReason[] = [
+  "above_client",
+  "above_client_growth_unknown",
+  "above_client_by_funding",
+];
+
+type StageReading = Readonly<{
+  headcount: number | null;
+  growthBasisPoints: number | null;
+  latestRound: string | null;
+  fundingTotalUsd: number | null;
+}>;
+
+function toStageFigures(
+  stage: StageReading | null,
+): AutonomousSourcingStageFiguresView | null {
+  if (stage === null) return null;
+  const { fundingTotalUsd, growthBasisPoints, headcount, latestRound } = stage;
+  if (
+    headcount === null &&
+    growthBasisPoints === null &&
+    latestRound === null &&
+    fundingTotalUsd === null
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    fundingUsd: fundingTotalUsd,
+    growthRatio: growthBasisPoints === null ? null : growthBasisPoints / 10_000,
+    headcount,
+    round: latestRound,
+  });
+}
+
+/**
+ * A pinned company the rule would drop is searched anyway. A company with no known figure
+ * or a client with no known stage has nothing to compare, so neither reads as above.
+ */
+function isPinnedAboveClient(
+  company: AutonomousSourcingTargetListCompany,
+  client: AutonomousSourcingTargetListClientStage | null,
+): boolean {
+  if (!company.pinned || client === null || company.stage === null)
+    return false;
+  return isAutonomousSourcingStageAbove(
+    autonomousSourcingStageVerdict(client, company.stage),
+  );
+}
+
 function statusOf(
   company: AutonomousSourcingTargetListCompany,
   excludedBy: AutonomousSourcingCompanyExclusionView | null,
 ): AutonomousSourcingCompanyStatusView {
   const base = {
+    aboveReason: null,
     cycleNumber: null,
     profilesFound: null,
     reason: null,
@@ -45,11 +103,22 @@ function statusOf(
   if (reason === "low_approval") {
     return Object.freeze({ ...base, key: "droppedLowApproval" });
   }
+  if (reason === "too_strong_rejects") {
+    return Object.freeze({ ...base, key: "droppedTooStrong" });
+  }
+  if (reason === "stage_unknown") {
+    return Object.freeze({ ...base, key: "droppedStageUnknown" });
+  }
+  const aboveReason = aboveReasons.find((candidate) => candidate === reason);
+  if (aboveReason !== undefined) {
+    return Object.freeze({ ...base, aboveReason, key: "droppedAboveClient" });
+  }
   if (company.status === "not_found" || company.status === "dropped") {
     return Object.freeze({
       ...base,
       key: "notIdentified",
-      reason,
+      // Every other reason was answered above.
+      reason: reason as AutonomousSourcingCompanyNotIdentifiedReason | null,
     });
   }
   if (company.status === "pending_lookup") {
@@ -87,6 +156,7 @@ function toCompanyView(
   company: AutonomousSourcingTargetListCompany,
   excludedBy: AutonomousSourcingCompanyExclusionView | null,
   rule: AutonomousSourcingTargetListApprovalRule,
+  client: AutonomousSourcingTargetListClientStage | null,
   market: TargetMarketCellView,
 ): AutonomousSourcingListedCompanyView {
   return Object.freeze({
@@ -113,6 +183,7 @@ function toCompanyView(
     market,
     name: company.name,
     pinned: company.pinned,
+    pinnedAboveClient: isPinnedAboveClient(company, client),
     position: company.position,
     removed: company.excluded,
     sources: Object.freeze(
@@ -120,6 +191,7 @@ function toCompanyView(
         Object.freeze({ group: source.group, reason: source.reason }),
       ),
     ),
+    stage: toStageFigures(company.stage),
     status: statusOf(company, excludedBy),
     targetCompanyId: company.targetCompanyId,
   });
@@ -143,7 +215,13 @@ export function addedCompanyOutcomeOf(
     // The company was identified and searched; the engine only stopped searching
     // it, so the Member's check of it succeeded.
     case "droppedLowApproval":
+    case "droppedTooStrong":
+    case "droppedStageUnknown":
       return "confirmed";
+    // The company was identified and confirmed; the rule leaves it out because it is
+    // stronger than the client.
+    case "droppedAboveClient":
+      return "aboveClient";
     case "notIdentified":
       switch (company.status.reason) {
         case "no_match":
@@ -245,12 +323,17 @@ export function toAutonomousSourcingCompaniesView(
       minDecisions: view.approvalRule.minDecisions,
     }),
     buildPanel,
+    client: Object.freeze({
+      name: view.clientName,
+      stage: toStageFigures(view.clientStage),
+    }),
     companies: Object.freeze(
       view.companies.map((company) =>
         toCompanyView(
           company,
           excludedBy.get(company.targetCompanyId) ?? null,
           view.approvalRule,
+          view.clientStage,
           marketOf(company.targetCompanyId),
         ),
       ),
