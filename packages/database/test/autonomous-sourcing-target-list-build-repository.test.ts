@@ -753,7 +753,7 @@ describe("release, complete, fail and dead letter", () => {
       outcome: "completed",
     });
     expect(sql(execute).text).toContain(
-      "from private.complete_autonomous_sourcing_target_list_build(",
+      "from private.complete_autonomous_sourcing_target_list_build_v2(",
     );
   });
 

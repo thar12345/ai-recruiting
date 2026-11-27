@@ -4,7 +4,7 @@ import {
   LoaderCircleIcon,
   PowerOffIcon,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -26,10 +26,13 @@ import {
 import { MarketTargetDisclosure } from "@/features/market-signals/components/market-target-signals";
 import type {
   AutonomousSourcingCompaniesApprovalRuleView,
+  AutonomousSourcingCompaniesClientView,
   AutonomousSourcingCompaniesEmptyKey,
   AutonomousSourcingCompaniesState,
   AutonomousSourcingListedCompanyView,
+  AutonomousSourcingStageFiguresView,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-companies-state";
+import { stageRoundKeyOf } from "@/features/autonomous-sourcing/autonomous-sourcing-stage-round";
 
 import { AutonomousSourcingAddCompanyDialog } from "./autonomous-sourcing-add-company-dialog";
 import { AutonomousSourcingCompanyEdits } from "./autonomous-sourcing-company-edits";
@@ -39,9 +42,11 @@ import { AutonomousSourcingExclusionSection } from "./autonomous-sourcing-exclus
 import { AutonomousSourcingTargetListBuildStatus } from "./autonomous-sourcing-target-list-build-status";
 
 function Status({
+  client,
   company,
   rule,
 }: Readonly<{
+  client: AutonomousSourcingCompaniesClientView;
   company: AutonomousSourcingListedCompanyView;
   rule: AutonomousSourcingCompaniesApprovalRuleView;
 }>) {
@@ -62,6 +67,11 @@ function Status({
         decided: company.approval.decidedCount,
         percent: rule.maxApprovalPercent,
       });
+    case "droppedAboveClient":
+      return t(
+        `status.droppedAboveClient.${status.aboveReason ?? "above_client"}`,
+        { client: client.name },
+      );
     case "notIdentified":
       return t("status.notIdentified", {
         reason: company.addedByMember
@@ -88,13 +98,52 @@ function Status({
 }
 
 /**
+ * One line of what is known of a company's size and funding: people, growth, the latest
+ * round and the total raised. Text, with the unknown parts left out or said so.
+ */
+function StageLine({
+  figures,
+  name,
+}: Readonly<{
+  figures: AutonomousSourcingStageFiguresView | null;
+  name: string;
+}>) {
+  const t = useTranslations("Product.AutonomousSourcing.role.companies.stage");
+  const rounds = useTranslations("Product.Common.fundingRounds");
+  const format = useFormatter();
+  const parts = [
+    figures?.headcount == null
+      ? t("headcountUnknown")
+      : t("headcount", { count: figures.headcount }),
+    ...(figures?.growthRatio == null
+      ? []
+      : [t("growth", { growth: figures.growthRatio })]),
+    ...(figures?.round == null
+      ? []
+      : [t("round", { round: rounds(`${stageRoundKeyOf(figures.round)}`) })]),
+    ...(figures?.fundingUsd == null
+      ? []
+      : [t("funding", { funding: figures.fundingUsd })]),
+  ];
+  return (
+    <span className="type-caption text-muted-foreground">
+      {t("figures", { name, parts: format.list(parts, { type: "unit" }) })}
+    </span>
+  );
+}
+
+/**
  * How many of the results the Members decided for this company they approved, and
  * for a pinned company below the drop bar, that it is searched anyway. Text, so no
  * meaning rests on colour.
  */
 function Approval({
+  client,
   company,
-}: Readonly<{ company: AutonomousSourcingListedCompanyView }>) {
+}: Readonly<{
+  client: AutonomousSourcingCompaniesClientView;
+  company: AutonomousSourcingListedCompanyView;
+}>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
   const { approvedCount, decidedCount, pinnedBelowBar } = company.approval;
   return (
@@ -111,6 +160,11 @@ function Approval({
       {pinnedBelowBar ? (
         <span className="type-caption text-muted-foreground">
           {t("approval.pinnedBelowBar")}
+        </span>
+      ) : null}
+      {company.pinnedAboveClient ? (
+        <span className="type-caption text-muted-foreground">
+          {t("approval.pinnedAboveClient", { client: client.name })}
         </span>
       ) : null}
     </>
@@ -167,9 +221,11 @@ function Reasons({
 }
 
 function Rows({
+  client,
   companies,
   rule,
 }: Readonly<{
+  client: AutonomousSourcingCompaniesClientView;
   companies: readonly AutonomousSourcingListedCompanyView[];
   rule: AutonomousSourcingCompaniesApprovalRuleView;
 }>) {
@@ -205,6 +261,15 @@ function Rows({
                   {company.excludedBy === null ? null : (
                     <Badge variant="outline">{t("badges.excluded")}</Badge>
                   )}
+                  {company.status.key === "droppedAboveClient" ? (
+                    <Badge variant="outline">{t("badges.aboveClient")}</Badge>
+                  ) : null}
+                  {company.status.key === "droppedStageUnknown" ? (
+                    <Badge variant="outline">{t("badges.stageUnknown")}</Badge>
+                  ) : null}
+                  {company.status.key === "droppedTooStrong" ? (
+                    <Badge variant="outline">{t("badges.tooStrong")}</Badge>
+                  ) : null}
                 </span>
                 <span className="text-muted-foreground">
                   {company.domain ?? t("noWebsite")}
@@ -221,9 +286,15 @@ function Rows({
             <TableCell className="align-top whitespace-normal">
               <div className="flex flex-col gap-1">
                 <span>
-                  <Status company={company} rule={rule} />
+                  <Status client={client} company={company} rule={rule} />
                 </span>
-                <Approval company={company} />
+                {company.status.key === "droppedAboveClient" ? (
+                  <>
+                    <StageLine figures={company.stage} name={company.name} />
+                    <StageLine figures={client.stage} name={client.name} />
+                  </>
+                ) : null}
+                <Approval client={client} company={company} />
               </div>
             </TableCell>
             <TableCell className="align-top">
@@ -306,6 +377,7 @@ export function AutonomousSourcingCompanyList({
   const {
     approvalRule,
     buildPanel,
+    client,
     companies,
     emptyKey,
     enabled,
@@ -364,7 +436,7 @@ export function AutonomousSourcingCompanyList({
             </Alert>
           )}
           <div className="rounded-lg border bg-card">
-            <Rows companies={companies} rule={approvalRule} />
+            <Rows client={client} companies={companies} rule={approvalRule} />
           </div>
           {truncated ? (
             <p className="type-body text-muted-foreground">

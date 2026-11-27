@@ -138,5 +138,124 @@
       "rejects": [],
       "expected": []
     }
+  ],
+  "tooStrong": [
+    {
+      "name": "3 rejects with 2 too strong is a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [["company_too_strong"], ["company_too_strong"], ["location"]],
+      "expected": true
+    },
+    {
+      "name": "2 rejects are below the minimum",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [["company_too_strong"], ["company_too_strong"]],
+      "expected": false
+    },
+    {
+      "name": "3 rejects with 1 too strong is under half",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [["company_too_strong"], ["location"], ["other"]],
+      "expected": false
+    },
+    {
+      "name": "half of 4 is enough",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [
+        ["company_too_strong"],
+        ["company_too_strong"],
+        ["location"],
+        ["other"]
+      ],
+      "expected": true
+    },
+    {
+      "name": "a pick that sits beside others still counts",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [
+        ["company_too_strong", "wrong_level"],
+        ["company_too_strong", "other"],
+        ["job_hopper"]
+      ],
+      "expected": true
+    },
+    {
+      "name": "rejects with no pick count in the total",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [[], [], ["company_too_strong"]],
+      "expected": false
+    },
+    {
+      "name": "3 of 3 is a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [
+        ["company_too_strong"],
+        ["company_too_strong"],
+        ["company_too_strong"]
+      ],
+      "expected": true
+    },
+    {
+      "name": "a pinned company is never a cluster",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": true,
+      "rejects": [
+        ["company_too_strong"],
+        ["company_too_strong"],
+        ["company_too_strong"]
+      ],
+      "expected": false
+    },
+    {
+      "name": "a policy minimum of 1 drops after one reject",
+      "minRejects": 1,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [["company_too_strong"]],
+      "expected": true
+    },
+    {
+      "name": "a share of 100 needs every reject",
+      "minRejects": 3,
+      "sharePercent": 100,
+      "pinned": false,
+      "rejects": [["company_too_strong"], ["company_too_strong"], ["location"]],
+      "expected": false
+    },
+    {
+      "name": "no rejects is no cluster",
+      "minRejects": 1,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [],
+      "expected": false
+    },
+    {
+      "name": "a company type pick is not too strong",
+      "minRejects": 3,
+      "sharePercent": 50,
+      "pinned": false,
+      "rejects": [
+        ["wrong_company_type"],
+        ["wrong_company_type"],
+        ["wrong_company_type"]
+      ],
+      "expected": false
+    }
   ]
 }

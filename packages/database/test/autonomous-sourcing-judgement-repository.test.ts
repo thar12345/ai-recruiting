@@ -321,7 +321,7 @@ describe("autonomous sourcing judgement begin", () => {
     await port.beginAutonomousSourcingJudgementBatch(begin);
     const sql = execute.mock.calls[0]![0].join("?");
     expect(sql).toContain(
-      "private.begin_autonomous_sourcing_judgement_batch_v2(",
+      "private.begin_autonomous_sourcing_judgement_batch_v3(",
     );
     expect(sql).not.toContain(
       "private.begin_autonomous_sourcing_judgement_batch(",

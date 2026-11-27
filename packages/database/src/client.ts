@@ -157,6 +157,8 @@ import type {
   AutonomousSourcingTargetListPort,
   AutonomousSourcingTargetListBuildWorkerPort,
   AutonomousSourcingTargetConfirmationWorkerPort,
+  AutonomousSourcingStageWorkerPort,
+  ClientCompanyStagePort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
   MarketDataRefreshPort,
@@ -316,6 +318,10 @@ import {
   createAutonomousSourcingRoleBrainSuggestionsWorkerRepository,
 } from "./autonomous-sourcing-role-brain-suggestion-repository.ts";
 import { createAutonomousSourcingTargetConfirmationWorkerRepository } from "./autonomous-sourcing-target-confirmation-repository.ts";
+import {
+  createAutonomousSourcingCompanyStageWorkerRepository,
+  createClientCompanyStageRepository,
+} from "./autonomous-sourcing-company-stage-repository.ts";
 import { createAutonomousSourcingLearningRunWorkerRepository } from "./autonomous-sourcing-learning-run-repository.ts";
 import { createAutonomousSourcingTargetListBuildWorkerRepository } from "./autonomous-sourcing-target-list-build-repository.ts";
 import { createMarketHeadcountBackfillWorkerRepository } from "./market-headcount-backfill-repository.ts";
@@ -590,6 +596,8 @@ export interface Database
     AutonomousSourcingTargetListPort,
     AutonomousSourcingTargetListBuildWorkerPort,
     AutonomousSourcingTargetConfirmationWorkerPort,
+    AutonomousSourcingStageWorkerPort,
+    ClientCompanyStagePort,
     MarketHeadcountBackfillWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketDataRefreshPort,
@@ -1233,6 +1241,15 @@ export function createDatabase(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
+  const autonomousSourcingCompanyStageWorker =
+    createAutonomousSourcingCompanyStageWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const clientCompanyStage = createClientCompanyStageRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const autonomousSourcingTargetListBuild =
     createAutonomousSourcingTargetListBuildWorkerRepository(
       executeMemberAccessQuery,
@@ -5347,6 +5364,92 @@ export function createDatabase(
       return autonomousSourcingTargetConfirmation.deadLetterAutonomousSourcingTargetConfirmation(
         ...arguments_,
       );
+    },
+    claimAutonomousSourcingStageLookups: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["claimAutonomousSourcingStageLookups"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.claimAutonomousSourcingStageLookups(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingStageLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["beginAutonomousSourcingStageLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.beginAutonomousSourcingStageLookup(
+        ...arguments_,
+      );
+    },
+    beginClientCompanyStageLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["beginClientCompanyStageLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.beginClientCompanyStageLookup(
+        ...arguments_,
+      );
+    },
+    admitAutonomousSourcingStageCrustCall: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["admitAutonomousSourcingStageCrustCall"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.admitAutonomousSourcingStageCrustCall(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingStageFacts: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["recordAutonomousSourcingStageFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.recordAutonomousSourcingStageFacts(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingStageLookup: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStageWorkerPort["recordAutonomousSourcingStageLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingCompanyStageWorker.recordAutonomousSourcingStageLookup(
+        ...arguments_,
+      );
+    },
+    loadClientCompanyStage: async (
+      ...arguments_: Parameters<
+        ClientCompanyStagePort["loadClientCompanyStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientCompanyStage.loadClientCompanyStage(...arguments_);
+    },
+    setClientCompanyStage: async (
+      ...arguments_: Parameters<ClientCompanyStagePort["setClientCompanyStage"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientCompanyStage.setClientCompanyStage(...arguments_);
     },
     loadAutonomousSourcingTargetListBuild: async (
       ...arguments_: Parameters<

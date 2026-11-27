@@ -168,7 +168,7 @@ describe("autonomous sourcing review queue read", () => {
       ids.role,
     ]);
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
-      "private.load_autonomous_sourcing_review_queue_v2(",
+      "private.load_autonomous_sourcing_review_queue_v3(",
     );
   });
 

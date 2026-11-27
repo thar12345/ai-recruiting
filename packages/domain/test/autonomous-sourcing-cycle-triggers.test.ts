@@ -31,6 +31,7 @@ const rule = {
 
 const idle: AutonomousSourcingAdvanceFacts = {
   buildActive: false,
+  clientStageKnown: true,
   companyBrainCurrent: true,
   cycleOpen: false,
   enabled: true,
@@ -88,6 +89,7 @@ describe("autonomous sourcing advance catalogue", () => {
       "waiting_for_decisions",
       "waiting_for_learning",
       "company_brain_missing",
+      "client_stage_unknown",
     ]);
     expect([...autonomousSourcingAdvanceOutcomes]).toEqual([
       "started",
@@ -531,6 +533,46 @@ describe("what the engine does for a Role", () => {
         rule,
       ),
     ).toEqual({ action: "wait", clear: null, state: "company_brain_missing" });
+  });
+
+  it("waits for the client's stage after the Company Brain and before a search", () => {
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ clientStageKnown: false, searchActive: true }),
+        rule,
+      ),
+    ).toEqual({ action: "wait", clear: null, state: "client_stage_unknown" });
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ clientStageKnown: false, companyBrainCurrent: false }),
+        rule,
+      ),
+    ).toEqual({ action: "wait", clear: null, state: "company_brain_missing" });
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ clientStageKnown: false, storedPause: "queue_full" }),
+        rule,
+      ),
+    ).toEqual({
+      action: "wait",
+      clear: "queue_full",
+      state: "client_stage_unknown",
+    });
+  });
+
+  it("never starts a cycle for a client whose stage is unknown", () => {
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ ...afterFirstCycle, clientStageKnown: false }),
+        rule,
+      ),
+    ).toEqual({ action: "wait", clear: null, state: "client_stage_unknown" });
+    expect(
+      decideAutonomousSourcingAdvance(
+        facts({ clientStageKnown: false, latestCycle: null }),
+        rule,
+      ),
+    ).toEqual({ action: "wait", clear: null, state: "client_stage_unknown" });
   });
 
   it("starts the first cycle since the switch was turned on, retrying a refused one", () => {

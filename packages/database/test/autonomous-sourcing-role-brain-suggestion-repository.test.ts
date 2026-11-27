@@ -199,7 +199,7 @@ describe("autonomous sourcing Role Brain suggestions read", () => {
     const [strings, ...values] = execute.mock.calls[0]!;
     const sql = strings.join("?");
     expect(sql).toContain(
-      "private.load_autonomous_sourcing_role_brain_suggestions(",
+      "private.load_autonomous_sourcing_role_brain_suggestions_v2(",
     );
     expect(sql).not.toMatch(/\bapp\./u);
     expect(values).toEqual([ids.member, ids.user, ids.role]);

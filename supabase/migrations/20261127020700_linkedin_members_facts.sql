@@ -112,7 +112,7 @@ do $check$ begin
  if pg_catalog.to_regprocedure('private.load_campaign_members(uuid,uuid,uuid,integer,integer)') is null or pg_catalog.to_regprocedure('private.load_linkedin_member_facts(uuid,uuid,uuid,uuid[])') is null or pg_catalog.to_regprocedure('private.load_campaign_members_with_linkedin(uuid,uuid,uuid,integer,integer)') is null then raise exception 'LinkedIn Members read dependencies missing'; end if;
  if pg_catalog.has_function_privilege('provena_worker','private.load_linkedin_member_facts(uuid,uuid,uuid,uuid[])','EXECUTE') or pg_catalog.has_function_privilege('authenticated','private.load_campaign_members_with_linkedin(uuid,uuid,uuid,integer,integer)','EXECUTE') then raise exception 'LinkedIn Members read scope widened'; end if;
 end $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261126220700','20261117030958',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127020700','20261117030958',null);
 reset search_path;
 reset role;
 commit;

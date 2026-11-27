@@ -2,6 +2,7 @@ import type {
   AutonomousSourcingExclusion,
   AutonomousSourcingExclusionsView,
   AutonomousSourcingTargetListBuildView,
+  AutonomousSourcingTargetListClientStage,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
   LoadAutonomousSourcingTargetListBuildPortResult,
@@ -33,9 +34,23 @@ function company(
     pinned: false,
     position: 1,
     sources: [{ group: "mentioned", lastSeenAt: seen, reason: "Aurora Pay" }],
+    stage: null,
     status: "queued",
     statusReason: null,
     targetCompanyId: id(1),
+    ...overrides,
+  };
+}
+
+function clientStage(
+  overrides: Partial<AutonomousSourcingTargetListClientStage> = {},
+): AutonomousSourcingTargetListClientStage {
+  return {
+    fundingTotalUsd: 12_000_000,
+    growthBasisPoints: 18_000,
+    headcount: 20,
+    latestRound: "series_a",
+    source: "provider",
     ...overrides,
   };
 }
@@ -46,6 +61,8 @@ function listView(
 ): AutonomousSourcingTargetListView {
   return {
     approvalRule: { maxApprovalPercent: 10, minDecisions: 10 },
+    clientName: "Warp",
+    clientStage: clientStage(),
     companies,
     cycleNumber: 2,
     enabled: true,
@@ -191,6 +208,7 @@ describe("toAutonomousSourcingCompaniesView", () => {
     expect(Object.keys(projected).sort()).toEqual([
       "approvalRule",
       "buildPanel",
+      "client",
       "companies",
       "cycleNumber",
       "emptyKey",
@@ -205,7 +223,12 @@ describe("toAutonomousSourcingCompaniesView", () => {
   });
 
   describe("status", () => {
-    const empty = { cycleNumber: null, profilesFound: null, reason: null };
+    const empty = {
+      aboveReason: null,
+      cycleNumber: null,
+      profilesFound: null,
+      reason: null,
+    };
 
     it("reads a removed company as removed whatever else it holds", () => {
       expect(
@@ -261,6 +284,44 @@ describe("toAutonomousSourcingCompaniesView", () => {
           }),
         ),
       ).toEqual({ ...empty, key: "droppedLowApproval" });
+    });
+
+    it.each([
+      "above_client",
+      "above_client_growth_unknown",
+      "above_client_by_funding",
+    ] as const)(
+      "reads a company dropped as %s as stronger than the client, with how",
+      (statusReason) => {
+        expect(statusOf(company({ status: "dropped", statusReason }))).toEqual({
+          ...empty,
+          aboveReason: statusReason,
+          key: "droppedAboveClient",
+        });
+      },
+    );
+
+    it("reads a company held for its size as its own status, and one the Members rejected as too strong", () => {
+      expect(
+        statusOf(company({ status: "dropped", statusReason: "stage_unknown" })),
+      ).toEqual({ ...empty, key: "droppedStageUnknown" });
+      expect(
+        statusOf(
+          company({ status: "dropped", statusReason: "too_strong_rejects" }),
+        ),
+      ).toEqual({ ...empty, key: "droppedTooStrong" });
+    });
+
+    it("reads a removed company as removed even when the stage rule dropped it", () => {
+      expect(
+        statusOf(
+          company({
+            excluded: true,
+            status: "dropped",
+            statusReason: "above_client",
+          }),
+        ),
+      ).toEqual({ ...empty, key: "removed" });
     });
 
     it("reads a removed or excluded company as that even when it was dropped for low approval", () => {
@@ -343,6 +404,7 @@ describe("toAutonomousSourcingCompaniesView", () => {
           }),
         ),
       ).toEqual({
+        aboveReason: null,
         cycleNumber: 2,
         key: "searched",
         profilesFound: 12,
@@ -409,7 +471,12 @@ describe("toAutonomousSourcingCompaniesView", () => {
   });
 
   describe("exclusions", () => {
-    const empty = { cycleNumber: null, profilesFound: null, reason: null };
+    const empty = {
+      aboveReason: null,
+      cycleNumber: null,
+      profilesFound: null,
+      reason: null,
+    };
 
     it("marks a company an exclusion covers and carries the reason the row words", () => {
       const projected = toAutonomousSourcingCompaniesView(
@@ -843,6 +910,127 @@ describe("the build panel", () => {
         ),
       ).emptyKey,
     ).toBeNull();
+  });
+});
+
+describe("the stage of each company and of the client", () => {
+  const stage = {
+    fundingTotalUsd: 90_000_000,
+    growthBasisPoints: 25_000,
+    headcount: 900,
+    latestRound: "series_c",
+  };
+
+  it("names the client and carries its figures, growth as a ratio", () => {
+    const projected = toAutonomousSourcingCompaniesView(listView([company()]));
+    expect(projected.client).toEqual({
+      name: "Warp",
+      stage: {
+        fundingUsd: 12_000_000,
+        growthRatio: 1.8,
+        headcount: 20,
+        round: "series_a",
+      },
+    });
+  });
+
+  it("carries an unknown client stage as null, never as zeros", () => {
+    const projected = toAutonomousSourcingCompaniesView(
+      listView([company()], { clientStage: null }),
+    );
+    expect(projected.client.stage).toBeNull();
+    const nothing = toAutonomousSourcingCompaniesView(
+      listView([company()], {
+        clientStage: clientStage({
+          fundingTotalUsd: null,
+          growthBasisPoints: null,
+          headcount: null,
+          latestRound: null,
+        }),
+      }),
+    );
+    expect(nothing.client.stage).toBeNull();
+  });
+
+  it("carries a company's figures and leaves a company with none as null", () => {
+    const projected = toAutonomousSourcingCompaniesView(
+      listView([
+        company({ stage }),
+        company({ position: 2, stage: null, targetCompanyId: id(2) }),
+        company({
+          position: 3,
+          stage: {
+            fundingTotalUsd: null,
+            growthBasisPoints: null,
+            headcount: null,
+            latestRound: null,
+          },
+          targetCompanyId: id(3),
+        }),
+      ]),
+    );
+    expect(projected.companies.map((entry) => entry.stage)).toEqual([
+      {
+        fundingUsd: 90_000_000,
+        growthRatio: 2.5,
+        headcount: 900,
+        round: "series_c",
+      },
+      null,
+      null,
+    ]);
+  });
+
+  it("says a pinned company the rule would drop is searched anyway, and only then", () => {
+    const projected = toAutonomousSourcingCompaniesView(
+      listView([
+        company({ pinned: true, stage }),
+        company({
+          pinned: true,
+          position: 2,
+          stage: { ...stage, headcount: 10, growthBasisPoints: 100 },
+          targetCompanyId: id(2),
+        }),
+        company({ pinned: false, position: 3, stage, targetCompanyId: id(3) }),
+        company({
+          pinned: true,
+          position: 4,
+          stage: null,
+          targetCompanyId: id(4),
+        }),
+      ]),
+    );
+    expect(projected.companies.map((entry) => entry.pinnedAboveClient)).toEqual(
+      [true, false, false, false],
+    );
+    const unknownClient = toAutonomousSourcingCompaniesView(
+      listView([company({ pinned: true, stage })], { clientStage: null }),
+    );
+    expect(unknownClient.companies[0]?.pinnedAboveClient).toBe(false);
+  });
+
+  it("tells a Member whose added company is stronger than the client so, and nothing else for the other reasons", () => {
+    const outcome = (
+      statusReason: AutonomousSourcingTargetListCompany["statusReason"],
+    ) => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView([
+          company({
+            sources: [
+              { group: "member", lastSeenAt: seen, reason: "Aurora Pay" },
+            ],
+            status: "dropped",
+            statusReason,
+          }),
+        ]),
+      );
+      return addedCompanyOutcomeOf(projected.companies[0]);
+    };
+    expect(outcome("above_client")).toBe("aboveClient");
+    expect(outcome("above_client_growth_unknown")).toBe("aboveClient");
+    expect(outcome("above_client_by_funding")).toBe("aboveClient");
+    expect(outcome("stage_unknown")).toBe("confirmed");
+    expect(outcome("too_strong_rejects")).toBe("confirmed");
   });
 });
 

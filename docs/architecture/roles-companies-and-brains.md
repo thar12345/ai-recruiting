@@ -370,6 +370,11 @@ an unrelated edit preserves its saved contents.
 - Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
+- Client stage: a Company's headcount, growth, funding round and total funding are
+  structured data in `app.client_company_stages`, read after a Brain job by the step
+  `capture-client-stage` or entered by a Member on the Company page. Autonomous
+  sourcing compares every company it searches with them. See
+  [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
 - Contract: research populates eight sections with up to ten source-cited items
   per section. The wire and storage contract retains the retired talent slot.
   Historical five-section versions remain readable and editable.
