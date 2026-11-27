@@ -43,6 +43,7 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   SLACK_BOT_TOKEN: "blank",
   SLACK_CORE_MEMBER_USER_IDS: "blank",
   SLACK_INTERESTED_REPLY_CHANNEL_ID: "blank",
+  SLACK_BOOKING_ALERT_CHANNEL_ID: "blank",
   SLACK_SIGNING_SECRET: "blank",
   // A local-only key, not a provider credential: the fake cal.com path still
   // encrypts what a hiring manager pastes.
@@ -86,6 +87,7 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   SLACK_BOT_TOKEN: "",
   SLACK_CORE_MEMBER_USER_IDS: "",
   SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
+  SLACK_BOOKING_ALERT_CHANNEL_ID: "",
   CALCOM_OAUTH_CLIENT_ID: "",
   CALCOM_OAUTH_CLIENT_SECRET: "",
 } as const);

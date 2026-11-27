@@ -3181,63 +3181,87 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261126213800",
   }),
   Object.freeze({
+    filename: "20261126213900_calcom_bookings.sql",
+    name: "calcom_bookings",
+    statements: Object.freeze(["select 481"]),
+    version: "20261126213900",
+  }),
+  Object.freeze({
+    filename: "20261126214000_calcom_personal_booking_links.sql",
+    name: "calcom_personal_booking_links",
+    statements: Object.freeze(["select 482"]),
+    version: "20261126214000",
+  }),
+  Object.freeze({
+    filename: "20261126214100_calcom_booking_alerts_and_tasks.sql",
+    name: "calcom_booking_alerts_and_tasks",
+    statements: Object.freeze(["select 483"]),
+    version: "20261126214100",
+  }),
+  Object.freeze({
+    filename: "20261126214200_calcom_unbooked_candidate_tasks.sql",
+    name: "calcom_unbooked_candidate_tasks",
+    statements: Object.freeze(["select 484"]),
+    version: "20261126214200",
+  }),
+  Object.freeze({
     filename: "20261126220100_linkedin_sequence_authoring.sql",
     name: "linkedin_sequence_authoring",
-    statements: Object.freeze(["select 481"]),
+    statements: Object.freeze(["select 485"]),
     version: "20261126220100",
   }),
   Object.freeze({
     filename: "20261126220200_client_linkedin_connection_lifecycle.sql",
     name: "client_linkedin_connection_lifecycle",
-    statements: Object.freeze(["select 482"]),
+    statements: Object.freeze(["select 486"]),
     version: "20261126220200",
   }),
   Object.freeze({
     filename: "20261126220300_install_verified_linkedin_sequence_contexts.sql",
     name: "install_verified_linkedin_sequence_contexts",
-    statements: Object.freeze(["select 483"]),
+    statements: Object.freeze(["select 487"]),
     version: "20261126220300",
   }),
   Object.freeze({
     filename: "20261126220400_linkedin_candidate_admission.sql",
     name: "linkedin_candidate_admission",
-    statements: Object.freeze(["select 484"]),
+    statements: Object.freeze(["select 488"]),
     version: "20261126220400",
   }),
   Object.freeze({
     filename: "20261126220500_linkedin_inactive_stage_preparation.sql",
     name: "linkedin_inactive_stage_preparation",
-    statements: Object.freeze(["select 485"]),
+    statements: Object.freeze(["select 489"]),
     version: "20261126220500",
   }),
   Object.freeze({
     filename: "20261126220600_retire_heyreach_csv_runtime.sql",
     name: "retire_heyreach_csv_runtime",
-    statements: Object.freeze(["select 486"]),
+    statements: Object.freeze(["select 490"]),
     version: "20261126220600",
   }),
   Object.freeze({
     filename: "20261126220700_linkedin_members_facts.sql",
     name: "linkedin_members_facts",
-    statements: Object.freeze(["select 487"]),
+    statements: Object.freeze(["select 491"]),
     version: "20261126220700",
   }),
   Object.freeze({
     filename: "20261126220800_linkedin_inbox_polling_transport.sql",
     name: "linkedin_inbox_polling_transport",
-    statements: Object.freeze(["select 488"]),
+    statements: Object.freeze(["select 492"]),
     version: "20261126220800",
   }),
   Object.freeze({
     filename: "20261126220900_linkedin_delivery_participation_ledger.sql",
     name: "linkedin_delivery_participation_ledger",
-    statements: Object.freeze(["select 489"]),
+    statements: Object.freeze(["select 493"]),
     version: "20261126220900",
   }),
   Object.freeze({
     filename: "20261126221000_linkedin_local_control_authority.sql",
     name: "linkedin_local_control_authority",
-    statements: Object.freeze(["select 490"]),
+    statements: Object.freeze(["select 494"]),
     version: "20261126221000",
   }),
 ]);
@@ -4944,7 +4968,7 @@ test("retired production submission bridge stays closed once the head moves past
 });
 
 test("client-mailbox maintenance admits all reviewed intermediate boundaries", () => {
-  const target = "20261126213800";
+  const target = "20261126214200";
   const floor = "20261117030958";
   const sourceFloor = "20261101021046";
   const stagingSource = "20261116181739";

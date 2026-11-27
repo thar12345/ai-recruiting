@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   submit: vi.fn(),
   begin: vi.fn(),
   publicDisconnect: vi.fn(),
+  resolve: vi.fn(),
   revalidate: vi.fn(),
   wake: vi.fn(),
   redirect: vi.fn(),
@@ -36,7 +37,11 @@ vi.mock("next/headers", () => ({
 
 import { createCalcomSecretCipher } from "@provena/integrations/calcom/ingress";
 
-import { disconnectCalcomAction, inviteCalcomAction } from "./calcom-actions";
+import {
+  disconnectCalcomAction,
+  inviteCalcomAction,
+  resolveCalcomBookingAction,
+} from "./calcom-actions";
 import {
   disconnectCalcomPublicAction,
   startCalcomOAuthAction,
@@ -73,6 +78,7 @@ beforeEach(() => {
     submitCalcomApiKey: mocks.submit,
     beginCalcomOAuth: mocks.begin,
     disconnectCalcomByInvitation: mocks.publicDisconnect,
+    resolveCalcomBooking: mocks.resolve,
   });
   mocks.invite.mockResolvedValue({
     outcome: "accepted",
@@ -178,6 +184,75 @@ describe("cal.com Member commands", () => {
       status: "error",
       code: "unavailable",
     });
+  });
+});
+
+describe("resolving an ambiguous booking", () => {
+  const candidacy = "00000000-0000-4000-8000-000000000004";
+
+  it("links to the chosen candidacy and dismisses without one", async () => {
+    mocks.resolve.mockResolvedValue({ outcome: "accepted" });
+    await expect(
+      resolveCalcomBookingAction(
+        idle,
+        form({ bookingId: id, action: "link", candidacyId: candidacy }),
+      ),
+    ).resolves.toEqual({ status: "success" });
+    expect(mocks.resolve).toHaveBeenLastCalledWith(
+      { actorMemberId: id, actorAuthUserId: authId },
+      expect.objectContaining({
+        bookingId: id,
+        action: "link",
+        candidacyId: candidacy,
+      }),
+    );
+    await expect(
+      resolveCalcomBookingAction(
+        idle,
+        form({ bookingId: id, action: "dismiss" }),
+      ),
+    ).resolves.toEqual({ status: "success" });
+    expect(mocks.resolve).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: "dismiss", candidacyId: null }),
+    );
+    expect(mocks.revalidate).toHaveBeenCalled();
+  });
+
+  it("refuses a link without a candidacy and a dismissal with one", async () => {
+    for (const value of [
+      { bookingId: id, action: "link" },
+      { bookingId: id, action: "dismiss", candidacyId: candidacy },
+      { bookingId: "nope", action: "dismiss" },
+    ])
+      await expect(
+        resolveCalcomBookingAction(idle, form(value)),
+      ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("maps every refusal", async () => {
+    for (const [outcome, code] of [
+      ["actor_forbidden", "forbidden"],
+      ["not_found", "not_found"],
+      ["state_conflict", "conflict"],
+      ["invalid_request", "invalid"],
+    ] as const) {
+      mocks.resolve.mockResolvedValueOnce({ outcome });
+      await expect(
+        resolveCalcomBookingAction(
+          idle,
+          form({ bookingId: id, action: "dismiss" }),
+        ),
+      ).resolves.toEqual({ status: "error", code });
+    }
+    mocks.resolve.mockRejectedValueOnce(new Error("db"));
+    await expect(
+      resolveCalcomBookingAction(
+        idle,
+        form({ bookingId: id, action: "dismiss" }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "unavailable" });
   });
 });
 
