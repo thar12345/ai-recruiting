@@ -318,7 +318,9 @@ describe("autonomous judge replay begin", () => {
     const band = (change: Record<string, unknown>) => [
       { ...admitted, seniorityBand: { ...midToSenior, ...change } },
     ];
-    const { seniorityBand: _band, ...fromVersionOne } = admitted;
+    const fromVersionOne = Object.fromEntries(
+      Object.entries(admitted).filter(([key]) => key !== "seniorityBand"),
+    );
     for (const rows of [
       [{ ...refusal("stale"), seniorityBand: midToSenior }],
       [fromVersionOne],

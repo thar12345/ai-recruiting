@@ -367,7 +367,11 @@ describe("autonomous sourcing review queue read", () => {
       [
         {
           ...loaded,
-          cardsJson: [(({ seniority: _s, ...rest }) => rest)(card)],
+          cardsJson: [
+            Object.fromEntries(
+              Object.entries(card).filter(([key]) => key !== "seniority"),
+            ),
+          ],
         },
       ],
     ],

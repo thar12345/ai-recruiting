@@ -368,7 +368,9 @@ describe("autonomous sourcing judgement begin", () => {
     const band = (change: Record<string, unknown>) => [
       { ...admitted, seniorityBand: { ...midToSenior, ...change } },
     ];
-    const { seniorityBand: _band, ...fromVersionThree } = admitted;
+    const fromVersionThree = Object.fromEntries(
+      Object.entries(admitted).filter(([key]) => key !== "seniorityBand"),
+    );
     for (const rows of [
       [{ ...refusal("stale"), seniorityBand: midToSenior }],
       [fromVersionThree],
