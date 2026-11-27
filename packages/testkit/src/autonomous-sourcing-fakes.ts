@@ -1,4 +1,8 @@
 import type {
+  CompanyGrowthCallContext,
+  CompanyGrowthIdentifyOutcome,
+  CompanyGrowthPort,
+  CompanyGrowthReadOutcome,
   AutonomousSourcingLearningAgentOutcome,
   AutonomousSourcingLearningAgentPort,
   AutonomousSourcingLearningAgentRequest,
@@ -540,4 +544,55 @@ export class FakeAutonomousSourcingLearningAgent implements AutonomousSourcingLe
           throw new Error("synthetic learning agent failure");
       }
     };
+}
+
+/** What the growth fake answers: an identify and a read, each fixed until changed. */
+export type CompanyGrowthFakeScenario = Readonly<{
+  identify?: CompanyGrowthIdentifyOutcome;
+  read?: CompanyGrowthReadOutcome;
+}>;
+
+/**
+ * Deterministic company growth fake for explicit test composition. By default every
+ * company is named Crustdata company 1001 and grows 40% a year at 50 milli-credits, so
+ * a test that does not care about growth still gets a clean read.
+ */
+export class FakeCompanyGrowth implements CompanyGrowthPort {
+  readonly identifications: {
+    request: Readonly<{ name: string; domain: string | null }>;
+    context: CompanyGrowthCallContext;
+  }[] = [];
+  readonly reads: {
+    crustCompanyId: number;
+    context: CompanyGrowthCallContext;
+  }[] = [];
+  #identify: CompanyGrowthIdentifyOutcome;
+  #read: CompanyGrowthReadOutcome;
+
+  constructor(scenario: CompanyGrowthFakeScenario = {}) {
+    this.#identify = scenario.identify ?? {
+      crustCompanyId: 1001,
+      outcome: "matched",
+    };
+    this.#read = scenario.read ?? {
+      creditsUsedMilli: 50,
+      growthBasisPoints: 4_000,
+      outcome: "found",
+    };
+  }
+
+  setScenario(scenario: CompanyGrowthFakeScenario): void {
+    if (scenario.identify !== undefined) this.#identify = scenario.identify;
+    if (scenario.read !== undefined) this.#read = scenario.read;
+  }
+
+  identify: CompanyGrowthPort["identify"] = async (request, context) => {
+    this.identifications.push({ context, request });
+    return this.#identify;
+  };
+
+  read: CompanyGrowthPort["read"] = async (crustCompanyId, context) => {
+    this.reads.push({ context, crustCompanyId });
+    return this.#read;
+  };
 }

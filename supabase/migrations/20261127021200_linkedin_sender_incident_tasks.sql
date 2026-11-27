@@ -53,7 +53,9 @@ alter table app.operator_tasks
   add constraint operator_tasks_type_check check (type in (
     'role_request_alert','post_approval_intro','pending_client_chase','manual_triage',
     'provider_failure','sending_attention','slack_channel_unhealthy',
-    'submission_delivery_failed','client_passed','linkedin_sender_disconnected')),
+    'submission_delivery_failed','client_passed',
+    'calcom_booking_ambiguous','candidate_meeting_cancelled','calcom_connection_unhealthy',
+    'candidate_not_booked','linkedin_sender_disconnected')),
   add constraint operator_tasks_linkedin_sender_incident_check check (
     (type='linkedin_sender_disconnected')=(linkedin_sender_incident_id is not null)
     and (linkedin_sender_incident_id is null or (company_id is not null and role_id is null and assigned_member_id is not null
@@ -521,7 +523,7 @@ begin
   then raise exception 'LinkedIn sender incident tasks invalid'; end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261126221200','20261117030958',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261127021200','20261117030958',null);
 reset search_path;
 reset role;
 commit;

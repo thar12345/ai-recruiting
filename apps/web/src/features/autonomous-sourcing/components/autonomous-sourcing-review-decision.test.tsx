@@ -101,10 +101,25 @@ describe("AutonomousSourcingReviewDecision", () => {
       copy.picks.wrong_level,
       copy.picks.wrong_background,
       copy.picks.wrong_company_type,
+      copy.picks.company_too_strong,
       copy.picks.job_hopper,
       copy.picks.location,
       copy.picks.other,
     ]);
+  });
+
+  it("posts Company too strong as a reject pick", () => {
+    const onSubmit = setup();
+
+    fireEvent.click(screen.getByRole("button", { name: copy.reject }));
+    fireEvent.click(
+      screen.getByRole("button", { name: copy.picks.company_too_strong }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: copy.confirmReject }));
+
+    expect(fieldsOf(onSubmit.mock.calls[0]![0]).quickPicks).toBe(
+      "company_too_strong",
+    );
   });
 
   it("holds Reject back until a pick or a note exists", () => {

@@ -434,7 +434,7 @@ export function createAutonomousSourcingLearningsRepository(
         }
         const rows = await execute`
           select loaded.outcome, loaded.learnings_json as "learningsJson"
-          from private.load_autonomous_sourcing_learnings(
+          from private.load_autonomous_sourcing_learnings_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;

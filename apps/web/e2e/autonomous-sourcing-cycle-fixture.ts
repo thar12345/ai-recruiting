@@ -21,6 +21,7 @@ import type { Client } from "pg";
 import {
   insertCompany,
   insertRole,
+  seedTargetStageFacts,
   withMigrator,
   type AutonomousSourcingRole,
 } from "./autonomous-sourcing-fixture";
@@ -346,6 +347,7 @@ export async function settleCycleWithCompanies(
     if (cycle === undefined) throw new Error("The Role has no open cycle");
     const identifiedName = "Stripe, Inc.";
     const identifiedDomain = "stripe.com";
+    const identifiedProviderId = `exa-${randomUUID().slice(0, 8)}`;
     const inserted = await owner.query<{ id: string; rank: number }>(
       `insert into app.autonomous_sourcing_target_companies (
          role_id, name, domain, provider_company_id, source_group, source_text,
@@ -360,12 +362,13 @@ export async function settleCycleWithCompanies(
         roleId,
         identifiedName,
         identifiedDomain,
-        `exa-${randomUUID().slice(0, 8)}`,
+        identifiedProviderId,
         randomUUID().replaceAll("-", "").padEnd(64, "0"),
         cycle.versionId,
         randomUUID().replaceAll("-", "").padEnd(64, "1"),
       ],
     );
+    await seedTargetStageFacts(owner, identifiedProviderId);
     const reasons = ["Stripe, payments infrastructure", "Quill Data"];
     for (const target of inserted.rows) {
       await insertMentionedSource(owner, {
@@ -641,6 +644,7 @@ export async function insertQueuedTarget(
   versionId: string,
 ): Promise<string> {
   const targetId = randomUUID();
+  const providerCompanyId = `exa-${randomUUID().slice(0, 8)}`;
   await owner.query(
     `insert into app.autonomous_sourcing_target_companies (
        id, role_id, name, domain, provider_company_id, source_group, source_text,
@@ -652,12 +656,13 @@ export async function insertQueuedTarget(
       roleId,
       name,
       domain,
-      `exa-${randomUUID().slice(0, 8)}`,
+      providerCompanyId,
       randomUUID().replaceAll("-", "").padEnd(64, "2"),
       versionId,
       rank,
     ],
   );
+  await seedTargetStageFacts(owner, providerCompanyId);
   await insertMentionedSource(owner, {
     ordinal: rank,
     reason: name,
@@ -946,6 +951,9 @@ async function insertListedTarget(
       target.excluded ?? false,
     ],
   );
+  if (identified) {
+    await seedTargetStageFacts(owner, `exa-${targetId.slice(0, 8)}`);
+  }
   await insertMentionedSource(owner, {
     ordinal: target.ordinal,
     reason: target.name,

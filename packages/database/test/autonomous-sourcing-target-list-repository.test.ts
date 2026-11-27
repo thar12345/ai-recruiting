@@ -36,6 +36,19 @@ const searched = {
   settledAt: "2026-11-20T10:05:00.123456+00:00",
   status: "persisted",
 };
+const clientStage = {
+  fundingTotalUsd: 12_000_000,
+  growthBasisPoints: 18_000,
+  headcount: 20,
+  latestRound: "series_a",
+  source: "provider",
+};
+const firstStage = {
+  fundingTotalUsd: null,
+  growthBasisPoints: 4_000,
+  headcount: 12,
+  latestRound: "seed",
+};
 const first = {
   approval: { approvedCount: 3, decidedCount: 8 },
   domain: "aurora.example.test",
@@ -58,6 +71,7 @@ const first = {
       reason: "Recommended for payments depth",
     },
   ],
+  stage: firstStage,
   status: "queued",
   statusReason: null,
   targetCompanyId: ids.target,
@@ -79,6 +93,7 @@ const second = {
       reason: "Quill Data",
     },
   ],
+  stage: null,
   status: "not_found",
   statusReason: "no_match",
   targetCompanyId: ids.secondTarget,
@@ -86,6 +101,8 @@ const second = {
 const approvalRule = { maxApprovalPercent: 10, minDecisions: 10 };
 const listJson = {
   approvalRule,
+  clientName: "Warp",
+  clientStage,
   cycleNumber: 2,
   enabled: true,
   pauseReason: null,
@@ -148,6 +165,8 @@ describe("autonomous sourcing target list read", () => {
           },
         ],
         approvalRule,
+        clientName: "Warp",
+        clientStage,
         cycleNumber: 2,
         enabled: true,
         pauseReason: null,
@@ -157,7 +176,7 @@ describe("autonomous sourcing target list read", () => {
     expect(execute).toHaveBeenCalledOnce();
     expect(
       (execute.mock.calls[0]?.[0] as readonly string[]).join(""),
-    ).toContain("from private.load_autonomous_sourcing_target_list_v2(");
+    ).toContain("from private.load_autonomous_sourcing_target_list_v3(");
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.member,
       ids.user,
@@ -177,6 +196,8 @@ describe("autonomous sourcing target list read", () => {
       outcome: "loaded",
       view: {
         approvalRule,
+        clientName: "Warp",
+        clientStage,
         companies: [],
         cycleNumber: null,
         enabled: false,
@@ -335,6 +356,100 @@ describe("autonomous sourcing target list read", () => {
     ],
   ])("refuses %s", async (_name, row) => {
     const { port } = repository([row]);
+    await expect(read(port)).rejects.toThrow("database unavailable");
+  });
+
+  it("reads a client whose stage is unknown as a null stage", async () => {
+    const { port } = repository([
+      { ...loaded, listJson: { ...listJson, clientStage: null } },
+    ]);
+    expect(await read(port)).toMatchObject({
+      outcome: "loaded",
+      view: { clientName: "Warp", clientStage: null },
+    });
+  });
+
+  it.each([
+    "above_client",
+    "above_client_growth_unknown",
+    "above_client_by_funding",
+    "stage_unknown",
+    "too_strong_rejects",
+  ])("reads a company dropped for %s", async (statusReason) => {
+    const { port } = repository([
+      {
+        ...loaded,
+        companiesJson: [{ ...first, status: "dropped", statusReason }],
+      },
+    ]);
+    expect(await read(port)).toMatchObject({
+      outcome: "loaded",
+      view: { companies: [{ status: "dropped", statusReason }] },
+    });
+  });
+
+  it.each([
+    "above_client",
+    "above_client_growth_unknown",
+    "above_client_by_funding",
+    "stage_unknown",
+    "too_strong_rejects",
+  ])("refuses a company that is not dropped but says %s", async (reason) => {
+    const { port } = repository([
+      {
+        ...loaded,
+        companiesJson: [
+          { ...second, status: "not_found", statusReason: reason },
+        ],
+      },
+    ]);
+    await expect(read(port)).rejects.toThrow("database unavailable");
+  });
+
+  it.each([
+    ["a client stage with an extra key", { ...clientStage, extra: 1 }],
+    [
+      "a client stage without its source",
+      { ...clientStage, source: undefined },
+    ],
+    ["a client stage from an unknown source", { ...clientStage, source: "ai" }],
+    ["a headcount below zero", { ...clientStage, headcount: -1 }],
+    ["a headcount that is a string", { ...clientStage, headcount: "20" }],
+    ["a headcount with a fraction", { ...clientStage, headcount: 1.5 }],
+    ["growth beyond the range", { ...clientStage, growthBasisPoints: -10_001 }],
+    [
+      "a round that is not a token",
+      { ...clientStage, latestRound: "Series B" },
+    ],
+    ["funding below zero", { ...clientStage, fundingTotalUsd: -1 }],
+  ])("refuses %s", async (_name, stage) => {
+    const { port } = repository([
+      { ...loaded, listJson: { ...listJson, clientStage: stage } },
+    ]);
+    await expect(read(port)).rejects.toThrow("database unavailable");
+  });
+
+  it.each([
+    ["a company stage with an extra key", { ...firstStage, source: "member" }],
+    [
+      "a company stage with a negative headcount",
+      { ...firstStage, headcount: -3 },
+    ],
+    [
+      "a company stage with an invalid round",
+      { ...firstStage, latestRound: "" },
+    ],
+  ])("refuses %s", async (_name, stage) => {
+    const { port } = repository([
+      { ...loaded, companiesJson: [{ ...first, stage }] },
+    ]);
+    await expect(read(port)).rejects.toThrow("database unavailable");
+  });
+
+  it("refuses a list without the client's name", async () => {
+    const { port } = repository([
+      { ...loaded, listJson: { ...listJson, clientName: "" } },
+    ]);
     await expect(read(port)).rejects.toThrow("database unavailable");
   });
 
@@ -1309,7 +1424,7 @@ describe("autonomous sourcing target list build", () => {
     });
     const [strings, ...values] = execute.mock.calls[0]!;
     expect(strings.join("?")).toContain(
-      "from private.load_autonomous_sourcing_target_list_build(",
+      "from private.load_autonomous_sourcing_target_list_build_v2(",
     );
     expect(values).toEqual([ids.member, ids.user, ids.role]);
   });

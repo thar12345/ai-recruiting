@@ -110,6 +110,13 @@ claim plans once and sets `personas_planned_at`.
   its page predates the drop. The counts come from
   `private.autonomous_sourcing_company_approval_stats` and are described in
   [autonomous-sourcing.md](autonomous-sourcing.md).
+- Before the plan, `private.apply_autonomous_sourcing_company_stage` compares each
+  `queued` company with the client's size and funding. A company above the client
+  becomes `dropped` with `above_client`, `above_client_growth_unknown` or
+  `above_client_by_funding`. A company with no recorded size stays held as
+  `stage_unknown` and gets no persona. A pin skips the rule, and a company the rule
+  dropped is put back when it is pinned or no longer above. See
+  [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
 - A company whose newest persona version was written against the cycle's Role
   Brain version is `ready` with `persona_reused` and makes no call, unless its
   rejects cluster. Any other company is `pending`.

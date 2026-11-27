@@ -340,7 +340,7 @@ describe("begin", () => {
     });
     const { text, values } = sql(execute);
     expect(text).toContain(
-      "from private.begin_autonomous_sourcing_learning_attempt(",
+      "from private.begin_autonomous_sourcing_learning_attempt_v2(",
     );
     expect(values).toEqual([ids.run, ids.claimToken]);
   });

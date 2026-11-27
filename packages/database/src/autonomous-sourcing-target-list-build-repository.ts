@@ -781,7 +781,7 @@ export function createAutonomousSourcingTargetListBuildWorkerRepository(
             completed.merged_count as "mergedCount",
             completed.not_confirmed_count as "notConfirmedCount",
             completed.not_checked_count as "notCheckedCount"
-          from private.complete_autonomous_sourcing_target_list_build(
+          from private.complete_autonomous_sourcing_target_list_build_v2(
             ${buildId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid) as completed
         `;
         return readComplete(rows);
@@ -799,7 +799,7 @@ export function createAutonomousSourcingTargetListBuildWorkerRepository(
         const errorCode = requireMember(command.errorCode, failureCodes);
         const rows = await execute`
           select failed.outcome, failed.cycle_start_outcome as "cycleStartOutcome"
-          from private.fail_autonomous_sourcing_target_list_build(
+          from private.fail_autonomous_sourcing_target_list_build_v2(
             ${buildId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${errorCode}::pg_catalog.text) as failed
         `;

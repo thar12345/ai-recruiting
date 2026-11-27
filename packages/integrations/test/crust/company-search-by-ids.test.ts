@@ -174,7 +174,64 @@ describe("createCrustCompanySearchByIds", () => {
     const result = await port.searchByIds([900101], context());
 
     expect(result.results).toEqual([]);
+    expect(result.answered).toBe(false);
   });
+
+  it("answers only for a well-formed successful answer, with or without the company", async () => {
+    const withCompany = createCrustCompanySearchByIds({
+      apiKey: "test-key",
+      fetchApi: vi
+        .fn()
+        .mockResolvedValue(json(syntheticCompanySearchByIdsResponse())),
+    });
+    expect(
+      (await withCompany.searchByIds([900101, 900102], context())).answered,
+    ).toBe(true);
+    const empty = createCrustCompanySearchByIds({
+      apiKey: "test-key",
+      fetchApi: vi.fn().mockResolvedValue(json({ companies: [] })),
+    });
+    const miss = await empty.searchByIds([900101], context());
+    expect(miss).toMatchObject({ answered: true, results: [] });
+  });
+
+  it.each([
+    [
+      "an error status that carries a receipt",
+      () => json({ error: "down" }, { status: 503 }),
+    ],
+    [
+      "a forbidden answer that carries a receipt",
+      () => json({ error: "no" }, { status: 403 }),
+    ],
+    [
+      "a body that is not JSON",
+      () =>
+        new Response("<html></html>", {
+          headers: { "content-type": "text/html", "x-credits-used": "0.06" },
+          status: 200,
+        }),
+    ],
+    ["a body without a company list", () => json({ unexpected: true })],
+    [
+      "a company that was not asked for",
+      () => json({ companies: [{ crustdata_company_id: 7 }] }),
+    ],
+  ])(
+    "does not answer for %s, and keeps the receipt it reported",
+    async (_name, respond) => {
+      const port = createCrustCompanySearchByIds({
+        apiKey: "test-key",
+        fetchApi: vi.fn().mockImplementation(async () => respond()),
+      });
+
+      const result = await port.searchByIds([900101], context());
+
+      expect(result.answered).toBe(false);
+      expect(result.results).toEqual([]);
+      expect(result.creditsUsedMilli).toBe(60);
+    },
+  );
 
   it("is unavailable without a configured API key", async () => {
     const result = await unavailableCompanySearchByIds.searchByIds(
@@ -183,5 +240,6 @@ describe("createCrustCompanySearchByIds", () => {
     );
     expect(result.results).toEqual([]);
     expect(result.creditsUsedMilli).toBeNull();
+    expect(result.answered).toBe(false);
   });
 });
