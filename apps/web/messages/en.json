@@ -7305,7 +7305,84 @@
     },
     "Candidates": {
       "documentTitle": "Candidates – Provena OS",
-      "title": "Candidates"
+      "title": "Candidates",
+      "table": {
+        "title": "Approved candidates",
+        "summary": "{approved, number} approved · {enriched, number} enriched · {verified, number} verified {verified, plural, one {email} other {emails}}",
+        "roleAtCompany": "{role} · {company}",
+        "columns": {
+          "candidate": "Candidate",
+          "role": "Role",
+          "stage": "Stage",
+          "email": "Email",
+          "phone": "Phone",
+          "linkedin": "LinkedIn",
+          "x": "X",
+          "enriched": "Enriched"
+        }
+      },
+      "empty": {
+        "title": "No approved candidates here yet."
+      },
+      "stage": {
+        "ready": "Ready",
+        "contacted": "Contacted",
+        "replied": "Replied",
+        "withClient": "With client",
+        "interviewing": "Interviewing",
+        "declined": "Declined",
+        "optedOut": "Opted out"
+      },
+      "contactStatus": {
+        "verified": "Verified",
+        "found": "Found",
+        "risky": "Risky",
+        "notFound": "Not found",
+        "pending": "Pending"
+      },
+      "contactKind": {
+        "email": "Email",
+        "phone": "Phone",
+        "linkedin": "LinkedIn",
+        "x": "X"
+      },
+      "checked": {
+        "date": "{date, date, shortDate}",
+        "justNow": "Just now",
+        "notYet": "Not yet"
+      },
+      "detail": {
+        "approved": "Approved by {name} on {date, date, dayMonth}",
+        "approvedToday": "Approved by {name} today",
+        "byline": "{role} · {company} · {approved}",
+        "close": "Close",
+        "enrichNow": "Enrich now",
+        "rerun": "Re-run enrichment",
+        "enriching": "Enriching…",
+        "enrichingStatus": "Enriching contact details for {name}",
+        "enrichedToast": "Enrichment finished for {name}",
+        "enrichFailed": "Enrichment didn't finish. Nothing changed.",
+        "contactDetails": "Contact details",
+        "policy": "Looked up through Crust Data after approval. Each detail is verified before use and reused for 90 days, then checked again.",
+        "tableLabel": "Contact details for {name}",
+        "columns": {
+          "type": "Type",
+          "value": "Value",
+          "status": "Status",
+          "source": "Source",
+          "checked": "Checked"
+        },
+        "notLookedUp": "Not looked up yet",
+        "noResult": "No result",
+        "source": "Crust Data",
+        "noSource": "–",
+        "linkLabel": "{value} (opens in a new tab)",
+        "dncLabel": "Do-not-contact check",
+        "dncClear": "Clear · checked at approval and again before every send",
+        "dncListed": "On the do-not-contact list since {date, date, dayMonth}",
+        "blocked": "Enrichment and outreach are off for this person.",
+        "outreachLabel": "Outreach"
+      }
     },
     "Outreach": {
       "documentTitle": "Outreach – Provena OS",
