@@ -7301,7 +7301,300 @@
     },
     "Sourcing": {
       "documentTitle": "Sourcing – Provena OS",
-      "title": "Sourcing"
+      "title": "Sourcing",
+      "focus": {
+        "pickRole": {
+          "title": "Choose a company and role",
+          "description": "Sourcing runs per role. Pick a company, then one of its roles, to see its review queue, personas, targets and settings."
+        }
+      },
+      "views": {
+        "label": "Sourcing view",
+        "queue": "Review queue",
+        "personas": "Personas",
+        "targets": "Target companies",
+        "cycles": "Cycles",
+        "learnings": "Learnings",
+        "settings": "Settings"
+      },
+      "summary": {
+        "label": "Sourcing summary",
+        "cycle": {
+          "title": "Cycle",
+          "off": "Off",
+          "paused": "{number, number} · paused",
+          "running": "{number, number} · {status, select, reviewing {reviewing} other {completed}}",
+          "none": "None yet"
+        },
+        "awaiting": {
+          "title": "Awaiting review"
+        },
+        "approved": {
+          "title": "Approved this week",
+          "value": "{count, number} of {target, number}"
+        },
+        "spend": {
+          "title": "Spend this month",
+          "capped": "${spent, number, integer} of ${cap, number, integer}",
+          "uncapped": "${spent, number, integer} · no cap"
+        },
+        "next": {
+          "title": "Next cycle",
+          "notScheduled": "Not scheduled",
+          "paused": "Paused",
+          "afterReview": "When 80% of cycle {number, number} is reviewed",
+          "soon": "Starting shortly"
+        }
+      },
+      "banner": {
+        "off": "Autonomous sourcing is off for this role. No new cycles will start.",
+        "turnOn": "Turn on",
+        "pausedPrefix": "Paused:"
+      },
+      "queue": {
+        "title": "Review queue",
+        "empty": "Nothing is waiting for review.",
+        "meta": "{location} · {tenure} in current role · found by the {persona} persona",
+        "experienceMeta": "{dates} · {length} · {location}",
+        "verdict": {
+          "strong": "Strong",
+          "maybe": "Maybe",
+          "secondLook": "Second look"
+        },
+        "linkedin": "View LinkedIn",
+        "linkedinLabel": "View {name} on LinkedIn (opens in a new tab)",
+        "about": "About",
+        "experience": "Experience",
+        "education": "Education",
+        "skills": "Skills",
+        "judgeTitle": "Judge's check against the Role Brain",
+        "reading": {
+          "met": "Met",
+          "unclear": "Unclear",
+          "notMet": "Not met"
+        },
+        "evidenceQuote": "“{quote}”",
+        "noEvidence": "The profile doesn't show this.",
+        "stillToCheck": "Still to check:",
+        "openness": "Company openness:",
+        "opennessValue": "{score, number} · {signals}",
+        "opennessHint": "Only you see this; the judge never does.",
+        "rejectPrompt": "Why reject?",
+        "otherNoteLabel": "Note for Other",
+        "decided": {
+          "title": "Decided just now",
+          "detail": "{title} · {company}",
+          "approved": "Approved",
+          "rejected": "Rejected · {reasons}",
+          "note": "Note: {note}",
+          "undo": "Undo",
+          "undoLabel": "Undo the decision on {name}"
+        }
+      },
+      "personas": {
+        "title": "Personas",
+        "description": "One per target company. A change creates a new version; age and gender are never used.",
+        "version": "Version {version, number}",
+        "fields": {
+          "titles": "Titles",
+          "employment": "Employment",
+          "experience": "Experience",
+          "tenure": "Min tenure",
+          "locations": "Locations",
+          "education": "Education"
+        },
+        "values": {
+          "current": "Current",
+          "currentOrFormer": "Current or former",
+          "any": "Any",
+          "experienceRange": "{min, number}–{max, number} years",
+          "tenure": "{months, plural, one {# month} other {# months}}"
+        },
+        "origin": {
+          "agent": "Written by the agent in cycle {cycle, number}",
+          "agentBrain": "Written by the agent in cycle {cycle, number}, after Role Brain version {version, number}",
+          "member": "Edited by {name}"
+        },
+        "edit": "Edit",
+        "editLabel": "Edit the {company} persona",
+        "empty": "No personas yet. The agent writes one per target company in its first cycle.",
+        "modal": {
+          "title": "Edit the {company} persona",
+          "description": "Saving creates a new version of this persona.",
+          "titles": "Titles",
+          "titlesHint": "Separate titles with commas.",
+          "locations": "Locations",
+          "locationsHint": "Separate locations with commas.",
+          "rationale": "Rationale",
+          "save": "Save new version",
+          "saving": "Saving",
+          "cancel": "Cancel",
+          "close": "Close",
+          "needFields": "Add at least one title and a rationale.",
+          "error": "The persona couldn't be saved. Try again in a moment."
+        }
+      },
+      "targets": {
+        "title": "Target companies",
+        "description": "Where this role sources from, in rank order. Market companies are ordered by openness.",
+        "add": "Add company",
+        "columns": {
+          "rank": "Rank",
+          "company": "Company",
+          "source": "Source",
+          "reason": "Why it is on the list",
+          "status": "Status",
+          "decisions": "Approved / rejected",
+          "actions": "Actions"
+        },
+        "unranked": "Not ranked",
+        "source": {
+          "mentioned": "Mentioned",
+          "market": "Market",
+          "recommended": "Recommended",
+          "member": "Member"
+        },
+        "status": {
+          "searching": "Searching",
+          "queued": "Queued",
+          "exhausted": "Exhausted",
+          "droppedAboveClient": "Dropped · above client"
+        },
+        "decisions": "{approved, number} / {rejected, number}",
+        "none": "None yet",
+        "pin": "Pin",
+        "pinLabel": "Pin {company}",
+        "pinned": "Pinned",
+        "remove": "Remove",
+        "removeLabel": "Remove {company}",
+        "removed": "{company} removed from the list.",
+        "added": "{company} added to the list.",
+        "empty": "No target companies yet. Add one to give this role somewhere to source from.",
+        "modal": {
+          "title": "Add a target company",
+          "description": "It joins the list as a Member pick and is searched when its turn comes.",
+          "company": "Company name",
+          "reason": "Why it belongs",
+          "save": "Add company",
+          "saving": "Adding",
+          "cancel": "Cancel",
+          "close": "Close",
+          "needCompany": "Enter a company name.",
+          "duplicate": "That company is already on the list.",
+          "error": "The company couldn't be added. Try again in a moment."
+        }
+      },
+      "cycles": {
+        "title": "Cycles",
+        "description": "Each cycle plans personas, searches the target companies, then the judge sorts everyone it found.",
+        "columns": {
+          "cycle": "Cycle",
+          "startedBy": "Started by",
+          "status": "Status",
+          "companies": "Companies",
+          "profiles": "Profiles",
+          "verdicts": "Judge verdicts",
+          "cost": "Cost",
+          "started": "Started"
+        },
+        "trigger": {
+          "threshold": "Threshold",
+          "switchOn": "Switch-on"
+        },
+        "status": {
+          "reviewing": "Reviewing",
+          "completed": "Completed"
+        },
+        "verdicts": "{strong, number} strong · {maybe, number} maybe · {no, number} no",
+        "cost": "{cost, number, usd}",
+        "started": "{date, date, dayMonth}",
+        "empty": "No cycles yet. The first one starts when sourcing is on and the role has target companies."
+      },
+      "learnings": {
+        "suggestion": {
+          "eyebrow": "Brief suggestion",
+          "accept": "Accept",
+          "dismiss": "Dismiss",
+          "accepted": "Suggestion marked done. Edit the Role Brain to apply it; suggestions never change it on their own.",
+          "dismissed": "Suggestion dismissed."
+        },
+        "title": "Learnings",
+        "description": "Written after every 10 decisions. Each lesson needs at least 3 decisions that agree. Targets, personas and the judge all read them.",
+        "decisions": "{count, plural, one {# decision} other {# decisions}}",
+        "authorAgent": "Agent",
+        "empty": "No lessons yet. The first ones are written after 10 decisions."
+      },
+      "settings": {
+        "title": "Settings",
+        "auto": {
+          "title": "Autonomous sourcing",
+          "description": "Runs sourcing cycles on its own. A new cycle starts once 80% of the last one is reviewed. It pauses when the review queue passes 150, every target is searched, approvals stay low, or the monthly cap is reached.",
+          "status": {
+            "running": "On · running",
+            "paused": "On · paused",
+            "off": "Off"
+          }
+        },
+        "cap": {
+          "title": "Monthly spend cap",
+          "description": "Paid searches for this role stop at the cap. Each cycle is also capped at $75.",
+          "option": "${amount, number, integer}",
+          "noCap": "No cap"
+        },
+        "target": {
+          "title": "Weekly approval target",
+          "description": "How many candidates you aim to approve each week for this role.",
+          "lower": "Lower the target",
+          "raise": "Raise the target"
+        },
+        "exclusions": {
+          "title": "Excluded companies",
+          "description": "Companies this role never sources from.",
+          "add": "Add exclusion",
+          "kind": {
+            "client": "Client itself",
+            "member": "Added by a Member"
+          },
+          "empty": "No exclusions yet.",
+          "added": "{company} excluded from sourcing.",
+          "modal": {
+            "title": "Add an excluded company",
+            "description": "This role will never source from it.",
+            "company": "Company name",
+            "note": "Why it is excluded",
+            "save": "Add exclusion",
+            "saving": "Adding",
+            "cancel": "Cancel",
+            "close": "Close",
+            "needCompany": "Enter a company name.",
+            "duplicate": "That company is already excluded.",
+            "error": "The exclusion couldn't be added. Try again in a moment."
+          }
+        },
+        "policy": {
+          "title": "Global policy",
+          "description": "Set for every role. Each cycle records the version it used.",
+          "version": "Policy version {version, number}",
+          "fields": {
+            "spendCapPerCycle": "Spend cap per cycle",
+            "companiesPerCycle": "Companies per cycle",
+            "profilesPerCompany": "Profiles per company",
+            "rejectionSampleRate": "Rejections sampled",
+            "pauseQueueAbove": "Pause when queue passes",
+            "learningLinesPerRole": "Learning lines per role"
+          },
+          "values": {
+            "usd": "${amount, number, integer}",
+            "percent": "{amount, number, wholePercent}",
+            "count": "{amount, number}"
+          }
+        }
+      },
+      "view": {
+        "loading": "Loading this view",
+        "unavailable": "This view couldn't be loaded right now.",
+        "retry": "Try again"
+      }
     },
     "Candidates": {
       "documentTitle": "Candidates – Provena OS",
