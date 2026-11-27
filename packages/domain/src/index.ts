@@ -942,6 +942,13 @@ export {
   readTitleSeniorityLevel,
 } from "./autonomous-sourcing/seniority.ts";
 export {
+  autonomousSourcingSeniorityFits,
+  readAutonomousSourcingSeniority,
+  type AutonomousSourcingSeniorityFit,
+  type AutonomousSourcingSeniorityInput,
+  type AutonomousSourcingSeniorityReading,
+} from "./autonomous-sourcing/seniority-fit.ts";
+export {
   autonomousSourcingTargetSourceGroups,
   autonomousSourcingTargetStatusReasons,
   type AutonomousSourcingTargetSourceGroup,

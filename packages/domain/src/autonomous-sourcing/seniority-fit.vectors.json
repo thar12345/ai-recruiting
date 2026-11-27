@@ -1,0 +1,370 @@
+{
+  "schemaVersion": 1,
+  "fits": [
+    {
+      "name": "a null band assesses nothing",
+      "band": null,
+      "currentTitle": "Staff Engineer",
+      "experienceMonths": 120,
+      "expected": {
+        "level": null,
+        "fit": null
+      }
+    },
+    {
+      "name": "a null band assesses nothing even with no title and no dates",
+      "band": null,
+      "currentTitle": null,
+      "experienceMonths": null,
+      "expected": {
+        "level": null,
+        "fit": null
+      }
+    },
+    {
+      "name": "a title below the band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Junior Software Engineer",
+      "experienceMonths": 120,
+      "expected": {
+        "level": "junior",
+        "fit": "below"
+      }
+    },
+    {
+      "name": "a title at the band's lower level",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Mid-Level Engineer",
+      "experienceMonths": 12,
+      "expected": {
+        "level": "mid",
+        "fit": "within"
+      }
+    },
+    {
+      "name": "a title at the band's upper level",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Senior Software Engineer",
+      "experienceMonths": 240,
+      "expected": {
+        "level": "senior",
+        "fit": "within"
+      }
+    },
+    {
+      "name": "staff reads as lead, which is above a senior ceiling",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Staff Engineer",
+      "experienceMonths": 60,
+      "expected": {
+        "level": "lead",
+        "fit": "above"
+      }
+    },
+    {
+      "name": "a principal title is above the band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Principal Engineer",
+      "experienceMonths": 96,
+      "expected": {
+        "level": "lead",
+        "fit": "above"
+      }
+    },
+    {
+      "name": "a director is above the band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Director of Engineering",
+      "experienceMonths": 150,
+      "expected": {
+        "level": "director",
+        "fit": "above"
+      }
+    },
+    {
+      "name": "a VP is above the band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "VP Engineering",
+      "experienceMonths": 200,
+      "expected": {
+        "level": "executive",
+        "fit": "above"
+      }
+    },
+    {
+      "name": "the title wins over years that would be within the band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Director of Engineering",
+      "experienceMonths": 60,
+      "expected": {
+        "level": "director",
+        "fit": "above"
+      }
+    },
+    {
+      "name": "the title wins over years that would be below the band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Staff Engineer",
+      "experienceMonths": 6,
+      "expected": {
+        "level": "lead",
+        "fit": "above"
+      }
+    },
+    {
+      "name": "the title wins over years that would be above the band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Junior Engineer",
+      "experienceMonths": 300,
+      "expected": {
+        "level": "junior",
+        "fit": "below"
+      }
+    },
+    {
+      "name": "Member of Technical Staff states no level, so the years decide",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Member of Technical Staff",
+      "experienceMonths": 72,
+      "expected": {
+        "level": null,
+        "fit": "within"
+      }
+    },
+    {
+      "name": "a product manager title is a family, so the years decide",
+      "band": {
+        "levelMin": "senior",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Product Manager",
+      "experienceMonths": 24,
+      "expected": {
+        "level": null,
+        "fit": "below"
+      }
+    },
+    {
+      "name": "an unmarked title with too few years is below",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Software Engineer",
+      "experienceMonths": 35,
+      "expected": {
+        "level": null,
+        "fit": "below"
+      }
+    },
+    {
+      "name": "an unmarked title at exactly the minimum years is within",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Software Engineer",
+      "experienceMonths": 36,
+      "expected": {
+        "level": null,
+        "fit": "within"
+      }
+    },
+    {
+      "name": "an unmarked title at the maximum years and eleven months is within",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Software Engineer",
+      "experienceMonths": 131,
+      "expected": {
+        "level": null,
+        "fit": "within"
+      }
+    },
+    {
+      "name": "an unmarked title at eleven years is above",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Software Engineer",
+      "experienceMonths": 132,
+      "expected": {
+        "level": null,
+        "fit": "above"
+      }
+    },
+    {
+      "name": "an unmarked title with far too many years is above",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Software Engineer",
+      "experienceMonths": 300,
+      "expected": {
+        "level": null,
+        "fit": "above"
+      }
+    },
+    {
+      "name": "no current title falls back to the years",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": null,
+      "experienceMonths": 200,
+      "expected": {
+        "level": null,
+        "fit": "above"
+      }
+    },
+    {
+      "name": "a blank current title falls back to the years",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "   ",
+      "experienceMonths": 12,
+      "expected": {
+        "level": null,
+        "fit": "below"
+      }
+    },
+    {
+      "name": "an unmarked title with no dated work is unknown",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Software Engineer",
+      "experienceMonths": null,
+      "expected": {
+        "level": null,
+        "fit": "unknown"
+      }
+    },
+    {
+      "name": "no title and no dates is unknown",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": null,
+      "experienceMonths": null,
+      "expected": {
+        "level": null,
+        "fit": "unknown"
+      }
+    },
+    {
+      "name": "a zero-month career is below a band that needs years",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "currentTitle": "Software Engineer",
+      "experienceMonths": 0,
+      "expected": {
+        "level": null,
+        "fit": "below"
+      }
+    },
+    {
+      "name": "a zero-year band minimum never reads as below",
+      "band": {
+        "levelMin": "junior",
+        "levelMax": "mid",
+        "yearsMin": 0,
+        "yearsMax": 3
+      },
+      "currentTitle": "Software Engineer",
+      "experienceMonths": 0,
+      "expected": {
+        "level": null,
+        "fit": "within"
+      }
+    }
+  ]
+}
