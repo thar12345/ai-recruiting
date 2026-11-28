@@ -61,6 +61,12 @@ const screens = [
     documentTitle: v2.Database.documentTitle,
   },
   {
+    path: "/v2/mcp",
+    nav: v2.Shell.nav.mcp,
+    title: v2.Mcp.title,
+    documentTitle: v2.Mcp.documentTitle,
+  },
+  {
     path: "/v2/settings",
     nav: v2.Shell.nav.settings,
     title: v2.Settings.title,

@@ -7,6 +7,7 @@ import {
   InboxIcon,
   MailIcon,
   MessageCircleIcon,
+  PlugIcon,
   SettingsIcon,
   TargetIcon,
   UsersIcon,
@@ -70,6 +71,7 @@ export const v2NavItems = [
     labelKey: "nav.database",
     icon: DatabaseIcon,
   },
+  { key: "mcp", href: v2Routes.mcp, labelKey: "nav.mcp", icon: PlugIcon },
 ] as const;
 
 export const v2SettingsNavItem = {

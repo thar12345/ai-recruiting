@@ -76,6 +76,10 @@ export function CompanyCard({ card }: Readonly<{ card: SampleCompanyCard }>) {
                 t("connected", {
                   connector: t(`connectorName.${card.connector.kind}`),
                 })
+              ) : card.connector.state === "inactive" ? (
+                t("accessRemoved", {
+                  connector: t(`connectorName.${card.connector.kind}`),
+                })
               ) : (
                 <>
                   <V2Tag tone="warning">{t("notConnected")}</V2Tag>

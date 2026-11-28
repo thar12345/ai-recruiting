@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -29,18 +30,22 @@ export function filterByFocus<
   );
 }
 
-function Chip({
+/** One pill of a focus row. `label` replaces the accessible name when the pill holds more than text. */
+export function V2FocusChip({
   children,
+  label,
   onClick,
   pressed,
 }: Readonly<{
-  children: string;
+  children: ReactNode;
+  label?: string | undefined;
   onClick: () => void;
   pressed: boolean;
 }>) {
   return (
     <button
       type="button"
+      aria-label={label}
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
@@ -82,14 +87,14 @@ export function V2FocusChips({
         <span className="w-19 font-medium text-v2-muted-foreground">
           {t("company")}
         </span>
-        <Chip
+        <V2FocusChip
           pressed={value.companyId === null}
           onClick={() => onValueChange({ companyId: null, roleId: null })}
         >
           {t("allCompanies")}
-        </Chip>
+        </V2FocusChip>
         {companies.map((company) => (
-          <Chip
+          <V2FocusChip
             key={company.id}
             pressed={value.companyId === company.id}
             onClick={() =>
@@ -97,7 +102,7 @@ export function V2FocusChips({
             }
           >
             {company.name}
-          </Chip>
+          </V2FocusChip>
         ))}
       </div>
       <div
@@ -112,16 +117,16 @@ export function V2FocusChips({
           <span className="text-v2-muted-foreground">{t("noRoles")}</span>
         ) : (
           <>
-            <Chip
+            <V2FocusChip
               pressed={value.roleId === null}
               onClick={() =>
                 onValueChange({ companyId: value.companyId, roleId: null })
               }
             >
               {t("allRoles")}
-            </Chip>
+            </V2FocusChip>
             {visibleRoles.map((role) => (
-              <Chip
+              <V2FocusChip
                 key={role.id}
                 pressed={value.roleId === role.id}
                 onClick={() =>
@@ -129,7 +134,7 @@ export function V2FocusChips({
                 }
               >
                 {role.title}
-              </Chip>
+              </V2FocusChip>
             ))}
           </>
         )}

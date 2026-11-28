@@ -11,6 +11,7 @@ export const v2Routes = {
   triage: "/v2/triage",
   metrics: "/v2/metrics",
   database: "/v2/database",
+  mcp: "/v2/mcp",
   settings: "/v2/settings",
 } as const;
 

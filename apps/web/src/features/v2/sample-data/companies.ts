@@ -4,6 +4,7 @@ export type SampleFundingRound = "pre_seed" | "seed" | "series_a" | "series_b";
 
 export type SampleConnector =
   | Readonly<{ state: "connected"; kind: "claude" | "chatgpt" }>
+  | Readonly<{ state: "inactive"; kind: "claude" | "chatgpt" }>
   | Readonly<{ state: "invited" }>
   | Readonly<{ state: "none" }>;
 
@@ -43,7 +44,7 @@ const cardDetails: Readonly<Record<SampleCompanyId, SampleCardDetails>> = {
   },
   lumen: {
     setup: "active",
-    connector: { state: "connected", kind: "claude" },
+    connector: { state: "inactive", kind: "claude" },
     brain: { version: 6, updatedDaysAgo: 7 },
     slackChannel: "#provena-lumen",
     size: { headcount: 75, round: "series_a" },

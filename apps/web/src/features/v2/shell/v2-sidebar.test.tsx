@@ -65,6 +65,7 @@ describe("V2Sidebar", () => {
       v2Routes.triage,
       v2Routes.metrics,
       v2Routes.database,
+      v2Routes.mcp,
       v2Routes.settings,
     ]);
     expect(
