@@ -7470,11 +7470,16 @@
         },
         "outreachSequence": {
           "label": "Outreach sequence",
+          "sentAfter": "Sent {days, plural, one {# day} other {# days}} after step {step, number} if there's no reply",
+          "sentFirst": "Sent first",
           "status": {
-            "approved": "Approved",
+            "approved": "Approved · sending",
             "awaitingApproval": "Awaiting approval"
           },
-          "step": "Step {number, number}, {days, plural, =0 {sent first} one {# day later} other {# days later}}"
+          "step": "Step {step, number}",
+          "steps": "Steps",
+          "subject": "Subject",
+          "title": "{role} · Version {version, number}"
         },
         "persona": {
           "change": "{field}: {before} to {after}",
