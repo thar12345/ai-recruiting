@@ -7340,12 +7340,25 @@
       },
       "parts": {
         "candidateComparison": {
-          "label": "Comparison",
+          "candidateMeta": "{verdict} · {company}",
+          "differentRoles": {
+            "candidateRole": "{name}: {role}",
+            "text": "A comparison uses one role's must-haves. Pick candidates on the same role.",
+            "title": "These candidates are on different roles"
+          },
+          "label": "Candidate comparison",
           "mustHave": "Must-have",
+          "quoted": "“{quote}”",
           "status": {
             "met": "Met",
             "notMet": "Not met",
             "unclear": "Unclear"
+          },
+          "title": "Candidates compared for {role}",
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
           }
         },
         "candidateProfile": {
