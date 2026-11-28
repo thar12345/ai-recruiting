@@ -92,6 +92,7 @@ test.describe("v2 chat on desktop", () => {
 
     const log = page.getByRole("log", { name: chat.log.label });
 
+    await composer(page).fill("And then?");
     await expect(
       log
         .getByRole("article", { name: chat.log.you, exact: true })
