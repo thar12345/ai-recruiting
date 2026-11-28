@@ -7383,6 +7383,10 @@
       "data": {
         "title": "Data and loading",
         "description": "Chart colours, structural tokens, and the shared loading treatment."
+      },
+      "v2": {
+        "title": "UI refresh preview",
+        "description": "Colours and type for the sample-data screens under /v2. They keep one accent in every environment."
       }
     },
     "colors": {
@@ -7411,7 +7415,20 @@
       "chart2": "Chart 2",
       "chart3": "Chart 3",
       "chart4": "Chart 4",
-      "chart5": "Chart 5"
+      "chart5": "Chart 5",
+      "v2Surface": "UI refresh surface and text",
+      "v2Subtle": "UI refresh sidebar and subtle panel",
+      "v2TableHeader": "UI refresh table header",
+      "v2Accent": "UI refresh accent",
+      "v2AccentHover": "UI refresh accent hover",
+      "v2AccentTint": "UI refresh accent tint",
+      "v2Track": "UI refresh track and neutral tag",
+      "v2Warning": "UI refresh warning tint",
+      "v2Error": "UI refresh error text",
+      "v2Border": "UI refresh border",
+      "v2Input": "UI refresh input border",
+      "v2Chart1": "UI refresh chart series one",
+      "v2Chart2": "UI refresh chart series two"
     },
     "typography": {
       "heroTitle": "Hero title",
@@ -7437,7 +7454,25 @@
       "caption": "Caption",
       "captionSample": "Updated 2 minutes ago",
       "tableHeading": "Table heading",
-      "tableHeadingSample": "Company"
+      "tableHeadingSample": "Company",
+      "v2PageTitle": "V2 page title",
+      "v2PageTitleSample": "Sourcing",
+      "v2SectionTitle": "V2 section title",
+      "v2SectionTitleSample": "Active roles",
+      "v2Figure": "V2 figure",
+      "v2FigureSample": "24",
+      "v2FigureCompact": "V2 compact figure",
+      "v2FigureCompactSample": "86%",
+      "v2Wordmark": "V2 wordmark",
+      "v2WordmarkSample": "Provena",
+      "v2Body": "V2 body",
+      "v2BodySample": "Approved candidates enter the Ready pool.",
+      "v2Small": "V2 small",
+      "v2SmallSample": "Founding Engineer, String, 4 business days",
+      "v2Label": "V2 label",
+      "v2LabelSample": "Ready pool",
+      "v2Mono": "V2 monospace",
+      "v2MonoSample": "SELECT * FROM market_signals;"
     },
     "controls": {
       "buttons": "Buttons",
@@ -7666,6 +7701,1903 @@
         "personSuppressed": "Synthetic person A",
         "personAllowed": "Synthetic person B",
         "personUnchecked": "Synthetic person C"
+      }
+    }
+  },
+  "V2": {
+    "Shell": {
+      "skipLink": "Skip to content",
+      "navLabel": "Primary",
+      "homeLabel": "Provena home",
+      "wordmark": "Provena",
+      "triageCount": "Triage, {count, plural, one {# held reply} other {# held replies}}",
+      "nav": {
+        "home": "Home",
+        "chat": "Chat",
+        "roles": "Roles",
+        "companies": "Companies",
+        "sourcing": "Sourcing",
+        "candidates": "Candidates",
+        "outreach": "Outreach",
+        "triage": "Triage",
+        "metrics": "Metrics",
+        "database": "Database",
+        "settings": "Settings"
+      },
+      "environment": {
+        "local": "Local",
+        "staging": "Staging"
+      },
+      "account": {
+        "sampleNote": "Sample data preview",
+        "openCurrentApp": "Open the current app"
+      },
+      "toast": {
+        "dismiss": "Dismiss"
+      }
+    },
+    "Kit": {
+      "focusChips": {
+        "company": "Company",
+        "role": "Role",
+        "allCompanies": "All companies",
+        "allRoles": "All roles",
+        "noRoles": "This company has no roles yet."
+      },
+      "segmented": {
+        "withCount": "{label} {count, number}"
+      },
+      "tableCard": {
+        "rows": "{count, plural, one {# row} other {# rows}}"
+      }
+    },
+    "Chat": {
+      "screen": {
+        "documentTitle": "Chat – Provena OS",
+        "title": "Chat",
+        "newChat": "New chat",
+        "history": {
+          "trigger": "Chat history",
+          "heading": "Past 30 days",
+          "search": "Search chats",
+          "searchLabel": "Search chats",
+          "clear": "Clear search",
+          "noMatch": "No chats match.",
+          "justNow": "Just now",
+          "time": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {Earlier, {time}}}"
+        },
+        "empty": {
+          "heading": "Who are we hiring for today?",
+          "suggestionsLabel": "Try asking",
+          "suggestions": {
+            "attention": "What needs my attention today?",
+            "review": "Who's waiting for review?",
+            "heldReply": "Reply to the held message",
+            "roleHealth": "How is this role doing?",
+            "signals": "Which tracked companies picked up new signals?",
+            "createRole": "Create a role called Founding Designer at Harbor"
+          }
+        },
+        "composer": {
+          "label": "Message",
+          "placeholder": "Ask anything about your roles, candidates or outreach",
+          "send": "Send",
+          "company": "Company",
+          "role": "Role",
+          "noRoles": "No roles",
+          "companyOptions": "Choose a company",
+          "roleOptions": "Choose a role"
+        },
+        "log": {
+          "label": "Conversation",
+          "you": "You",
+          "assistant": "Provena",
+          "working": "Working…"
+        }
+      },
+      "message": {
+        "checked": "Checked",
+        "loading": "Getting the answer…",
+        "openIn": "Open in",
+        "openInScreen": "Open in {screen}",
+        "unsupported": {
+          "title": "This part can't be shown",
+          "description": "It may come from a newer version. Nothing was changed."
+        }
+      },
+      "parts": {
+        "candidateComparison": {
+          "candidateMeta": "{verdict} · {company}",
+          "differentRoles": {
+            "candidateRole": "{name}: {role}",
+            "text": "A comparison uses one role's must-haves. Pick candidates on the same role.",
+            "title": "These candidates are on different roles"
+          },
+          "label": "Candidate comparison",
+          "mustHave": "Must-have",
+          "quoted": "“{quote}”",
+          "status": {
+            "met": "Met",
+            "notMet": "Not met",
+            "unclear": "Unclear"
+          },
+          "title": "Candidates compared for {role}",
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
+          }
+        },
+        "candidateProfile": {
+          "approve": "Approve",
+          "approveLabel": "Approve {name}",
+          "contact": {
+            "channel": {
+              "email": "Email",
+              "linkedin": "LinkedIn",
+              "phone": "Phone",
+              "x": "X"
+            },
+            "chip": "{channel} · {status}",
+            "label": "Contact details",
+            "status": {
+              "found": "Found",
+              "notFound": "Not found",
+              "pending": "Pending",
+              "risky": "Risky",
+              "verified": "Verified"
+            }
+          },
+          "label": "Candidate profile",
+          "linkedin": "LinkedIn",
+          "linkedinLabel": "Open {name} on LinkedIn (opens in a new tab)",
+          "meta": "{location} · found by the {persona} persona",
+          "mustHaves": "Must-haves",
+          "reasons": {
+            "cancel": "Cancel",
+            "company_too_strong": "Company too strong",
+            "job_hopper": "Changes jobs too often",
+            "label": "Why reject {name}?",
+            "location": "Location",
+            "wrong_background": "Wrong background",
+            "wrong_company_type": "Wrong type of company",
+            "wrong_level": "Wrong level"
+          },
+          "reject": "Reject",
+          "rejectChange": "{name} leaves the review queue",
+          "rejectLabel": "Reject {name}",
+          "rejectReasonChange": "Reason: {reason}",
+          "requested": {
+            "approve": "Approval for {name} is waiting for your confirmation below.",
+            "reject": "Rejection of {name} is waiting for your confirmation below."
+          },
+          "stage": {
+            "contacted": "Contacted",
+            "declined": "Declined",
+            "interviewing": "Interviewing",
+            "label": "Stage:",
+            "optedOut": "Opted out",
+            "ready": "Ready for outreach",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "stageDetail": "{stage} · {detail}",
+          "status": {
+            "met": "Met",
+            "notMet": "Not met",
+            "unclear": "Unclear"
+          },
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
+          },
+          "verdictLabel": "Judge verdict:"
+        },
+        "clarifyingQuestion": {
+          "label": "Choose one"
+        },
+        "companyCard": {
+          "brain": {
+            "heading": "From the Company Brain",
+            "label": "Company Brain",
+            "separator": "·",
+            "settingUp": "Not built yet. Add a kickoff call transcript or client documents.",
+            "sourceDated": "{document}, {date}",
+            "sourceLabel": "Source:",
+            "topic": {
+              "benefits": "Benefits",
+              "compensation": "Compensation",
+              "culture": "Culture",
+              "pitch": "Pitch",
+              "process": "Process"
+            },
+            "topicLabel": "{topic}:"
+          },
+          "facts": {
+            "headcount": "Headcount",
+            "industry": "Industry",
+            "location": "Location",
+            "stage": "Stage"
+          },
+          "label": "Client company",
+          "open": "Open company",
+          "roles": "{count, plural, =0 {No roles yet} one {# role} other {# roles}}"
+        },
+        "confirmation": {
+          "cancel": "Cancel",
+          "cancelled": "Cancelled. Nothing was changed.",
+          "confirm": "Confirm",
+          "done": "Done.",
+          "failed": "That didn't go through. Nothing was changed.",
+          "label": "Confirm this change",
+          "quote": "Quote",
+          "running": "Working…",
+          "tryAgain": "Try again"
+        },
+        "contactDetails": {
+          "byline": "{name} · {headline}",
+          "channel": {
+            "email": "Email",
+            "linkedin": "LinkedIn",
+            "phone": "Phone",
+            "x": "X"
+          },
+          "checked": "{date, date, dayMonth}",
+          "checkedPrefix": "Checked",
+          "doNotContact": {
+            "clear": "Not on the list",
+            "label": "Do-not-contact:",
+            "listed": "On the list since {date, date, dayMonth}. Contact details are hidden and enrichment is off."
+          },
+          "enrichNow": "Enrich now",
+          "enrichRequested": "Confirm the enrichment below. Nothing runs until you do.",
+          "label": "Contact details",
+          "notYet": "Not yet",
+          "rowsLabel": "Contact details for {name}",
+          "status": {
+            "found": "Found",
+            "notFound": "Not found",
+            "pending": "Pending",
+            "risky": "Risky",
+            "verified": "Verified"
+          },
+          "value": {
+            "hidden": "Hidden",
+            "noResult": "No result",
+            "notLookedUp": "Not looked up yet"
+          }
+        },
+        "emailThread": {
+          "answered": {
+            "item": "{brain, select, role {Role Brain} other {Company Brain}} › {item}",
+            "used": "AI answer used:"
+          },
+          "conversation": "Conversation with {name}",
+          "date": "{day} {month}",
+          "held": {
+            "missing": "Not in the Brains:",
+            "tag": "Held"
+          },
+          "label": "Email thread",
+          "labelPrefix": "Label:",
+          "labels": {
+            "interested": "Interested",
+            "other": "Other",
+            "question": "Question"
+          },
+          "meta": {
+            "ai": "{at} · sent automatically",
+            "at": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {{date}, {time}}}",
+            "outbound": "Step {step, number} · {source, select, approvedTemplate {sent by the AI from the approved template} other {sent by the AI}} · {date}"
+          },
+          "sender": {
+            "ai": "AI on your behalf"
+          },
+          "suppressed": {
+            "tag": "Do not contact",
+            "text": "{name} is on the do-not-contact list. Nothing more will be sent, and there is nothing to reply to."
+          },
+          "title": "{role} at {company}"
+        },
+        "followUpSuggestions": {
+          "label": "Suggested next questions",
+          "next": "Next"
+        },
+        "inlineForm": {
+          "cancelled": "Cancelled. Nothing was created.",
+          "errors": {
+            "invalid": "Enter a valid {field}.",
+            "required": "Enter {field}."
+          },
+          "failed": "That did not go through.",
+          "label": "A few details",
+          "requiredMark": "*",
+          "running": "Working…",
+          "submitted": {
+            "company": "{name} was added.",
+            "draftRole": "{title} at {company} was created as a Draft."
+          },
+          "toast": {
+            "company": "{name} was added.",
+            "draftRole": "{title} at {company} was created as a Draft."
+          }
+        },
+        "interview": {
+          "bookingLink": "Booking link",
+          "bookingLinkLabel": "Booking link for {name}, opens in a new tab",
+          "datePlaceholder": "Date",
+          "label": "Interview",
+          "linkSent": "Booking link sent {date}",
+          "noDate": "–",
+          "reminderRequested": "Confirm the reminder below. Nothing is sent until you do.",
+          "sendReminder": "Send a reminder",
+          "status": {
+            "booked": "Booked",
+            "waiting": "Not booked yet"
+          },
+          "withInterviewer": "With {name} ({title}) · booked through cal.com"
+        },
+        "jobProgress": {
+          "footer": {
+            "charged": "{amount} was charged.",
+            "finishedAt": "Finished at {time}",
+            "finishedJustNow": "Finished just now",
+            "next": "next {job, select, refresh {refresh} sourcingCycle {cycle} other {run}} {day, select, today {today} tomorrow {tomorrow} other {on {date}}} at {time}",
+            "nothingCharged": "Nothing was charged.",
+            "separator": "·",
+            "spent": "{amount} spent",
+            "spentSoFar": "{amount} spent so far",
+            "started": "Started {minutes, plural, =0 {just now} one {# minute ago} other {# minutes ago}}"
+          },
+          "label": "Job progress",
+          "status": {
+            "announcement": "{title}: {status}",
+            "completed": "Completed",
+            "failed": "Failed",
+            "running": "Running"
+          },
+          "step": {
+            "done": "Done",
+            "failed": "Failed",
+            "inProgress": "In progress",
+            "pending": "Pending"
+          },
+          "stepsLabel": "Steps"
+        },
+        "metricTiles": {
+          "approval": {
+            "label": "Approval rate",
+            "sample": "{approved, number} of {decided, number} decided",
+            "tooFew": "rates show from {needed, number} decided"
+          },
+          "cost": {
+            "label": "Cost per approval",
+            "spent": "{amount} spent"
+          },
+          "decisionTime": {
+            "label": "Time to decide",
+            "sample": "median · p90 {time}"
+          },
+          "label": "Role health for {role}, last {days, number} days",
+          "ofCount": "{count, number} of {total, number}",
+          "reply": {
+            "label": "Reply rate",
+            "sample": "{replied, number} of {contacted, number} contacted",
+            "tooFew": "rates show from {needed, number} contacted"
+          }
+        },
+        "needsYouDigest": {
+          "action": {
+            "open": "Open",
+            "review": "Review"
+          },
+          "empty": {
+            "paused": "Nothing needs you on this role right now. Sourcing is paused, and no replies are held.",
+            "running": "Nothing needs you on this role right now."
+          },
+          "kind": {
+            "brief": "Brief",
+            "client": "Client",
+            "paused": "Paused",
+            "reply": "Reply",
+            "review": "Review",
+            "template": "Template"
+          },
+          "label": "Needs you",
+          "linkLabel": {
+            "open": "Open {title}",
+            "review": "Review {title}"
+          },
+          "listLabel": "Waiting on you for {role}",
+          "urgent": "Urgent"
+        },
+        "notice": {
+          "label": "Notice",
+          "open": "Open {screen}",
+          "tone": {
+            "error": "Error",
+            "info": "Info",
+            "unavailable": "Unavailable",
+            "warning": "Warning"
+          },
+          "tonePrefix": "{tone}:",
+          "tryAgain": "Try again"
+        },
+        "outreachSequence": {
+          "label": "Outreach sequence",
+          "sentAfter": "Sent {days, plural, one {# day} other {# days}} after step {step, number} if there's no reply",
+          "sentFirst": "Sent first",
+          "status": {
+            "approved": "Approved · sending",
+            "awaitingApproval": "Awaiting approval"
+          },
+          "step": "Step {step, number}",
+          "steps": "Steps",
+          "subject": "Subject",
+          "title": "{role} · Version {version, number}"
+        },
+        "persona": {
+          "changeArrow": "→",
+          "changeField": "{field}:",
+          "changeNow": "now",
+          "changeWas": "was",
+          "changes": "Changed in this version",
+          "fields": {
+            "employment": "Employment",
+            "experience": "Experience",
+            "locations": "Locations",
+            "tenure": "Minimum tenure",
+            "titles": "Titles"
+          },
+          "label": "Persona",
+          "origin": {
+            "rewritten": "Rewritten by the agent in cycle {cycle, number}",
+            "rewrittenAfterBrain": "Rewritten by the agent in cycle {cycle, number} after Role Brain v{version, number}",
+            "written": "Written by the agent in cycle {cycle, number}",
+            "writtenAfterBrain": "Written by the agent in cycle {cycle, number} after Role Brain v{version, number}"
+          },
+          "version": "Version {version, number}"
+        },
+        "pipelineFunnel": {
+          "conversion": "{rate} of previous",
+          "label": "Pipeline stages",
+          "stage": {
+            "approved": "Approved",
+            "contacted": "Contacted",
+            "interested": "Interested",
+            "interviewing": "Interviewing",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "title": "{role}, last {days, number} days",
+          "tooFew": "Too few for a rate"
+        },
+        "replyDraft": {
+          "cancel": "Cancel",
+          "cancelled": "Not sent. Nothing was changed.",
+          "edit": "Edit",
+          "editLabel": "Your reply to {name}",
+          "empty": "Write a reply before sending.",
+          "heading": "To {name} · Re: {role} at {company}",
+          "label": "Draft reply",
+          "saveAndSend": "Save and send",
+          "send": "Send",
+          "sending": "Sending…",
+          "tryAgain": "Try again"
+        },
+        "resultList": {
+          "ask": "Ask this",
+          "label": "Results",
+          "open": "Open",
+          "suggestedLabel": "Suggested prompts"
+        },
+        "reviewBatch": {
+          "approveSelected": "Approve selected",
+          "empty": "Nobody is waiting for review. New candidates appear here as sourcing finds them.",
+          "hint": "Select candidates to decide on several at once",
+          "label": "Candidates waiting for review",
+          "mustHaves": "{met, number} of {total, number} met",
+          "mustHavesLong": "{met, number} of {total, number} must-haves met",
+          "rejectSelected": "Reject selected",
+          "selected": "{count, number} selected",
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
+          },
+          "waiting": "{count, number} waiting"
+        },
+        "roleBrain": {
+          "citation": {
+            "label": "Source:",
+            "quoted": "“{quote}” {source}"
+          },
+          "label": "Role Brain",
+          "showAll": "Show all {count, plural, one {# section} other {# sections}}",
+          "showLess": "Show less",
+          "updated": "Version {version, number} · Updated {date} {via, select, kickoffCall {from the kickoff call} clientDocument {from a client document} member {by you} other {}}"
+        },
+        "roleSummary": {
+          "approvals": {
+            "count": "{approved, number} of {target, number}",
+            "label": "Approved this week"
+          },
+          "counts": {
+            "awaitingReview": "Awaiting review",
+            "contacted": "Contacted",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "cycle": "Cycle {number, number, integer} · {state, select, reviewing {reviewing} other {completed}}",
+          "draftSetup": {
+            "awaitingJobDescription": "Waiting for the job description",
+            "roleBrainBuilding": "Role Brain building"
+          },
+          "eyebrow": "Role",
+          "label": "Role summary",
+          "missing": {
+            "hiringManager": "hiring manager",
+            "jobDescription": "job description",
+            "salaryBand": "salary band",
+            "schedulingLink": "scheduling link"
+          },
+          "next": {
+            "addCompanies": "Add or pin a company on the Companies page",
+            "approveTemplate": "Approve the outreach template",
+            "checkBrief": "Check the Role Brain or personas",
+            "completeDraft": "Add the {items}",
+            "cycleReviewed": "When {percent, number}% of cycle {cycle, number, integer} is reviewed",
+            "label": "Next:"
+          },
+          "openRole": "Open role",
+          "sourcing": {
+            "label": "Sourcing:",
+            "notStarted": "Not started",
+            "paused": {
+              "low_approval": "Paused: approvals stayed low for {cycles, plural, one {# cycle} other {# cycles}}",
+              "monthly_cap_reached": "Paused: the monthly spending limit was reached, resumes on {date}",
+              "queue_full": "Paused: {count, number} results are waiting, over the limit of {limit, number}",
+              "role_brain_not_approved": "Paused: the Role Brain isn't approved yet",
+              "role_inactive": "Paused: the role isn't active",
+              "targets_exhausted": "Paused: every company on the list has been searched"
+            },
+            "running": "Running"
+          },
+          "status": {
+            "active": "Active",
+            "draft": "Draft",
+            "paused": "Paused"
+          },
+          "subtitle": "{company} · {detail}"
+        },
+        "sourcingSettings": {
+          "approvals": "Approvals per cycle",
+          "changeAction": "Change",
+          "changeApprovalsLabel": "Change approvals per cycle",
+          "changeSpendCapLabel": "Change weekly spend cap",
+          "label": "Sourcing settings",
+          "nextCycle": "Next cycle",
+          "nextCyclePaused": "None while paused",
+          "nextCycleScheduled": "When {percent, number}% of cycle {cycle, number} is reviewed",
+          "on": "On",
+          "pause": "Pause",
+          "pauseLabel": "Pause autonomous sourcing",
+          "paused": "Paused",
+          "resume": "Resume",
+          "resumeLabel": "Resume autonomous sourcing",
+          "sourcing": "Autonomous sourcing",
+          "spendCap": "Weekly spend cap"
+        },
+        "talentCompany": {
+          "chart": {
+            "headcount": "Headcount",
+            "month": "Month",
+            "tableCaption": "Headcount by month",
+            "title": "Headcount, last 12 months"
+          },
+          "checkedOn": "checked {date}",
+          "checkedToday": "checked today",
+          "dormant": "Dormant",
+          "dormantNote": "Dormant since {date}. No new data for 90 days, so it isn't checked daily and has no live signals.",
+          "facts": {
+            "change": "6-month change",
+            "headcount": "Headcount",
+            "lastRound": "Last round",
+            "raised": "Raised",
+            "unknown": "Not known"
+          },
+          "kinds": {
+            "downRound": "Down round",
+            "headcountShrinking": "Headcount shrinking",
+            "hiringFreeze": "Hiring freeze",
+            "layoffs": "Layoffs",
+            "leadershipExits": "Leadership exits",
+            "vestingCohort": "Vesting cohort"
+          },
+          "label": "Talent intelligence",
+          "openness": "Openness {score, number}",
+          "signals": {
+            "heading": "Live signals",
+            "meta": "{source}, {date} · fades {fades}",
+            "none": "No live signals right now.",
+            "title": "{kind} · {strength}",
+            "whileTrue": "while true"
+          },
+          "sources": {
+            "exa": "Exa",
+            "newsResearch": "News research",
+            "ruleOverFunding": "Rule over funding",
+            "ruleOverHeadcount": "Rule over headcount"
+          },
+          "strengths": {
+            "high": "high",
+            "low": "low",
+            "medium": "medium"
+          },
+          "subtitle": "{industry} · {domain} · {checked}"
+        },
+        "targetCompanies": {
+          "columns": {
+            "company": "Company",
+            "openness": "Openness",
+            "rank": "Rank",
+            "rankSymbol": "#",
+            "source": "Source",
+            "status": "Status",
+            "why": "Why"
+          },
+          "heading": "Target companies for {role}",
+          "label": "Target companies",
+          "notRanked": "Not ranked",
+          "notRankedSymbol": "–",
+          "source": {
+            "market": "Market",
+            "member": "Member",
+            "mentioned": "Mentioned",
+            "recommended": "Recommended"
+          },
+          "status": {
+            "dropped": "Dropped",
+            "exhausted": "Exhausted",
+            "queued": "Queued",
+            "searching": "Searching"
+          }
+        },
+        "trendChart": {
+          "gapNote": "A gap means too few to show a rate: under {minimum, number} in that period.",
+          "label": "Trend chart",
+          "legend": "Series",
+          "period": "Period",
+          "showValues": "Show values",
+          "tooFew": "Too few to show"
+        }
+      }
+    },
+    "Home": {
+      "documentTitle": "Home – Provena OS",
+      "title": "Home",
+      "cards": {
+        "label": "Waiting on you",
+        "candidates": {
+          "label": "Candidates to review",
+          "detail": "{strong, number} strong · {maybe, number} maybe · {secondLooks, plural, one {# second look} other {# second looks}}",
+          "action": "Open review queue"
+        },
+        "held": {
+          "label": "Replies held for you",
+          "detail": "Questions the Brains can't answer",
+          "action": "Open triage"
+        },
+        "decisions": {
+          "label": "Client decisions",
+          "detail": "{count, plural, one {# past its chase date} other {# past their chase date}}",
+          "action": "See submissions"
+        },
+        "approvals": {
+          "label": "Approvals",
+          "action": "Review approvals",
+          "separator": " · ",
+          "templates": "{count, plural, one {# outreach template} other {# outreach templates}}",
+          "heldMessages": "{count, plural, one {# held message} other {# held messages}}",
+          "briefChanges": "{count, plural, one {# brief change} other {# brief changes}}"
+        }
+      },
+      "roles": {
+        "title": "Active roles",
+        "allRoles": "All roles",
+        "scrollLabel": "Active roles table, scrolls sideways",
+        "empty": "No active roles",
+        "columns": {
+          "role": "Role",
+          "stage": "Stage",
+          "approvedThisWeek": "Approved this week",
+          "nextStep": "Next step"
+        },
+        "stage": {
+          "sourcing": "Round {round, number} · sourcing",
+          "outreach": "Round {round, number} · outreach",
+          "interviewing": "Interviewing"
+        },
+        "progress": {
+          "label": "{role}: {approved, number} of {target, number} approvals this week",
+          "value": "{approved, number} of {target, number}",
+          "reached": "Target reached"
+        },
+        "nextStep": {
+          "review": "Review {count, plural, one {# candidate} other {# candidates}}",
+          "approveTemplate": "Approve outreach template",
+          "chaseBooking": "Chase interview booking"
+        }
+      },
+      "due": {
+        "title": "Due today",
+        "overdue": "Overdue",
+        "empty": "Nothing due today",
+        "overdueChase": {
+          "title": "Chase client decision",
+          "detail": "{role} · {company} · {businessDays, plural, one {# business day} other {# business days}}"
+        },
+        "noBooking": {
+          "title": "No interview booked",
+          "detail": "{role} · {company} · intro sent {days, plural, one {# day} other {# days}} ago"
+        },
+        "briefChange": {
+          "title": "Brief change suggested",
+          "detail": "{role} · backed by {count, number} of your decisions"
+        },
+        "roundReady": {
+          "title": "Round {round, number} ready to start",
+          "detail": "{role} · {share, number, percent} of round {previousRound, number} reviewed"
+        }
+      },
+      "status": {
+        "loading": "Loading",
+        "error": "Couldn't load this",
+        "retry": "Try again",
+        "retryFor": "Try again: {section}"
+      }
+    },
+    "Roles": {
+      "documentTitle": "Roles – Provena OS",
+      "title": "Roles",
+      "tabs": {
+        "label": "Role status",
+        "active": "Active",
+        "draft": "Draft",
+        "archived": "Archived"
+      },
+      "search": {
+        "label": "Search roles",
+        "placeholder": "Search roles or companies",
+        "noMatches": "No roles match “{query}”."
+      },
+      "columns": {
+        "role": "Role",
+        "stage": "Stage",
+        "readyPool": "Ready pool",
+        "outreach": "Outreach",
+        "withClient": "With client",
+        "cpl": "CPL",
+        "setup": "Setup",
+        "missing": "Missing before it can start",
+        "outcome": "Outcome",
+        "closed": "Closed"
+      },
+      "stage": {
+        "sourcing": "Round {round, number} · sourcing",
+        "outreach": "Round {round, number} · outreach",
+        "interviewing": "Interviewing"
+      },
+      "readyPool": {
+        "progress": "{count, number} of {target, number}",
+        "label": "Ready pool for {title}",
+        "targetReached": "Target reached"
+      },
+      "outreach": {
+        "contacted": "{count, number} contacted",
+        "replied": "{count, number} replied",
+        "templateAwaiting": "Template awaiting approval",
+        "nothingSent": "Nothing sent yet"
+      },
+      "withClient": {
+        "overdue": "{days, plural, one {Overdue · # business day} other {Overdue · # business days}}",
+        "age": "{days, plural, one {# business day} other {# business days}}"
+      },
+      "draft": {
+        "setup": {
+          "roleBrainBuilding": "Role Brain building",
+          "awaitingJobDescription": "Awaiting job description"
+        },
+        "missing": {
+          "salaryBand": "Salary band",
+          "hiringManager": "Hiring manager",
+          "jobDescription": "Job description",
+          "schedulingLink": "Scheduling link"
+        },
+        "separator": " · ",
+        "nothingMissing": "Nothing missing"
+      },
+      "archived": {
+        "outcome": {
+          "hired": "Hired",
+          "cancelled": "Cancelled"
+        }
+      },
+      "retry": "Try again",
+      "loading": "Loading roles",
+      "toast": {
+        "created": "{title} at {company} was created as a Draft."
+      }
+    },
+    "Companies": {
+      "documentTitle": "Companies – Provena OS",
+      "title": "Companies",
+      "search": {
+        "label": "Search companies",
+        "placeholder": "Search companies",
+        "noResults": {
+          "title": "No companies match your search",
+          "description": "Try another name or domain."
+        }
+      },
+      "grid": {
+        "label": "Client companies"
+      },
+      "card": {
+        "activeRoles": "{count, plural, one {# active role} other {# active roles}}",
+        "settingUp": "Setting up",
+        "fields": {
+          "connector": "Connector",
+          "brain": "Company Brain",
+          "slack": "Slack",
+          "size": "Size"
+        },
+        "connectorName": {
+          "claude": "Claude",
+          "chatgpt": "ChatGPT"
+        },
+        "connected": "{connector} · connected",
+        "notConnected": "Not connected",
+        "inviteSent": "invite sent",
+        "brainVersion": "Version {version, number} · updated {days, plural, =0 {today} =1 {yesterday} =7 {last week} other {# days ago}}",
+        "waitingForContext": "Waiting for context",
+        "notSetUp": "Not set up",
+        "notKnown": "Not known",
+        "size": "{headcount, plural, one {# person} other {# people}} · {round}",
+        "opensSourcing": "Opens Sourcing for this company"
+      },
+      "create": {
+        "toast": "{name} was created. Company Brain research has started."
+      }
+    },
+    "Sourcing": {
+      "documentTitle": "Sourcing – Provena OS",
+      "title": "Sourcing",
+      "focus": {
+        "pickRole": {
+          "title": "Choose a company and role",
+          "description": "Sourcing runs per role. Pick a company, then one of its roles, to see its review queue, personas, targets and settings."
+        }
+      },
+      "views": {
+        "label": "Sourcing view",
+        "queue": "Review queue",
+        "personas": "Personas",
+        "targets": "Target companies",
+        "cycles": "Cycles",
+        "learnings": "Learnings",
+        "settings": "Settings"
+      },
+      "summary": {
+        "label": "Sourcing summary",
+        "cycle": {
+          "title": "Cycle",
+          "off": "Off",
+          "paused": "{number, number} · paused",
+          "running": "{number, number} · {status, select, reviewing {reviewing} other {completed}}",
+          "none": "None yet"
+        },
+        "awaiting": {
+          "title": "Awaiting review"
+        },
+        "approved": {
+          "title": "Approved this week",
+          "value": "{count, number} of {target, number}"
+        },
+        "spend": {
+          "title": "Spend this month",
+          "capped": "${spent, number, integer} of ${cap, number, integer}",
+          "uncapped": "${spent, number, integer} · no cap"
+        },
+        "next": {
+          "title": "Next cycle",
+          "notScheduled": "Not scheduled",
+          "paused": "Paused",
+          "afterReview": "When 80% of cycle {number, number} is reviewed",
+          "soon": "Starting shortly"
+        }
+      },
+      "banner": {
+        "off": "Autonomous sourcing is off for this role. No new cycles will start.",
+        "turnOn": "Turn on",
+        "pausedPrefix": "Paused:"
+      },
+      "queue": {
+        "title": "Review queue",
+        "empty": "Nothing is waiting for review.",
+        "meta": "{location} · {tenure} in current role · found by the {persona} persona",
+        "experienceMeta": "{dates} · {length} · {location}",
+        "verdict": {
+          "strong": "Strong",
+          "maybe": "Maybe",
+          "secondLook": "Second look"
+        },
+        "linkedin": "View LinkedIn",
+        "linkedinLabel": "View {name} on LinkedIn (opens in a new tab)",
+        "about": "About",
+        "experience": "Experience",
+        "education": "Education",
+        "skills": "Skills",
+        "judgeTitle": "Judge's check against the Role Brain",
+        "reading": {
+          "met": "Met",
+          "unclear": "Unclear",
+          "notMet": "Not met"
+        },
+        "evidenceQuote": "“{quote}”",
+        "noEvidence": "The profile doesn't show this.",
+        "stillToCheck": "Still to check:",
+        "openness": "Company openness:",
+        "opennessValue": "{score, number} · {signals}",
+        "opennessHint": "Only you see this; the judge never does.",
+        "rejectPrompt": "Why reject?",
+        "otherNoteLabel": "Note for Other",
+        "decided": {
+          "title": "Decided just now",
+          "detail": "{title} · {company}",
+          "approved": "Approved",
+          "rejected": "Rejected · {reasons}",
+          "note": "Note: {note}",
+          "undo": "Undo",
+          "undoLabel": "Undo the decision on {name}"
+        }
+      },
+      "personas": {
+        "title": "Personas",
+        "description": "One per target company. A change creates a new version; age and gender are never used.",
+        "version": "Version {version, number}",
+        "fields": {
+          "titles": "Titles",
+          "employment": "Employment",
+          "experience": "Experience",
+          "tenure": "Min tenure",
+          "locations": "Locations",
+          "education": "Education"
+        },
+        "values": {
+          "current": "Current",
+          "currentOrFormer": "Current or former",
+          "any": "Any",
+          "experienceRange": "{min, number}–{max, number} years",
+          "tenure": "{months, plural, one {# month} other {# months}}"
+        },
+        "origin": {
+          "agent": "Written by the agent in cycle {cycle, number}",
+          "agentBrain": "Written by the agent in cycle {cycle, number}, after Role Brain version {version, number}",
+          "member": "Edited by {name}"
+        },
+        "edit": "Edit",
+        "editLabel": "Edit the {company} persona",
+        "empty": "No personas yet. The agent writes one per target company in its first cycle.",
+        "modal": {
+          "title": "Edit the {company} persona",
+          "description": "Saving creates a new version of this persona.",
+          "titles": "Titles",
+          "titlesHint": "Separate titles with commas.",
+          "locations": "Locations",
+          "locationsHint": "Separate locations with commas.",
+          "rationale": "Rationale",
+          "save": "Save new version",
+          "saving": "Saving",
+          "cancel": "Cancel",
+          "close": "Close",
+          "needFields": "Add at least one title and a rationale.",
+          "error": "The persona couldn't be saved. Try again in a moment."
+        }
+      },
+      "targets": {
+        "title": "Target companies",
+        "description": "Where this role sources from, in rank order. Market companies are ordered by openness.",
+        "add": "Add company",
+        "columns": {
+          "rank": "Rank",
+          "company": "Company",
+          "source": "Source",
+          "reason": "Why it is on the list",
+          "status": "Status",
+          "decisions": "Approved / rejected",
+          "actions": "Actions"
+        },
+        "unranked": "Not ranked",
+        "source": {
+          "mentioned": "Mentioned",
+          "market": "Market",
+          "recommended": "Recommended",
+          "member": "Member"
+        },
+        "status": {
+          "searching": "Searching",
+          "queued": "Queued",
+          "exhausted": "Exhausted",
+          "droppedAboveClient": "Dropped · above client"
+        },
+        "decisions": "{approved, number} / {rejected, number}",
+        "none": "None yet",
+        "pin": "Pin",
+        "pinLabel": "Pin {company}",
+        "pinned": "Pinned",
+        "remove": "Remove",
+        "removeLabel": "Remove {company}",
+        "removed": "{company} removed from the list.",
+        "added": "{company} added to the list.",
+        "empty": "No target companies yet. Add one to give this role somewhere to source from.",
+        "modal": {
+          "title": "Add a target company",
+          "description": "It joins the list as a Member pick and is searched when its turn comes.",
+          "company": "Company name",
+          "reason": "Why it belongs",
+          "save": "Add company",
+          "saving": "Adding",
+          "cancel": "Cancel",
+          "close": "Close",
+          "needCompany": "Enter a company name.",
+          "duplicate": "That company is already on the list.",
+          "error": "The company couldn't be added. Try again in a moment."
+        }
+      },
+      "cycles": {
+        "title": "Cycles",
+        "description": "Each cycle plans personas, searches the target companies, then the judge sorts everyone it found.",
+        "columns": {
+          "cycle": "Cycle",
+          "startedBy": "Started by",
+          "status": "Status",
+          "companies": "Companies",
+          "profiles": "Profiles",
+          "verdicts": "Judge verdicts",
+          "cost": "Cost",
+          "started": "Started"
+        },
+        "trigger": {
+          "threshold": "Threshold",
+          "switchOn": "Switch-on"
+        },
+        "status": {
+          "reviewing": "Reviewing",
+          "completed": "Completed"
+        },
+        "verdicts": "{strong, number} strong · {maybe, number} maybe · {no, number} no",
+        "cost": "{cost, number, usd}",
+        "started": "{date, date, dayMonth}",
+        "empty": "No cycles yet. The first one starts when sourcing is on and the role has target companies."
+      },
+      "learnings": {
+        "suggestion": {
+          "eyebrow": "Brief suggestion",
+          "accept": "Accept",
+          "dismiss": "Dismiss",
+          "accepted": "Suggestion marked done. Edit the Role Brain to apply it; suggestions never change it on their own.",
+          "dismissed": "Suggestion dismissed."
+        },
+        "title": "Learnings",
+        "description": "Written after every 10 decisions. Each lesson needs at least 3 decisions that agree. Targets, personas and the judge all read them.",
+        "decisions": "{count, plural, one {# decision} other {# decisions}}",
+        "authorAgent": "Agent",
+        "empty": "No lessons yet. The first ones are written after 10 decisions."
+      },
+      "settings": {
+        "title": "Settings",
+        "auto": {
+          "title": "Autonomous sourcing",
+          "description": "Runs sourcing cycles on its own. A new cycle starts once 80% of the last one is reviewed. It pauses when the review queue passes 150, every target is searched, approvals stay low, or the monthly cap is reached.",
+          "status": {
+            "running": "On · running",
+            "paused": "On · paused",
+            "off": "Off"
+          }
+        },
+        "cap": {
+          "title": "Monthly spend cap",
+          "description": "Paid searches for this role stop at the cap. Each cycle is also capped at $75.",
+          "option": "${amount, number, integer}",
+          "noCap": "No cap"
+        },
+        "target": {
+          "title": "Weekly approval target",
+          "description": "How many candidates you aim to approve each week for this role.",
+          "lower": "Lower the target",
+          "raise": "Raise the target"
+        },
+        "exclusions": {
+          "title": "Excluded companies",
+          "description": "Companies this role never sources from.",
+          "add": "Add exclusion",
+          "kind": {
+            "client": "Client itself",
+            "member": "Added by a Member"
+          },
+          "empty": "No exclusions yet.",
+          "added": "{company} excluded from sourcing.",
+          "modal": {
+            "title": "Add an excluded company",
+            "description": "This role will never source from it.",
+            "company": "Company name",
+            "note": "Why it is excluded",
+            "save": "Add exclusion",
+            "saving": "Adding",
+            "cancel": "Cancel",
+            "close": "Close",
+            "needCompany": "Enter a company name.",
+            "duplicate": "That company is already excluded.",
+            "error": "The exclusion couldn't be added. Try again in a moment."
+          }
+        },
+        "policy": {
+          "title": "Global policy",
+          "description": "Set for every role. Each cycle records the version it used.",
+          "version": "Policy version {version, number}",
+          "fields": {
+            "spendCapPerCycle": "Spend cap per cycle",
+            "companiesPerCycle": "Companies per cycle",
+            "profilesPerCompany": "Profiles per company",
+            "rejectionSampleRate": "Rejections sampled",
+            "pauseQueueAbove": "Pause when queue passes",
+            "learningLinesPerRole": "Learning lines per role"
+          },
+          "values": {
+            "usd": "${amount, number, integer}",
+            "percent": "{amount, number, wholePercent}",
+            "count": "{amount, number}"
+          }
+        }
+      },
+      "view": {
+        "loading": "Loading this view",
+        "unavailable": "This view couldn't be loaded right now.",
+        "retry": "Try again"
+      }
+    },
+    "Candidates": {
+      "documentTitle": "Candidates – Provena OS",
+      "title": "Candidates",
+      "table": {
+        "title": "Approved candidates",
+        "summary": "{approved, number} approved · {enriched, number} enriched · {verified, number} verified {verified, plural, one {email} other {emails}}",
+        "roleAtCompany": "{role} · {company}",
+        "columns": {
+          "candidate": "Candidate",
+          "role": "Role",
+          "stage": "Stage",
+          "email": "Email",
+          "phone": "Phone",
+          "linkedin": "LinkedIn",
+          "x": "X",
+          "enriched": "Enriched"
+        }
+      },
+      "empty": {
+        "title": "No approved candidates here yet."
+      },
+      "stage": {
+        "ready": "Ready",
+        "contacted": "Contacted",
+        "replied": "Replied",
+        "withClient": "With client",
+        "interviewing": "Interviewing",
+        "declined": "Declined",
+        "optedOut": "Opted out"
+      },
+      "contactStatus": {
+        "verified": "Verified",
+        "found": "Found",
+        "risky": "Risky",
+        "notFound": "Not found",
+        "pending": "Pending"
+      },
+      "contactKind": {
+        "email": "Email",
+        "phone": "Phone",
+        "linkedin": "LinkedIn",
+        "x": "X"
+      },
+      "checked": {
+        "date": "{date, date, shortDate}",
+        "justNow": "Just now",
+        "notYet": "Not yet"
+      },
+      "detail": {
+        "approved": "Approved by {name} on {date, date, dayMonth}",
+        "approvedToday": "Approved by {name} today",
+        "byline": "{role} · {company} · {approved}",
+        "close": "Close",
+        "enrichNow": "Enrich now",
+        "rerun": "Re-run enrichment",
+        "enriching": "Enriching…",
+        "enrichingStatus": "Enriching contact details for {name}",
+        "enrichedToast": "Enrichment finished for {name}",
+        "enrichFailed": "Enrichment didn't finish. Nothing changed.",
+        "contactDetails": "Contact details",
+        "policy": "Looked up through Crust Data after approval. Each detail is verified before use and reused for 90 days, then checked again.",
+        "tableLabel": "Contact details for {name}",
+        "columns": {
+          "type": "Type",
+          "value": "Value",
+          "status": "Status",
+          "source": "Source",
+          "checked": "Checked"
+        },
+        "notLookedUp": "Not looked up yet",
+        "noResult": "No result",
+        "source": "Crust Data",
+        "noSource": "–",
+        "linkLabel": "{value} (opens in a new tab)",
+        "dncLabel": "Do-not-contact check",
+        "dncClear": "Clear · checked at approval and again before every send",
+        "dncListed": "On the do-not-contact list since {date, date, dayMonth}",
+        "blocked": "Enrichment and outreach are off for this person.",
+        "outreachLabel": "Outreach"
+      }
+    },
+    "Outreach": {
+      "documentTitle": "Outreach – Provena OS",
+      "title": "Outreach",
+      "picker": {
+        "label": "Template",
+        "option": "{role} · {company}",
+        "empty": {
+          "title": "No outreach templates yet",
+          "description": "A template appears here once the AI drafts one for a role."
+        }
+      },
+      "status": {
+        "awaiting": "Awaiting your approval",
+        "approved": "Approved · sending",
+        "changesRequested": "Changes requested"
+      },
+      "approval": {
+        "version": "Version {version, number}",
+        "approve": "Approve template",
+        "approving": "Approving…",
+        "requestChanges": "Request changes",
+        "statsLabel": "Sending so far",
+        "stats": {
+          "contacted": "contacted",
+          "replied": "replied",
+          "held": "held"
+        },
+        "error": "The template wasn't approved. Nothing changed; try again."
+      },
+      "changes": {
+        "label": "What should change?",
+        "placeholder": "For example: make step 1 shorter and lead with the comp range",
+        "submit": "Send to the AI",
+        "submitting": "Sending…",
+        "cancel": "Cancel",
+        "errors": {
+          "required": "Say what should change first.",
+          "failed": "Your notes weren't sent. Nothing changed; try again."
+        }
+      },
+      "notes": {
+        "approved": "Template approved and frozen. Messages to approved candidates now send automatically from {mailbox}.",
+        "changesRequested": "Sent back to the AI with your notes. The new version will appear here for approval.",
+        "held": {
+          "sentAsWritten": "{name}: sent as written.",
+          "sentWithoutLine": "{name}: sent without the personalised line.",
+          "notSent": "{name}: not sent."
+        }
+      },
+      "canvas": {
+        "label": "Sequence",
+        "kind": "Sequence",
+        "channel": "Email",
+        "stepOf": "Step {step, number} of {total, number}",
+        "wait": "Wait {days, plural, one {# day} other {# days}}",
+        "end": "A reply stops the sequence"
+      },
+      "editor": {
+        "step": "Step {step, number}",
+        "channel": "Email",
+        "previewButton": "Preview and test",
+        "sentFrom": "From",
+        "sender": "{name} · {mailbox}",
+        "variablesLabel": "Variables",
+        "subject": "Subject",
+        "body": "Body",
+        "variableNamed": "Variable: {name}",
+        "aiChip": "AI · personalised line",
+        "frozen": "This version is frozen. Any edit creates a new version that needs your approval before it sends.",
+        "awaitingNote": "Approving freezes this version. You can still request changes first."
+      },
+      "variables": {
+        "first": "Candidate first",
+        "full": "Candidate full",
+        "candidateCompany": "Candidate company",
+        "role": "Role title",
+        "company": "Company",
+        "sender": "Sender",
+        "ai": "AI personalised line"
+      },
+      "preview": {
+        "title": "Preview and test",
+        "close": "Close",
+        "role": "Role",
+        "candidate": "Candidate",
+        "candidateOption": "{name} · {title} at {company}",
+        "sentFrom": "From",
+        "to": "To",
+        "recipient": "{name} · {email}",
+        "hint": "Shows step {step, number} exactly as this candidate would receive it.",
+        "send": "Send test to me",
+        "sending": "Sending test…",
+        "sent": "Test sent to {email}. Nothing was sent to the candidate.",
+        "failed": "The test wasn't sent. Nothing went to anyone; try again."
+      },
+      "held": {
+        "title": "Held for you",
+        "description": "Messages from this template the AI decided a person should check before sending.",
+        "tag": "Held",
+        "meta": "{title} · {company} · Step {step, number}",
+        "reason": "<emphasis>Why it was held:</emphasis> {reason}",
+        "quote": "“{line}”",
+        "approveSend": "Approve and send",
+        "sendWithoutLine": "Send without that line",
+        "dontSend": "Don't send",
+        "pending": "Working…",
+        "empty": "No messages are being held.",
+        "error": "That message wasn't updated. Nothing was sent; try again."
+      }
+    },
+    "Triage": {
+      "documentTitle": "Triage – Provena OS",
+      "title": "Triage",
+      "views": {
+        "label": "Replies",
+        "held": "Held for you",
+        "answered": "Answered by AI"
+      },
+      "list": {
+        "heldLabel": "Replies held for you",
+        "answeredLabel": "Replies answered by AI",
+        "roleLine": "{role} · {company}",
+        "heldFooter": "Held · not in the Brains: {facts}",
+        "answeredByAi": "Answered by AI · {outcome}",
+        "outcome": {
+          "markedInterested": "marked interested",
+          "sequenceStopped": "sequence stopped",
+          "addedToDoNotContact": "added to do-not-contact"
+        },
+        "answeredByYou": "Answered by you"
+      },
+      "time": {
+        "at": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {{date}, {time}}}",
+        "justNow": "Just now"
+      },
+      "labels": {
+        "group": "Label",
+        "interested": "Interested",
+        "notInterested": "Not interested",
+        "other": "Other",
+        "setByYou": "Set by you · the AI will never change it",
+        "setByAi": "Labelled by the AI"
+      },
+      "thread": {
+        "candidateLine": "{title} · {company}",
+        "conversation": "Conversation",
+        "outboundMeta": "Step {step, number} · {source, select, approvedTemplate {sent by the AI from the approved template} other {sent by the AI}} · {date}",
+        "replyMeta": "Replied · {at}",
+        "answerMetaAi": "Sent by the AI · {at}",
+        "answerMetaYou": {
+          "draft": "Sent by you (AI draft) · just now",
+          "own": "Sent by you · just now"
+        },
+        "used": "Used:",
+        "usedFact": "{brain, select, role {Role Brain} other {Company Brain}} · {fact}",
+        "readOnlyAi": "Read-only. The AI sent this on its own because every fact in it came from the Brains. {outcome}",
+        "outcomeSentence": {
+          "markedInterested": "Marked interested.",
+          "sequenceStopped": "Sequence stopped.",
+          "addedToDoNotContact": "Added to do-not-contact."
+        },
+        "readOnlyYou": "Read-only. You sent this reply; it is never sent twice."
+      },
+      "held": {
+        "tag": "Held",
+        "heading": "Why the AI held this",
+        "missing": "Not in the Brains:",
+        "draft": "AI draft",
+        "sendDraft": "Send draft",
+        "sending": "Sending…",
+        "writeOwn": "Write my own reply",
+        "askClient": "Ask the client in Slack",
+        "asked": "Asked in Slack",
+        "ownLabel": "Your reply",
+        "ownPlaceholder": "Write your reply to the candidate",
+        "send": "Send",
+        "cancel": "Cancel",
+        "ownRequired": "Write a reply before sending.",
+        "sendFailed": "The reply wasn't sent. Try again."
+      },
+      "notes": {
+        "sent": "Reply sent to {name}. You'll find it under Answered by AI, marked as sent by you.",
+        "asked": "Asked the client in Slack about {name}'s questions. The answer will be added to the Role Brain so the AI can answer next time."
+      },
+      "empty": {
+        "heldAll": "Nothing is held for you. The AI is answering everything on its own.",
+        "heldFocus": "Nothing is held for you here.",
+        "answered": "No replies yet."
+      }
+    },
+    "Metrics": {
+      "documentTitle": "Metrics – Provena OS",
+      "title": "Metrics",
+      "window": {
+        "label": "Time window",
+        "d30": "30 days",
+        "d90": "90 days",
+        "d365": "1 year",
+        "all": "All time"
+      },
+      "scope": {
+        "all": "All companies",
+        "company": "{company}, all roles",
+        "role": "{role} · {company}"
+      },
+      "windowLabel": {
+        "last": "Last {window}",
+        "allTime": "All time"
+      },
+      "empty": "No sourcing data for this company yet.",
+      "unavailable": {
+        "section": "This section could not be read, so no figure is shown.",
+        "value": "Unavailable",
+        "legend": "{label} (unavailable)"
+      },
+      "duration": {
+        "seconds": "{seconds, number}s",
+        "minutesSeconds": "{minutes, number}m {seconds, number}s"
+      },
+      "keyRates": {
+        "label": "Key rates",
+        "ofCount": "{count, number} of {total, number}",
+        "none": "—",
+        "approval": {
+          "label": "Approval rate",
+          "detail": "{approved, number} approved of {decided, number} decided",
+          "tooFew": "Rate shows from {needed, number} decided"
+        },
+        "reply": {
+          "label": "Reply rate",
+          "detail": "{replied, number} replied of {contacted, number} contacted",
+          "tooFew": "Rate shows from {needed, number} contacted"
+        },
+        "interested": {
+          "label": "Interested",
+          "detail": "{interested, number} of {replied, number} replies",
+          "tooFew": "Rate shows from {needed, number} replies"
+        },
+        "clientApproval": {
+          "label": "Client approval rate",
+          "detail": "{approved, number} of {sent, number} sent to the client",
+          "tooFew": "Rate shows from {needed, number} sent to the client",
+          "noneYet": "Nobody sent to the client yet"
+        },
+        "cost": {
+          "label": "Cost per approved candidate",
+          "detail": "{spend} spent on sourcing, second-look approvals included",
+          "detailFew": "{spend} spent on sourcing, second-look approvals included. Fewer than {needed, number} approvals.",
+          "noneYet": "No approvals yet"
+        },
+        "timeToDecide": {
+          "label": "Median time to decide",
+          "detail": "Slowest tenth: {time}",
+          "tooFew": "Too few decision times · {count, number} of {needed, number} needed"
+        },
+        "aiAnswered": {
+          "label": "Replies answered by AI",
+          "detail": "{answered, number} sent on its own, {held, number} held for you",
+          "tooFew": "Rate shows from {needed, number} replies handled",
+          "noneYet": "No replies handled yet"
+        }
+      },
+      "pipeline": {
+        "title": "Pipeline",
+        "scope": "{scope} · {window}",
+        "steps": {
+          "found": "Found",
+          "shown": "Shown for review",
+          "decided": "Decided",
+          "approved": "Approved",
+          "contacted": "Contacted",
+          "replied": "Replied",
+          "interested": "Interested",
+          "sentToClient": "Sent to client",
+          "clientApproved": "Client approved",
+          "interviewing": "Interviewing",
+          "hired": "Hired"
+        },
+        "conversion": "{rate} of {previous}",
+        "tooFew": "Too few for a rate"
+      },
+      "trend": {
+        "title": "Over time",
+        "weekly30": "Weekly, last 4 weeks",
+        "weekly90": "Weekly, last 13 weeks",
+        "monthly": "Monthly, since sourcing started in June",
+        "unitWeek": "week",
+        "unitMonth": "month",
+        "weekOf": "Week of",
+        "month": "Month",
+        "tooFew": "Too few",
+        "tooFewShort": "too few to show",
+        "viewAsTable": "View as table",
+        "fewApprovals": "{cost} · {approved, number} approved",
+        "period": "{label}: {values}"
+      },
+      "charts": {
+        "rates": {
+          "title": "Approval and reply rate",
+          "subtitle": "Approved of decided, and replied of contacted, each {unit}.",
+          "note": "A point needs at least 10 decided or 10 contacted that {unit}."
+        },
+        "approved": {
+          "title": "Candidates approved",
+          "subtitle": "Approved by a CPL each {unit}."
+        },
+        "cost": {
+          "title": "Cost per approved candidate",
+          "subtitle": "Sourcing spend divided by approvals each {unit}.",
+          "note": "A point needs at least one approval. Under 10 approvals the table adds the count."
+        },
+        "series": {
+          "approvalRate": "Approval rate",
+          "replyRate": "Reply rate",
+          "approved": "Approved",
+          "costPerApproval": "Cost per approval"
+        }
+      },
+      "breakdowns": {
+        "noRate": "—",
+        "detail": "{approved, number} of {decided, number}",
+        "needed": "{decided, number} of {needed, number} needed",
+        "verdict": {
+          "title": "Approval rate by judge verdict",
+          "note": "Second looks at sampled rejections: {approved, number} approved of {decided, number}. Never mixed into the queue figures."
+        },
+        "group": {
+          "title": "Approval rate by company group",
+          "note": "Why the company was on the target list."
+        },
+        "signal": {
+          "title": "Approval rate by market signal",
+          "note": "A search can carry several signals, so these overlap and have no total."
+        },
+        "cycle": {
+          "title": "Approval rate by cycle",
+          "note": "Does the learning loop improve each round?"
+        },
+        "rows": {
+          "strong": "Strong",
+          "maybe": "Maybe",
+          "mentioned": "Mentioned",
+          "member": "Member",
+          "recommended": "Recommended",
+          "market": "Market",
+          "layoffs": "Layoffs",
+          "headcountShrinking": "Headcount shrinking",
+          "downRound": "Down round",
+          "leadershipExits": "Leadership exits",
+          "none": "No signal",
+          "cycle": "Cycle {number, number}"
+        }
+      },
+      "byRole": {
+        "title": "By role",
+        "roleAndCompany": "{role} · {company}",
+        "tooFew": "{numerator, number} of {denominator, number}",
+        "fewApprovals": "{cost} · {approved, number} approved",
+        "noApprovals": "No approvals yet",
+        "columns": {
+          "role": "Role",
+          "decided": "Decided",
+          "approvalRate": "Approval rate",
+          "contacted": "Contacted",
+          "replyRate": "Reply rate",
+          "toClient": "To client",
+          "hires": "Hires",
+          "spend": "Spend",
+          "perApproval": "Per approval"
+        }
+      }
+    },
+    "Database": {
+      "documentTitle": "Database – Provena OS",
+      "title": "Talent intelligence",
+      "description": "The companies we track across all clients, their size and funding, and the signals that suggest their people may be open to moving. Refreshed every day.",
+      "refresh": {
+        "label": "Refresh",
+        "lastRefresh": "Last refresh",
+        "nextRefresh": "Next refresh",
+        "today": "Today, {time} UTC",
+        "earlier": "{date}, {time} UTC",
+        "justNow": "Today, just now",
+        "scheduledMeta": "Scheduled · took {minutes, plural, one {# min} other {# min}}",
+        "manualMeta": "Manual · {name} · took {minutes, plural, one {# min} other {# min}}",
+        "stoppedMeta": "Scheduled · stopped at the daily cap",
+        "tomorrow": "Tomorrow, 06:00 UTC",
+        "scheduledDaily": "Scheduled daily",
+        "button": "Refresh now",
+        "running": "Refreshing…",
+        "statusIdle": "Uses today's {cap} spend cap. {left} left.",
+        "statusRunning": "Checking {count, plural, one {# tracked company} other {# tracked companies}} and running news research…",
+        "statusDone": "Refresh finished. {left} of today's cap left.",
+        "statusCapUsed": "Only {left} of today's cap is left, less than a refresh needs. The next scheduled refresh runs tomorrow at 06:00 UTC.",
+        "statusScheduledRunning": "A scheduled refresh is running. Refresh now opens again when it finishes.",
+        "statusFailed": "The refresh couldn't start. Nothing was spent. Try again.",
+        "toast": "Refresh finished. See what changed under Updates."
+      },
+      "tables": {
+        "label": "Tables",
+        "companies": "Companies",
+        "signals": "Signals",
+        "people": "People",
+        "runs": "Refresh runs"
+      },
+      "queryLabel": "Query",
+      "companies": {
+        "description": "Openness adds up live signals: low 10, medium 20, high 30. Select a company to see everything we hold on it.",
+        "columns": {
+          "company": "Company",
+          "industry": "Industry",
+          "headcount": "Headcount",
+          "change": "6 months",
+          "lastRound": "Last round",
+          "openness": "Openness",
+          "liveSignals": "Live signals",
+          "status": "Status",
+          "checked": "Checked"
+        },
+        "none": "None",
+        "checkedToday": "Today",
+        "status": {
+          "tracked": "Tracked",
+          "new": "Tracked · new",
+          "dormant": "Dormant"
+        }
+      },
+      "detail": {
+        "subtitle": "{domain} · {industry}",
+        "close": "Close",
+        "facts": {
+          "headcount": "Headcount",
+          "change": "Change over 6 months",
+          "lastRound": "Last round",
+          "totalRaised": "Total raised",
+          "openness": "Openness",
+          "status": "Status",
+          "checked": "Last checked",
+          "liveSignals": "Live signals"
+        },
+        "chart": {
+          "title": "Headcount, last 12 months",
+          "range": "{first, number} → {last, number}",
+          "tableCaption": "Headcount by month",
+          "month": "Month",
+          "headcount": "Headcount"
+        },
+        "liveSignals": "Live signals",
+        "noSignals": "No live signals.",
+        "signalTitle": "{kind} · {strength}",
+        "signalMeta": "{source} · recorded {date} · fades {fades}",
+        "whileTrue": "While true",
+        "history": "Change history",
+        "historyJustNow": "Just now",
+        "historyEntry": {
+          "companyAdded": "Added to tracking",
+          "signalGained": "Signal gained: {detail}",
+          "signalLost": "Signal lost: {detail}",
+          "wentDormant": "Went dormant: {detail}",
+          "funding": "Funding: {detail}",
+          "headcount": "Headcount {detail}",
+          "openness": "Openness {detail}"
+        }
+      },
+      "signals": {
+        "description": "News signals fade on their date. Rule signals stay while the numbers still show them. No person is ever named.",
+        "columns": {
+          "company": "Company",
+          "signal": "Signal",
+          "strength": "Strength",
+          "detail": "Detail",
+          "source": "Source",
+          "recorded": "Recorded",
+          "fades": "Fades"
+        }
+      },
+      "kinds": {
+        "layoffs": "Layoffs",
+        "headcountShrinking": "Headcount shrinking",
+        "downRound": "Down round",
+        "leadershipExits": "Leadership exits",
+        "vestingCohort": "Vesting cohort",
+        "hiringFreeze": "Hiring freeze"
+      },
+      "strengths": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      },
+      "sources": {
+        "newsResearch": "News research",
+        "ruleOverHeadcount": "Rule over headcount",
+        "ruleOverFunding": "Rule over funding",
+        "exa": "Exa",
+        "calculated": "Calculated",
+        "faded": "Faded",
+        "roleTargetList": "Role target list",
+        "trackingRule": "Tracking rule"
+      },
+      "people": {
+        "description": "Everyone our searches have found at tracked companies, with the role they were found for and how far they got. Each profile is kept as an unedited snapshot from Exa or Crustdata.",
+        "noSignalsTag": "No signals yet",
+        "noSignalsNote": "Person signals and a readiness score are planned but not built, so nothing here says who is likely to move.",
+        "columns": {
+          "name": "Name",
+          "title": "Current title",
+          "company": "Company",
+          "location": "Location",
+          "source": "Source",
+          "firstFound": "First found",
+          "foundFor": "Found for",
+          "stage": "Furthest stage"
+        },
+        "stages": {
+          "inReview": "In review",
+          "replied": "Replied",
+          "withClient": "With client",
+          "approved": "Approved",
+          "rejected": "Rejected",
+          "contacted": "Contacted",
+          "interviewing": "Interviewing"
+        },
+        "profileSources": {
+          "exa": "Exa",
+          "crustdata": "Crustdata"
+        }
+      },
+      "runs": {
+        "description": "Every refresh, scheduled or manual, shares one {cap} daily spend cap.",
+        "columns": {
+          "started": "Started",
+          "trigger": "Trigger",
+          "companies": "Companies",
+          "newsTasks": "News tasks",
+          "signals": "Signals + / −",
+          "added": "Added",
+          "spend": "Spend",
+          "result": "Result"
+        },
+        "started": "{date} · {time} UTC",
+        "startedJustNow": "{date} · just now",
+        "scheduled": "Scheduled",
+        "manual": "Manual · {name}",
+        "signals": "+{gained, number} / −{lost, number}",
+        "completed": "Completed in {minutes, plural, one {# min} other {# min}}",
+        "stoppedAtCap": "Stopped at the daily cap"
+      },
+      "updates": {
+        "title": "Updates",
+        "fromScheduled": "From the refresh on {date} at {time} UTC",
+        "fromManual": "From the manual refresh just now",
+        "summaryLabel": "Summary",
+        "summary": {
+          "companyAdded": "{count, plural, one {company added} other {companies added}}",
+          "signalGained": "{count, plural, one {signal gained} other {signals gained}}",
+          "signalLost": "{count, plural, one {signal lost} other {signals lost}}",
+          "wentDormant": "went dormant",
+          "funding": "{count, plural, one {funding update} other {funding updates}}",
+          "headcount": "{count, plural, one {headcount update} other {headcount updates}}",
+          "openness": "{count, plural, one {openness change} other {openness changes}}"
+        },
+        "types": {
+          "companyAdded": "Company added",
+          "signalGained": "Signal gained",
+          "signalLost": "Signal lost",
+          "wentDormant": "Went dormant",
+          "funding": "Funding",
+          "headcount": "Headcount",
+          "openness": "Openness"
+        },
+        "listLabel": "Changes",
+        "emptyTitle": "Nothing changed in the manual refresh just now",
+        "emptyDescription": "Every tracked company was checked and no signal, headcount or funding figure moved."
+      },
+      "empty": {
+        "title": "Nothing in this table yet",
+        "description": "Rows appear here once the daily refresh has run."
+      }
+    },
+    "Settings": {
+      "documentTitle": "Settings – Provena OS",
+      "title": "Settings",
+      "sections": {
+        "label": "Settings sections",
+        "connections": "Connections",
+        "enrichment": "Contact enrichment",
+        "policy": "Spend and policy",
+        "membersNote": "{count, number} active",
+        "needsAttention": "{count, plural, one {# needs attention} other {# need attention}}",
+        "mailboxesNote": "{count, plural, one {# mailbox} other {# mailboxes}}"
+      },
+      "members": {
+        "listLabel": "Active members",
+        "added": "Added {date, date, shortDate}",
+        "addedJustNow": "Added just now"
+      },
+      "connections": {
+        "description": "The providers Provena uses, checked automatically.",
+        "channelsChecked": "{count, plural, one {# client channel} other {# client channels}} · last checked {date, date, shortDateTime}."
+      },
+      "sending": {
+        "haltNote": "Sending halts on its own if bounces or complaints rise.",
+        "mailboxToday": "{released, number} released of {allowance, number} · {sent, number} sent · ramp day {rampDay, number}",
+        "notStartedDetail": "Warm-up starts when the first role goes live",
+        "noBounces": "No bounce rate yet",
+        "unavailable": "Sending health is temporarily unavailable.",
+        "tableLabel": "Mailboxes",
+        "columns": {
+          "mailbox": "Mailbox",
+          "status": "Status",
+          "today": "Today",
+          "bounces": "Bounces",
+          "client": "Client"
+        }
+      },
+      "enrichment": {
+        "description": "Emails and phone numbers for approved candidates. Each is verified before use and reused for 90 days.",
+        "lookups": "Lookups this month",
+        "verified": "Verified emails found",
+        "verifiedValue": "{verified, number} of {lookups, number} · {rate}",
+        "reused": "Reused from the last 90 days",
+        "credits": "Crust Data credits left"
+      },
+      "policy": {
+        "description": "Global limits every role and refresh reads. Each change creates a new version, and every cycle records the version it used.",
+        "rows": {
+          "cycleCap": "Spend cap per sourcing cycle",
+          "roleMonthlyCap": "Spend cap per role per month",
+          "companiesPerCycle": "Companies per cycle",
+          "profilesPerCompany": "Profiles per company per search",
+          "rejectSample": "Judge rejections sampled for review",
+          "pauseQueue": "Pause when the review queue passes",
+          "learningLines": "Learning lines per role",
+          "refreshSpend": "Talent intelligence refresh spend",
+          "contactReuse": "Contact details reused for"
+        },
+        "scopes": {
+          "everyRole": "Every role",
+          "everyRoleUnlessOwn": "Every role, unless the role sets its own",
+          "everyCycle": "Every cycle",
+          "learningLoop": "Learning loop",
+          "refreshes": "Daily and manual refreshes",
+          "enrichment": "Enrichment"
+        },
+        "values": {
+          "perDay": "{amount} a day",
+          "days": "{count, plural, one {# day} other {# days}}"
+        },
+        "version": "Policy version {version, number} · changed {date, date, shortDate} by {name}"
       }
     }
   }
