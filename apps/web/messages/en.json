@@ -7505,7 +7505,9 @@
         },
         "resultList": {
           "ask": "Ask this",
-          "label": "Results"
+          "label": "Results",
+          "open": "Open",
+          "suggestedLabel": "Suggested prompts"
         },
         "reviewBatch": {
           "empty": "Nobody is waiting for review.",
