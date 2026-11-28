@@ -30,7 +30,10 @@ async function askAboutInterviews(page: Page) {
   ).toBeVisible();
   await askV2Chat(page, prompt);
 
-  return latestAssistantMessage(page).locator('[data-part-kind="interview"]');
+  return page
+    .getByRole("article", { name: chat.screen.log.assistant, exact: true })
+    .first()
+    .locator('[data-part-kind="interview"]');
 }
 
 test.describe("v2 chat interview cards on desktop", () => {
@@ -49,7 +52,9 @@ test.describe("v2 chat interview cards on desktop", () => {
     await expect(
       booked.getByRole("heading", { name: "Lena Vogt", exact: true }),
     ).toBeVisible();
-    await expect(booked.getByText(copy.status.booked)).toBeVisible();
+    await expect(
+      booked.getByText(copy.status.booked, { exact: true }),
+    ).toBeVisible();
     await expect(
       booked.getByText(/Dec 2.*14:00.*14:45.*GMT\+1/u),
     ).toBeVisible();
@@ -72,7 +77,9 @@ test.describe("v2 chat interview cards on desktop", () => {
     await expect(
       waiting.getByRole("heading", { name: "Clara Jensen", exact: true }),
     ).toBeVisible();
-    await expect(waiting.getByText(copy.status.waiting)).toBeVisible();
+    await expect(
+      waiting.getByText(copy.status.waiting, { exact: true }),
+    ).toBeVisible();
     await expect(waiting.getByText("Booking link sent Nov 25")).toBeVisible();
     await expect(
       waiting.getByRole("link", {
