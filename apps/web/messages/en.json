@@ -7399,19 +7399,30 @@
           "done": "Done.",
           "failed": "That didn't go through. Nothing was changed.",
           "label": "Confirm this change",
+          "quote": "Quote",
           "running": "Working…",
           "tryAgain": "Try again"
         },
         "contactDetails": {
+          "byline": "{name} · {headline}",
           "channel": {
             "email": "Email",
             "linkedin": "LinkedIn",
             "phone": "Phone",
             "x": "X"
           },
-          "doNotContact": "Do not contact",
+          "checked": "{date, date, dayMonth}",
+          "checkedPrefix": "Checked",
+          "doNotContact": {
+            "clear": "Not on the list",
+            "label": "Do-not-contact:",
+            "listed": "On the list since {date, date, dayMonth}. Contact details are hidden and enrichment is off."
+          },
+          "enrichNow": "Enrich now",
+          "enrichRequested": "Confirm the enrichment below. Nothing runs until you do.",
           "label": "Contact details",
-          "none": "Not found",
+          "notYet": "Not yet",
+          "rowsLabel": "Contact details for {name}",
           "status": {
             "found": "Found",
             "notFound": "Not found",
@@ -7419,21 +7430,43 @@
             "risky": "Risky",
             "verified": "Verified"
           },
-          "suppressed": "This person asked not to be contacted. Their details are hidden."
+          "value": {
+            "hidden": "Hidden",
+            "noResult": "No result",
+            "notLookedUp": "Not looked up yet"
+          }
         },
         "emailThread": {
+          "answered": {
+            "item": "{brain, select, role {Role Brain} other {Company Brain}} › {item}",
+            "used": "AI answer used:"
+          },
+          "conversation": "Conversation with {name}",
+          "date": "{day} {month}",
+          "held": {
+            "missing": "Not in the Brains:",
+            "tag": "Held"
+          },
           "label": "Email thread",
+          "labelPrefix": "Label:",
           "labels": {
             "interested": "Interested",
             "other": "Other",
             "question": "Question"
           },
-          "sender": "{sender}, {sentAt}",
-          "senders": {
-            "ai": "Provena assistant",
-            "candidate": "Candidate",
-            "us": "You"
-          }
+          "meta": {
+            "ai": "{at} · sent automatically",
+            "at": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {{date}, {time}}}",
+            "outbound": "Step {step, number} · {source, select, approvedTemplate {sent by the AI from the approved template} other {sent by the AI}} · {date}"
+          },
+          "sender": {
+            "ai": "AI on your behalf"
+          },
+          "suppressed": {
+            "tag": "Do not contact",
+            "text": "{name} is on the do-not-contact list. Nothing more will be sent, and there is nothing to reply to."
+          },
+          "title": "{role} at {company}"
         },
         "followUpSuggestions": {
           "label": "Suggested next questions",
@@ -7454,18 +7487,31 @@
           }
         },
         "jobProgress": {
-          "label": "Progress",
+          "footer": {
+            "charged": "{amount} was charged.",
+            "finishedAt": "Finished at {time}",
+            "finishedJustNow": "Finished just now",
+            "next": "next {job, select, refresh {refresh} sourcingCycle {cycle} other {run}} {day, select, today {today} tomorrow {tomorrow} other {on {date}}} at {time}",
+            "nothingCharged": "Nothing was charged.",
+            "separator": "·",
+            "spent": "{amount} spent",
+            "spentSoFar": "{amount} spent so far",
+            "started": "Started {minutes, plural, =0 {just now} one {# minute ago} other {# minutes ago}}"
+          },
+          "label": "Job progress",
           "status": {
+            "announcement": "{title}: {status}",
             "completed": "Completed",
             "failed": "Failed",
             "running": "Running"
           },
-          "stepStatus": {
+          "step": {
             "done": "Done",
             "failed": "Failed",
             "inProgress": "In progress",
             "pending": "Pending"
-          }
+          },
+          "stepsLabel": "Steps"
         },
         "metricTiles": {
           "approvalCount": "{approved, number} of {decided, number} decided were approved",
@@ -7477,8 +7523,28 @@
           "replyRate": "Reply rate"
         },
         "needsYouDigest": {
-          "empty": "Nothing needs you right now.",
+          "action": {
+            "open": "Open",
+            "review": "Review"
+          },
+          "empty": {
+            "paused": "Nothing needs you on this role right now. Sourcing is paused, and no replies are held.",
+            "running": "Nothing needs you on this role right now."
+          },
+          "kind": {
+            "brief": "Brief",
+            "client": "Client",
+            "paused": "Paused",
+            "reply": "Reply",
+            "review": "Review",
+            "template": "Template"
+          },
           "label": "Needs you",
+          "linkLabel": {
+            "open": "Open {title}",
+            "review": "Review {title}"
+          },
+          "listLabel": "Waiting on you for {role}",
           "urgent": "Urgent"
         },
         "notice": {
@@ -7492,11 +7558,16 @@
         },
         "outreachSequence": {
           "label": "Outreach sequence",
+          "sentAfter": "Sent {days, plural, one {# day} other {# days}} after step {step, number} if there's no reply",
+          "sentFirst": "Sent first",
           "status": {
-            "approved": "Approved",
+            "approved": "Approved · sending",
             "awaitingApproval": "Awaiting approval"
           },
-          "step": "Step {number, number}, {days, plural, =0 {sent first} one {# day later} other {# days later}}"
+          "step": "Step {step, number}",
+          "steps": "Steps",
+          "subject": "Subject",
+          "title": "{role} · Version {version, number}"
         },
         "persona": {
           "change": "{field}: {before} to {after}",
@@ -7516,28 +7587,38 @@
         },
         "replyDraft": {
           "cancel": "Cancel",
-          "cancelled": "Cancelled. Nothing was changed.",
-          "done": "Done.",
-          "failed": "That didn't go through. Nothing was changed.",
-          "label": "Reply draft",
-          "running": "Sending…",
-          "send": "Send reply",
-          "title": "Reply to {name}",
+          "cancelled": "Not sent. Nothing was changed.",
+          "edit": "Edit",
+          "editLabel": "Your reply to {name}",
+          "empty": "Write a reply before sending.",
+          "heading": "To {name} · Re: {role} at {company}",
+          "label": "Draft reply",
+          "saveAndSend": "Save and send",
+          "send": "Send",
+          "sending": "Sending…",
           "tryAgain": "Try again"
         },
         "resultList": {
           "ask": "Ask this",
-          "label": "Results"
+          "label": "Results",
+          "open": "Open",
+          "suggestedLabel": "Suggested prompts"
         },
         "reviewBatch": {
-          "empty": "Nobody is waiting for review.",
-          "label": "Waiting for review",
-          "mustHaves": "{met, number} of {total, number} must-haves met",
+          "approveSelected": "Approve selected",
+          "empty": "Nobody is waiting for review. New candidates appear here as sourcing finds them.",
+          "hint": "Select candidates to decide on several at once",
+          "label": "Candidates waiting for review",
+          "mustHaves": "{met, number} of {total, number} met",
+          "mustHavesLong": "{met, number} of {total, number} must-haves met",
+          "rejectSelected": "Reject selected",
+          "selected": "{count, number} selected",
           "verdict": {
             "maybe": "Maybe",
             "secondLook": "Second look",
             "strong": "Strong"
-          }
+          },
+          "waiting": "{count, number} waiting"
         },
         "roleBrain": {
           "citation": "Source: {citation}",
@@ -7545,14 +7626,57 @@
           "version": "{role}, version {version, number}"
         },
         "roleSummary": {
-          "approved": "{approved, number} of {target, number} approved this week",
+          "approvals": {
+            "count": "{approved, number} of {target, number}",
+            "label": "Approved this week"
+          },
+          "counts": {
+            "awaitingReview": "Awaiting review",
+            "contacted": "Contacted",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "cycle": "Cycle {number, number, integer} · {state, select, reviewing {reviewing} other {completed}}",
+          "draftSetup": {
+            "awaitingJobDescription": "Waiting for the job description",
+            "roleBrainBuilding": "Role Brain building"
+          },
+          "eyebrow": "Role",
           "label": "Role summary",
-          "progress": "Approvals this week",
+          "missing": {
+            "hiringManager": "hiring manager",
+            "jobDescription": "job description",
+            "salaryBand": "salary band",
+            "schedulingLink": "scheduling link"
+          },
+          "next": {
+            "addCompanies": "Add or pin a company on the Companies page",
+            "approveTemplate": "Approve the outreach template",
+            "checkBrief": "Check the Role Brain or personas",
+            "completeDraft": "Add the {items}",
+            "cycleReviewed": "When {percent, number}% of cycle {cycle, number, integer} is reviewed",
+            "label": "Next:"
+          },
+          "openRole": "Open role",
+          "sourcing": {
+            "label": "Sourcing:",
+            "notStarted": "Not started",
+            "paused": {
+              "low_approval": "Paused: approvals stayed low for {cycles, plural, one {# cycle} other {# cycles}}",
+              "monthly_cap_reached": "Paused: the monthly spending limit was reached, resumes on {date}",
+              "queue_full": "Paused: {count, number} results are waiting, over the limit of {limit, number}",
+              "role_brain_not_approved": "Paused: the Role Brain isn't approved yet",
+              "role_inactive": "Paused: the role isn't active",
+              "targets_exhausted": "Paused: every company on the list has been searched"
+            },
+            "running": "Running"
+          },
           "status": {
             "active": "Active",
             "draft": "Draft",
             "paused": "Paused"
-          }
+          },
+          "subtitle": "{company} · {detail}"
         },
         "sourcingSettings": {
           "approvals": "Approvals per cycle",
