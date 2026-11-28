@@ -4025,6 +4025,7 @@ export type {
   LinkedInRemoteControlReadPort,
   LinkedInControlSpecificationInputs,
   LinkedInControlSpecificationPort,
+  LinkedInControlDraftPort,
   LinkedInRemoteControlProcessorPorts,
   LinkedInControlProcessingOutcome,
   LinkedInControlProcessingResult,

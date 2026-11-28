@@ -12,6 +12,7 @@ import { createLinkedInMembersRepository } from "./linkedin-members-repository.t
 import type {
   LinkedInControlsPort,
   LinkedInControlSpecificationPort,
+  LinkedInControlDraftPort,
   LinkedInRemoteControlReadPort,
   LinkedInRemoteControlStorePort,
   LinkedInDeliveryLedgerPort,
@@ -596,6 +597,7 @@ export interface Database
     LinkedInControlsPort,
     LinkedInRemoteControlStorePort,
     LinkedInControlSpecificationPort,
+    LinkedInControlDraftPort,
     LinkedInRemoteControlReadPort,
     LinkedInDeliveryStorePort,
     LinkedInDeliveryObservationStorePort,
@@ -4708,6 +4710,15 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return linkedInRemoteControls.recordLinkedInControlResult(...args);
+    },
+    recordLinkedInControlDraftInactive: async (
+      ...args: Parameters<
+        LinkedInControlDraftPort["recordLinkedInControlDraftInactive"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.recordLinkedInControlDraftInactive(...args);
     },
     loadLinkedInControlSpecification: async (
       ...args: Parameters<

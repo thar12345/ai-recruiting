@@ -55,6 +55,13 @@ const cases: readonly Readonly<{
     sql: "record_linkedin_control_result",
   },
   {
+    name: "draft",
+    runtime: "worker",
+    invoke: (db) => db.recordLinkedInControlDraftInactive(fence),
+    result: { outcome: "stale" },
+    sql: "record_linkedin_control_draft_inactive",
+  },
+  {
     name: "specification",
     runtime: "worker",
     invoke: (db) => db.loadLinkedInControlSpecification(fence),

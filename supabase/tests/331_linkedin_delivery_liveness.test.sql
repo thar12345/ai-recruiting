@@ -221,8 +221,8 @@ from pg_catalog.generate_series(1,55) slot where action.sequence_enrollment_id=p
 update app.linkedin_enrollment_actions set state='ready',eligible_at=pg_catalog.clock_timestamp()-interval '1 minute' where sequence_enrollment_id=pg_temp.enrollment(61) and kind='message';
 insert into app.linkedin_role_resumes(id,company_id,role_id,from_generation,to_generation,actor_member_id,idempotency_key,review_fingerprint,correlation_id)
 values(pg_temp.lid(950),pg_temp.lid(21),pg_temp.lid(31),1,2,pg_temp.lid(11),'resume331',repeat('a',64),pg_temp.lid(951));
-insert into app.linkedin_control_executions(operation,company_id,role_id,stage_id,provider_campaign_id,state,observed_at,observed_campaign_status,closed_by_resume_id)
-select 'pause_campaign',stage.company_id,stage.role_id,stage.id,stage.provider_campaign_id,'observed_paused',pg_catalog.clock_timestamp(),'PAUSED',pg_temp.lid(950)
+insert into app.linkedin_control_executions(operation,company_id,role_id,stage_id,provider_campaign_id,state,possible_dispatch_at,observed_at,observed_campaign_status,closed_by_resume_id)
+select 'pause_campaign',stage.company_id,stage.role_id,stage.id,stage.provider_campaign_id,'observed_paused',pg_catalog.clock_timestamp(),pg_catalog.clock_timestamp(),'PAUSED',pg_temp.lid(950)
 from app.linkedin_campaign_stages stage where stage.role_id=pg_temp.lid(31) and stage.stage='message';
 reset role;
 set local role provena_worker;

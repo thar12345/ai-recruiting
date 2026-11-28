@@ -60,6 +60,7 @@ function databaseHandle(
     loadLinkedInControlIntents: vi.fn(),
     claimLinkedInControlExecutions: vi.fn(),
     markLinkedInControlDispatching: vi.fn(),
+    recordLinkedInControlDraftInactive: vi.fn(),
     recordLinkedInControlResult: vi.fn(),
     loadLinkedInControlSpecification: vi.fn(),
     loadLinkedInControlExecutions: vi.fn(),

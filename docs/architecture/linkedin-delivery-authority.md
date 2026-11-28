@@ -131,15 +131,15 @@ An automated reservation is refunded into the append-only
 `app.linkedin_action_refunds` only when HeyReach definitely did not apply the
 effect.
 
-| Refund reason       | When                                                                                            |
-| ------------------- | ----------------------------------------------------------------------------------------------- |
-| `not_dispatched`    | The claim recorded nothing sent before the mark.                                                |
-| `rate_limited`      | A 429, including the fifth definite rejection that needs an operator.                           |
-| `retryable`         | A definite retryable rejection, including the fifth one.                                        |
-| `refused`           | `private.refuse_linkedin_delivery_dispatch`, which runs only before the mark.                   |
-| `operator_required` | Operator review recorded from `claimed`, before the mark, such as an unbuildable specification. |
-| `deferred`          | A requeued import held back while its stage takes no import, so nothing was sent.               |
-| `carried_over`      | A requeued import's reservation from an earlier budget day.                                     |
+| Refund reason       | When                                                                                                                                                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_dispatched`    | The claim recorded nothing sent before the mark.                                                                                                                                                                              |
+| `rate_limited`      | A 429, including the fifth definite rejection that needs an operator.                                                                                                                                                         |
+| `retryable`         | A definite retryable rejection, including the fifth one.                                                                                                                                                                      |
+| `refused`           | `private.refuse_linkedin_delivery_dispatch`, which runs only before the mark.                                                                                                                                                 |
+| `operator_required` | Operator review recorded from `claimed`, before the mark, such as an unbuildable specification, or after the mark for a definite non-retryable rejection (`provider_rejected`), such as an import HeyReach added nobody from. |
+| `deferred`          | A requeued import held back while its stage takes no import, so nothing was sent.                                                                                                                                             |
+| `carried_over`      | A requeued import's reservation from an earlier budget day.                                                                                                                                                                   |
 
 Acknowledged, `unknown` and lapsed-mark dispatches and manual replies are never
 refunded.

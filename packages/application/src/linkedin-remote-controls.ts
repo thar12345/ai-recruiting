@@ -237,8 +237,27 @@ export interface LinkedInControlSpecificationPort {
   >;
 }
 
+/** Worker-only, fenced by the live pause claim before any provider call.
+ * After the worker read the campaign as DRAFT, records the pause observed
+ * inactive with no Pause request: HeyReach refuses to pause a draft, and a
+ * draft sends nothing. `start_possible` means a Start for the stage may have
+ * been sent, so the worker pauses at HeyReach as usual. */
+export interface LinkedInControlDraftPort {
+  recordLinkedInControlDraftInactive(
+    fence: Readonly<{
+      executionId: string;
+      claimToken: string;
+      claimGeneration: number;
+    }>,
+  ): Promise<
+    LinkedInControlFencedOutcome | Readonly<{ outcome: "start_possible" }>
+  >;
+}
+
 export type LinkedInRemoteControlProcessorPorts = Readonly<{
-  store: LinkedInRemoteControlStorePort & LinkedInControlSpecificationPort;
+  store: LinkedInRemoteControlStorePort &
+    LinkedInControlSpecificationPort &
+    LinkedInControlDraftPort;
   /** Only stopLead, pauseCampaign, readCampaign and readCampaignLeadPage are
    * ever called. Resume never restarts a campaign. */
   provider: Pick<
@@ -518,6 +537,19 @@ async function processClaim(
     memberId = resolved.lead.memberId;
   }
   if (!hasTime()) return "deferred";
+
+  if (claim.operation === "pause_campaign") {
+    // HeyReach refuses Pause on a DRAFT campaign, and a draft sends nothing,
+    // so a pause before the first Start needs no provider call. An unreadable
+    // campaign, or any other status, is paused at HeyReach as before.
+    const before = await ports.provider.readCampaign(target, context());
+    if (before.outcome === "observed" && before.status === "DRAFT") {
+      const draft = await ports.store.recordLinkedInControlDraftInactive(fence);
+      if (draft.outcome === "recorded") return draft.state;
+      if (draft.outcome !== "start_possible") return draft.outcome;
+    }
+    if (!hasTime()) return "deferred";
+  }
 
   progress.phase = "dispatch";
   const dispatching = await ports.store.markLinkedInControlDispatching(fence);

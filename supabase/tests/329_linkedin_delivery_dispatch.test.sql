@@ -211,6 +211,16 @@ select is((select pg_temp.admit(claim)->>'outcome' from pg_catalog.jsonb_array_e
   'admitted','the requeued dispatch is admitted under its new generation');
 select is((select pg_temp.mark(claim)->>'outcome' from pg_catalog.jsonb_array_elements(pg_temp.claims('claim-2')) claim where claim->>'dispatchId'=pg_temp.claim_of('claim-1',4)->>'dispatchId'),
   'dispatching','a definitely rejected dispatch may be marked again');
+savepoint definite_refusal;
+select is((select pg_temp.record(claim,'{"kind":"operator_required","reason":"provider_rejected"}') from pg_catalog.jsonb_array_elements(pg_temp.claims('claim-2')) claim
+  where claim->>'dispatchId'=pg_temp.claim_of('claim-1',4)->>'dispatchId'),'{"outcome":"recorded","state":"operator_required"}'::jsonb,'a definite refusal after the mark goes to review');
+reset role;
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('consumed',consumed,'refunded',refunded) from app.linkedin_sender_action_budgets where physical_sender_id=pg_temp.lid(51) and action_kind='invite'),
+  '{"consumed":8,"refunded":3}'::jsonb,'a definite refusal after the mark returns its invite');
+select ok(exists(select 1 from app.linkedin_action_refunds refund join app.linkedin_action_admissions admission on admission.id=refund.admission_id
+  where admission.dispatch_id=(pg_temp.claim_of('claim-1',4)->>'dispatchId')::uuid and refund.reason='operator_required'),'the refund names the review');
+rollback to definite_refusal;
 select is((select pg_temp.record(claim,'{"kind":"acknowledged","importCounts":null}') from pg_catalog.jsonb_array_elements(pg_temp.claims('claim-2')) claim
   where claim->>'dispatchId'=pg_temp.claim_of('claim-1',4)->>'dispatchId'),'{"outcome":"recorded","state":"acknowledged"}'::jsonb,'the re-marked dispatch is acknowledged');
 reset role;
@@ -253,7 +263,8 @@ select ok((select bool_and(pg_catalog.has_function_privilege('provena_worker',si
     and not pg_catalog.has_function_privilege('provena_release_operator',signature,'EXECUTE'))
   from pg_catalog.unnest(array['private.claim_linkedin_delivery_slots(integer,uuid,integer,text)','private.admit_linkedin_delivery_effect(uuid,uuid,bigint,uuid)',
     'private.mark_linkedin_delivery_dispatching(uuid,uuid,bigint,uuid,text)','private.record_linkedin_delivery_result(uuid,uuid,bigint,jsonb)',
-    'private.claim_linkedin_delivery_observations(integer,uuid,integer)','private.settle_linkedin_delivery_observation(uuid,uuid,bigint,jsonb)']) signature),
+    'private.claim_linkedin_delivery_observations(integer,uuid,integer)','private.settle_linkedin_delivery_observation(uuid,uuid,bigint,jsonb)',
+    'private.record_linkedin_control_draft_inactive(uuid,uuid,bigint)']) signature),
   'dispatch doors are worker-only');
 select ok((select bool_and(not pg_catalog.has_function_privilege('provena_worker',signature,'EXECUTE'))
   from pg_catalog.unnest(array['private.create_linkedin_import_dispatch(uuid,uuid,text,uuid,integer,uuid)','private.apply_linkedin_lead_readback(uuid,jsonb,uuid)',

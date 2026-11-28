@@ -72,6 +72,26 @@ function lead(
     lastActionAt: null,
   };
 }
+function campaign(
+  status: "DRAFT" | "SCHEDULED" | "IN_PROGRESS" | "PAUSED" | "FINISHED",
+) {
+  return {
+    outcome: "observed" as const,
+    campaignId: "222",
+    status,
+    settingsVerification: "matched" as const,
+    scheduleVerification: "matched" as const,
+    contactProof: false as const,
+    cancellationProof: false as const,
+  };
+}
+const pauseClaim = () =>
+  claim({
+    operation: "pause_campaign",
+    participationId: null,
+    profileUrl: null,
+    providerMemberId: null,
+  });
 function page(
   matches: readonly HeyReachCampaignLeadFact[],
   nextOffset: number | null,
@@ -172,7 +192,7 @@ describe("LinkedIn remote negative-control processor", () => {
       }),
     ]);
     pause.provider.scriptedMutationResults.push(acknowledged);
-    pause.provider.scriptedCampaignResults.push({
+    pause.provider.scriptedCampaignResults.push(campaign("IN_PROGRESS"), {
       outcome: "observed",
       campaignId: "222",
       status: "PAUSED",
@@ -182,7 +202,11 @@ describe("LinkedIn remote negative-control processor", () => {
       cancellationProof: false,
     });
     const result = await pause.run();
-    expect(pause.operations()).toEqual(["pauseCampaign", "readCampaign"]);
+    expect(pause.operations()).toEqual([
+      "readCampaign",
+      "pauseCampaign",
+      "readCampaign",
+    ]);
     expect(pause.results()).toEqual([
       { kind: "acknowledged" },
       {
@@ -194,6 +218,43 @@ describe("LinkedIn remote negative-control processor", () => {
     ]);
     // observed_paused is a readback fact; nothing reports quiescence.
     expect(JSON.stringify(result)).not.toMatch(/cancel|quiescent/u);
+  });
+
+  it("records a pause of a DRAFT campaign inactive without asking HeyReach to pause it", async () => {
+    // HeyReach refuses Pause on a draft, and a draft sends nothing.
+    const s = setup([pauseClaim()]);
+    s.provider.scriptedCampaignResults.push(campaign("DRAFT"));
+    expect(await s.run()).toEqual({
+      outcome: "processed",
+      executions: [{ executionId: ids[0], outcome: "observed_inactive" }],
+    });
+    expect(s.operations()).toEqual(["readCampaign"]);
+    expect(s.store.calls.map((c) => c.operation)).toEqual([
+      "claim",
+      "specification",
+      "draft",
+    ]);
+    expect(s.results()).toEqual([]);
+  });
+
+  it("pauses at HeyReach when a Start for the draft may have been sent", async () => {
+    const s = setup([pauseClaim()]);
+    s.store.startPossible.add(ids[0]!);
+    s.provider.scriptedMutationResults.push(acknowledged);
+    s.provider.scriptedCampaignResults.push(
+      campaign("DRAFT"),
+      campaign("PAUSED"),
+    );
+    await s.run();
+    expect(s.operations()).toEqual([
+      "readCampaign",
+      "pauseCampaign",
+      "readCampaign",
+    ]);
+    expect(s.store.calls.map((c) => c.operation)).toContain("dispatching");
+    expect(s.results().at(-1)).toEqual(
+      expect.objectContaining({ kind: "readback", campaignStatus: "PAUSED" }),
+    );
   });
 
   it("resolves a null member id by a bounded scan before dispatch", async () => {
@@ -331,11 +392,17 @@ describe("LinkedIn remote negative-control processor", () => {
       }),
     ]);
     s.provider.scriptedMutationResults.push(acknowledged);
-    s.provider.scriptedCampaignResults.push({
-      outcome: "unavailable",
-      errorCode: "scope_mismatch",
-    });
+    s.provider.scriptedCampaignResults.push(
+      // An unreadable campaign before the call is paused at HeyReach as before.
+      { outcome: "unavailable", errorCode: "rate_limited" },
+      { outcome: "unavailable", errorCode: "scope_mismatch" },
+    );
     await s.run();
+    expect(s.operations()).toEqual([
+      "readCampaign",
+      "pauseCampaign",
+      "readCampaign",
+    ]);
     expect(s.results().at(-1)).toEqual({
       kind: "unknown",
       reason: "scope_mismatch",

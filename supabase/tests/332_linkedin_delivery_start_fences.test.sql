@@ -394,6 +394,19 @@ select is((select pg_temp.admit(claim)->>'outcome'||':'||(pg_temp.mark(claim)->>
 reset role;
 select is((select pg_catalog.count(*)::integer||':'||pg_catalog.max(attempts) from app.linkedin_delivery_dispatches where stage_id=pg_temp.invite_stage(31) and operation='start'),'1:2',
   'one Start dispatch, attempted twice after a definite non-application');
+
+-- Once a Start may have been sent, a draft read is not trusted: the worker pauses at HeyReach.
+savepoint draft_pause_started;
+set local role provena_migrator;
+insert into app.linkedin_control_executions(id,operation,company_id,role_id,stage_id,provider_campaign_id,state,claim_token,claim_generation,lease_expires_at)
+select pg_temp.lid(970),'pause_campaign',stage.company_id,stage.role_id,stage.id,stage.provider_campaign_id,'claimed',pg_temp.lid(971),1,clock_timestamp()+interval '5 minutes'
+from app.linkedin_campaign_stages stage where stage.id=pg_temp.invite_stage(31);
+set local role provena_worker;
+select is(private.record_linkedin_control_draft_inactive(pg_temp.lid(970),pg_temp.lid(971),1),'{"outcome":"start_possible"}'::jsonb,
+  'a pause after a possibly sent Start is not recorded inactive from a draft read');
+set local role provena_migrator;
+select ok((select state='claimed' and claim_token=pg_temp.lid(971) from app.linkedin_control_executions where id=pg_temp.lid(970)),'the claim stays held for the Pause request');
+rollback to draft_pause_started;
 rollback to transient;
 
 create function pg_temp.fake_imports(p_role integer,p_count integer) returns void language sql as $f$
@@ -489,8 +502,8 @@ set local role provena_migrator;
 -- Role A is paused and resumed: Resume restarts nothing at HeyReach.
 insert into app.linkedin_role_resumes(id,company_id,role_id,from_generation,to_generation,actor_member_id,idempotency_key,review_fingerprint,correlation_id)
 values(pg_temp.lid(950),pg_temp.lid(21),pg_temp.lid(31),1,2,pg_temp.lid(11),'resume332',repeat('a',64),pg_temp.lid(951));
-insert into app.linkedin_control_executions(operation,company_id,role_id,stage_id,provider_campaign_id,state,observed_at,observed_campaign_status,closed_by_resume_id)
-select 'pause_campaign',stage.company_id,stage.role_id,stage.id,stage.provider_campaign_id,'observed_paused',clock_timestamp(),'PAUSED',pg_temp.lid(950)
+insert into app.linkedin_control_executions(operation,company_id,role_id,stage_id,provider_campaign_id,state,possible_dispatch_at,observed_at,observed_campaign_status,closed_by_resume_id)
+select 'pause_campaign',stage.company_id,stage.role_id,stage.id,stage.provider_campaign_id,'observed_paused',clock_timestamp(),clock_timestamp(),'PAUSED',pg_temp.lid(950)
 from app.linkedin_campaign_stages stage where stage.id=pg_temp.invite_stage(31);
 -- A lead in Role B's frozen scope is stopped.
 insert into app.linkedin_control_intents(company_id,role_id,sequence_enrollment_id,participation_id,kind,cause,source_key,target_key,target_json,correlation_id)

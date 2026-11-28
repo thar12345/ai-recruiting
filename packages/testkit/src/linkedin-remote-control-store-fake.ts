@@ -5,6 +5,7 @@ import type {
   LinkedInControlFencedOutcome,
   LinkedInControlSpecificationInputs,
   LinkedInControlSpecificationPort,
+  LinkedInControlDraftPort,
   LinkedInRemoteControlStorePort,
 } from "@provena/application";
 
@@ -36,10 +37,13 @@ function stateFor(
 }
 
 export class FakeLinkedInRemoteControlStore
-  implements LinkedInRemoteControlStorePort, LinkedInControlSpecificationPort
+  implements
+    LinkedInRemoteControlStorePort,
+    LinkedInControlSpecificationPort,
+    LinkedInControlDraftPort
 {
   readonly calls: Readonly<{
-    operation: "claim" | "specification" | "dispatching" | "result";
+    operation: "claim" | "specification" | "draft" | "dispatching" | "result";
     executionId: string | null;
     result?: LinkedInControlExecutionResult;
   }>[] = [];
@@ -83,6 +87,18 @@ export class FakeLinkedInRemoteControlStore
     return inputs === undefined
       ? { outcome: "not_found" as const }
       : { outcome: "loaded" as const, inputs };
+  }
+  /** Answers `start_possible` for these executions instead of recording. */
+  readonly startPossible = new Set<string>();
+  async recordLinkedInControlDraftInactive(
+    fence: Fence,
+  ): Promise<
+    LinkedInControlFencedOutcome | Readonly<{ outcome: "start_possible" }>
+  > {
+    this.calls.push({ operation: "draft", executionId: fence.executionId });
+    if (this.startPossible.has(fence.executionId))
+      return { outcome: "start_possible" };
+    return { outcome: "recorded", state: "observed_inactive" };
   }
   async markLinkedInControlDispatching(
     fence: Fence,

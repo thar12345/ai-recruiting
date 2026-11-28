@@ -550,8 +550,11 @@ begin
     or not exists(select 1 from app.roles role join app.campaigns campaign on campaign.id=stage_row.campaign_id where role.id=stage_row.role_id and role.status='active' and campaign.status not in ('paused','archived'))
   then return 'role_paused'; end if;
   -- Resume makes no provider call: a campaign paused at HeyReach stays paused
-  -- until a proven restart exists, and imports into it would never run.
-  if exists(select 1 from app.linkedin_control_executions execution where execution.operation='pause_campaign' and execution.stage_id=stage_row.id and execution.closed_by_resume_id is not null)
+  -- until a proven restart exists, and imports into it would never run. A
+  -- pause that never possibly reached HeyReach (a draft has nothing to pause)
+  -- left nothing paused there.
+  if exists(select 1 from app.linkedin_control_executions execution where execution.operation='pause_campaign' and execution.stage_id=stage_row.id and execution.closed_by_resume_id is not null
+    and execution.possible_dispatch_at is not null)
   then return 'provider_campaign_paused'; end if;
   if exists(select 1 from app.linkedin_sender_incidents incident where incident.sender_account_id=stage_row.sender_account_id and incident.resolved_at is null) then return 'sender_incident_open'; end if;
   if not private.linkedin_campaign_stage_is_usable(stage_row.id) then return 'sender_unhealthy'; end if;
@@ -1384,6 +1387,12 @@ begin
     if dispatch_row.state not in ('claimed','dispatching','acknowledged') then return '{"outcome":"invalid_request"}'::jsonb; end if;
     if dispatch_row.state='dispatching' then
       perform private.linkedin_delivery_subject_evidence(dispatch_row.subject_id,pg_catalog.jsonb_build_object('kind','unknown','observedAt',private.linkedin_delivery_now_iso(),'reasonCode','mutation_unresolved'));
+      -- The worker sends provider_rejected after the mark only for a definite,
+      -- non-retryable refusal this attempt received (for example an import
+      -- HeyReach answered 0 added and 0 updated); earlier attempts were definite
+      -- too, since an unresolved one settles unknown and never retries. Nothing
+      -- reached LinkedIn, so the reservation goes back, as for a retryable one.
+      if p_result->>'reason'='provider_rejected' then perform private.refund_linkedin_action_reservation(dispatch_row.id,'operator_required'); end if;
     elsif dispatch_row.state='claimed' then
       -- Ruled out before the mark (for example an unbuildable specification):
       -- nothing reached the provider, so the reservation is returned.
@@ -1498,6 +1507,39 @@ end
 $function$;
 comment on function private.settle_linkedin_delivery_observation(uuid,uuid,bigint,jsonb) is 'Worker-only, fenced on the observation claim. Applies an observed campaign lead with database-clock facts; missing or unreadable leads reschedule and never prove absence; a member mismatch completes for review without changing any action.';
 
+create function private.record_linkedin_control_draft_inactive(p_execution_id uuid,p_claim_token uuid,p_claim_generation bigint) returns jsonb
+language plpgsql volatile security definer set search_path='' as $function$
+declare
+  execution_row app.linkedin_control_executions%rowtype;
+  stage_row app.linkedin_campaign_stages%rowtype;
+  fence_value text;
+  now_value timestamptz;
+begin
+  if p_execution_id is null or p_claim_token is null or p_claim_generation is null or p_claim_generation<1 then return '{"outcome":"invalid_request"}'::jsonb; end if;
+  select stage.* into stage_row from app.linkedin_control_executions execution join app.linkedin_campaign_stages stage on stage.id=execution.stage_id where execution.id=p_execution_id;
+  if stage_row.id is null then return '{"outcome":"not_found"}'::jsonb; end if;
+  -- The Start mark's lock order: no Start can become possibly sent while this decides.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('linkedin_delivery_authority:'||stage_row.physical_sender_id::text,0));
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('campaign-role:'||stage_row.role_id::text,0));
+  execution_row:=private.linkedin_control_locked_execution(p_execution_id);
+  fence_value:=private.linkedin_control_fence_outcome(execution_row,p_claim_token,p_claim_generation);
+  if fence_value<>'held' then return pg_catalog.jsonb_build_object('outcome',fence_value); end if;
+  if execution_row.operation<>'pause_campaign' or execution_row.state<>'claimed' or execution_row.possible_dispatch_at is not null then return '{"outcome":"invalid_request"}'::jsonb; end if;
+  -- Provena is the only starter. Once a Start may have been sent the campaign
+  -- may be running whatever a read said, so the worker pauses it at HeyReach.
+  if exists(select 1 from app.linkedin_delivery_dispatches dispatch where dispatch.stage_id=execution_row.stage_id and dispatch.operation='start' and dispatch.possible_dispatch_at is not null)
+  then return '{"outcome":"start_possible"}'::jsonb; end if;
+  now_value:=pg_catalog.clock_timestamp();
+  insert into app.linkedin_control_observations(execution_id,claim_generation,kind,campaign_status,lead_status,reason_code)
+  values(execution_row.id,execution_row.claim_generation,'readback','DRAFT',null,null);
+  update app.linkedin_control_executions set state='observed_inactive',unknown_reason=null,operator_reason=null,observed_at=now_value,observed_campaign_status='DRAFT',
+    claim_token=null,lease_expires_at=null,revision=revision+1,updated_at=pg_catalog.transaction_timestamp()
+  where id=execution_row.id;
+  return '{"outcome":"recorded","state":"observed_inactive"}'::jsonb;
+end
+$function$;
+comment on function private.record_linkedin_control_draft_inactive(uuid,uuid,bigint) is 'Worker-only, fenced on the live pause claim before any provider call. After the worker read the campaign as DRAFT, and while no Start for the stage was ever possibly sent, records the pause observed inactive with no Pause request: HeyReach refuses to pause a draft, and a draft sends nothing. The local pause keeps refusing Start until Resume, and a Resume of a pause that never reached HeyReach does not hold the stage. Otherwise answers start_possible and the worker pauses at HeyReach.';
+
 do $permissions$
 declare signature text;
 begin
@@ -1539,7 +1581,8 @@ begin
     'private.linkedin_delivery_lead_valid(jsonb)',
     'private.record_linkedin_delivery_result(uuid,uuid,bigint,jsonb)',
     'private.claim_linkedin_delivery_observations(integer,uuid,integer)',
-    'private.settle_linkedin_delivery_observation(uuid,uuid,bigint,jsonb)'
+    'private.settle_linkedin_delivery_observation(uuid,uuid,bigint,jsonb)',
+    'private.record_linkedin_control_draft_inactive(uuid,uuid,bigint)'
   ] loop
     execute pg_catalog.format('revoke all on function %s from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup',signature);
   end loop;
@@ -1547,7 +1590,8 @@ end
 $permissions$;
 grant execute on function private.claim_linkedin_delivery_slots(integer,uuid,integer,text),private.admit_linkedin_delivery_effect(uuid,uuid,bigint,uuid),
   private.mark_linkedin_delivery_dispatching(uuid,uuid,bigint,uuid,text),private.record_linkedin_delivery_result(uuid,uuid,bigint,jsonb),
-  private.claim_linkedin_delivery_observations(integer,uuid,integer),private.settle_linkedin_delivery_observation(uuid,uuid,bigint,jsonb) to provena_worker;
+  private.claim_linkedin_delivery_observations(integer,uuid,integer),private.settle_linkedin_delivery_observation(uuid,uuid,bigint,jsonb),
+  private.record_linkedin_control_draft_inactive(uuid,uuid,bigint) to provena_worker;
 
 create function private.load_linkedin_delivery_status(p_company_id uuid,p_physical_sender_id uuid) returns jsonb
 language plpgsql stable security definer set search_path='' as $function$

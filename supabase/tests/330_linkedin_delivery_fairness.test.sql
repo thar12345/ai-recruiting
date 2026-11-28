@@ -182,8 +182,8 @@ savepoint provider_paused;
 set local role provena_migrator;
 insert into app.linkedin_role_resumes(id,company_id,role_id,from_generation,to_generation,actor_member_id,idempotency_key,review_fingerprint,correlation_id)
 values(pg_temp.lid(950),pg_temp.lid(21),pg_temp.lid(31),1,2,pg_temp.lid(11),'resume330',repeat('a',64),pg_temp.lid(951));
-insert into app.linkedin_control_executions(operation,company_id,role_id,stage_id,provider_campaign_id,state,observed_at,observed_campaign_status,closed_by_resume_id)
-select 'pause_campaign',stage.company_id,stage.role_id,stage.id,stage.provider_campaign_id,'observed_paused',clock_timestamp(),'PAUSED',pg_temp.lid(950)
+insert into app.linkedin_control_executions(operation,company_id,role_id,stage_id,provider_campaign_id,state,possible_dispatch_at,observed_at,observed_campaign_status,closed_by_resume_id)
+select 'pause_campaign',stage.company_id,stage.role_id,stage.id,stage.provider_campaign_id,'observed_paused',clock_timestamp(),clock_timestamp(),'PAUSED',pg_temp.lid(950)
 from app.linkedin_campaign_stages stage where stage.role_id=pg_temp.lid(31) and stage.stage='invite';
 select is(private.linkedin_delivery_scope_refusal((select id from app.linkedin_campaign_stages where role_id=pg_temp.lid(31) and stage='invite'),null,'invite_import'),
   'provider_campaign_paused','a stage whose pause Resume closed refuses until a proven restart exists');
@@ -202,6 +202,33 @@ select is((select pg_catalog.to_jsonb(budget.consumed) from app.linkedin_sender_
   'skipped heads reserve no budget');
 reset role;
 rollback to provider_paused;
+
+-- A pause of a never-started draft makes no Pause request, and its Resume
+-- leaves nothing paused at HeyReach.
+savepoint draft_pause;
+set local role provena_migrator;
+insert into app.linkedin_control_executions(id,operation,company_id,role_id,stage_id,provider_campaign_id,state,claim_token,claim_generation,lease_expires_at)
+select pg_temp.lid(960),'pause_campaign',stage.company_id,stage.role_id,stage.id,stage.provider_campaign_id,'claimed',pg_temp.lid(961),1,clock_timestamp()+interval '5 minutes'
+from app.linkedin_campaign_stages stage where stage.role_id=pg_temp.lid(31) and stage.stage='invite';
+reset role;
+set local role provena_worker;
+select is(private.record_linkedin_control_draft_inactive(pg_temp.lid(960),pg_temp.lid(962),1)->>'outcome','stale','another claim token cannot record the draft pause');
+select is(private.record_linkedin_control_draft_inactive(pg_temp.lid(960),pg_temp.lid(961),1),'{"outcome":"recorded","state":"observed_inactive"}'::jsonb,
+  'a pause of a draft no Start reached is observed inactive with no provider call');
+select is(private.record_linkedin_control_draft_inactive(pg_temp.lid(960),pg_temp.lid(961),1)->>'outcome','stale','the claim is released');
+reset role;
+set local role provena_migrator;
+select ok((select state='observed_inactive' and observed_campaign_status='DRAFT' and possible_dispatch_at is null and dispatch_generation is null and claim_token is null
+  from app.linkedin_control_executions where id=pg_temp.lid(960)),'the execution keeps no possible dispatch');
+select is((select pg_catalog.array_agg(kind||':'||campaign_status) from app.linkedin_control_observations where execution_id=pg_temp.lid(960)),array['readback:DRAFT'],
+  'the DRAFT read is the evidence');
+insert into app.linkedin_role_resumes(id,company_id,role_id,from_generation,to_generation,actor_member_id,idempotency_key,review_fingerprint,correlation_id)
+values(pg_temp.lid(963),pg_temp.lid(21),pg_temp.lid(31),1,2,pg_temp.lid(11),'resume330-draft',repeat('b',64),pg_temp.lid(964));
+update app.linkedin_control_executions set closed_by_resume_id=pg_temp.lid(963),revision=revision+1 where id=pg_temp.lid(960);
+select is(private.linkedin_delivery_scope_refusal((select id from app.linkedin_campaign_stages where role_id=pg_temp.lid(31) and stage='invite'),null,'invite_import'),null,
+  'after Resume, a stage whose pause never reached HeyReach takes imports again');
+reset role;
+rollback to draft_pause;
 
 -- A paused Role's heads are skipped at the claim without reserving budget.
 set local role provena_web;

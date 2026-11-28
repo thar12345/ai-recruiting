@@ -57,13 +57,16 @@ are in [linkedin-remote-controls.md](linkedin-remote-controls.md).
 6. `private.record_linkedin_delivery_result` records the outcome under the
    claim fence. An ambiguous result settles `unknown` and is never retried. A
    429 cools the workspace gate and requeues. Five definite rejections need an
-   operator.
+   operator. A definite non-retryable rejection goes to an operator at once and
+   refunds its reservation, since nothing reached LinkedIn.
 7. A lapsed claim before the mark returns to the queue. A lapsed mark becomes
    `unknown`.
 
 Resume makes no HeyReach call. Any stage whose `pause_campaign` execution was
-closed by a Resume is refused with `provider_campaign_paused` at claim and at
-the mark. No restart path exists, so the refusal holds.
+closed by a Resume after it possibly dispatched a Pause is refused with
+`provider_campaign_paused` at claim and at the mark. No restart path exists, so
+the refusal holds. A pause that never reached HeyReach, such as a pause of a
+draft, holds nothing after Resume.
 
 The claim JSON carries a first name only when the frozen enrollment inputs
 hold one, and the person's current last name only when it is not blank.
