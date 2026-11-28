@@ -7542,16 +7542,52 @@
           "spendCap": "Weekly spend cap"
         },
         "talentCompany": {
+          "chart": {
+            "headcount": "Headcount",
+            "month": "Month",
+            "tableCaption": "Headcount by month",
+            "title": "Headcount, last 12 months"
+          },
+          "checkedOn": "checked {date}",
+          "checkedToday": "checked today",
+          "dormant": "Dormant",
+          "dormantNote": "Dormant since {date}. No new data for 90 days, so it isn't checked daily and has no live signals.",
+          "facts": {
+            "change": "6-month change",
+            "headcount": "Headcount",
+            "lastRound": "Last round",
+            "raised": "Raised",
+            "unknown": "Not known"
+          },
+          "kinds": {
+            "downRound": "Down round",
+            "headcountShrinking": "Headcount shrinking",
+            "hiringFreeze": "Hiring freeze",
+            "layoffs": "Layoffs",
+            "leadershipExits": "Leadership exits",
+            "vestingCohort": "Vesting cohort"
+          },
           "label": "Talent intelligence",
-          "noSignals": "No signals yet.",
-          "openness": "Openness {score, number} out of 100",
-          "signals": "Signals",
-          "source": "Source: {source}",
-          "strength": {
-            "high": "High",
-            "low": "Low",
-            "medium": "Medium"
-          }
+          "openness": "Openness {score, number}",
+          "signals": {
+            "heading": "Live signals",
+            "meta": "{source}, {date} · fades {fades}",
+            "none": "No live signals right now.",
+            "title": "{kind} · {strength}",
+            "whileTrue": "while true"
+          },
+          "sources": {
+            "exa": "Exa",
+            "newsResearch": "News research",
+            "ruleOverFunding": "Rule over funding",
+            "ruleOverHeadcount": "Rule over headcount"
+          },
+          "strengths": {
+            "high": "high",
+            "low": "low",
+            "medium": "medium"
+          },
+          "subtitle": "{industry} · {domain} · {checked}"
         },
         "targetCompanies": {
           "label": "Target companies",
