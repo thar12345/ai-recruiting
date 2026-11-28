@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { colourBook, type ColourToken } from "@/design-system/colour-registry";
+import { v2FontVariables } from "@/features/v2/fonts";
 import { requireMember } from "@/lib/auth/require-member";
 import { cn } from "@/lib/utils";
 
@@ -54,6 +55,13 @@ function ColourSwatch({ className, label, tokens }: ColourSpecimen) {
   );
 }
 
+const v2PairSpecimens = colourBook.v2.filter(
+  (specimen) => specimen.className.split(" ").length > 1,
+);
+const v2SwatchSpecimens = colourBook.v2.filter(
+  (specimen) => specimen.className.split(" ").length === 1,
+);
+
 export default async function DesignSystemPage() {
   if (process.env.NODE_ENV !== "development") {
     notFound();
@@ -62,6 +70,63 @@ export default async function DesignSystemPage() {
   await requireMember();
   const t = await getTranslations("DesignSystem");
   const c = await getTranslations("DesignSystem.chatKit");
+  const v2TypeSpecimens = [
+    {
+      className: "type-v2-page-title tracking-page-title",
+      label: t("typography.v2PageTitle"),
+      role: "page-title",
+      sample: t("typography.v2PageTitleSample"),
+    },
+    {
+      className: "type-v2-section-title",
+      label: t("typography.v2SectionTitle"),
+      role: "section-title",
+      sample: t("typography.v2SectionTitleSample"),
+    },
+    {
+      className: "type-v2-figure",
+      label: t("typography.v2Figure"),
+      role: "figure",
+      sample: t("typography.v2FigureSample"),
+    },
+    {
+      className: "type-v2-figure-compact",
+      label: t("typography.v2FigureCompact"),
+      role: "figure-compact",
+      sample: t("typography.v2FigureCompactSample"),
+    },
+    {
+      className: "type-v2-wordmark",
+      label: t("typography.v2Wordmark"),
+      role: "wordmark",
+      sample: t("typography.v2WordmarkSample"),
+    },
+    {
+      className: "type-v2-body",
+      label: t("typography.v2Body"),
+      role: "body",
+      sample: t("typography.v2BodySample"),
+    },
+    {
+      className: "type-v2-small text-v2-muted-foreground",
+      label: t("typography.v2Small"),
+      role: "small",
+      sample: t("typography.v2SmallSample"),
+    },
+    {
+      className:
+        "type-v2-label font-semibold tracking-table-heading text-v2-muted-foreground uppercase",
+      label: t("typography.v2Label"),
+      role: "label",
+      sample: t("typography.v2LabelSample"),
+    },
+    {
+      className: "type-v2-mono font-mono",
+      label: t("typography.v2Mono"),
+      role: "mono",
+      sample: t("typography.v2MonoSample"),
+    },
+  ];
   const selectItems = [
     { label: t("controls.selectActive"), value: "active" },
     { label: t("controls.selectDraft"), value: "draft" },
@@ -428,6 +493,52 @@ export default async function DesignSystemPage() {
               <Skeleton className="h-5 w-full" />
             </div>
           </article>
+        </section>
+
+        <section aria-labelledby="v2-title" className="flex flex-col gap-5">
+          <div className="max-w-2xl">
+            <h2 id="v2-title" className="text-2xl font-semibold">
+              {t("sections.v2.title")}
+            </h2>
+            <p className="mt-1 text-muted-foreground">
+              {t("sections.v2.description")}
+            </p>
+          </div>
+          <div className={cn(v2FontVariables, "flex flex-col gap-5")}>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {v2PairSpecimens.map((specimen) => (
+                <ColourPair
+                  key={specimen.labelKey}
+                  className={specimen.className}
+                  label={t(specimen.labelKey)}
+                  tokens={specimen.tokens}
+                />
+              ))}
+              {v2SwatchSpecimens.map((specimen) => (
+                <ColourSwatch
+                  key={specimen.labelKey}
+                  className={specimen.className}
+                  label={t(specimen.labelKey)}
+                  tokens={specimen.tokens}
+                />
+              ))}
+            </div>
+            <article className="flex flex-col gap-4 rounded-xl border bg-v2-surface p-5 font-v2-sans text-v2-foreground">
+              {v2TypeSpecimens.map((specimen) => (
+                <div key={specimen.role} className="flex flex-col gap-1">
+                  <code className="type-caption text-v2-muted-foreground">
+                    {specimen.label}
+                  </code>
+                  <p
+                    className={specimen.className}
+                    data-typography={`v2-${specimen.role}`}
+                  >
+                    {specimen.sample}
+                  </p>
+                </div>
+              ))}
+            </article>
+          </div>
         </section>
       </div>
     </main>
