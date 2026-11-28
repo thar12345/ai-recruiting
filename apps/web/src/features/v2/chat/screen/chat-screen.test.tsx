@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import englishMessages from "../../../../../messages/en.json";
+import { sampleAccount } from "@/features/v2/sample-data/shared";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import * as shellProvider from "../../shell/v2-shell-provider";
@@ -64,7 +65,10 @@ describe("ChatScreen", () => {
       screen.getByRole("heading", { level: 1, name: chat.title }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { level: 2, name: chat.empty.heading }),
+      screen.getByRole("heading", {
+        level: 2,
+        name: chat.empty.heading.replace("{name}", sampleAccount.name),
+      }),
     ).toBeInTheDocument();
     const group = screen.getByRole("group", {
       name: chat.empty.suggestionsLabel,

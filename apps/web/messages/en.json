@@ -7794,7 +7794,8 @@
           "time": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {Earlier, {time}}}"
         },
         "empty": {
-          "heading": "Who are we hiring for today?",
+          "heading": "How can I help, {name}",
+          "headingNoName": "How can I help",
           "suggestionsLabel": "Try asking",
           "suggestions": {
             "attention": "What needs my attention today?",
