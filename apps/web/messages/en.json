@@ -7283,6 +7283,248 @@
         "rows": "{count, plural, one {# row} other {# rows}}"
       }
     },
+    "Chat": {
+      "message": {
+        "checked": "Checked",
+        "loading": "Getting the answer…",
+        "openIn": "Open in",
+        "openInScreen": "Open in {screen}",
+        "unsupported": {
+          "title": "This part can't be shown",
+          "description": "It may come from a newer version. Nothing was changed."
+        }
+      },
+      "parts": {
+        "candidateComparison": {
+          "label": "Comparison",
+          "mustHave": "Must-have",
+          "status": {
+            "met": "Met",
+            "notMet": "Not met",
+            "unclear": "Unclear"
+          }
+        },
+        "candidateProfile": {
+          "label": "Candidate profile",
+          "mustHaves": "Must-haves",
+          "status": {
+            "met": "Met",
+            "notMet": "Not met",
+            "unclear": "Unclear"
+          },
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
+          }
+        },
+        "clarifyingQuestion": {
+          "label": "Choose one"
+        },
+        "companyCard": {
+          "label": "Company",
+          "settingUp": "Still setting up. Nothing has been learned about this company yet.",
+          "source": "Source: {source}"
+        },
+        "confirmation": {
+          "cancel": "Cancel",
+          "cancelled": "Cancelled. Nothing was changed.",
+          "confirm": "Confirm",
+          "done": "Done.",
+          "failed": "That didn't go through. Nothing was changed.",
+          "label": "Confirm this change",
+          "running": "Working…",
+          "tryAgain": "Try again"
+        },
+        "contactDetails": {
+          "channel": {
+            "email": "Email",
+            "linkedin": "LinkedIn",
+            "phone": "Phone",
+            "x": "X"
+          },
+          "doNotContact": "Do not contact",
+          "label": "Contact details",
+          "none": "Not found",
+          "status": {
+            "found": "Found",
+            "notFound": "Not found",
+            "pending": "Pending",
+            "risky": "Risky",
+            "verified": "Verified"
+          },
+          "suppressed": "This person asked not to be contacted. Their details are hidden."
+        },
+        "emailThread": {
+          "label": "Email thread",
+          "labels": {
+            "interested": "Interested",
+            "other": "Other",
+            "question": "Question"
+          },
+          "sender": "{sender}, {sentAt}",
+          "senders": {
+            "ai": "Provena assistant",
+            "candidate": "Candidate",
+            "us": "You"
+          }
+        },
+        "followUpSuggestions": {
+          "label": "Suggested next questions",
+          "next": "Next"
+        },
+        "inlineForm": {
+          "label": "Form"
+        },
+        "interview": {
+          "description": {
+            "booked": "An interview is booked.",
+            "waiting": "Waiting for the candidate to pick a time."
+          },
+          "label": "Interview",
+          "status": {
+            "booked": "Booked",
+            "waiting": "Waiting"
+          }
+        },
+        "jobProgress": {
+          "label": "Progress",
+          "status": {
+            "completed": "Completed",
+            "failed": "Failed",
+            "running": "Running"
+          },
+          "stepStatus": {
+            "done": "Done",
+            "failed": "Failed",
+            "inProgress": "In progress",
+            "pending": "Pending"
+          }
+        },
+        "metricTiles": {
+          "approvalCount": "{approved, number} of {decided, number} decided were approved",
+          "approvalRate": "Approval rate",
+          "label": "Role health",
+          "minimum": "A rate shows once at least {count, number} people are counted.",
+          "notEnough": "Not enough yet",
+          "replyCount": "{replied, number} of {contacted, number} contacted replied",
+          "replyRate": "Reply rate"
+        },
+        "needsYouDigest": {
+          "empty": "Nothing needs you right now.",
+          "label": "Needs you",
+          "urgent": "Urgent"
+        },
+        "notice": {
+          "label": "Notice",
+          "tone": {
+            "error": "Error",
+            "info": "Info",
+            "unavailable": "Unavailable",
+            "warning": "Warning"
+          }
+        },
+        "outreachSequence": {
+          "label": "Outreach sequence",
+          "status": {
+            "approved": "Approved",
+            "awaitingApproval": "Awaiting approval"
+          },
+          "step": "Step {number, number}, {days, plural, =0 {sent first} one {# day later} other {# days later}}"
+        },
+        "persona": {
+          "change": "{field}: {before} to {after}",
+          "changes": "Proposed changes",
+          "label": "Persona"
+        },
+        "pipelineFunnel": {
+          "label": "Pipeline",
+          "stage": {
+            "approved": "Approved",
+            "contacted": "Contacted",
+            "interviewing": "Interviewing",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "window": "{role}, last {days, plural, one {# day} other {# days}}"
+        },
+        "replyDraft": {
+          "cancel": "Cancel",
+          "cancelled": "Cancelled. Nothing was changed.",
+          "done": "Done.",
+          "failed": "That didn't go through. Nothing was changed.",
+          "label": "Reply draft",
+          "running": "Sending…",
+          "send": "Send reply",
+          "title": "Reply to {name}",
+          "tryAgain": "Try again"
+        },
+        "resultList": {
+          "ask": "Ask this",
+          "label": "Results"
+        },
+        "reviewBatch": {
+          "empty": "Nobody is waiting for review.",
+          "label": "Waiting for review",
+          "mustHaves": "{met, number} of {total, number} must-haves met",
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
+          }
+        },
+        "roleBrain": {
+          "citation": "Source: {citation}",
+          "label": "Role Brain",
+          "version": "{role}, version {version, number}"
+        },
+        "roleSummary": {
+          "approved": "{approved, number} of {target, number} approved this week",
+          "label": "Role summary",
+          "progress": "Approvals this week",
+          "status": {
+            "active": "Active",
+            "draft": "Draft",
+            "paused": "Paused"
+          }
+        },
+        "sourcingSettings": {
+          "approvals": "Approvals per cycle",
+          "label": "Sourcing settings",
+          "on": "On",
+          "paused": "Paused",
+          "review": "Review a change",
+          "sourcing": "Sourcing",
+          "spendCap": "Weekly spend cap"
+        },
+        "talentCompany": {
+          "label": "Talent intelligence",
+          "noSignals": "No signals yet.",
+          "openness": "Openness {score, number} out of 100",
+          "signals": "Signals",
+          "source": "Source: {source}",
+          "strength": {
+            "high": "High",
+            "low": "Low",
+            "medium": "Medium"
+          }
+        },
+        "targetCompanies": {
+          "label": "Target companies",
+          "openness": "Openness {score, number} out of 100",
+          "opennessBar": "Openness for {name}"
+        },
+        "trendChart": {
+          "label": "Trend",
+          "noFigure": "No figure",
+          "period": "Period",
+          "value": {
+            "count": "{value, number}",
+            "percent": "{value, number}%"
+          }
+        }
+      }
+    },
     "Home": {
       "documentTitle": "Home – Provena OS",
       "title": "Home",

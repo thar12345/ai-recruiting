@@ -21,6 +21,7 @@ const allowedPackages = [
   /^lucide-react$/u,
   /^@base-ui\/react\/[\w-]+$/u,
   /^class-variance-authority$/u,
+  /^zod$/u,
 ];
 const allowedAliases = [
   /^@\/features\/v2\/.+/u,
