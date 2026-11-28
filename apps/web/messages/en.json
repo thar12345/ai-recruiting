@@ -7508,14 +7508,20 @@
           "label": "Results"
         },
         "reviewBatch": {
-          "empty": "Nobody is waiting for review.",
-          "label": "Waiting for review",
-          "mustHaves": "{met, number} of {total, number} must-haves met",
+          "approveSelected": "Approve selected",
+          "empty": "Nobody is waiting for review. New candidates appear here as sourcing finds them.",
+          "hint": "Select candidates to decide on several at once",
+          "label": "Candidates waiting for review",
+          "mustHaves": "{met, number} of {total, number} met",
+          "mustHavesLong": "{met, number} of {total, number} must-haves met",
+          "rejectSelected": "Reject selected",
+          "selected": "{count, number} selected",
           "verdict": {
             "maybe": "Maybe",
             "secondLook": "Second look",
             "strong": "Strong"
-          }
+          },
+          "waiting": "{count, number} waiting"
         },
         "roleBrain": {
           "citation": "Source: {citation}",
