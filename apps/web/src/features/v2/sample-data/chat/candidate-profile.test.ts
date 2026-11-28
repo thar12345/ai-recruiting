@@ -92,7 +92,7 @@ describe("the candidate profile sample data", () => {
     expect(turnId("Approve Tom and Aiko")).toBe(
       "confirmation.approve-tom-aiko",
     );
-    expect(turnId("Reject Grace because of her profile")).toBe(
+    expect(turnId("Reject Grace, wrong background")).toBe(
       "confirmation.reject-grace",
     );
     expect(turnId("Compare Tom and Aiko")).toBe(
