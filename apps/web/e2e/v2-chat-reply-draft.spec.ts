@@ -82,12 +82,7 @@ test.describe("v2 chat reply draft on desktop", () => {
     await expect(button(card, copy.edit)).toBeVisible();
     await expect(
       answer
-        .getByRole("link", {
-          name: v2.Chat.message.openInScreen.replace(
-            "{screen}",
-            v2.Shell.nav.triage,
-          ),
-        })
+        .getByRole("link", { name: v2.Shell.nav.triage, exact: true })
         .last(),
     ).toHaveAttribute("href", "/v2/triage?company=string&role=fe&view=held");
   });
