@@ -7,10 +7,9 @@ import { askV2Chat, latestAssistantMessage } from "./v2-chat-helpers";
 
 const v2 = englishMessages.V2;
 const copy = v2.Chat.parts.metricTiles;
-const openInMetrics = v2.Chat.message.openInScreen.replace(
-  "{screen}",
-  v2.Shell.nav.metrics,
-);
+/** The answer's "Open in" row names each link by its screen only. */
+const openInMetrics = v2.Shell.nav.metrics;
+const followUpRow = '[data-part-kind="follow-up-suggestions"]';
 const roleHealthPrompt = "How is this role doing?";
 const tooFewPrompt = "How is the Product Engineer role doing?";
 
@@ -86,6 +85,10 @@ test.describe("v2 chat metric tiles", () => {
     await expect(
       answer.getByRole("link", { name: openInMetrics, exact: true }),
     ).toHaveAttribute("href", "/v2/metrics?company=string&role=fe");
+    await expect(answer.locator(followUpRow).getByRole("button")).toHaveText([
+      "Show approval and reply rate by week",
+      "Show the pipeline",
+    ]);
   });
 
   test("v2 chat shows counts, not rates, when too few people are counted", async ({
