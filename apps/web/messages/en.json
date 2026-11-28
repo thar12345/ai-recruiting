@@ -9351,7 +9351,6 @@
     "Database": {
       "documentTitle": "Database – Provena OS",
       "title": "Talent intelligence",
-      "description": "The companies we track across all clients, their size and funding, and the signals that suggest their people may be open to moving. Refreshed every day.",
       "refresh": {
         "label": "Refresh",
         "lastRefresh": "Last refresh",
