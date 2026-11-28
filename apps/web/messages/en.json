@@ -7400,18 +7400,36 @@
           "suppressed": "This person asked not to be contacted. Their details are hidden."
         },
         "emailThread": {
+          "answered": {
+            "item": "{brain, select, role {Role Brain} other {Company Brain}} › {item}",
+            "used": "AI answer used:"
+          },
+          "conversation": "Conversation with {name}",
+          "date": "{day} {month}",
+          "held": {
+            "missing": "Not in the Brains:",
+            "tag": "Held"
+          },
           "label": "Email thread",
+          "labelPrefix": "Label:",
           "labels": {
             "interested": "Interested",
             "other": "Other",
             "question": "Question"
           },
-          "sender": "{sender}, {sentAt}",
-          "senders": {
-            "ai": "Provena assistant",
-            "candidate": "Candidate",
-            "us": "You"
-          }
+          "meta": {
+            "ai": "{at} · sent automatically",
+            "at": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {{date}, {time}}}",
+            "outbound": "Step {step, number} · {source, select, approvedTemplate {sent by the AI from the approved template} other {sent by the AI}} · {date}"
+          },
+          "sender": {
+            "ai": "AI on your behalf"
+          },
+          "suppressed": {
+            "tag": "Do not contact",
+            "text": "{name} is on the do-not-contact list. Nothing more will be sent, and there is nothing to reply to."
+          },
+          "title": "{role} at {company}"
         },
         "followUpSuggestions": {
           "label": "Suggested next questions",
