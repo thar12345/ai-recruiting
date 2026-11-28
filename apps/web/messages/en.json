@@ -7477,9 +7477,26 @@
           "step": "Step {number, number}, {days, plural, =0 {sent first} one {# day later} other {# days later}}"
         },
         "persona": {
-          "change": "{field}: {before} to {after}",
-          "changes": "Proposed changes",
-          "label": "Persona"
+          "changeArrow": "→",
+          "changeField": "{field}:",
+          "changeNow": "now",
+          "changeWas": "was",
+          "changes": "Changed in this version",
+          "fields": {
+            "employment": "Employment",
+            "experience": "Experience",
+            "locations": "Locations",
+            "tenure": "Minimum tenure",
+            "titles": "Titles"
+          },
+          "label": "Persona",
+          "origin": {
+            "rewritten": "Rewritten by the agent in cycle {cycle, number}",
+            "rewrittenAfterBrain": "Rewritten by the agent in cycle {cycle, number} after Role Brain v{version, number}",
+            "written": "Written by the agent in cycle {cycle, number}",
+            "writtenAfterBrain": "Written by the agent in cycle {cycle, number} after Role Brain v{version, number}"
+          },
+          "version": "Version {version, number}"
         },
         "pipelineFunnel": {
           "label": "Pipeline",
