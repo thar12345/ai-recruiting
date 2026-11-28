@@ -55,6 +55,13 @@ const replyActions = vi.hoisted(() => ({
   sendTriageReplyAction: vi.fn(),
 }));
 vi.mock("@/features/triage/triage-reply-actions", () => replyActions);
+const linkedInReplyActions = vi.hoisted(() => ({
+  sendLinkedInTriageReplyAction: vi.fn(),
+}));
+vi.mock(
+  "@/features/triage/triage-linkedin-reply-actions",
+  () => linkedInReplyActions,
+);
 const unmatchedActions = vi.hoisted(() => ({
   dismissUnmatchedReplyAction: vi.fn(),
   reviewHistoricalReplyAction: vi.fn(),
@@ -77,6 +84,11 @@ vi.mock("@/features/triage/components/triage-refresher", () => ({
 }));
 
 vi.mock("server-only", () => ({}));
+import type {
+  LinkedInReplyBlockReason,
+  LinkedInReplyPanel,
+  LinkedInReplySendView,
+} from "../linkedin-reply-view-model";
 import { toTriageMessageBodies } from "../message-body-data";
 
 import englishMessages from "../../../../messages/en.json";
@@ -3201,12 +3213,32 @@ describe("a LinkedIn thread (PRO-618)", () => {
     };
   }
 
-  function linkedInReady(ownerActive = true) {
+  function linkedInPanel(
+    block: LinkedInReplyBlockReason | null,
+    sends: readonly LinkedInReplySendView[] = [],
+  ): LinkedInReplyPanel {
+    return {
+      block,
+      latestMessageId: reply.messageId,
+      lockVersion: 9,
+      originalSenderDisplayName: "Hana Manager",
+      sends,
+      status: "ready",
+    };
+  }
+
+  function linkedInReady(
+    linkedInReply: LinkedInReplyPanel | null = null,
+    ownerActive = true,
+  ) {
     const view = linkedInThread(ownerActive);
     return {
       status: "ready" as const,
       view: {
-        ...toTriageThreadView(view, generatedAt, { replySendEnabled: true }),
+        ...toTriageThreadView(view, generatedAt, {
+          linkedInReply,
+          replySendEnabled: true,
+        }),
         historicalReviews: {
           status: "ready" as const,
           triageLockVersion: view.triageLockVersion,
@@ -3230,15 +3262,15 @@ describe("a LinkedIn thread (PRO-618)", () => {
     expect(within(region).queryByText("No subject")).toBeNull();
   });
 
-  it("offers no composer: Reply is answered on LinkedIn, and Submit is not offered yet", () => {
+  it("keeps Reply off and opens nothing while the reply state is unknown, and Submit is not offered yet", () => {
     renderPane(linkedInReady());
     const reply = within(decisions()).getByRole("button", { name: "Reply" });
     expect(reply).toHaveAttribute("aria-disabled", "true");
     expect(reply).toHaveAccessibleDescription(
-      englishMessages.Product.Triage.actions.reason.channel_unsupported,
+      englishMessages.Product.Triage.linkedinReply.blocked.state_unavailable,
     );
     fireEvent.click(reply);
-    expect(screen.queryByRole("textbox", { name: "Your reply" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(replyActions.loadReplyDraftStateAction).not.toHaveBeenCalled();
     const submit = within(decisions()).getByRole("button", { name: "Submit" });
     expect(submit).toHaveAttribute("aria-disabled", "true");
@@ -3248,7 +3280,7 @@ describe("a LinkedIn thread (PRO-618)", () => {
   });
 
   it("shows the inactive-owner reason on every decision when the owner is not live", () => {
-    renderPane(linkedInReady(false));
+    renderPane(linkedInReady(null, false));
     for (const name of ["Submit", "Decline", "Reply", "Not interested"]) {
       const button = within(decisions()).getByRole("button", { name });
       expect(button).toHaveAttribute("aria-disabled", "true");
@@ -3256,6 +3288,83 @@ describe("a LinkedIn thread (PRO-618)", () => {
         englishMessages.Product.Triage.actions.reason.owner_inactive,
       );
     }
+  });
+
+  it.each(["reply_disabled", "authority_unavailable"] as const)(
+    "says replies from LinkedIn conversations are not available yet (%s) and never implies a send",
+    (block) => {
+      renderPane(linkedInReady(linkedInPanel(block)));
+      const reply = within(decisions()).getByRole("button", { name: "Reply" });
+      expect(reply).toHaveAttribute("aria-disabled", "true");
+      expect(reply).toHaveAccessibleDescription(
+        englishMessages.Product.Triage.linkedinReply.blocked[block],
+      );
+      fireEvent.click(reply);
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(
+        linkedInReplyActions.sendLinkedInTriageReplyAction,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens the LinkedIn composer, not the email one, when the read allows a reply", () => {
+    renderPane(linkedInReady(linkedInPanel(null)));
+    fireEvent.click(within(decisions()).getByRole("button", { name: "Reply" }));
+    const composer = screen.getByRole("region", {
+      name: englishMessages.Product.Triage.linkedinReply.heading,
+    });
+    expect(
+      within(composer).getByRole("textbox", {
+        name: englishMessages.Product.Triage.linkedinReply.bodyLabel,
+      }),
+    ).toHaveFocus();
+    expect(screen.queryByRole("textbox", { name: "Your reply" })).toBeNull();
+    expect(replyActions.loadReplyDraftStateAction).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(composer).getByRole("button", {
+        name: englishMessages.Product.Triage.linkedinReply.cancel,
+      }),
+    );
+    expect(
+      screen.queryByRole("region", {
+        name: englishMessages.Product.Triage.linkedinReply.heading,
+      }),
+    ).toBeNull();
+    expect(
+      within(decisions()).getByRole("button", { name: "Reply" }),
+    ).toHaveFocus();
+  });
+
+  it("draws a pending send in the history and keeps Reply off while it is in flight", () => {
+    renderPane(
+      linkedInReady(
+        linkedInPanel("send_in_flight", [
+          {
+            authorDisplayName: "Ana Member",
+            bodyText: "Tuesday works.",
+            bubble: "sending",
+            createdAt: "2026-09-17T10:30:00.000Z",
+            notSentReason: null,
+            sendId: "f0000000-0000-4000-8000-000000000001",
+            sentMessageId: null,
+            settledAt: null,
+          },
+        ]),
+      ),
+    );
+    expect(
+      screen.getByRole("article", {
+        name: englishMessages.Product.Triage.linkedinReply.bubble.label.replace(
+          "{status}",
+          englishMessages.Product.Triage.linkedinReply.bubble.sending,
+        ),
+      }),
+    ).toHaveTextContent("Tuesday works.");
+    expect(
+      within(decisions()).getByRole("button", { name: "Reply" }),
+    ).toHaveAccessibleDescription(
+      englishMessages.Product.Triage.linkedinReply.blocked.send_in_flight,
+    );
   });
 
   it("leaves the email thread's channel, subject and Reply exactly as before", () => {

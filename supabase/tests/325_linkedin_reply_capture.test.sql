@@ -510,6 +510,10 @@ select ok((select row_doc->>'channel'='linkedin' and row_doc->'senderAddress'='n
 select ok(pg_temp.r('thread')->>'outcome'='loaded' and pg_temp.r('thread')#>>'{thread,channel}'='linkedin' and pg_temp.r('thread')#>'{thread,actionRow}'='null'::jsonb
   and pg_temp.r('thread')#>'{thread,receivingMailboxAddress}'='null'::jsonb,'the LinkedIn thread has no reply composer or Email addresses');
 select is((pg_temp.r('counts-after')->>'linkedinReviewCount')::integer,0,'resolved quarantines leave the review count');
+set local role provena_migrator;
+select ok(not private.linkedin_inbound_is_unsettled((pg_temp.r('poll')->>'enrollmentId')::uuid)
+  and not private.linkedin_reply_inbound_unreviewed((pg_temp.r('poll')->>'id')::uuid),'a resolved quarantine no longer holds positive outreach or blocks a Triage reply');
+set local role provena_web;
 select ok(pg_temp.r('facts')#>>'{members,0,enrollment,conversationId}'=pg_temp.r('poll')->>'conversationId'
   and pg_temp.r('facts')#>'{members,0,enrollment,replyActivity,count}'='2'::jsonb
   and pg_temp.r('facts')#>>'{members,0,enrollment,repliedAt}' is not null,'Members facts carry the earliest captured reply and its activity');

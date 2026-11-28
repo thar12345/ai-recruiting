@@ -3,7 +3,10 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { createHeyReachInbox } from "@provena/integrations/heyreach/inbox";
+import {
+  createHeyReachInbox,
+  createHeyReachReplySender,
+} from "@provena/integrations/heyreach/inbox";
 import { createHeyReachCampaigns } from "@provena/integrations/heyreach/campaigns";
 import { createHeyReachDelivery } from "@provena/integrations/heyreach/delivery";
 
@@ -39,6 +42,7 @@ import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/integrations/heyreach/inbox", () => ({
   createHeyReachInbox: vi.fn(() => ({})),
+  createHeyReachReplySender: vi.fn(() => ({ sendMessage: vi.fn() })),
 }));
 vi.mock("@provena/integrations/heyreach/campaigns", () => ({
   createHeyReachCampaigns: vi.fn(() => ({})),
@@ -63,6 +67,7 @@ vi.mock("@provena/config/workflows", () => ({
       heyReachInboxEnabled: false,
       marketRefreshEnabled: false,
       heyReachControlsEnabled: false,
+      heyReachManualReplyEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -543,7 +548,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 95,
+      function_count: 97,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -691,6 +696,59 @@ describe("Inngest serve route", () => {
       expect(createHeyReachDelivery).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    {
+      heyReachManualReplyEnabled: false,
+      heyReachControlsEnabled: true,
+      heyReachInboxEnabled: true,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    { heyReachManualReplyEnabled: true },
+    { heyReachManualReplyEnabled: true, heyReachApiKey: "synthetic-key" },
+    { heyReachManualReplyEnabled: true, heyReachWorkspaceId: "12" },
+  ])(
+    "leaves manual LinkedIn replies unavailable without their own gate, key and workspace",
+    async (config) => {
+      vi.mocked(createHeyReachReplySender).mockClear();
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...config }),
+      );
+      const response = await GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+      expect(response.status).toBe(200);
+      expect(createHeyReachReplySender).not.toHaveBeenCalled();
+    },
+  );
+
+  it("composes the manual LinkedIn reply sender with its own gate, key and workspace", async () => {
+    vi.mocked(createHeyReachReplySender).mockClear();
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        heyReachManualReplyEnabled: true,
+        heyReachApiKey: "synthetic-key",
+        heyReachWorkspaceId: "12",
+      }),
+    );
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(createHeyReachReplySender).toHaveBeenCalledExactlyOnceWith({
+      apiKey: "synthetic-key",
+      workspaceId: "12",
+      fetchApi: fetch,
+    });
+  });
 
   it("composes remote negative controls with their own gate even while sending is off", async () => {
     vi.mocked(createHeyReachDelivery).mockClear();
@@ -1482,10 +1540,12 @@ describe("Inngest serve route", () => {
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1-failure", 1],
+        ["provena-workflows-send-linkedin-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-setup-calcom-connection-v1", 2],
         ["provena-workflows-stop-enrollment-v1", 2],
+        ["provena-workflows-sweep-linkedin-replies-v1", 1],
         ["provena-workflows-sync-slack-threads-v1", 1],
         ["provena-workflows-update-autonomous-sourcing-learnings-v1", 1],
         [

@@ -37,6 +37,7 @@ export type TriageOperation =
   | "request_note_draft"
   | "request_reply_draft"
   | "search_unmatched"
+  | "send_linkedin_reply"
   | "send_reply"
   | "submit"
   | "withdraw_submission"

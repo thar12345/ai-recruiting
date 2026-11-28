@@ -244,6 +244,7 @@ export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";
 
 export { FakeHeyReachCampaigns } from "./heyreach-campaign-fake.ts";
 export { FakeHeyReachInbox } from "./heyreach-inbox-fake.ts";
+export { FakeHeyReachReplySender } from "./heyreach-reply-fake.ts";
 export { FakeHeyReachDelivery } from "./heyreach-delivery-fake.ts";
 export {
   FakeAutonomousSourcingLearningAgent,

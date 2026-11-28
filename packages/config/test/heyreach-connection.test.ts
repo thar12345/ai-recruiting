@@ -218,3 +218,56 @@ describe("HeyReach remote negative-control gate", () => {
     ).toThrow(/HEYREACH_CONTROLS_ENABLED/u);
   });
 });
+
+describe("HeyReach manual LinkedIn reply gate", () => {
+  for (const [name, parse, hosted] of [
+    ["web", parseWebServerEnv, hostedWebEnv],
+    ["workflows", parseWorkflowsEnv, hostedWorkflowsEnv],
+  ] as const) {
+    it.each([undefined, ""])(
+      `${name} defaults %s off independently of every other HeyReach gate`,
+      (value) => {
+        const parsed = parse({
+          ...hosted,
+          HEYREACH_CONNECTION_ENABLED: "1",
+          HEYREACH_MANUAL_REPLY_ENABLED: value,
+        });
+        expect(parsed.heyReachManualReplyEnabled).toBe(false);
+      },
+    );
+    it(`${name} enables only the exact literal`, () => {
+      const parsed = parse({
+        ...hosted,
+        HEYREACH_MANUAL_REPLY_ENABLED: "1",
+      });
+      expect(parsed.heyReachManualReplyEnabled).toBe(true);
+      expect(parsed.heyReachConnectionEnabled).toBe(false);
+    });
+    it.each(["true", "0", " 1", "1 "])(`${name} rejects %s`, (value) => {
+      expect(() =>
+        parse({ ...hosted, HEYREACH_MANUAL_REPLY_ENABLED: value }),
+      ).toThrow(/HEYREACH_MANUAL_REPLY_ENABLED/u);
+    });
+  }
+  it("belongs to both the web and workflows deployments", () => {
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "HEYREACH_MANUAL_REPLY_ENABLED",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "HEYREACH_MANUAL_REPLY_ENABLED",
+      ]),
+    ).not.toThrow();
+  });
+  it("workflows keeps controls, preparation and inbox off", () => {
+    const parsed = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      HEYREACH_MANUAL_REPLY_ENABLED: "1",
+    });
+    expect(parsed.heyReachControlsEnabled).toBe(false);
+    expect(parsed.heyReachPreparationEnabled).toBe(false);
+    expect(parsed.heyReachInboxEnabled).toBe(false);
+  });
+});

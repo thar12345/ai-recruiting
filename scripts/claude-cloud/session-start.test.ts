@@ -265,6 +265,7 @@ test("the session environment is written to the offered env file", (t) => {
     "export INSTANTLY_PROVIDER_EXECUTION_ENABLED=",
     "export TRIAGE_REPLY_SEND_ENABLED=",
     "export SLACK_CLIENT_APPROVAL_ENABLED=",
+    "export HEYREACH_MANUAL_REPLY_ENABLED=",
   ])
     assert.ok(exported.includes(line), line);
   // Credentials come from the environment's variables, never overwritten here.

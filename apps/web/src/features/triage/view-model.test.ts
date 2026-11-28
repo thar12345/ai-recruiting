@@ -7,6 +7,11 @@ import type {
 import type { TriageThreadFacts } from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
+import type {
+  LinkedInReplyBlockReason,
+  LinkedInReplyPanel,
+} from "./linkedin-reply-view-model";
+
 import {
   groupTriageInboxRows,
   isTriageInboxEmpty,
@@ -1515,26 +1520,102 @@ describe("the LinkedIn channel (PRO-618)", () => {
     };
   }
 
-  it("turns Reply off as channel_unsupported whatever the reply-send gate says", () => {
+  const panel = (
+    block: LinkedInReplyBlockReason | null,
+  ): LinkedInReplyPanel => ({
+    block,
+    latestMessageId: null,
+    lockVersion: 1,
+    originalSenderDisplayName: "Hana Manager",
+    sends: [],
+    status: "ready",
+  });
+
+  it("keeps Reply off with state_unavailable when the reply state was not read", () => {
+    for (const replySendEnabled of [true, false]) {
+      for (const options of [
+        {},
+        { linkedInReply: null },
+        { linkedInReply: { status: "unavailable" } as const },
+      ]) {
+        const view = toTriageThreadView(linkedIn(), generatedAt, {
+          ...options,
+          replySendEnabled,
+        });
+        expect(view.footer).toMatchObject({
+          buttons: {
+            reply: {
+              enabled: false,
+              reason: {
+                kind: "linkedin_reply_blocked",
+                reason: "state_unavailable",
+              },
+            },
+            submit: {
+              enabled: false,
+              reason: { kind: "submit_channel_unsupported" },
+            },
+          },
+          kind: "action_row",
+        });
+        expect(view.keptReply).toBeNull();
+        expect(
+          view.banners.some((banner) => banner.kind.startsWith("reply_")),
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("offers Reply from the LinkedIn reply state alone, never the email gate", () => {
     for (const replySendEnabled of [true, false]) {
       const view = toTriageThreadView(linkedIn(), generatedAt, {
+        linkedInReply: panel(null),
         replySendEnabled,
       });
       expect(view.footer).toMatchObject({
-        buttons: {
-          reply: { enabled: false, reason: { kind: "channel_unsupported" } },
-          submit: {
-            enabled: false,
-            reason: { kind: "submit_channel_unsupported" },
+        buttons: { reply: { enabled: true } },
+      });
+      expect(view.linkedInReply).toEqual(panel(null));
+    }
+  });
+
+  it.each([
+    "reply_disabled",
+    "authority_unavailable",
+    "original_sender_unavailable",
+    "sender_incident_open",
+    "person_suppressed",
+    "inbound_unreviewed",
+    "thread_contested",
+    "send_in_flight",
+    "send_outcome_unknown",
+  ] as const)("turns Reply off with the %s line", (block) => {
+    const view = toTriageThreadView(linkedIn(), generatedAt, {
+      linkedInReply: panel(block),
+    });
+    expect(view.footer).toMatchObject({
+      buttons: {
+        reply: {
+          enabled: false,
+          reason: {
+            kind: "linkedin_reply_blocked",
+            reason: block,
+            senderName: "Hana Manager",
           },
         },
-        kind: "action_row",
-      });
-      expect(view.keptReply).toBeNull();
-      expect(
-        view.banners.some((banner) => banner.kind.startsWith("reply_")),
-      ).toBe(false);
-    }
+      },
+    });
+  });
+
+  it("puts an inactive owner ahead of the LinkedIn reply state", () => {
+    const view = toTriageThreadView(linkedIn({}, false), generatedAt, {
+      linkedInReply: panel(null),
+    });
+    expect(view.footer).toMatchObject({
+      buttons: {
+        reply: { enabled: false, reason: { kind: "owner_inactive" } },
+      },
+    });
   });
 
   it("turns every decision and the label off for an inactive owner", () => {
@@ -1553,6 +1634,19 @@ describe("the LinkedIn channel (PRO-618)", () => {
       kind: "disabled",
       reason: { kind: "owner_inactive" },
     });
+  });
+
+  it("never carries a LinkedIn reply state on an email thread (Email Triage unchanged)", () => {
+    const email = thread({}, { availability: phaseTwo });
+    const plain = toTriageThreadView(email, generatedAt, {
+      replySendEnabled: true,
+    });
+    const withPanel = toTriageThreadView(email, generatedAt, {
+      linkedInReply: panel("authority_unavailable"),
+      replySendEnabled: true,
+    });
+    expect(withPanel).toEqual(plain);
+    expect(withPanel.linkedInReply).toBeNull();
   });
 
   it("keeps Decline and Not interested as they are on email", () => {

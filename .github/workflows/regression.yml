@@ -177,6 +177,9 @@ jobs:
       - name: Verify LinkedIn reply capture concurrency
         run: pnpm test:linkedin-reply-capture-concurrency-foundation
 
+      - name: Verify LinkedIn Triage reply concurrency
+        run: pnpm test:linkedin-triage-reply-concurrency-foundation
+
       - name: Verify LinkedIn admission concurrency
         run: pnpm test:linkedin-admission-concurrency-foundation
 

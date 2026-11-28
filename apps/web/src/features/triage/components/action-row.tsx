@@ -36,6 +36,8 @@ function reasonKey(reason: TriageActionDisabledReason): string {
       return `${reason.kind}:${reason.companyName ?? ""}`;
     case "reply_send_disabled":
       return `${reason.kind}:${reason.mailboxAddress ?? ""}`;
+    case "linkedin_reply_blocked":
+      return `${reason.kind}:${reason.reason}`;
     default:
       return reason.kind;
   }
@@ -64,8 +66,35 @@ export function actionReasonText(
         : t("actions.reason.reply_send_disabled", {
             address: reason.mailboxAddress,
           });
+    case "linkedin_reply_blocked":
+      return linkedInReplyBlockText(reason, t);
     default:
       return t(`actions.reason.${reason.kind}`);
+  }
+}
+
+/** PRO-619: one specific line per reason, never implying a send happened. */
+export function linkedInReplyBlockText(
+  reason: Extract<
+    TriageActionDisabledReason,
+    { kind: "linkedin_reply_blocked" }
+  >,
+  t: Translate,
+): string {
+  const sender = reason.senderName ?? t("linkedinReply.theOriginalSender");
+  switch (reason.reason) {
+    case "original_sender_unavailable":
+      return t("linkedinReply.blocked.original_sender_unavailable", {
+        sender,
+      });
+    case "sender_incident_open":
+      return t("linkedinReply.blocked.sender_incident_open", { sender });
+    case "person_suppressed":
+      return t("linkedinReply.blocked.person_suppressed", {
+        company: reason.companyName ?? t("people.thisCompany"),
+      });
+    default:
+      return t(`linkedinReply.blocked.${reason.reason}`);
   }
 }
 

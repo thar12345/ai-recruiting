@@ -63,6 +63,6 @@ provena_prepare_docker() {
 # switches that send email, replies or Slack messages to real people stay off.
 provena_outbound_off() {
   export INSTANTLY_PROVIDER_EXECUTION_ENABLED='' TRIAGE_REPLY_SEND_ENABLED=''
-  export SLACK_CLIENT_APPROVAL_ENABLED=''
+  export SLACK_CLIENT_APPROVAL_ENABLED='' HEYREACH_MANUAL_REPLY_ENABLED=''
   export NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 }

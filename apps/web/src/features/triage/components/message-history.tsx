@@ -18,6 +18,7 @@ import {
   campaignBodyClassName,
 } from "@/features/outreach/components/campaign-body-content";
 import { cn } from "@/lib/utils";
+import type { LinkedInReplySendView } from "../linkedin-reply-view-model";
 import type {
   TriageMessageBodies,
   TriageMessageBodyView,
@@ -201,12 +202,15 @@ function MessageBody({
 function MessageItem({
   collapsible,
   isNew,
+  linkedInSend,
   message,
   bodyView,
   thread,
 }: {
   collapsible: boolean;
   isNew: boolean;
+  /** The LinkedIn reply this message is the record of, when it is one. */
+  linkedInSend: LinkedInReplySendView | undefined;
   message: TriageThreadMessage;
   bodyView: TriageMessageBodyView | undefined;
   thread: TriageThreadView;
@@ -286,9 +290,121 @@ function MessageItem({
           <p className="type-caption text-muted-foreground">{recipient}</p>
         )}
         <MessageBody message={message} bodyView={bodyView} />
+        {linkedInSend === undefined ? null : (
+          <LinkedInSendStatus send={linkedInSend} />
+        )}
       </div>
     </article>
   );
+}
+
+const linkedInBubbleBadges = {
+  delivered: "success",
+  maybe_sent: "warning",
+  not_sent: "destructive",
+  sending: "secondary",
+  sent: "info",
+} as const;
+
+/** The status in words, so its colour never carries the meaning alone. */
+function linkedInSendStatusText(
+  send: LinkedInReplySendView,
+  t: Translate,
+): string {
+  switch (send.bubble) {
+    case "not_sent":
+      return t("linkedinReply.bubble.not_sent", {
+        reason: t(
+          `linkedinReply.notSent.${send.notSentReason ?? "could_not_send"}`,
+        ),
+      });
+    default:
+      return t(`linkedinReply.bubble.${send.bubble}`);
+  }
+}
+
+function LinkedInSendStatus({ send }: { send: LinkedInReplySendView }) {
+  const t = useTranslations("Product.Triage");
+  return (
+    <p className="flex flex-wrap items-center gap-2">
+      <Badge variant={linkedInBubbleBadges[send.bubble]}>
+        {linkedInSendStatusText(send, t)}
+      </Badge>
+    </p>
+  );
+}
+
+/**
+ * PRO-619: a LinkedIn reply with no thread message yet, or one that never
+ * left. It says only what the stored row records: Sending… until HeyReach
+ * accepts it, Not sent with its reason, or May have been sent when nobody
+ * can know.
+ */
+function LinkedInSendBubble({ send }: { send: LinkedInReplySendView }) {
+  const t = useTranslations("Product.Triage");
+  const format = useFormatter();
+  const date = format.dateTime(new Date(send.createdAt), "dayMonthTime");
+  const status = linkedInSendStatusText(send, t);
+  return (
+    <article
+      aria-label={t("linkedinReply.bubble.label", { status })}
+      className="flex gap-3 py-3"
+      data-linkedin-send={send.bubble}
+    >
+      <Avatar aria-hidden="true" size="sm">
+        <AvatarFallback>
+          {initials(send.authorDisplayName ?? t("messages.unknownSender"))}
+        </AvatarFallback>
+      </Avatar>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <p className="type-card-title break-words">
+          {send.authorDisplayName === null
+            ? t("linkedinReply.bubble.sentByUnnamed", { date })
+            : t("linkedinReply.bubble.sentBy", {
+                date,
+                member: send.authorDisplayName,
+              })}
+        </p>
+        <p className="type-body break-words whitespace-pre-wrap">
+          {send.bodyText}
+        </p>
+        <LinkedInSendStatus send={send} />
+      </div>
+    </article>
+  );
+}
+
+type HistoryItem =
+  | Readonly<{ kind: "message"; message: TriageThreadMessage }>
+  | Readonly<{ kind: "send"; send: LinkedInReplySendView }>;
+
+/**
+ * Messages in stored order, with each send that has no message of its own
+ * placed where it was written: before the first message that came after it.
+ */
+function historyItems(
+  messages: readonly TriageThreadMessage[],
+  sends: readonly LinkedInReplySendView[],
+): readonly HistoryItem[] {
+  const messageIds = new Set(messages.map((message) => message.messageId));
+  const loose = sends
+    .filter(
+      (send) =>
+        send.sentMessageId === null || !messageIds.has(send.sentMessageId),
+    )
+    .toSorted((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const items: HistoryItem[] = [];
+  const queue = [...loose];
+  for (const message of messages) {
+    const at = Date.parse(message.occurredAt);
+    while (queue[0] !== undefined && Date.parse(queue[0].createdAt) < at) {
+      const send = queue.shift();
+      if (send !== undefined) items.push({ kind: "send", send });
+    }
+    items.push({ kind: "message", message });
+  }
+  for (const send of queue) items.push({ kind: "send", send });
+  return items;
 }
 
 /** §D, TS15–TS18: the stored thread, oldest first, read as an email thread. */
@@ -317,10 +433,13 @@ export function MessageHistory({
   thread,
   messageBodies = {},
   afterMessage,
+  linkedInSends = [],
 }: {
   thread: TriageThreadView;
   messageBodies?: TriageMessageBodies;
   afterMessage?: (messageId: string) => ReactNode;
+  /** PRO-619: this LinkedIn conversation's replies from Triage. */
+  linkedInSends?: readonly LinkedInReplySendView[];
 }) {
   const t = useTranslations("Product.Triage");
   const format = useFormatter();
@@ -333,6 +452,12 @@ export function MessageHistory({
     (message) => message.direction === "inbound",
   );
   const heldRoles = thread.sequence.heldRoles.map((role) => role.roleTitle);
+  const items = historyItems(thread.messages, linkedInSends);
+  const sendsByMessageId = new Map(
+    linkedInSends.flatMap((send) =>
+      send.sentMessageId === null ? [] : [[send.sentMessageId, send] as const],
+    ),
+  );
 
   useEffect(() => {
     // The newest message is in view when the pane opens; a refresh does not
@@ -358,42 +483,56 @@ export function MessageHistory({
         </span>
       </h3>
       <ol className="flex flex-col divide-y divide-border">
-        {thread.messages.map((message, index) => (
-          <li
-            key={message.messageId}
-            ref={index === thread.messages.length - 1 ? lastMessageRef : null}
-          >
-            {index === firstReplyIndex &&
-            index > 0 &&
-            thread.sequence.stoppedAt !== null ? (
-              <div className="flex flex-col items-center gap-0.5 py-2 text-center type-caption text-muted-foreground">
-                <p>
-                  {t("messages.sequenceStopped", {
-                    date: format.dateTime(
-                      new Date(thread.sequence.stoppedAt),
-                      "dayMonth",
-                    ),
-                  })}
-                </p>
-                {heldRoles.length > 0 ? (
+        {items.map((item, index) => {
+          const last = index === items.length - 1 ? lastMessageRef : null;
+          if (item.kind === "send") {
+            return (
+              <li key={`send-${item.send.sendId}`} ref={last}>
+                <LinkedInSendBubble send={item.send} />
+              </li>
+            );
+          }
+          const { message } = item;
+          const messageIndex = thread.messages.indexOf(message);
+          return (
+            <li key={message.messageId} ref={last}>
+              {messageIndex === firstReplyIndex &&
+              messageIndex > 0 &&
+              thread.sequence.stoppedAt !== null ? (
+                <div className="flex flex-col items-center gap-0.5 py-2 text-center type-caption text-muted-foreground">
                   <p>
-                    {t("messages.alsoWaiting", {
-                      roles: format.list(heldRoles, { type: "conjunction" }),
+                    {t("messages.sequenceStopped", {
+                      date: format.dateTime(
+                        new Date(thread.sequence.stoppedAt),
+                        "dayMonth",
+                      ),
                     })}
                   </p>
-                ) : null}
-              </div>
-            ) : null}
-            <MessageItem
-              collapsible={collapsible.has(message.messageId)}
-              isNew={!initialMessageIds.has(message.messageId)}
-              message={message}
-              bodyView={messageBodies[message.messageId]}
-              thread={thread}
-            />
-            {afterMessage?.(message.messageId)}
-          </li>
-        ))}
+                  {heldRoles.length > 0 ? (
+                    <p>
+                      {t("messages.alsoWaiting", {
+                        roles: format.list(heldRoles, { type: "conjunction" }),
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              <MessageItem
+                collapsible={
+                  collapsible.has(message.messageId) &&
+                  // A LinkedIn reply's status stays in view.
+                  !sendsByMessageId.has(message.messageId)
+                }
+                isNew={!initialMessageIds.has(message.messageId)}
+                linkedInSend={sendsByMessageId.get(message.messageId)}
+                message={message}
+                bodyView={messageBodies[message.messageId]}
+                thread={thread}
+              />
+              {afterMessage?.(message.messageId)}
+            </li>
+          );
+        })}
       </ol>
     </div>
   );

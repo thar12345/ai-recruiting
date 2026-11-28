@@ -48,6 +48,27 @@ describe("Triage browser suite", () => {
     ["publish harness", publishHarness],
     ["sending release", sendingRelease],
     ["LinkedIn tasks", linkedInTasks],
+    ["Triage", browser],
+    ["Triage reply gate-off", replyGateOff],
+  ])(
+    "pins LinkedIn manual reply closed on the %s suite's server",
+    (_, suite) => {
+      const webServer = suite.webServer;
+      if (webServer === undefined || Array.isArray(webServer)) {
+        throw new Error("Every browser suite must own one web server.");
+      }
+      expect(webServer.env).toMatchObject({
+        HEYREACH_MANUAL_REPLY_ENABLED: "",
+      });
+    },
+  );
+
+  it.each([
+    ["production", production],
+    ["development", development],
+    ["publish harness", publishHarness],
+    ["sending release", sendingRelease],
+    ["LinkedIn tasks", linkedInTasks],
   ])("keeps every Triage gate off on the %s suite's server", (_, suite) => {
     const webServer = suite.webServer;
     if (webServer === undefined || Array.isArray(webServer)) {

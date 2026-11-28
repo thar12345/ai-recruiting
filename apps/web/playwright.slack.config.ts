@@ -18,6 +18,7 @@ export default createBrowserSuite({
   baseURL,
   command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
   environment: {
+    HEYREACH_MANUAL_REPLY_ENABLED: "",
     SLACK_BOT_TOKEN: "fake-local-only",
     SLACK_CLIENT_APPROVAL_ENABLED: "1",
     SLACK_SIGNING_SECRET: "fake-local-only",

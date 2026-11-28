@@ -10,6 +10,7 @@ import {
 
 const webServerConfigKeys = [
   "heyReachConnectionEnabled",
+  "heyReachManualReplyEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
