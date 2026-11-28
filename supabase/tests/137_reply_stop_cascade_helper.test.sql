@@ -11,7 +11,7 @@
 --
 -- Synthetic fixtures only. No provider is contacted and nothing sends.
 begin;
-select plan(33);
+select plan(34);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -288,7 +288,7 @@ select ok(
 -- the original extraction comparison; suite 277 tests its terminal behavior.
 select is(
   (select pg_temp.occurrences(pg_catalog.replace(
-     pg_catalog.pg_get_functiondef('private.apply_reply_stop_cascade(uuid,timestamptz,uuid)'::regprocedure),
+     pg_catalog.pg_get_functiondef('private.apply_reply_stop_cascade_without_linkedin_controls(uuid,timestamptz,uuid)'::regprocedure),
      $guard$  where member.id = enrollment_row.campaign_membership_id
     and enrollment_row.status in ('pending','active','stopping','paused');$guard$,
      $original$  where member.id = enrollment_row.campaign_membership_id;$original$),
@@ -296,6 +296,12 @@ select is(
    from rr_fragment as fragment where fragment.label = 'old_cascade'),
   1,
   'the helper preserves the original block except the terminal predecessor membership guard');
+select is(
+  pg_temp.occurrences(
+    pg_catalog.pg_get_functiondef('private.apply_reply_stop_cascade(uuid,timestamptz,uuid)'::regprocedure),
+    'private.apply_reply_stop_cascade_without_linkedin_controls('),
+  1,
+  'the LinkedIn wrapper runs the preserved Email cascade exactly once');
 
 -- The rebuilt original, callable beside the current one for the differential.
 do $rebuild$

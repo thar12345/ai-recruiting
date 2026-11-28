@@ -8,6 +8,7 @@ import {
 import type {
   TriageThreadMessage,
   TriageThreadView,
+  TriageEmailThreadView,
 } from "@provena/application";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -85,7 +86,7 @@ function inbound(body: string): TriageThreadMessage {
 
 const firstReply = inbound("Sounds good. Could we talk on Tuesday?");
 
-function thread(messages = [message(), firstReply]): TriageThreadView {
+function thread(messages = [message(), firstReply]): TriageEmailThreadView {
   return {
     acknowledgement: { handoffState: null, outcome: null, refused: false },
     actionRow: {
@@ -185,6 +186,7 @@ function thread(messages = [message(), firstReply]): TriageThreadView {
     personId: "c0000000-0000-4000-8000-000000000005",
     // A matched thread has none: only an unmatched thread resolves a receiving
     // address, so the header must read the mailbox the composer sends from.
+    channel: "email",
     receivingMailboxAddress: null,
     roleId: "c0000000-0000-4000-8000-000000000006",
     roleTitle: "Sr SDR",

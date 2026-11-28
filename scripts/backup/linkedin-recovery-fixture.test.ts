@@ -20,7 +20,11 @@ function fakeClient() {
     ledgerOutcome: "recorded",
     ledgerUnknownPreserved: true,
     coherent: true,
+    controlsCreated: 1,
+    controlInventoryEmpty: false,
+    resumeOutcome: "resumed",
   };
+  const executionId = "00000000-0000-4000-8000-000000000906";
   let ledgerEnrollmentId: unknown;
   let ledgerStageId: unknown;
   const participationId = "00000000-0000-4000-8000-000000000903";
@@ -32,6 +36,71 @@ function fakeClient() {
     query: async (sql: string, values: readonly unknown[] = []) => {
       calls.push(sql);
       parameters.push(values);
+      if (sql.includes("private.append_linkedin_role_control"))
+        return { rows: [{ created: state.controlsCreated }] };
+      if (sql.includes("private.materialize_linkedin_control_executions"))
+        return { rows: [{ created: 1 }] };
+      if (
+        sql.startsWith("with leased as (update app.linkedin_control_executions")
+      )
+        return { rows: [{ id: executionId }] };
+      if (sql.includes("private.mark_linkedin_control_dispatching"))
+        return {
+          rows: [{ result: { outcome: "recorded", state: "dispatching" } }],
+        };
+      if (sql.includes("private.record_linkedin_control_result")) {
+        const kind = JSON.parse(String(values[3])).kind;
+        return {
+          rows: [
+            {
+              result: {
+                outcome: "recorded",
+                state: kind === "readback" ? "observed_paused" : "acknowledged",
+              },
+            },
+          ],
+        };
+      }
+      if (sql.includes("auth_user_id::text as auth"))
+        return { rows: [{ auth: "00000000-0000-4000-8000-000000000003" }] };
+      if (sql.includes("private.load_linkedin_control_executions"))
+        return {
+          rows: [
+            {
+              result: { outcome: "loaded", reviewFingerprint: "c".repeat(64) },
+            },
+          ],
+        };
+      if (sql.includes("private.resume_linkedin_role"))
+        return {
+          rows: [{ result: { outcome: state.resumeOutcome, generation: 3 } }],
+        };
+      if (sql.includes("private.load_linkedin_control_intents"))
+        return {
+          rows: [
+            {
+              result: {
+                outcome: "loaded",
+                intents: state.controlInventoryEmpty
+                  ? []
+                  : [
+                      {
+                        companyId: values[0],
+                        roleId: values[1],
+                        kind: "pause",
+                        cause: "manual_pause",
+                        target: {
+                          type: "stage",
+                          stageId: ledgerStageId,
+                          providerCampaignId: "200",
+                          providerAccountId: "501",
+                        },
+                      },
+                    ],
+              },
+            },
+          ],
+        };
       if (sql.includes("private.ensure_linkedin_stage_participation")) {
         ledgerEnrollmentId = values[0];
         ledgerStageId = values[1];
@@ -191,11 +260,19 @@ function fakeClient() {
       if (
         sql.startsWith("update app.linkedin_inbox_polls") ||
         sql.startsWith("update app.linkedin_message_observations") ||
+        sql === "delete from app.linkedin_control_intents where role_id=$1" ||
         sql.startsWith("update app.linkedin_stage_participations") ||
         sql.startsWith("update app.linkedin_delivery_effect_subjects") ||
         sql.startsWith(
           "delete from app.linkedin_delivery_effect_members where subject_id=$1",
-        )
+        ) ||
+        sql ===
+          "update app.linkedin_control_executions set possible_dispatch_at=null,revision=revision+1 where id=$1" ||
+        sql ===
+          "update app.linkedin_control_observations set reason_code='replayed' where execution_id=$1" ||
+        sql ===
+          "delete from app.linkedin_control_execution_intents where execution_id=$1" ||
+        sql === "delete from app.linkedin_role_resumes where role_id=$1"
       )
         throw { code: "55000" };
       if (sql.includes("private.release_linkedin_pre_contact_reservation"))
@@ -234,7 +311,7 @@ test("recovered LinkedIn graph retains pins and guards attempted work from relea
     fake.calls.filter((sql) =>
       sql.startsWith("savepoint linkedin_recovery_guard"),
     ).length,
-    10,
+    15,
   );
   assert.equal(
     fake.calls.filter((sql) =>
@@ -401,7 +478,7 @@ test("delivery recovery seeds protected membership and retains unknown import an
       !fake.calls.some((sql) => sql.startsWith(`insert into app.${table}`)),
     );
   }
-  assert.equal(linkedInRecoveryRowIncrements["app.audit_events"], 3n);
+  assert.equal(linkedInRecoveryRowIncrements["app.audit_events"], 4n);
   assert.equal(linkedInRecoveryRowIncrements["app.outbox_events"], 0n);
 });
 test("a stale protected delivery receipt cannot seed a successful backup expectation", async () => {
@@ -461,4 +538,109 @@ test("delivery cleanup deletes exact effect members before parent subjects", asy
     /subject_id in\(select id from app.linkedin_delivery_effect_subjects where stage_id=\$1\)/u,
   );
   assert.deepEqual(fake.parameters[member], [fixture.stageId]);
+});
+
+test("recovery refuses a missing original pause request at seed time", async () => {
+  const fake = fakeClient();
+  fake.state.controlsCreated = 0;
+  await assert.rejects(
+    seedLinkedInRecoveryFixture(
+      fake.client,
+      linkedInRecoveryFixture(companyId, memberId),
+    ),
+    /Synthetic LinkedIn recovery proof failed/u,
+  );
+});
+test("restored stage pause remains visible through its original enrollment", async () => {
+  const fake = fakeClient();
+  const expected = await seedLinkedInRecoveryFixture(
+    fake.client,
+    linkedInRecoveryFixture(companyId, memberId),
+  );
+  fake.state.controlInventoryEmpty = true;
+  await assert.rejects(
+    verifyLinkedInRecoveryFixture(fake.client, expected),
+    /Synthetic LinkedIn recovery proof failed/u,
+  );
+  assert.equal(fake.calls.at(-1), "rollback");
+});
+
+test("remote control recovery seeds every new table through fenced doors and Resume", async () => {
+  const fake = fakeClient();
+  const fixture = linkedInRecoveryFixture(companyId, memberId);
+  const expected = await seedLinkedInRecoveryFixture(fake.client, fixture);
+  assert.equal(expected.executionId, "00000000-0000-4000-8000-000000000906");
+  assert.ok(
+    !fake.calls.some((sql) =>
+      sql.includes("private.claim_linkedin_control_executions"),
+    ),
+  );
+  for (const door of [
+    "private.mark_linkedin_control_dispatching",
+    "private.load_linkedin_control_executions",
+    "private.resume_linkedin_role",
+  ])
+    assert.equal(fake.calls.filter((sql) => sql.includes(door)).length, 1);
+  assert.equal(
+    fake.calls.filter((sql) =>
+      sql.includes("private.record_linkedin_control_result"),
+    ).length,
+    2,
+  );
+  for (const table of [
+    "linkedin_control_executions",
+    "linkedin_control_execution_intents",
+    "linkedin_control_observations",
+    "linkedin_role_resumes",
+  ]) {
+    assert.ok(
+      fake.calls.some((sql) =>
+        sql.includes(`as fingerprint from app.${table}`),
+      ),
+    );
+    assert.ok(
+      !fake.calls.some((sql) => sql.startsWith(`insert into app.${table}`)),
+    );
+    assert.ok((linkedInRecoveryRowIncrements[`app.${table}`] ?? 0n) > 0n);
+  }
+  const resume = fake.calls.findIndex((sql) =>
+    sql.includes("private.resume_linkedin_role"),
+  );
+  assert.equal(
+    JSON.parse(String(fake.parameters[resume]?.[2])).correlationId,
+    fixture.stageId,
+  );
+});
+test("a refused Resume cannot seed a successful backup expectation", async () => {
+  const fake = fakeClient();
+  fake.state.resumeOutcome = "controls_in_flight";
+  await assert.rejects(
+    seedLinkedInRecoveryFixture(
+      fake.client,
+      linkedInRecoveryFixture(companyId, memberId),
+    ),
+    /Synthetic LinkedIn recovery proof failed/u,
+  );
+});
+test("remote control cleanup deletes evidence and links before executions and receipts", async () => {
+  const fake = fakeClient();
+  const fixture = linkedInRecoveryFixture(companyId, memberId);
+  await cleanLinkedInRecoveryFixture(fake.client, fixture);
+  const index = (prefix: string) =>
+    fake.calls.findIndex((sql) => sql.startsWith(prefix));
+  const observation = index("delete from app.linkedin_control_observations");
+  const link = index("delete from app.linkedin_control_execution_intents");
+  const execution = index("delete from app.linkedin_control_executions");
+  const receipt = index("delete from app.linkedin_role_resumes");
+  const intent = index("delete from app.linkedin_control_intents");
+  assert.ok(
+    observation >= 0 &&
+      link > observation &&
+      execution > link &&
+      receipt > execution &&
+      intent > receipt,
+  );
+  assert.ok(
+    fake.calls.includes("delete from app.idempotency_records where scope=$1"),
+  );
 });

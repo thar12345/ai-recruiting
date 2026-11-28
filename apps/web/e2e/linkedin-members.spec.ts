@@ -76,7 +76,17 @@ test.describe("managed LinkedIn Members", () => {
             linkedin.version.replace("{number, number}", "1"),
           );
           await expect(row).not.toContainText("Replacement Display Name");
-          await expect(row.getByRole("button")).toHaveCount(0);
+          if (index < 2)
+            await expect(
+              row.getByRole("button", {
+                name: outreach.linkedinControls.stopTrigger,
+                exact: true,
+              }),
+            ).toBeVisible();
+          else await expect(row.getByRole("button")).toHaveCount(0);
+          await expect(
+            row.getByRole("button", { name: "Stop", exact: true }),
+          ).toHaveCount(0);
           await expect(
             row.getByText(linkedin.holds.stopping, { exact: true }),
           ).toHaveCount(index === 2 ? 1 : 0);

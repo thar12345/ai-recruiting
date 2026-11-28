@@ -168,17 +168,38 @@ export type LinkedInStagePreparationResult = Readonly<{
     | "unavailable";
 }>;
 
-function renderCopy(claim: LinkedInStageClaim): string | null {
-  if (validateLinkedInSequenceCopy(claim).length > 0) return null;
+/** Reviewed stage fields that fully determine the provider specification. A
+ * stage claim and a remote-control execution both supply them unchanged. */
+export type LinkedInStageSpecificationInputs = Readonly<{
+  workspaceId: string;
+  providerAccountId: string;
+  stage: HeyReachCampaignStage;
+  campaignName: string;
+  externalReference: string;
+  connectionNote: string;
+  recruitingMessage: string;
+  senderFirstName: string | null;
+  senderTitle: string | null;
+  roleTitle: string;
+  companyName: string;
+}>;
+
+/** Null means the reviewed copy cannot be rendered safely for the provider. */
+export function renderLinkedInStageProviderText(
+  inputs: LinkedInStageSpecificationInputs,
+): string | null {
+  if (validateLinkedInSequenceCopy(inputs).length > 0) return null;
   const values = {
     "{first_name}": "{FIRST_NAME}",
-    "{sender_first_name}": claim.senderFirstName ?? "",
-    "{sender_title}": claim.senderTitle ?? "",
-    "{role_title}": claim.roleTitle,
-    "{company_name}": claim.companyName,
+    "{sender_first_name}": inputs.senderFirstName ?? "",
+    "{sender_title}": inputs.senderTitle ?? "",
+    "{role_title}": inputs.roleTitle,
+    "{company_name}": inputs.companyName,
   };
   const template =
-    claim.stage === "invite" ? claim.connectionNote : claim.recruitingMessage;
+    inputs.stage === "invite"
+      ? inputs.connectionNote
+      : inputs.recruitingMessage;
   for (const [token, value] of Object.entries(values)) {
     if (token === "{first_name}" || !template.includes(token)) continue;
     if (!value.trim() || /[{}]/u.test(value)) return null;
@@ -186,11 +207,37 @@ function renderCopy(claim: LinkedInStageClaim): string | null {
   const rendered = resolveCampaignText(template, values);
   if (
     !rendered.trim() ||
-    rendered.length > (claim.stage === "invite" ? 300 : 8000) ||
+    rendered.length > (inputs.stage === "invite" ? 300 : 8000) ||
     /<\/?[a-z][^>]*>|<!--[\s\S]*?-->/iu.test(rendered)
   )
     return null;
   return rendered;
+}
+
+/** Null until the stage's provider list exists. */
+export function buildLinkedInStageSpecification(
+  inputs: LinkedInStageSpecificationInputs,
+  providerText: string,
+  listId: string | null,
+): HeyReachDraftSpecification | null {
+  if (listId === null) return null;
+  return {
+    workspaceId: inputs.workspaceId,
+    name: inputs.campaignName,
+    listId,
+    senderAccountId: inputs.providerAccountId,
+    stage: inputs.stage,
+    externalReference: inputs.externalReference,
+    providerText,
+    exclusions: {
+      excludeContactedFromOtherCampaigns: inputs.stage === "invite",
+      excludeHasOtherAccConversations: inputs.stage === "invite",
+      excludeContactedFromSenderInOtherCampaign: inputs.stage === "invite",
+      excludeFromLeadBlacklist: true,
+      excludeFromCompanyBlacklist: true,
+      excludeListId: null,
+    },
+  };
 }
 
 /** Runs inside one private worker step. Only the returned IDs/status may leave
@@ -247,30 +294,13 @@ export async function prepareLinkedInStage(
   }
   if (claim.workspaceId !== ports.workspaceId)
     return finish("blocked", "workspace_unavailable");
-  const renderedCopy = renderCopy(claim);
+  const renderedCopy = renderLinkedInStageProviderText(claim);
   if (renderedCopy === null) return finish("blocked", "copy_invalid");
   const providerText: string = renderedCopy;
   let listId = claim.providerListId,
     campaignId = claim.providerCampaignId;
   function specification(text: string): HeyReachDraftSpecification | null {
-    if (listId === null) return null;
-    return {
-      workspaceId: claim.workspaceId,
-      name: claim.campaignName,
-      listId,
-      senderAccountId: claim.providerAccountId,
-      stage: claim.stage,
-      externalReference: claim.externalReference,
-      providerText: text,
-      exclusions: {
-        excludeContactedFromOtherCampaigns: claim.stage === "invite",
-        excludeHasOtherAccConversations: claim.stage === "invite",
-        excludeContactedFromSenderInOtherCampaign: claim.stage === "invite",
-        excludeFromLeadBlacklist: true,
-        excludeFromCompanyBlacklist: true,
-        excludeListId: null,
-      },
-    };
+    return buildLinkedInStageSpecification(claim, text, listId);
   }
   const operations: readonly LinkedInPreparationOperation[] = [
     "list_create",

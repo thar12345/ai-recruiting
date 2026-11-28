@@ -269,7 +269,9 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
 - Triage: `submission-delivery-banner.tsx`, `submission-delivery-actions.ts` and
   `client-decision-panel.tsx` handle withdraw, retry and corrections. They need the
   Triage inbox gate and the Slack gate.
-- Tasks: `apps/web/src/features/tasks/`, hidden unless the Slack gate is on.
+- Tasks: `apps/web/src/features/tasks/`. The Slack source opens with the Slack
+  gate. LinkedIn sender tasks are a separate source with their own gate and
+  doors, described in [linkedin-sender-incidents.md](linkedin-sender-incidents.md).
 - Browser suite: `apps/web/playwright.slack.config.ts` with both gates on and fake
   secrets. Worker factories run with injected provider fakes.
 

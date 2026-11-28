@@ -110,7 +110,11 @@ export function ThreadHeader({
                   the pane's region name. */}
               {model.thread.candidate?.name ?? t("list.row.unnamed")}
             </h2>
-            <Badge variant="outline">{t("thread.channelEmail")}</Badge>
+            <Badge variant="outline">
+              {model.thread.channel === "linkedin"
+                ? t("thread.channelLinkedIn")
+                : t("thread.channelEmail")}
+            </Badge>
             {model.statePill === null ? null : (
               <TriageStatePillBadge pill={model.statePill} />
             )}

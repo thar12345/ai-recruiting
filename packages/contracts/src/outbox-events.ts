@@ -761,6 +761,19 @@ export type CalcomBookingAlertRequestedEnvelope = z.infer<
   typeof calcomBookingAlertRequestedEnvelopeSchema
 >;
 
+export type LinkedInReplySendRequestedEnvelope = z.infer<
+  typeof linkedInReplySendRequestedEnvelopeSchema
+>;
+
+export const linkedInReplySendRequestedEventName =
+  "provena/linkedin-reply.send.requested.v1" as const;
+/**
+ * `recordId` is the `app.linkedin_triage_replies.id`. The Member's text, the
+ * original sender account and the provider conversation are frozen on that row
+ * before the event exists; the event carries none of them.
+ */
+export const linkedInReplySendRequestedEnvelopeSchema =
+  triageClassificationRunRequestedEnvelopeSchema;
 export const interestedReplyNotifyRequestedEventName =
   "provena/interested-reply.notify.requested.v1" as const;
 
@@ -981,6 +994,11 @@ const outboxEventRegistrySource = {
   [linkedInEnrollmentAdmittedEventName]: Object.freeze({
     lane: "integration",
     schema: linkedInEnrollmentAdmittedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [linkedInReplySendRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: linkedInReplySendRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [linkedInStagePrepareRequestedEventName]: Object.freeze({

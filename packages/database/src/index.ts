@@ -430,6 +430,7 @@ export { createSlackClientDecisionRepository } from "./slack-client-decision-rep
 export { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
 
 export { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
+export { createLinkedInSenderTasksRepository } from "./linkedin-sender-tasks-repository.ts";
 
 export { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
 
@@ -477,5 +478,21 @@ export { createLinkedInStageRepository } from "./linkedin-stage-repository.ts";
 export { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
 
 export { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
+export { createLinkedInInboundRepository } from "./linkedin-inbound-repository.ts";
+export {
+  createLinkedInTriageReplyStoreRepository,
+  createLinkedInTriageReplyWebRepository,
+} from "./linkedin-triage-reply-repository.ts";
 
 export { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
+
+export { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";
+export {
+  createLinkedInRemoteControlsRepository,
+  type LinkedInRemoteControlsRepository,
+} from "./linkedin-remote-controls-repository.ts";
+export {
+  createLinkedInDeliveryRepository,
+  type LinkedInDeliveryDispatchClaimRow,
+  type LinkedInDeliveryRepository,
+} from "./linkedin-delivery-repository.ts";

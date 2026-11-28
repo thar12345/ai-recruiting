@@ -13,15 +13,19 @@ const suggestionKeys = [
   "createRole",
 ] as const;
 
-/** A new chat: the question to start from, and six prompts to click. */
+/** A new chat: a greeting by name, and six prompts to click. */
 export function ChatEmptyState({
+  name,
   onAsk,
-}: Readonly<{ onAsk: (prompt: string) => void }>) {
+}: Readonly<{ name: string | undefined; onAsk: (prompt: string) => void }>) {
   const t = useTranslations("V2.Chat.screen.empty");
+  const memberName = name?.trim();
 
   return (
     <div className="flex grow flex-col items-center justify-center gap-6 px-4 py-10 text-center">
-      <h2 className="type-v2-page-title">{t("heading")}</h2>
+      <h2 className="max-w-full type-v2-page-title break-words">
+        {memberName ? t("heading", { name: memberName }) : t("headingNoName")}
+      </h2>
       <div
         role="group"
         aria-label={t("suggestionsLabel")}

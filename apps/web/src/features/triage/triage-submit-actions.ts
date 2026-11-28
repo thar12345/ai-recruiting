@@ -359,6 +359,7 @@ export async function submitFromTriageAction(
         case "intro_already_sent":
         case "submission_in_flight":
         case "role_brain_unapproved":
+        case "channel_unsupported":
         case "idempotency_conflict":
         case "not_found":
           return refused(result.outcome);

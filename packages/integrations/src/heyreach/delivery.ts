@@ -39,8 +39,9 @@ const counts = z
     updatedLeadsCount: count.max(1),
     failedLeadsCount: count.max(1),
   })
+  // One lead is sent; HeyReach answers 0/0/0 when it skips that lead.
   .refine(
-    (v) => v.addedLeadsCount + v.updatedLeadsCount + v.failedLeadsCount === 1,
+    (v) => v.addedLeadsCount + v.updatedLeadsCount + v.failedLeadsCount <= 1,
   );
 const campaignSchema = z.object({
   id: heyReachCampaignIdSchema,
@@ -335,6 +336,16 @@ export function createHeyReachDelivery(
             updated: parsed.data.updatedLeadsCount,
             failed: parsed.data.failedLeadsCount,
           };
+          // A list import that neither added nor updated the one lead left
+          // the list unchanged: HeyReach skipped it (for example a lead held
+          // by another campaign) and nothing can reach LinkedIn from it.
+          if (importCounts.added === 0 && importCounts.updated === 0)
+            return {
+              outcome: "rejected" as const,
+              errorCode: "heyreach_import_not_added",
+              kind: "permanent" as const,
+              retryable: false,
+            };
         } else if (text.trim() !== "" && text.trim() !== "null") {
           // HeyReach documents a JSON null body for successful control calls
           // such as StopLeadInCampaign; any other body is unproven.
@@ -384,31 +395,30 @@ export function createHeyReachDelivery(
       )
         return invalid;
       input = frozen.data;
+      // HeyReach refuses AddLeadsToCampaignV2 on a DRAFT campaign ("You
+      // cannot add new leads to a draft campaign", PRO-609 P04). A lead added
+      // to the draft's own list is enrolled with the fixed sender when the
+      // campaign starts, so the import targets the list.
       return mutate(
         input,
-        "campaign/AddLeadsToCampaignV2",
+        "list/AddLeadsToListV2",
         context,
         {
-          campaignId: Number(input.campaignId),
-          accountLeadPairs: [
+          listId: Number(input.specification.listId),
+          leads: [
             {
-              linkedInAccountId: Number(input.specification.senderAccountId),
-              lead: {
-                firstName: input.firstName,
-                lastName: "",
-                location: "",
-                summary: "",
-                companyName: "",
-                position: "",
-                about: "",
-                emailAddress: "",
-                customUserFields: [],
-                profileUrl: input.profileUrl,
-              },
+              firstName: input.firstName,
+              lastName: input.lastName,
+              location: "",
+              summary: "",
+              companyName: "",
+              position: "",
+              about: "",
+              emailAddress: "",
+              customUserFields: [],
+              profileUrl: input.profileUrl,
             },
           ],
-          resumeFinishedCampaign: false,
-          resumePausedCampaign: false,
         },
         "import",
       );

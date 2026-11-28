@@ -76,6 +76,49 @@ export async function readTasksOpen(
   }
 }
 
+/**
+ * The open LinkedIn sender tasks. They are read through their own door: the
+ * Slack task count never includes them.
+ */
+export async function readLinkedInTasksOpen(
+  database: Database,
+  pair: BadgeReadPair,
+): Promise<BadgeRead> {
+  try {
+    const result = await database.countOpenLinkedInSenderTasks(pair);
+    if (result.outcome !== "loaded") {
+      webLogger.warn(
+        { badge: "linkedin_tasks", outcome: result.outcome },
+        "shell_badge_read_refused",
+      );
+      return unavailable;
+    }
+    return Object.freeze({ count: result.count, status: "ready" as const });
+  } catch {
+    webLogger.warn({ badge: "linkedin_tasks" }, "shell_badge_read_failed");
+    return unavailable;
+  }
+}
+
+/**
+ * The one Tasks count from each gated source's read; `null` is a closed gate
+ * that made no read. A single open source is returned as read, and any failed
+ * read makes the whole count unavailable rather than a smaller number.
+ */
+export function combineTaskReads(
+  reads: readonly (BadgeRead | null)[],
+): BadgeRead | null {
+  const made = reads.filter((read): read is BadgeRead => read !== null);
+  if (made.length === 0) return null;
+  if (made.length === 1) return made[0] ?? null;
+  let count = 0;
+  for (const read of made) {
+    if (read.status !== "ready") return unavailable;
+    count += read.count;
+  }
+  return Object.freeze({ count, status: "ready" as const });
+}
+
 /** The sidebar's number: absent at zero and whenever the read failed. */
 export function badgeNumber(read: BadgeRead): number | null {
   return read.status === "ready" && read.count > 0 ? read.count : null;

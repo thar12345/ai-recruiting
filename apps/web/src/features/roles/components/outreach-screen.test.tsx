@@ -1,3 +1,7 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import {
   act,
   screen,
@@ -326,6 +330,19 @@ describe("Outreach channel draft preservation", () => {
       sender: null,
     },
   };
+  it("opens on the LinkedIn channel when asked to, such as from a reconnect link", () => {
+    renderScreen({
+      linkedin,
+      roleId: sending().view.roleId,
+      initialChannel: "linkedin",
+    });
+    expect(
+      screen.getByRole("tab", { name: copy.linkedin.tab }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByRole("textbox", { name: copy.linkedin.note }),
+    ).toBeVisible();
+  });
   it("preserves unsaved LinkedIn text while keyboard switching channels and hides inactive controls", async () => {
     renderScreen({ linkedin, roleId: sending().view.roleId });
     const email = screen.getByRole("tab", {

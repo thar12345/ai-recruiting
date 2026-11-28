@@ -3,7 +3,11 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { askV2Chat, latestAssistantMessage } from "./v2-chat-helpers";
+import {
+  askV2Chat,
+  latestAssistantMessage,
+  v2ChatGreeting,
+} from "./v2-chat-helpers";
 
 const v2 = englishMessages.V2;
 const chat = v2.Chat.screen;
@@ -23,7 +27,7 @@ async function openChat(page: Page) {
 
   expect(response?.status()).toBe(200);
   await expect(
-    page.getByRole("heading", { level: 2, name: chat.empty.heading }),
+    page.getByRole("heading", { level: 2, name: v2ChatGreeting }),
   ).toBeVisible();
 }
 

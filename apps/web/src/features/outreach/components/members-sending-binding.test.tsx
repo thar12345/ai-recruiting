@@ -1,3 +1,7 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -19,6 +23,7 @@ import {
   sendingFacetsFixture,
 } from "@/test/members-fixture";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { linkedInSnapshot } from "@/test/linkedin-members-fixture";
 import { toMembersView } from "../members-view-model";
 import { MembersTable } from "./members-table";
 import englishMessages from "../../../../messages/en.json";
@@ -348,4 +353,26 @@ it("never borrows Email status or actions for a proven managed LinkedIn row with
     screen.queryByRole("button", { name: "Stop" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByText("In sequence")).not.toBeInTheDocument();
+});
+it("routes proven LinkedIn work to its own negative control independently of Email authoring", () => {
+  const linkedin = toMembersView(
+    linkedInSnapshot(),
+    unavailablePool,
+    membersNow,
+    null,
+  );
+  renderWithIntl(
+    <MembersTable view={linkedin} emailActionsAvailable={false} />,
+  );
+  expect(
+    screen.getByRole("button", {
+      name: englishMessages.Product.Outreach.linkedinControls.stopTrigger,
+    }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Stop" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /resume/iu }),
+  ).not.toBeInTheDocument();
 });

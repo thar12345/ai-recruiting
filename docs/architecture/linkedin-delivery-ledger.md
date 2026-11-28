@@ -23,12 +23,16 @@ described in [linkedin-outreach.md](linkedin-outreach.md).
    first name, unlike the stage's fixed-input cohort fingerprint. Resource IDs
    can be established once, without retargeting earlier participation.
 3. `private.ensure_linkedin_delivery_effect_subject` freezes one participation
-   for an import. A Start subject requires the exact union of every retained
-   import-subject member for that stage. Current enrollment status does not
-   remove a recipient from this shared scope.
+   for an import. A Start subject requires the exact union of every import
+   member whose subject carries possible dispatch for that stage
+   (`private.linkedin_start_scope`): an import refused or never marked is not in
+   the provider campaign. Current enrollment status does not remove a
+   recipient from this shared scope.
 4. The effect stores immutable list and campaign IDs, recipient scope and request
-   fingerprints. Replaying a different request or replacing a Start scope
-   conflicts with the retained subject.
+   fingerprints. Replaying a different import request conflicts with the
+   retained subject. A Start scope is frozen once it carries possible dispatch.
+   Before that, a Start subject whose dispatches were all refused is superseded
+   by a new subject over the current scope; it is retained, never rewritten.
 5. `private.record_linkedin_delivery_effect_evidence` records closed evidence
    under the expected revision. Dispatch risk, acknowledgment, positive
    membership and unknown outcomes remain distinct. A membership observation
@@ -43,7 +47,7 @@ described in [linkedin-outreach.md](linkedin-outreach.md).
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `linkedin_stage_participations`     | Original enrollment/stage lineage, full rendering fingerprint, provider resources and separately observed campaign-lead and member IDs. |
 | `linkedin_delivery_effect_subjects` | Immutable import or Start request scope, revision and sticky dispatch-risk, acknowledgment and uncertainty facts.                       |
-| `linkedin_delivery_effect_members`  | Frozen subject-to-participation recipient scope and membership observation time.                                                        |
+| `linkedin_delivery_effect_members`  | Frozen subject-to-participation recipient scope, list and membership observation times.                                                 |
 
 The ledger stores provider identities and fingerprints rather than message
 bodies. Campaign-lead IDs and LinkedIn-member IDs are separate values. Neither
@@ -60,13 +64,18 @@ Role advisory locking precedes Role, campaign and stage row locking. Effect
 registration and evidence recording also fence the original enrollments.
 Provider HTTP does not run inside these transactions.
 
+A disabled LinkedIn activation or retained terminal control intent prevents new
+effect-subject registration. Existing subject replay remains restrictive history,
+not execution permission. See [linkedin-controls.md](linkedin-controls.md).
+
 ## Invariants
 
 - Original participation, effect requests and recipient membership cannot be
   deleted or retargeted. Provider resource and membership identities become
   immutable once established.
-- A stage has one frozen Start subject. Later growth of the retained import set
-  cannot silently replace that subject with a different recipient scope.
+- At most one Start subject per stage carries possible dispatch
+  (`linkedin_delivery_effect_subjects_start_key`). Once it does, later growth of
+  the import set cannot replace it with a different recipient scope.
 - Possible dispatch, acknowledgment and uncertainty survive expiration or
   deletion of a generic provider claim. Later membership evidence does not
   clear earlier uncertainty. Contradictory membership retains a conflict fact.
@@ -82,10 +91,10 @@ Provider HTTP does not run inside these transactions.
 ## Known gaps
 
 - The ledger supplies no dispatch permit, provider credential, API allowance or
-  action-capacity reservation.
-- No scheduler, delivery worker or positive provider execution is composed from
-  these doors. Approval, calendar, pending-invitation, observation and stop
-  protections remain separate admission responsibilities.
+  action-capacity reservation. Authority and budgets are in
+  [linkedin-delivery-authority.md](linkedin-delivery-authority.md). Scheduling
+  is in [linkedin-delivery.md](linkedin-delivery.md), whose claim door ensures
+  the participation and effect subject before any positive dispatch.
 - Control-target history records no verified cancellation of in-flight work.
 
 Managed conversation observations and their history boundary are described in

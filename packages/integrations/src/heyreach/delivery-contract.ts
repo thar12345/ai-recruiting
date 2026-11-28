@@ -28,7 +28,11 @@ export const deliveryTarget = z
   })
   .strict();
 export const deliveryLead = deliveryTarget
-  .extend({ profileUrl: profile, firstName: plainName })
+  .extend({
+    profileUrl: profile,
+    firstName: plainName,
+    lastName: plainName.refine((value) => value.length > 0),
+  })
   .refine(
     (value) =>
       !value.specification.providerText.includes("{FIRST_NAME}") ||

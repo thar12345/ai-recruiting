@@ -8,6 +8,8 @@ import type {
   HeyReachInboxFailure,
   HeyReachInboxPort,
   HeyReachMessageFact,
+  HeyReachReplyPort,
+  HeyReachReplyResult,
   HeyReachThreadResult,
   ProviderCallContext,
 } from "@provena/application";
@@ -173,8 +175,10 @@ function conversationFact(
 function messageFact(
   value: z.infer<typeof messageSchema>,
 ): HeyReachMessageFact {
-  // ME is documented and was confirmed by the controlled echo. Other sender
-  // markers stay unknown until PRO-609 establishes their wire semantics.
+  // ME is documented and was confirmed by the controlled echo. Every other
+  // marker stays unknown here: only the closed SQL allowlist
+  // private.linkedin_inbound_marker_is_proven (today CORRESPONDENT) promotes
+  // one to an attributable inbound reply; the reducer quarantines the rest.
   const direction = value.sender === "ME" ? "outbound" : "unknown";
   const kind =
     value.type === "voice_note"
@@ -377,4 +381,187 @@ export function createHeyReachInbox(
       }
     },
   };
+}
+
+/** Exactly `private.linkedin_reply_normalized_body`'s fixed point: NFC, no
+ * leading or trailing space or LF, 1–4000 code points, and no control
+ * character but LF (CR is never present after normalization). Any other
+ * Unicode, including ZWJ, soft hyphen and NBSP, is the Member's text. */
+function isNormalizedLinkedInReplyBody(value: string): boolean {
+  const length = [...value].length;
+  return (
+    length >= 1 &&
+    length <= 4000 &&
+    value.normalize("NFC") === value &&
+    !/^[ \n]|[ \n]$/u.test(value) &&
+    !/[\u0000-\u0009\u000b-\u001f\u007f]/u.test(value)
+  );
+}
+const replySchema = z
+  .object({
+    workspaceId: canonicalAccountId,
+    senderAccountId: canonicalAccountId,
+    conversationId: opaqueId,
+    message: z.string().refine(isNormalizedLinkedInReplyBody),
+  })
+  .strict();
+const replyCallMilliseconds = 20_000;
+const replyInputInvalid: HeyReachReplyResult = Object.freeze({
+  outcome: "rejected",
+  errorCode: "heyreach_reply_input_invalid",
+  kind: "invalid_request",
+  retryable: false,
+});
+
+/** A definite 4xx is the only HTTP answer that proves no message was sent.
+ * 408 and 425 may have been processed, so they join 5xx as ambiguous. */
+function replyStatusResult(status: number): HeyReachReplyResult {
+  if (status === 401 || status === 403)
+    return rejectedReply("provider_unauthorized", "unauthorized");
+  if (status === 404) return rejectedReply("provider_not_found", "permanent");
+  if (status === 409) return rejectedReply("provider_conflict", "conflict");
+  if (status === 429)
+    return rejectedReply("provider_rate_limited", "rate_limited");
+  if (status >= 400 && status < 500 && status !== 408 && status !== 425)
+    return rejectedReply("provider_request_invalid", "invalid_request");
+  return Object.freeze({
+    outcome: "ambiguous",
+    reasonCode:
+      status >= 400 ? "provider_unavailable" : "provider_response_malformed",
+  });
+}
+function rejectedReply(
+  errorCode: Extract<HeyReachReplyResult, { outcome: "rejected" }>["errorCode"],
+  kind: Extract<HeyReachReplyResult, { outcome: "rejected" }>["kind"],
+): HeyReachReplyResult {
+  return Object.freeze({
+    outcome: "rejected",
+    errorCode,
+    kind,
+    retryable: false,
+  });
+}
+/** HeyReach documents an empty 200; a JSON null or empty object is the only
+ * other body read as an acknowledgement. */
+function isAcknowledgementBody(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed === "" || trimmed === "null" || trimmed === "{}";
+}
+
+export const unavailableHeyReachReplySender: HeyReachReplyPort =
+  Object.freeze<HeyReachReplyPort>({
+    sendMessage: async () =>
+      rejectedReply("heyreach_reply_configuration_unavailable", "permanent"),
+  });
+
+/** Sends one LinkedIn message into an existing conversation of the given
+ * account. Never retries. Creating it grants no dispatch authority: the
+ * worker's gate, the durable possible-dispatch mark and admission do. */
+export function createHeyReachReplySender(
+  options: Readonly<{
+    apiKey: string;
+    workspaceId: string;
+    fetchApi: typeof fetch;
+  }>,
+): HeyReachReplyPort {
+  if (
+    !options.apiKey.trim() ||
+    !canonicalAccountId.safeParse(options.workspaceId).success
+  )
+    return unavailableHeyReachReplySender;
+  return {
+    async sendMessage(input, context): Promise<HeyReachReplyResult> {
+      const parsed = replySchema.safeParse(input);
+      if (!parsed.success || parsed.data.workspaceId !== options.workspaceId)
+        return replyInputInvalid;
+      const remaining = context.deadline.getTime() - Date.now();
+      if (!Number.isFinite(remaining) || remaining <= 0)
+        return rejectedReply(
+          "heyreach_reply_deadline_expired_before_call",
+          "transient",
+        );
+      const controller = new AbortController();
+      let answered = false;
+      const timer = setTimeout(
+        () => controller.abort(),
+        Math.min(remaining, replyCallMilliseconds),
+      );
+      try {
+        const response = await options.fetchApi(
+          "https://api.heyreach.io/api/public/inbox/SendMessage",
+          {
+            method: "POST",
+            headers: {
+              "X-API-KEY": options.apiKey,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              message: parsed.data.message,
+              subject: "",
+              conversationId: parsed.data.conversationId,
+              linkedInAccountId: Number(parsed.data.senderAccountId),
+            }),
+            cache: "no-store",
+            redirect: "error",
+            signal: controller.signal,
+          },
+        );
+        if (response.status !== 200 && response.status !== 204) {
+          await response.body?.cancel().catch(() => undefined);
+          return replyStatusResult(response.status);
+        }
+        answered = true;
+        const text =
+          response.status === 204 || response.body === null
+            ? ""
+            : new TextDecoder("utf-8", { fatal: true }).decode(
+                await boundedBytes(response.body, 65536),
+              );
+        return isAcknowledgementBody(text)
+          ? Object.freeze({ outcome: "acknowledged", contactProof: false })
+          : Object.freeze({
+              outcome: "ambiguous",
+              reasonCode: "provider_response_malformed",
+            });
+      } catch {
+        // Any throw after the request may have left is never "not sent".
+        return Object.freeze({
+          outcome: "ambiguous",
+          reasonCode: answered
+            ? "provider_response_malformed"
+            : controller.signal.aborted
+              ? "provider_timeout"
+              : "provider_unavailable",
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+async function boundedBytes(
+  body: ReadableStream<Uint8Array>,
+  limit: number,
+): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      total += result.value.byteLength;
+      if (total > limit) throw new ResponseLimitError("response_too_large");
+      chunks.push(result.value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }

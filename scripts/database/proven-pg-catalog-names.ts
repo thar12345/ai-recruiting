@@ -123,6 +123,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "pg_roles",
   "pg_timezone_names",
   "pg_trigger",
+  "pg_try_advisory_xact_lock",
   "pg_type",
   "power",
   "quote_ident",

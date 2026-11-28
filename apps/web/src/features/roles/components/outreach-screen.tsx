@@ -74,6 +74,9 @@ export type OutreachScreenProps = {
   clientMailboxes?: ClientMailboxesData;
   linkedin?: LinkedInSequenceData;
   linkedinSetup?: ReactNode;
+  linkedinControls?: ReactNode;
+  /** The channel tab shown first; a LinkedIn reconnect link opens LinkedIn. */
+  initialChannel?: "email" | "linkedin";
   roleId?: string;
 };
 
@@ -218,6 +221,8 @@ export function OutreachScreen({
   clientMailboxes,
   linkedin,
   linkedinSetup,
+  linkedinControls,
+  initialChannel = "email",
   roleId,
   roleStatus,
   roleTitle,
@@ -255,7 +260,7 @@ export function OutreachScreen({
         {t("title")}
       </h2>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-        <Tabs defaultValue="email">
+        <Tabs defaultValue={initialChannel}>
           <TabsList aria-label={t("title")}>
             <TabsTrigger value="email">{t("linkedin.emailTab")}</TabsTrigger>
             <TabsTrigger value="linkedin">{t("linkedin.tab")}</TabsTrigger>
@@ -314,6 +319,7 @@ export function OutreachScreen({
             className="flex flex-col gap-4"
           >
             {linkedinSetup}
+            {linkedinControls}
             <LinkedInSequenceCard
               data={linkedin ?? { status: "unavailable" }}
               roleId={roleId ?? ""}

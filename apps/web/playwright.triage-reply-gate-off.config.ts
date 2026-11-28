@@ -20,6 +20,7 @@ export default createBrowserSuite({
   baseURL,
   command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
   environment: {
+    HEYREACH_MANUAL_REPLY_ENABLED: "",
     TRIAGE_CLASSIFIER_ENABLED: "1",
     TRIAGE_INBOX_ENABLED: "1",
     TRIAGE_REPLY_SEND_ENABLED: "",

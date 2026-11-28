@@ -23,10 +23,11 @@ fi
 
 # Provider credentials from the environment's variables pass through so agents
 # can exercise AI and sourcing paths. The switches that send email, replies or
-# Slack messages to real people stay off whatever the variables hold.
+# Slack or LinkedIn messages to real people stay off whatever the variables hold.
 session_environment=(
   CI=1 NODE_USE_ENV_PROXY=1 NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
   INSTANTLY_PROVIDER_EXECUTION_ENABLED= TRIAGE_REPLY_SEND_ENABLED= SLACK_CLIENT_APPROVAL_ENABLED=
+  HEYREACH_MANUAL_REPLY_ENABLED= HEYREACH_DELIVERY_ENABLED=
 )
 export PATH="$node_home/bin:$PATH" "${session_environment[@]}"
 if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then

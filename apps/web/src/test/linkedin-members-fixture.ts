@@ -58,6 +58,7 @@ export function linkedInFacts(
       message: linkedInAction(),
       conversationId: null,
       repliedAt: null,
+      replyActivity: null,
     },
     ...overrides,
   };

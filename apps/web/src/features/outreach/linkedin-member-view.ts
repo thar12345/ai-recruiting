@@ -12,6 +12,7 @@ import {
 import type {
   LinkedInMemberProjection,
   LinkedInMemberFacts,
+  SendingEnrollmentStatus,
 } from "@provena/domain";
 export type LinkedInMemberView = Omit<
   LinkedInMemberProjection,
@@ -22,6 +23,19 @@ export type LinkedInMemberView = Omit<
     eligibleFrom: string | null;
     observedAt: string;
     accountCheckedAt: string | null;
+    control?: Readonly<{
+      enrollmentId: string;
+      status: SendingEnrollmentStatus;
+    }>;
+    /**
+     * Present only on a Replied member: the Role conversation the first
+     * attributed reply opened, and how many replies it has had since.
+     */
+    reply?: Readonly<{
+      conversationId: string;
+      count: number;
+      lastRepliedAt: string;
+    }>;
   }>;
 export function linkedInMemberView(
   projection: LinkedInMemberProjection,
@@ -34,6 +48,26 @@ export function linkedInMemberView(
     eligibleFrom: projection.eligibleFrom?.toISOString() ?? null,
     observedAt: observedAt.toISOString(),
     accountCheckedAt: facts.enrollment?.healthCheckedAt.toISOString() ?? null,
+    ...(facts.enrollment
+      ? {
+          control: {
+            enrollmentId: facts.enrollment.id,
+            status: facts.enrollment.status,
+          },
+        }
+      : {}),
+    ...(projection.stage === "replied" &&
+    facts.enrollment?.conversationId &&
+    facts.enrollment.replyActivity
+      ? {
+          reply: {
+            conversationId: facts.enrollment.conversationId,
+            count: facts.enrollment.replyActivity.count,
+            lastRepliedAt:
+              facts.enrollment.replyActivity.lastRepliedAt.toISOString(),
+          },
+        }
+      : {}),
   };
 }
 export function unavailableLinkedInMemberView(

@@ -4,12 +4,17 @@ import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   pollLinkedInInboxOnce,
+  reduceLinkedInInboundObservations,
   type HeyReachInboxPort,
+  type LinkedInInboundReducerStore,
   type LinkedInInboxStore,
 } from "@provena/application";
 import { createPollLinkedInInbox } from "./poll-linkedin-inbox";
 
-vi.mock("@provena/application", () => ({ pollLinkedInInboxOnce: vi.fn() }));
+vi.mock("@provena/application", () => ({
+  pollLinkedInInboxOnce: vi.fn(),
+  reduceLinkedInInboundObservations: vi.fn(),
+}));
 const now = () => new Date("2026-11-22T12:00:00Z");
 const timer = { name: "inngest/scheduled.timer", data: { cron: "* * * * *" } };
 const persisted = {
@@ -17,8 +22,30 @@ const persisted = {
   observationsCreated: 2,
   messagesCreated: 1,
 };
+const reduced = {
+  reduced: 2,
+  attributed: 0,
+  quarantined: 2,
+  preBoundaryHistory: 0,
+  outboundEcho: 0,
+  controlInventoryIncomplete: 1,
+  intentsCreated: 3,
+  invalidRequests: 0,
+};
+const idleReduction = {
+  outcome: "reduced",
+  reduced: 0,
+  attributed: 0,
+  quarantined: 0,
+  preBoundaryHistory: 0,
+  outboundEcho: 0,
+  controlInventoryIncomplete: 0,
+  intentsCreated: 0,
+  invalidRequests: 0,
+};
 function ports() {
-  const store: LinkedInInboxStore = {
+  const store: LinkedInInboxStore & LinkedInInboundReducerStore = {
+    reduceLinkedInInboundObservation: vi.fn(),
     claimLinkedInInboxPoll: vi.fn(),
     settleLinkedInInboxDiscovery: vi.fn(),
     settleLinkedInInboxThread: vi.fn(),
@@ -39,6 +66,16 @@ beforeEach(() => {
     outcome: "idle",
     observationsCreated: 0,
     messagesCreated: 0,
+  });
+  vi.mocked(reduceLinkedInInboundObservations).mockReset().mockResolvedValue({
+    reduced: 0,
+    attributed: 0,
+    quarantined: 0,
+    preBoundaryHistory: 0,
+    outboundEcho: 0,
+    controlInventoryIncomplete: 0,
+    intentsCreated: 0,
+    invalidRequests: 0,
   });
 });
 
@@ -87,6 +124,7 @@ describe("scoped LinkedIn inbox worker", () => {
       observationsCreated: 20,
       messagesCreated: 10,
       redacted: 3,
+      reduction: { before: idleReduction, after: idleReduction },
     });
     expect(pollLinkedInInboxOnce).toHaveBeenCalledWith(
       { store: dependencies.store, provider: dependencies.provider },
@@ -151,5 +189,82 @@ describe("scoped LinkedIn inbox worker", () => {
     expect(JSON.stringify(result.error)).not.toContain(
       "private transport payload",
     );
+  });
+  it("reduces pending observations before and after polling, even with the provider gate off", async () => {
+    vi.mocked(reduceLinkedInInboundObservations).mockResolvedValue(reduced);
+    const dependencies = { ...ports(), provider: null };
+    const result = await new InngestTestEngine({
+      function: createPollLinkedInInbox(inngest(), dependencies, { now }),
+    }).execute({ events: [timer] });
+    expect(result.error).toBeUndefined();
+    expect(reduceLinkedInInboundObservations).toHaveBeenCalledTimes(2);
+    expect(reduceLinkedInInboundObservations).toHaveBeenCalledWith(
+      dependencies.store,
+      { correlationId: expect.any(String), limit: 25 },
+      { now, deadline: new Date("2026-11-22T12:00:30Z") },
+    );
+    expect(result.result).toMatchObject({
+      outcome: "disabled",
+      redacted: 3,
+      reduction: {
+        before: { outcome: "reduced", ...reduced },
+        after: { outcome: "reduced", ...reduced },
+      },
+    });
+    const serialized = JSON.stringify(result.result);
+    for (const forbidden of [
+      "profileUrl",
+      "body",
+      "personId",
+      "enrollmentId",
+      "observationId",
+      "messageId",
+      "conversationId",
+    ])
+      expect(serialized).not.toContain(forbidden);
+  });
+  it("still polls, redacts and reduces again when the first reduction fails, then fails opaquely", async () => {
+    vi.mocked(reduceLinkedInInboundObservations)
+      .mockRejectedValueOnce(new Error("private reducer payload"))
+      .mockResolvedValueOnce(reduced);
+    vi.mocked(pollLinkedInInboxOnce).mockResolvedValueOnce(persisted);
+    const dependencies = ports();
+    const result = await new InngestTestEngine({
+      function: createPollLinkedInInbox(inngest(), dependencies, { now }),
+    }).execute({ events: [timer] });
+    expect(
+      dependencies.store.redactLinkedInInboxObservations,
+    ).toHaveBeenCalledOnce();
+    expect(pollLinkedInInboxOnce).toHaveBeenCalledTimes(2);
+    expect(reduceLinkedInInboundObservations).toHaveBeenCalledTimes(2);
+    expect(result.error).toMatchObject({
+      message: "linkedin_inbound_reduction_failed",
+    });
+    expect(JSON.stringify(result.error)).not.toContain(
+      "private reducer payload",
+    );
+  });
+  it("fails the run opaquely after a refused reducer door", async () => {
+    vi.mocked(reduceLinkedInInboundObservations).mockResolvedValue({
+      ...reduced,
+      invalidRequests: 1,
+    });
+    const result = await new InngestTestEngine({
+      function: createPollLinkedInInbox(inngest(), ports(), { now }),
+    }).execute({ events: [timer] });
+    expect(pollLinkedInInboxOnce).toHaveBeenCalled();
+    expect(result.error).toMatchObject({
+      message: "linkedin_inbound_reduction_failed",
+    });
+  });
+  it("still reduces after a failed poll step", async () => {
+    vi.mocked(pollLinkedInInboxOnce).mockRejectedValue(new Error("private"));
+    const result = await new InngestTestEngine({
+      function: createPollLinkedInInbox(inngest(), ports(), { now }),
+    }).execute({ events: [timer] });
+    expect(reduceLinkedInInboundObservations).toHaveBeenCalledTimes(2);
+    expect(result.error).toMatchObject({
+      message: "linkedin_inbox_poll_failed",
+    });
   });
 });

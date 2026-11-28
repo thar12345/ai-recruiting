@@ -4,6 +4,12 @@ import englishMessages from "../messages/en.json";
 
 const screen = englishMessages.V2.Chat.screen;
 
+/** The new-chat heading for the sample account, whose name is "Your Name". */
+export const v2ChatGreeting = screen.empty.heading.replace(
+  "{name}",
+  "Your Name",
+);
+
 /** The newest answer in the open chat: the last `<article>` named Provena. */
 export function latestAssistantMessage(page: Page): Locator {
   return page

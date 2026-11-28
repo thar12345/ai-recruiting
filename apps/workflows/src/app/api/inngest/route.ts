@@ -7,6 +7,19 @@ import {
 } from "../../../inngest/admit-linkedin-candidates";
 import { createPrepareLinkedInStage } from "../../../inngest/prepare-linkedin-stage";
 import { createHeyReachStagePreparation } from "../../../lib/heyreach-stage-preparation";
+import { createProcessLinkedInControls } from "../../../inngest/process-linkedin-controls";
+import { createHeyReachControls } from "../../../lib/heyreach-controls";
+import { createDeliverLinkedInActions } from "../../../inngest/deliver-linkedin-actions";
+import { createObserveLinkedInDelivery } from "../../../inngest/observe-linkedin-delivery";
+import {
+  createHeyReachPositiveDelivery,
+  heyReachDeliveryObservationProvider,
+} from "../../../lib/heyreach-delivery";
+import {
+  createSendLinkedInReply,
+  createSweepLinkedInReplies,
+} from "../../../inngest/send-linkedin-reply";
+import { createHeyReachManualReply } from "../../../lib/heyreach-manual-reply";
 import {
   loadWorkflowsConfig,
   type WorkflowsConfig,
@@ -330,6 +343,11 @@ function createHandlers(config: WorkflowsConfig) {
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
   const triageReply = createTriageReplySendPort(config, { fetchApi: fetch });
+  const linkedInReply = {
+    store: database,
+    idempotency: providerIdempotencyFor(database),
+    ...createHeyReachManualReply(config, fetch),
+  };
   const clientMailboxProviders = createClientMailboxProviders(config);
   const calcom = createCalcomRuntime(config, database);
   const sendingInfrastructure = createSendingInfrastructure(config, {
@@ -435,6 +453,9 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
+  // Null provider unless HEYREACH_DELIVERY_ENABLED, key and workspace are all
+  // set; both workers then return `disabled` without claiming anything.
+  const linkedInDelivery = createHeyReachPositiveDelivery(config, fetch);
   return {
     database,
     // Handed back so a test can read which adapters were composed.
@@ -464,10 +485,26 @@ function createHandlers(config: WorkflowsConfig) {
           idempotency: providerIdempotencyFor(database),
           ...createHeyReachStagePreparation(config, fetch),
         }),
+        createProcessLinkedInControls(client, {
+          store: database,
+          ...createHeyReachControls(config, fetch),
+        }),
+        createDeliverLinkedInActions(client, {
+          store: database,
+          idempotency: providerIdempotencyFor(database),
+          ...linkedInDelivery,
+        }),
+        createObserveLinkedInDelivery(client, {
+          store: database,
+          provider: heyReachDeliveryObservationProvider(linkedInDelivery),
+          workspaceId: linkedInDelivery.workspaceId,
+        }),
         createPollLinkedInInbox(client, {
           store: database,
           ...createHeyReachInboxPolling(config, fetch),
         }),
+        createSendLinkedInReply(client, linkedInReply),
+        createSweepLinkedInReplies(client, linkedInReply),
         createReconcileProvider(
           client,
           database,

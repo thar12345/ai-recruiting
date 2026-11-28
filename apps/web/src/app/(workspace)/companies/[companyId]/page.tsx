@@ -18,6 +18,7 @@ import {
   CompanyIdentityUnavailablePage,
   CompanyLivePage,
 } from "@/features/companies/components/company-live-page";
+import { CompanyLinkedInSendersSlot } from "@/features/companies/components/company-linkedin-senders-slot";
 import {
   CompanyOperationsSkeleton,
   CompanyOperationsSlot,
@@ -95,6 +96,13 @@ export default async function CompanyPage(
           </Suspense>
           <Suspense fallback={<CompanyCalcomSkeleton />}>
             <CompanyCalcomSlot companyId={identity.companyId} />
+          </Suspense>
+          {/* Usually empty, so it loads without a placeholder that would flash. */}
+          <Suspense fallback={null}>
+            <CompanyLinkedInSendersSlot
+              companyId={identity.companyId}
+              name={identity.name}
+            />
           </Suspense>
           <Suspense fallback={<CompanyOperationsSkeleton />}>
             <CompanyOperationsSlot

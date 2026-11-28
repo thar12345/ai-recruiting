@@ -1,3 +1,4 @@
+import { rethrowLinkedInControlInventoryIncomplete } from "./linkedin-control-errors.ts";
 import {
   unmatchedLinkCandidateQueryMaxLength,
   unmatchedLinkCandidateSearchLimit,
@@ -251,6 +252,7 @@ export function createTriageUnmatchedRepository(
         `;
         return mapLink(rows);
       } catch (error) {
+        rethrowLinkedInControlInventoryIncomplete(error);
         // The link's scope lock refuses with a serialization failure when the
         // reply, membership or enrollment moved while it waited. The whole
         // transaction rolled back, so the Member is shown a conflict and may

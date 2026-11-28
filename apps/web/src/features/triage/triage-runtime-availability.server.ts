@@ -33,3 +33,16 @@ export function triageReplySendEnabled(): boolean {
     return false;
   }
 }
+
+/**
+ * `HEYREACH_MANUAL_REPLY_ENABLED` (PRO-619): offers the LinkedIn composer and
+ * is passed to the request command, independent of the inbox and controls
+ * gates. Even open, the database's authority check still refuses dispatch.
+ */
+export function linkedInManualReplyEnabled(): boolean {
+  try {
+    return loadWebServerConfig().heyReachManualReplyEnabled;
+  } catch {
+    return false;
+  }
+}

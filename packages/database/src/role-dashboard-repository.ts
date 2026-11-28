@@ -1,3 +1,4 @@
+import { rethrowLinkedInControlInventoryIncomplete } from "./linkedin-control-errors.ts";
 import type {
   LoadRoleDashboardPortResult,
   LoadRoleIdentityPortResult,
@@ -542,7 +543,8 @@ export function createRoleDashboardRepository(
           return Object.freeze({ outcome });
         }
         throw new Error("Invalid Role archive result.");
-      } catch {
+      } catch (error) {
+        rethrowLinkedInControlInventoryIncomplete(error);
         throw createError();
       }
     },

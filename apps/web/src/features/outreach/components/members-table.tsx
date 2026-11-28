@@ -21,6 +21,7 @@ import {
 } from "./member-sending-controls";
 import { MemberDetail, MemberStatus } from "./members-status";
 import { ReassignDialog } from "./reassign-dialog";
+import { LinkedInEnrollmentStop } from "./linkedin-controls";
 
 function MemberSendingActions({
   member,
@@ -95,6 +96,15 @@ function MemberActions({
       member.sending.actions.resume !== null ||
       member.sending.actions.reassignUnavailable);
   const t = useTranslations("Product.Outreach.members");
+  if (member.managedLinkedIn && member.linkedin?.control && !view.archived)
+    return (
+      <LinkedInEnrollmentStop
+        roleId={view.roleId}
+        candidateName={member.fullName}
+        enrollmentId={member.linkedin.control.enrollmentId}
+        status={member.linkedin.control.status}
+      />
+    );
   return hasSendingActions ? (
     sending
   ) : (
@@ -105,9 +115,12 @@ function MemberActions({
 export function MembersTable({
   view,
   emailActionsAvailable = true,
+  triageEnabled = false,
 }: {
   view: MembersView;
   emailActionsAvailable?: boolean;
+  /** The Triage inbox gate; closed by default so no link points at it. */
+  triageEnabled?: boolean;
 }) {
   const t = useTranslations("Product.Outreach.members");
   const pathname = usePathname();
@@ -179,14 +192,14 @@ export function MembersTable({
               >
                 <MemberStatus member={member} />
                 <div className="@2xl/members:hidden">
-                  <MemberDetail member={member} />
+                  <MemberDetail member={member} triageEnabled={triageEnabled} />
                 </div>
               </TableCell>
               <TableCell
                 role="cell"
                 className="hidden min-w-0 break-words whitespace-normal @2xl/members:table-cell"
               >
-                <MemberDetail member={member} />
+                <MemberDetail member={member} triageEnabled={triageEnabled} />
               </TableCell>
               <TableCell
                 role="cell"

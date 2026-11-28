@@ -19,6 +19,9 @@ export default createBrowserSuite({
   baseURL,
   command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
   environment: {
+    // LinkedIn manual reply stays closed: its spec proves the truthful
+    // "not available yet" state, and nothing can be queued behind it.
+    HEYREACH_MANUAL_REPLY_ENABLED: "",
     TRIAGE_CLASSIFIER_ENABLED: "1",
     TRIAGE_INBOX_ENABLED: "1",
     TRIAGE_REPLY_SEND_ENABLED: "1",

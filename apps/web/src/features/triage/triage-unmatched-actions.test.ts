@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { LinkedInControlInventoryIncompleteError } from "@provena/application";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -543,4 +544,25 @@ describe("exact-message historical review", () => {
       code: "unavailable",
     });
   });
+  it("retains a historical review when LinkedIn stop scope is incomplete", async () => {
+    mocks.reviewHistoricalReply.mockRejectedValue(
+      new LinkedInControlInventoryIncompleteError(),
+    );
+    expect(await reviewHistoricalReplyAction(input)).toEqual({
+      status: "error",
+      code: "linkedin_control_incomplete",
+    });
+    expectNotRefreshed();
+  });
+});
+
+it("keeps an unmatched reply unlinked when LinkedIn stop scope is incomplete", async () => {
+  mocks.linkUnmatchedReply.mockRejectedValue(
+    new LinkedInControlInventoryIncompleteError(),
+  );
+  expect(await linkUnmatchedReplyAction(linkInput)).toEqual({
+    status: "error",
+    code: "linkedin_control_incomplete",
+  });
+  expectNotRefreshed();
 });
