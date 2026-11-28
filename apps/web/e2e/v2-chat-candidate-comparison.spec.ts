@@ -69,10 +69,8 @@ test.describe("v2 chat candidate comparison on desktop", () => {
     ).toBeVisible();
     await expect(
       latestAssistantMessage(page).getByRole("link", {
-        name: v2.Chat.message.openInScreen.replace(
-          "{screen}",
-          v2.Shell.nav.sourcing,
-        ),
+        name: v2.Shell.nav.sourcing,
+        exact: true,
       }),
     ).toHaveAttribute("href", /\/v2\/sourcing\?.*view=queue/u);
 
