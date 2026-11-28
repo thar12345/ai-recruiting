@@ -7518,9 +7518,14 @@
           }
         },
         "roleBrain": {
-          "citation": "Source: {citation}",
+          "citation": {
+            "label": "Source:",
+            "quoted": "“{quote}” {source}"
+          },
           "label": "Role Brain",
-          "version": "{role}, version {version, number}"
+          "showAll": "Show all {count, plural, one {# section} other {# sections}}",
+          "showLess": "Show less",
+          "updated": "Version {version, number} · Updated {date} {via, select, kickoffCall {from the kickoff call} clientDocument {from a client document} member {by you} other {}}"
         },
         "roleSummary": {
           "approved": "{approved, number} of {target, number} approved this week",
