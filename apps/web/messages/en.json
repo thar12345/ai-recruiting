@@ -7523,14 +7523,57 @@
           "version": "{role}, version {version, number}"
         },
         "roleSummary": {
-          "approved": "{approved, number} of {target, number} approved this week",
+          "approvals": {
+            "count": "{approved, number} of {target, number}",
+            "label": "Approved this week"
+          },
+          "counts": {
+            "awaitingReview": "Awaiting review",
+            "contacted": "Contacted",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "cycle": "Cycle {number, number, integer} · {state, select, reviewing {reviewing} other {completed}}",
+          "draftSetup": {
+            "awaitingJobDescription": "Waiting for the job description",
+            "roleBrainBuilding": "Role Brain building"
+          },
+          "eyebrow": "Role",
           "label": "Role summary",
-          "progress": "Approvals this week",
+          "missing": {
+            "hiringManager": "hiring manager",
+            "jobDescription": "job description",
+            "salaryBand": "salary band",
+            "schedulingLink": "scheduling link"
+          },
+          "next": {
+            "addCompanies": "Add or pin a company on the Companies page",
+            "approveTemplate": "Approve the outreach template",
+            "checkBrief": "Check the Role Brain or personas",
+            "completeDraft": "Add the {items}",
+            "cycleReviewed": "When {percent, number}% of cycle {cycle, number, integer} is reviewed",
+            "label": "Next:"
+          },
+          "openRole": "Open role",
+          "sourcing": {
+            "label": "Sourcing:",
+            "notStarted": "Not started",
+            "paused": {
+              "low_approval": "Paused: approvals stayed low for {cycles, plural, one {# cycle} other {# cycles}}",
+              "monthly_cap_reached": "Paused: the monthly spending limit was reached, resumes on {date}",
+              "queue_full": "Paused: {count, number} results are waiting, over the limit of {limit, number}",
+              "role_brain_not_approved": "Paused: the Role Brain isn't approved yet",
+              "role_inactive": "Paused: the role isn't active",
+              "targets_exhausted": "Paused: every company on the list has been searched"
+            },
+            "running": "Running"
+          },
           "status": {
             "active": "Active",
             "draft": "Draft",
             "paused": "Paused"
-          }
+          },
+          "subtitle": "{company} · {detail}"
         },
         "sourcingSettings": {
           "approvals": "Approvals per cycle",
