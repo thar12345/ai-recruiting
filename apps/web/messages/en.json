@@ -7534,11 +7534,20 @@
         },
         "sourcingSettings": {
           "approvals": "Approvals per cycle",
+          "changeAction": "Change",
+          "changeApprovalsLabel": "Change approvals per cycle",
+          "changeSpendCapLabel": "Change weekly spend cap",
           "label": "Sourcing settings",
+          "nextCycle": "Next cycle",
+          "nextCyclePaused": "None while paused",
+          "nextCycleScheduled": "When {percent, number}% of cycle {cycle, number} is reviewed",
           "on": "On",
+          "pause": "Pause",
+          "pauseLabel": "Pause autonomous sourcing",
           "paused": "Paused",
-          "review": "Review a change",
-          "sourcing": "Sourcing",
+          "resume": "Resume",
+          "resumeLabel": "Resume autonomous sourcing",
+          "sourcing": "Autonomous sourcing",
           "spendCap": "Weekly spend cap"
         },
         "talentCompany": {
