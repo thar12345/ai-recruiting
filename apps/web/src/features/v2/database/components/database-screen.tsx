@@ -155,12 +155,7 @@ export function DatabaseScreen({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <V2PageHeader title={t("title")} />
-          <p className="max-w-[60ch] text-v2-muted-foreground">
-            {t("description")}
-          </p>
-        </div>
+        <V2PageHeader className="min-w-0" title={t("title")} />
         <RefreshPanel
           dataset={dataset}
           onRefresh={refresh}

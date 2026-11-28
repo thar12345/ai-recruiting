@@ -1,11 +1,29 @@
 import { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";
+import { createLinkedInRemoteControlsRepository } from "./linkedin-remote-controls-repository.ts";
 import { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
+import { createLinkedInDeliveryRepository } from "./linkedin-delivery-repository.ts";
 import { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
+import { createLinkedInInboundRepository } from "./linkedin-inbound-repository.ts";
+import {
+  createLinkedInTriageReplyStoreRepository,
+  createLinkedInTriageReplyWebRepository,
+} from "./linkedin-triage-reply-repository.ts";
 import { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
 import type {
   LinkedInControlsPort,
+  LinkedInControlSpecificationPort,
+  LinkedInControlDraftPort,
+  LinkedInRemoteControlReadPort,
+  LinkedInRemoteControlStorePort,
   LinkedInDeliveryLedgerPort,
+  LinkedInDeliveryObservationStorePort,
+  LinkedInDeliveryStorePort,
   LinkedInInboxStore,
+  LinkedInInboundReducerStore,
+  LinkedInReplyQuarantineReadPort,
+  LinkedInReplyQuarantineStorePort,
+  LinkedInTriageReplyStorePort,
+  LinkedInTriageReplyWebPort,
   LinkedInMembersPort,
   LinkedInAdmissionPort,
   LinkedInStagePreparationPort,
@@ -54,6 +72,7 @@ import { createCompanyCreationRepository } from "./company-creation-repository.t
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
 import { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
+import { createLinkedInSenderTasksRepository } from "./linkedin-sender-tasks-repository.ts";
 import { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
 import { createSlackMemberClientFacetsRepository } from "./slack-member-client-facets-repository.ts";
 import {
@@ -203,6 +222,7 @@ import type {
   TriageClientStateReadPort,
   SlackThreadStore,
   OperatorTasksPort,
+  LinkedInSenderTasksPort,
   SendingMemberClientDecisionsPort,
   SlackChannelWorkerStore,
   SlackSubmissionWorkerStore,
@@ -568,8 +588,19 @@ export interface Database
     LinkedInAdmissionPort,
     LinkedInStagePreparationPort,
     LinkedInInboxStore,
+    LinkedInInboundReducerStore,
+    LinkedInReplyQuarantineReadPort,
+    LinkedInReplyQuarantineStorePort,
+    LinkedInTriageReplyWebPort,
+    LinkedInTriageReplyStorePort,
     LinkedInDeliveryLedgerPort,
     LinkedInControlsPort,
+    LinkedInRemoteControlStorePort,
+    LinkedInControlSpecificationPort,
+    LinkedInControlDraftPort,
+    LinkedInRemoteControlReadPort,
+    LinkedInDeliveryStorePort,
+    LinkedInDeliveryObservationStorePort,
     SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleActivationPort,
@@ -678,6 +709,7 @@ export interface Database
     TriageClientStateReadPort,
     SlackThreadStore,
     OperatorTasksPort,
+    LinkedInSenderTasksPort,
     SendingMemberClientDecisionsPort,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
@@ -1137,11 +1169,31 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const linkedInRemoteControls = createLinkedInRemoteControlsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const linkedInDeliveryLedger = createLinkedInDeliveryLedgerRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const linkedInDelivery = createLinkedInDeliveryRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const linkedInInbox = createLinkedInInboxRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInInbound = createLinkedInInboundRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInTriageReplyWeb = createLinkedInTriageReplyWebRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInTriageReplyStore = createLinkedInTriageReplyStoreRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1643,6 +1695,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const slackOperatorTasks = createSlackOperatorTasksRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInSenderTasks = createLinkedInSenderTasksRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2826,6 +2882,30 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageReads.loadTriageThread(...arguments_);
     },
+    loadLinkedInReplyQuarantines: async (
+      ...arguments_: Parameters<
+        LinkedInReplyQuarantineReadPort["loadLinkedInReplyQuarantines"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadLinkedInReplyQuarantines(...arguments_);
+    },
+    loadLinkedInReplyQuarantineDetail: async (
+      ...arguments_: Parameters<
+        LinkedInReplyQuarantineReadPort["loadLinkedInReplyQuarantineDetail"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadLinkedInReplyQuarantineDetail(...arguments_);
+    },
+    resolveLinkedInReplyQuarantine: async (
+      ...arguments_: Parameters<
+        LinkedInReplyQuarantineStorePort["resolveLinkedInReplyQuarantine"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageThreads.resolveLinkedInReplyQuarantine(...arguments_);
+    },
     declineTriageThread: async (
       ...arguments_: Parameters<TriageDecisionStorePort["declineTriageThread"]>
     ) => {
@@ -3904,6 +3984,66 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return slackOperatorTasks.restoreOperatorTask(...arguments_);
     },
+    loadLinkedInSenderTasks: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["loadLinkedInSenderTasks"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.loadLinkedInSenderTasks(...arguments_);
+    },
+    countOpenLinkedInSenderTasks: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["countOpenLinkedInSenderTasks"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.countOpenLinkedInSenderTasks(...arguments_);
+    },
+    dismissLinkedInSenderTask: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["dismissLinkedInSenderTask"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.dismissLinkedInSenderTask(...arguments_);
+    },
+    restoreLinkedInSenderTask: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["restoreLinkedInSenderTask"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.restoreLinkedInSenderTask(...arguments_);
+    },
+    loadCompanyLinkedInSenderIncidents: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["loadCompanyLinkedInSenderIncidents"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.loadCompanyLinkedInSenderIncidents(
+        ...arguments_,
+      );
+    },
+    loadRoleLinkedInSenderIncident: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["loadRoleLinkedInSenderIncident"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.loadRoleLinkedInSenderIncident(...arguments_);
+    },
+    changeLinkedInSenderIncidentOwner: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["changeLinkedInSenderIncidentOwner"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.changeLinkedInSenderIncidentOwner(
+        ...arguments_,
+      );
+    },
     loadSlackThreadContext: async (
       ...arguments_: Parameters<SlackThreadStore["loadSlackThreadContext"]>
     ) => {
@@ -4544,6 +4684,119 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return linkedInControls.loadLinkedInControlIntents(...args);
     },
+    claimLinkedInControlExecutions: async (
+      ...args: Parameters<
+        LinkedInRemoteControlStorePort["claimLinkedInControlExecutions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.claimLinkedInControlExecutions(...args);
+    },
+    markLinkedInControlDispatching: async (
+      ...args: Parameters<
+        LinkedInRemoteControlStorePort["markLinkedInControlDispatching"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.markLinkedInControlDispatching(...args);
+    },
+    recordLinkedInControlResult: async (
+      ...args: Parameters<
+        LinkedInRemoteControlStorePort["recordLinkedInControlResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.recordLinkedInControlResult(...args);
+    },
+    recordLinkedInControlDraftInactive: async (
+      ...args: Parameters<
+        LinkedInControlDraftPort["recordLinkedInControlDraftInactive"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.recordLinkedInControlDraftInactive(...args);
+    },
+    loadLinkedInControlSpecification: async (
+      ...args: Parameters<
+        LinkedInControlSpecificationPort["loadLinkedInControlSpecification"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.loadLinkedInControlSpecification(...args);
+    },
+    claimLinkedInDeliverySlots: async (
+      ...args: Parameters<
+        LinkedInDeliveryStorePort["claimLinkedInDeliverySlots"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.claimLinkedInDeliverySlots(...args);
+    },
+    admitLinkedInDeliveryEffect: async (
+      ...args: Parameters<
+        LinkedInDeliveryStorePort["admitLinkedInDeliveryEffect"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.admitLinkedInDeliveryEffect(...args);
+    },
+    markLinkedInDeliveryDispatching: async (
+      ...args: Parameters<
+        LinkedInDeliveryStorePort["markLinkedInDeliveryDispatching"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.markLinkedInDeliveryDispatching(...args);
+    },
+    recordLinkedInDeliveryResult: async (
+      ...args: Parameters<
+        LinkedInDeliveryStorePort["recordLinkedInDeliveryResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.recordLinkedInDeliveryResult(...args);
+    },
+    claimLinkedInDeliveryObservations: async (
+      ...args: Parameters<
+        LinkedInDeliveryObservationStorePort["claimLinkedInDeliveryObservations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.claimLinkedInDeliveryObservations(...args);
+    },
+    settleLinkedInDeliveryObservation: async (
+      ...args: Parameters<
+        LinkedInDeliveryObservationStorePort["settleLinkedInDeliveryObservation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.settleLinkedInDeliveryObservation(...args);
+    },
+    loadLinkedInControlExecutions: async (
+      ...args: Parameters<
+        LinkedInRemoteControlReadPort["loadLinkedInControlExecutions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.loadLinkedInControlExecutions(...args);
+    },
+    resumeLinkedInRole: async (
+      ...args: Parameters<LinkedInRemoteControlReadPort["resumeLinkedInRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.resumeLinkedInRole(...args);
+    },
     ensureLinkedInStageParticipation: async (
       ...args: Parameters<
         LinkedInDeliveryLedgerPort["ensureLinkedInStageParticipation"]
@@ -4618,6 +4871,87 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return linkedInInbox.redactLinkedInInboxObservations(...args);
+    },
+    loadLinkedInTriageReplyState: async (
+      ...args: Parameters<
+        LinkedInTriageReplyWebPort["loadLinkedInTriageReplyState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInTriageReplyWeb.loadLinkedInTriageReplyState(...args);
+    },
+    requestLinkedInTriageReply: async (
+      ...args: Parameters<
+        LinkedInTriageReplyWebPort["requestLinkedInTriageReply"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInTriageReplyWeb.requestLinkedInTriageReply(...args);
+    },
+    claimLinkedInTriageReply: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["claimLinkedInTriageReply"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.claimLinkedInTriageReply(...args);
+    },
+    markLinkedInTriageReplyDispatching: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["markLinkedInTriageReplyDispatching"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.markLinkedInTriageReplyDispatching(
+        ...args,
+      );
+    },
+    recordLinkedInTriageReplyResult: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["recordLinkedInTriageReplyResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.recordLinkedInTriageReplyResult(...args);
+    },
+    expediteLinkedInReplyPoll: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["expediteLinkedInReplyPoll"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.expediteLinkedInReplyPoll(...args);
+    },
+    sweepLinkedInTriageReplies: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["sweepLinkedInTriageReplies"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.sweepLinkedInTriageReplies(...args);
+    },
+    listLinkedInTriageRepliesDue: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["listLinkedInTriageRepliesDue"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.listLinkedInTriageRepliesDue(...args);
+    },
+    reduceLinkedInInboundObservation: async (
+      ...args: Parameters<
+        LinkedInInboundReducerStore["reduceLinkedInInboundObservation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInInbound.reduceLinkedInInboundObservation(...args);
     },
     releaseLinkedInPreContactReservation: async (
       ...args: Parameters<

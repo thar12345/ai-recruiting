@@ -49,3 +49,5 @@ b52292da7c6318d7dc28e2c28af44e5f5046d60e:scripts/local/environment.ts:generic-ap
 3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/tests/314_client_linkedin_connection.test.sql:generic-api-key:56
 # Reviewed synthetic Exa company id in a refresh test, used to prove ids never reach outputs; not a credential.
 304be11f1284306863a9823b470aa7853e1153f3:apps/workflows/src/inngest/refresh-market-company.test.ts:generic-api-key:46
+# Reviewed Tasks source-status type field (linkedin: TaskSourceStatus), not a credential.
+c374bc1259e621c51cbd9d2f89207a56e0eee37a:apps/web/src/features/tasks/tasks-state.ts:linkedin-client-secret:19

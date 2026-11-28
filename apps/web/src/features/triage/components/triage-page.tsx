@@ -8,6 +8,8 @@ import { triageHref } from "../triage-search-params";
 import { toTriageTabs } from "../view-model";
 import { InboxList, InboxListSection } from "./inbox-list";
 import { InboxTabs } from "./inbox-tabs";
+import { LinkedInReviewList } from "./linkedin-review-list";
+import { LinkedInReviewPane } from "./linkedin-review-panel";
 import { ListControls } from "./list-controls";
 import { ThreadPane } from "./thread-pane";
 import type { TriagePageProps } from "./triage-page-props";
@@ -27,6 +29,8 @@ export function TriagePage({
   counts,
   filterOptions,
   inbox,
+  linkedInReview,
+  linkedInReviews,
   query,
   tab,
   thread,
@@ -38,10 +42,12 @@ export function TriagePage({
       : counts.status === "ready"
         ? counts.view.scope
         : (query.scope ?? "my_roles");
-  const threadOpen = query.threadId !== null;
+  const reviewOpen = query.threadId === null && query.reviewId !== null;
+  const threadOpen = query.threadId !== null || reviewOpen;
   // A change of tab, scope, filter, search or Show closed starts the list's
   // Show more pages again from page one.
-  const listKey = triageHref({ ...query, tab, threadId: null });
+  const listKey = triageHref({ ...query, reviewId: null, tab, threadId: null });
+  const listHref = triageHref({ ...query, reviewId: null, threadId: null });
 
   return (
     <div
@@ -75,12 +81,19 @@ export function TriagePage({
                 threadOpen ? "hidden" : "block",
               )}
             >
+              {linkedInReviews === null ? null : (
+                <LinkedInReviewList data={linkedInReviews} query={query} />
+              )}
               <InboxList
                 key={listKey}
                 counts={counts}
                 inbox={inbox}
                 query={query}
                 tab={tab}
+                hideEmptyState={
+                  linkedInReviews?.status === "ready" &&
+                  linkedInReviews.view.rows.length > 0
+                }
               />
             </InboxListSection>
             <div
@@ -90,11 +103,19 @@ export function TriagePage({
                 threadOpen ? "flex" : "hidden",
               )}
             >
-              <ThreadPane
-                listHref={triageHref({ ...query, threadId: null })}
-                thread={thread}
-                threadId={query.threadId}
-              />
+              {reviewOpen && query.reviewId !== null ? (
+                <LinkedInReviewPane
+                  data={linkedInReview}
+                  listHref={listHref}
+                  reviewId={query.reviewId}
+                />
+              ) : (
+                <ThreadPane
+                  listHref={listHref}
+                  thread={thread}
+                  threadId={query.threadId}
+                />
+              )}
             </div>
           </TabsContent>
         </Tabs>

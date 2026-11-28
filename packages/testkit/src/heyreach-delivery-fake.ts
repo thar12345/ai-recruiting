@@ -38,13 +38,17 @@ export class FakeHeyReachDelivery implements HeyReachDeliveryPort {
     outcome: "unavailable",
     errorCode: "configuration_unavailable",
   };
+  /** Scripted outcomes consumed in call order before the fixed results. */
+  readonly scriptedMutationResults: HeyReachDeliveryMutationResult[] = [];
+  readonly scriptedCampaignResults: HeyReachCampaignObservation[] = [];
+  readonly scriptedCampaignLeadPageResults: HeyReachCampaignLeadPage[] = [];
   private async mutation(
     operation: string,
     input: unknown,
     context: ProviderCallContext,
   ) {
     this.requests.push({ operation, input, context });
-    return this.mutationResult;
+    return this.scriptedMutationResults.shift() ?? this.mutationResult;
   }
   addLead(input: HeyReachDeliveryLead, context: ProviderCallContext) {
     return this.mutation("addLead", input, context);
@@ -67,7 +71,7 @@ export class FakeHeyReachDelivery implements HeyReachDeliveryPort {
     context: ProviderCallContext,
   ) {
     this.requests.push({ operation: "readCampaign", input, context });
-    return this.campaignResult;
+    return this.scriptedCampaignResults.shift() ?? this.campaignResult;
   }
   async readSequence(
     input: HeyReachDeliveryTarget,
@@ -89,6 +93,9 @@ export class FakeHeyReachDelivery implements HeyReachDeliveryPort {
     context: ProviderCallContext,
   ) {
     this.requests.push({ operation: "readCampaignLeadPage", input, context });
-    return this.campaignLeadPageResult;
+    return (
+      this.scriptedCampaignLeadPageResults.shift() ??
+      this.campaignLeadPageResult
+    );
   }
 }

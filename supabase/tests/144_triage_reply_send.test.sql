@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(184);
+select plan(185);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -2343,6 +2343,10 @@ select ok(exists(select 1 from app.schema_revisions where revision='202611170249
  and minimum_runtime_revision='20261117024959'),'new named refusal raises the compatibility floor');
 select is(private.sending_day_outstanding(pg_temp.s(99,'inbox_id'),(now() at time zone (select send_time_zone from app.sending_policy where id))::date),1,
  'refused retries cannot erase the confirmed send debit');
+
+select ok(pg_catalog.strpos(pg_catalog.pg_get_functiondef('private.request_triage_reply_send(uuid,uuid,uuid,bigint,uuid,uuid,text,uuid,boolean,boolean)'::pg_catalog.regprocedure),'''channel_unsupported''::text')>0
+ and has_function_privilege('provena_web','private.request_linkedin_triage_reply(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,boolean)','execute'),
+ 'the Email reply door keeps refusing LinkedIn threads; LinkedIn replies use their own door');
 
 select * from finish();
 rollback;

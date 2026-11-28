@@ -40,6 +40,10 @@ import {
 } from "./client-decision-panel";
 import { DeclineDialog } from "./decline-dialog";
 import { LabelControl, type TriageRelabelConfirmation } from "./label-control";
+import {
+  LinkedInReplyComposer,
+  type LinkedInReplyComposerClose,
+} from "./linkedin-reply-composer";
 import { HistoricalReplyReviewControls } from "./historical-reply-review";
 import { MessageHistory, ThreadScrollBody } from "./message-history";
 import { NotInterestedDialog } from "./not-interested-dialog";
@@ -208,6 +212,7 @@ function ReadyThread({
           ...(latest.clientState === undefined
             ? {}
             : { clientState: latest.clientState }),
+          linkedInReply: latest.linkedInReply,
         });
   const { thread } = model;
   const ownerInactive = isTriageOwnerInactive(thread);
@@ -220,9 +225,16 @@ function ReadyThread({
     !ownerInactive &&
     effectiveClientDecision === "approve" &&
     thread.introSentAt === null &&
-    thread.actionRow.introSendEligible &&
+    thread.actionRow?.introSendEligible === true &&
     model.clientState?.submissionId !== undefined;
-  const latestIntroSend = thread.actionRow.latestReplySend?.isIntro
+  // A LinkedIn candidate has no email for the intro; once the client approves,
+  // the introduction goes out as a LinkedIn reply from this thread.
+  const linkedInIntroDue =
+    !ownerInactive &&
+    thread.channel === "linkedin" &&
+    effectiveClientDecision === "approve" &&
+    thread.introSentAt === null;
+  const latestIntroSend = thread.actionRow?.latestReplySend?.isIntro
     ? thread.actionRow.latestReplySend
     : null;
   const introBusy =
@@ -245,7 +257,7 @@ function ReadyThread({
         latestIntroSend !== null &&
         latestIntroSend.sendId !== introQueuedFor?.priorSendId)) &&
     replyOpen === null;
-  const introSender = thread.actionRow.replyComposer?.sender;
+  const introSender = thread.actionRow?.replyComposer?.sender;
   const introTemplate =
     introFailed && latestIntroSend !== null && latestIntroSend.bodyText !== null
       ? latestIntroSend.bodyText
@@ -479,6 +491,11 @@ function ReadyThread({
     <>
       <MessageHistory
         thread={thread}
+        linkedInSends={
+          model.linkedInReply?.status === "ready"
+            ? model.linkedInReply.sends
+            : []
+        }
         messageBodies={latest.messageBodies ?? {}}
         afterMessage={(messageId) => {
           const reviews = latest.historicalReviews;
@@ -623,10 +640,21 @@ function ReadyThread({
   // the refused text. Once the thread closes, the composer goes with the row.
   const composerOpen =
     introOpen || (footer.kind === "action_row" && replyOpen !== null);
+  // PRO-619: a LinkedIn thread's composer is its own, fed by its own read.
+  const linkedInPanel =
+    thread.channel === "linkedin" && model.linkedInReply?.status === "ready"
+      ? model.linkedInReply
+      : null;
 
   function openReply(trigger: HTMLElement) {
     replyTrigger.current = trigger;
     setReplyOpen({ kept: null });
+  }
+
+  function closeLinkedInReply(result: LinkedInReplyComposerClose) {
+    setReplyOpen(null);
+    replyFocusPending.current = true;
+    if (result !== "cancelled") refreshNow();
   }
 
   function closeReply(result: ReplyComposerClose) {
@@ -704,7 +732,22 @@ function ReadyThread({
         {history}
         {banners}
         {threadErrorLine}
-        {composerOpen ? (
+        {composerOpen && thread.channel === "linkedin" ? (
+          linkedInPanel === null ? null : (
+            <LinkedInReplyComposer
+              key={conversationId}
+              model={model}
+              onClose={closeLinkedInReply}
+              onRefresh={reload}
+              panel={linkedInPanel}
+              sendOff={
+                replyButton === null || replyButton.enabled
+                  ? null
+                  : replyButton.reason
+              }
+            />
+          )
+        ) : composerOpen ? (
           <ReplyComposer
             key={
               introOpen
@@ -746,20 +789,27 @@ function ReadyThread({
           {t("intro.sendBelow")}
         </p>
       ) : introPending || footer.kind === "unmatched" ? null : (
-        <ActionRow
-          footer={footer}
-          awaitingClientDelivery={
-            model.clientDelivery?.status === "ready"
-              ? model.clientDelivery.delivery !== null &&
-                awaitingClientDeliveryStatuses.has(
-                  model.clientDelivery.delivery.status,
-                )
-              : model.clientDelivery?.status !== "unavailable"
-          }
-          onDecide={decide}
-          onReload={reload}
-          onReply={openReply}
-        />
+        <>
+          {linkedInIntroDue ? (
+            <p className="border-t px-4 py-3 type-caption text-muted-foreground">
+              {t("intro.linkedinApproved")}
+            </p>
+          ) : null}
+          <ActionRow
+            footer={footer}
+            awaitingClientDelivery={
+              model.clientDelivery?.status === "ready"
+                ? model.clientDelivery.delivery !== null &&
+                  awaitingClientDeliveryStatuses.has(
+                    model.clientDelivery.delivery.status,
+                  )
+                : model.clientDelivery?.status !== "unavailable"
+            }
+            onDecide={decide}
+            onReload={reload}
+            onReply={openReply}
+          />
+        </>
       )}
       <SubmitDialog
         model={model}

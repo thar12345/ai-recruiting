@@ -77,10 +77,12 @@ function MembersBody({
   view,
   gate,
   onDismissed,
+  triageEnabled,
 }: {
   view: MembersView;
   gate: MembersGate;
   onDismissed: (batchId: string) => void;
+  triageEnabled: boolean;
 }) {
   const t = useTranslations("Product.Outreach.members");
   // Only the newest batch can be a banner. Dismissing it cannot resurrect an older batch.
@@ -155,6 +157,7 @@ function MembersBody({
           <MembersTable
             view={view}
             emailActionsAvailable={gate !== "brain_locked"}
+            triageEnabled={triageEnabled}
           />
         </>
       ) : null}
@@ -387,6 +390,7 @@ export function MembersCard({
                   view={data.view}
                   gate={gate}
                   onDismissed={onDismissed}
+                  triageEnabled={triageUnmatchedHref !== null}
                 />
               </>
             )}

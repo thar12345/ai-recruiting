@@ -502,10 +502,22 @@ const blockedKeys = {
   email_bounced: "detail.bounced",
 } as const;
 
-export function MemberDetail({ member }: { member: MemberView }) {
+export function MemberDetail({
+  member,
+  triageEnabled = false,
+}: {
+  member: MemberView;
+  triageEnabled?: boolean;
+}) {
   const t = useTranslations("Product.Outreach.members");
   const enrichmentT = useTranslations("Product.Outreach.enrichment");
-  if (member.linkedin) return <LinkedInMemberDetail member={member.linkedin} />;
+  if (member.linkedin)
+    return (
+      <LinkedInMemberDetail
+        member={member.linkedin}
+        triageEnabled={triageEnabled}
+      />
+    );
   if (member.managedLinkedIn) return <p>{t("linkedin.unavailable")}</p>;
   return (
     <div className="space-y-1 type-caption text-muted-foreground">

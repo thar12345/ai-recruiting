@@ -130,7 +130,9 @@ function AttachSender({
       )}
       {state.status === "error" && (
         <p role="alert" className="text-sm text-destructive">
-          {t(`errors.${state.code}`)}
+          {state.code === "conflict"
+            ? t("senderConflict")
+            : t(`errors.${state.code}`)}
         </p>
       )}
     </form>
@@ -166,17 +168,151 @@ function CopyConnectionLink({ path }: { path: string }) {
     </>
   );
 }
+/**
+ * Reconnect a disconnected sender through the existing invitation command.
+ * The profile is fixed to the account's own, so the link can only bring that
+ * same LinkedIn account back; it never changes which profile the account is.
+ */
+function ReconnectSender({
+  companyId,
+  roleId,
+  sender,
+  currentTitle,
+  otherRoleSenderName,
+  roleHasSender,
+  requested,
+  available,
+}: {
+  companyId: string;
+  roleId: string;
+  sender: Readonly<{
+    id: string;
+    profileUrl: string;
+    fullName: string;
+    status: "connected" | "disconnected" | "restricted" | "unknown";
+  }>;
+  currentTitle: string | null;
+  /** Null when the Role has no sender, in which case a successful reconnect binds this one. */
+  otherRoleSenderName: string | null;
+  roleHasSender: boolean;
+  requested: boolean;
+  available: boolean;
+}) {
+  const t = useTranslations("Product.Outreach.linkedinConnection");
+  const [state, action, pending] = useActionState(
+    commandClientLinkedInAction,
+    idleClientLinkedInMutationState,
+  );
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const id = useId();
+  const link =
+    state.status === "success" && state.token
+      ? `/connect/linkedin/${state.token}`
+      : null;
+  return (
+    <form
+      action={action}
+      data-outreach-mutation
+      data-linkedin-reconnect={sender.id}
+      data-linkedin-reconnect-requested={requested ? "true" : undefined}
+      aria-busy={pending}
+      aria-labelledby={`${id}-heading`}
+      className="mt-3 flex flex-col gap-2 border-t pt-3"
+      onChange={() => setKey(crypto.randomUUID())}
+    >
+      <p id={`${id}-heading`} className="text-sm font-medium">
+        {t("reconnectSender.title", { name: sender.fullName })}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {t("reconnectSender.description")}
+      </p>
+      <p className="text-sm" data-linkedin-reconnect-status={sender.status}>
+        {t(`reconnectSender.statusNotice.${sender.status}`)}
+      </p>
+      {roleHasSender ? null : (
+        <p className="text-sm" data-linkedin-reconnect-binds-role>
+          {t("reconnectSender.bindsRoleNotice", { name: sender.fullName })}
+        </p>
+      )}
+      {otherRoleSenderName === null ? null : (
+        <p className="text-sm" data-linkedin-reconnect-other-sender>
+          {t("reconnectSender.otherSenderNotice", {
+            name: sender.fullName,
+            current: otherRoleSenderName,
+          })}
+        </p>
+      )}
+      <input type="hidden" name="action" value="invite" />
+      <input type="hidden" name="companyId" value={companyId} />
+      <input type="hidden" name="roleId" value={roleId} />
+      <input type="hidden" name="idempotencyKey" value={key} />
+      <input
+        type="hidden"
+        name="expectedProfileUrl"
+        value={sender.profileUrl}
+      />
+      <Label htmlFor={`${id}-title`}>{t("senderTitle")}</Label>
+      <Input
+        id={`${id}-title`}
+        name="senderTitle"
+        defaultValue={currentTitle ?? ""}
+        disabled={pending || !available}
+      />
+      <Label htmlFor={`${id}-country`}>{t("country")}</Label>
+      <Input
+        id={`${id}-country`}
+        name="proxyCountryCode"
+        maxLength={2}
+        pattern="[A-Z]{2}"
+        required
+        autoFocus={requested}
+        disabled={pending || !available}
+        aria-describedby={`${id}-country-hint`}
+      />
+      <p id={`${id}-country-hint`} className="text-sm text-muted-foreground">
+        {t("countryHint")}
+      </p>
+      <Button
+        type="submit"
+        variant="outline"
+        disabled={pending || !available || state.status === "success"}
+      >
+        {t("reconnectSender.submit")}
+      </Button>
+      {state.status === "error" && (
+        <p role="alert" className="text-sm text-destructive">
+          {t(`errors.${state.code}`)}
+        </p>
+      )}
+      {link && (
+        <div className="flex flex-col gap-2">
+          <p role="status" className="text-sm">
+            {t("reconnectSender.created")}
+          </p>
+          <a href={link} className="text-sm break-all underline">
+            {link}
+          </a>
+          <CopyConnectionLink path={link} />
+        </div>
+      )}
+    </form>
+  );
+}
 function SetupCardBody({
   companyId,
   roleId,
   data,
   available,
+  reconnectSenderAccountId,
+  incidentSenderAccountId,
   onRevoked,
 }: {
   companyId: string;
   roleId: string;
   data: ClientLinkedInSetupData;
   available: boolean;
+  reconnectSenderAccountId?: string | null;
+  incidentSenderAccountId?: string | null;
   onRevoked: () => void;
 }) {
   const router = useRouter();
@@ -193,7 +329,7 @@ function SetupCardBody({
       ? `/connect/linkedin/${state.token}`
       : null;
   return (
-    <Card>
+    <Card id="linkedin-setup">
       <CardHeader>
         <CardTitle>{t("setupTitle")}</CardTitle>
         <CardDescription>{t("setupDescription")}</CardDescription>
@@ -321,7 +457,7 @@ function SetupCardBody({
                 </p>
               )}
               <p className="text-sm break-all">{sender.profileUrl}</p>
-              <p className="text-sm">{t(`status.${sender.status}`)}</p>
+              <p className="text-sm">{t(`senderStatus.${sender.status}`)}</p>
               <p className="text-xs text-muted-foreground">
                 {t("owner", { name: sender.ownerName ?? t("unknownOwner") })}
               </p>
@@ -346,6 +482,31 @@ function SetupCardBody({
                 lockVersion={data.view.roleSender?.lockVersion ?? 0}
                 available={available && sender.status === "connected"}
               />
+              {(sender.status !== "connected" ||
+                sender.id === incidentSenderAccountId) && (
+                <ReconnectSender
+                  companyId={companyId}
+                  roleId={roleId}
+                  sender={sender}
+                  currentTitle={
+                    data.view.roleSender?.senderAccountId === sender.id
+                      ? data.view.roleSender.senderTitle
+                      : null
+                  }
+                  otherRoleSenderName={
+                    data.view.roleSender === null ||
+                    data.view.roleSender.senderAccountId === sender.id
+                      ? null
+                      : (data.view.senders.find(
+                          (other) =>
+                            other.id === data.view.roleSender?.senderAccountId,
+                        )?.fullName ?? t("reconnectSender.unknownSender"))
+                  }
+                  roleHasSender={data.view.roleSender !== null}
+                  requested={reconnectSenderAccountId === sender.id}
+                  available={available}
+                />
+              )}
             </div>
           ))}
         {data.status === "ready" && data.view.hasMore && (
@@ -363,6 +524,10 @@ export function ClientLinkedInSetupCard(props: {
   roleId: string;
   data: ClientLinkedInSetupData;
   available: boolean;
+  /** The sender a Task or incident link asked to reconnect, already UUID-checked. */
+  reconnectSenderAccountId?: string | null;
+  /** The sender of this Role's open incident: it stays reconnectable whatever its status reads. */
+  incidentSenderAccountId?: string | null;
 }) {
   const [generation, setGeneration] = useState(0);
   return (

@@ -11,6 +11,7 @@ import publishHarness from "../../../playwright.publish.config";
 import sendingRelease from "../../../playwright.sending-release.config";
 import browser from "../../../playwright.triage.config";
 import replyGateOff from "../../../playwright.triage-reply-gate-off.config";
+import linkedInTasks from "../../../playwright.linkedin-tasks.config";
 
 const web = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -46,6 +47,28 @@ describe("Triage browser suite", () => {
     ["development", development],
     ["publish harness", publishHarness],
     ["sending release", sendingRelease],
+    ["LinkedIn tasks", linkedInTasks],
+    ["Triage", browser],
+    ["Triage reply gate-off", replyGateOff],
+  ])(
+    "pins LinkedIn manual reply closed on the %s suite's server",
+    (_, suite) => {
+      const webServer = suite.webServer;
+      if (webServer === undefined || Array.isArray(webServer)) {
+        throw new Error("Every browser suite must own one web server.");
+      }
+      expect(webServer.env).toMatchObject({
+        HEYREACH_MANUAL_REPLY_ENABLED: "",
+      });
+    },
+  );
+
+  it.each([
+    ["production", production],
+    ["development", development],
+    ["publish harness", publishHarness],
+    ["sending release", sendingRelease],
+    ["LinkedIn tasks", linkedInTasks],
   ])("keeps every Triage gate off on the %s suite's server", (_, suite) => {
     const webServer = suite.webServer;
     if (webServer === undefined || Array.isArray(webServer)) {

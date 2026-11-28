@@ -265,6 +265,7 @@ describe("Triage region loaders", () => {
     mocks.loadTriageBadge.mockResolvedValue({
       count: 4,
       generatedAt,
+      linkedinReviewCount: 0,
       outcome: "loaded",
     });
     expect(await loadTriageBadgeData()).toEqual({
@@ -273,9 +274,45 @@ describe("Triage region loaders", () => {
     });
   });
 
+  it("counts pending LinkedIn reviews beside the email count", async () => {
+    mocks.loadTriageBadge.mockResolvedValue({
+      count: 4,
+      generatedAt,
+      linkedinReviewCount: 2,
+      outcome: "loaded",
+    });
+    expect(await loadTriageBadgeData()).toEqual({
+      status: "ready",
+      view: { count: 6, generatedAt },
+    });
+    mocks.loadTriageBadge.mockResolvedValue({
+      count: 0,
+      generatedAt,
+      linkedinReviewCount: 1,
+      outcome: "loaded",
+    });
+    expect((await loadTriageBadgeSnapshot()).count).toBe(1);
+  });
+
   it.each([
-    { result: { count: 4, generatedAt, outcome: "loaded" }, count: 4 },
-    { result: { count: 0, generatedAt, outcome: "loaded" }, count: null },
+    {
+      result: {
+        count: 4,
+        generatedAt,
+        linkedinReviewCount: 0,
+        outcome: "loaded",
+      },
+      count: 4,
+    },
+    {
+      result: {
+        count: 0,
+        generatedAt,
+        linkedinReviewCount: 0,
+        outcome: "loaded",
+      },
+      count: null,
+    },
     { result: { outcome: "actor_forbidden" }, count: null },
   ])(
     "identifies a fresh badge read even when its count is $count",

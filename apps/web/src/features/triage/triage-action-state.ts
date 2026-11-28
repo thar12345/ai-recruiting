@@ -332,6 +332,8 @@ export type SubmitFromTriageActionState =
       | "submission_in_flight"
       | "client_passed_for_role"
       | "intro_already_sent"
+      /** A LinkedIn conversation: Submit is not offered from one yet. */
+      | "channel_unsupported"
     >;
 
 /**
@@ -427,7 +429,9 @@ export type TriageReplyBlockReason =
   | "provider_disconnected"
   | "recipient_unverified"
   | "reply_send_disabled"
-  | "send_in_flight";
+  | "send_in_flight"
+  /** A LinkedIn thread: answered on LinkedIn, not from Provena. */
+  | "channel_unsupported";
 
 export type SendTriageReplyInput = Readonly<{
   /** Plain text; the domain reply sanitiser decides again on the server. */

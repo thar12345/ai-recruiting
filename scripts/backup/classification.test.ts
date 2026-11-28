@@ -60,6 +60,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.linkedin_delivery_policy",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.schema_revisions",
     },
     {
@@ -71,7 +75,7 @@ test("loads the checked production classification", () => {
       name: "app.slack_client_policy",
     },
   ]);
-  assert.equal(exported.length, 266);
+  assert.equal(exported.length, 285);
   for (const name of [
     "app.candidacy_booking_refs",
     "app.calcom_accounts",
@@ -85,10 +89,23 @@ test("loads the checked production classification", () => {
     "app.linkedin_control_intents",
     "app.linkedin_inbox_polls",
     "app.linkedin_stage_participations",
+    "app.linkedin_triage_replies",
+    "app.linkedin_delivery_capability_evidence",
+    "app.linkedin_delivery_authorizations",
+    "app.linkedin_delivery_authorization_revocations",
+    "app.linkedin_delivery_effect_admissions",
+    "app.linkedin_delivery_dispatches",
+    "app.linkedin_delivery_observations",
+    "app.linkedin_action_admissions",
+    "app.linkedin_action_refunds",
+    "app.linkedin_sender_action_budgets",
+    "app.linkedin_provider_gates",
+    "app.linkedin_role_delivery_cursors",
     "app.linkedin_delivery_effect_subjects",
     "app.linkedin_delivery_effect_members",
     "app.linkedin_message_observations",
     "app.linkedin_role_activations",
+    "app.linkedin_sender_incidents",
     "app.linkedin_sender_profile_owners",
     "app.outreach_contact_history",
     "app.outreach_contact_identity_keys",

@@ -27,6 +27,15 @@ export type LinkedInMemberView = Omit<
       enrollmentId: string;
       status: SendingEnrollmentStatus;
     }>;
+    /**
+     * Present only on a Replied member: the Role conversation the first
+     * attributed reply opened, and how many replies it has had since.
+     */
+    reply?: Readonly<{
+      conversationId: string;
+      count: number;
+      lastRepliedAt: string;
+    }>;
   }>;
 export function linkedInMemberView(
   projection: LinkedInMemberProjection,
@@ -44,6 +53,18 @@ export function linkedInMemberView(
           control: {
             enrollmentId: facts.enrollment.id,
             status: facts.enrollment.status,
+          },
+        }
+      : {}),
+    ...(projection.stage === "replied" &&
+    facts.enrollment?.conversationId &&
+    facts.enrollment.replyActivity
+      ? {
+          reply: {
+            conversationId: facts.enrollment.conversationId,
+            count: facts.enrollment.replyActivity.count,
+            lastRepliedAt:
+              facts.enrollment.replyActivity.lastRepliedAt.toISOString(),
           },
         }
       : {}),

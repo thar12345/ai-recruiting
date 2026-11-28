@@ -14,6 +14,7 @@ import { z } from "zod";
 
 export const triageSearchParamNames = Object.freeze({
   companyId: "company",
+  reviewId: "review",
   roleId: "role",
   scope: "scope",
   search: "q",
@@ -24,6 +25,12 @@ export const triageSearchParamNames = Object.freeze({
 
 export type TriageSearchQuery = Readonly<{
   companyId: string | null;
+  /**
+   * A pending LinkedIn review in Unmatched, by its observation id. A review is
+   * not a conversation, so it and `threadId` never select together: an open
+   * thread wins.
+   */
+  reviewId: string | null;
   roleId: string | null;
   /** Null takes the T18 default. */
   scope: TriageInboxScope | null;
@@ -41,6 +48,7 @@ export type TriageSearchParams = Readonly<
 
 export const emptyTriageSearchQuery: TriageSearchQuery = Object.freeze({
   companyId: null,
+  reviewId: null,
   roleId: null,
   scope: null,
   search: null,
@@ -100,14 +108,16 @@ export function parseTriageSearchParams(
 ): TriageSearchQuery {
   const read = (name: keyof typeof triageSearchParamNames) =>
     single(params[triageSearchParamNames[name]]);
+  const threadId = readThreadId(read("threadId"));
   return Object.freeze({
     companyId: readId(read("companyId")),
+    reviewId: threadId === null ? readThreadId(read("reviewId")) : null,
     roleId: readId(read("roleId")),
     scope: readScope(read("scope")),
     search: readSearch(read("search")),
     showClosed: read("showClosed") === "1",
     tab: readTab(read("tab")),
-    threadId: readThreadId(read("threadId")),
+    threadId,
   });
 }
 
@@ -131,6 +141,8 @@ export function triageHref(query: Partial<TriageSearchQuery> = {}): Route {
   if (full.showClosed) params.set(triageSearchParamNames.showClosed, "1");
   if (full.threadId !== null) {
     params.set(triageSearchParamNames.threadId, full.threadId);
+  } else if (full.reviewId !== null) {
+    params.set(triageSearchParamNames.reviewId, full.reviewId);
   }
   const encoded = params.toString();
   return (encoded.length === 0 ? "/triage" : `/triage?${encoded}`) as Route;

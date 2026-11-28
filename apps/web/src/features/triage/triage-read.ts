@@ -13,7 +13,13 @@ import { webLogger } from "@/observability";
 
 import type { TriageRegionData } from "./view-model";
 
-export type TriageReadOperation = "badge" | "counts" | "inbox" | "thread";
+export type TriageReadOperation =
+  | "badge"
+  | "counts"
+  | "inbox"
+  | "linkedin_review"
+  | "linkedin_reviews"
+  | "thread";
 
 const readStages = {
   actor: "auth",

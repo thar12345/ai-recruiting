@@ -81,6 +81,8 @@ export const submitFromTriageOutcomes = Object.freeze([
   "role_brain_unapproved",
   "draft_not_usable",
   "draft_already_submitted",
+  /** A LinkedIn conversation: Submit is not offered from one yet. */
+  "channel_unsupported",
   "idempotency_conflict",
   "invalid_request",
   "not_found",

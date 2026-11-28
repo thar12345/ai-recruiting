@@ -13,6 +13,9 @@ vi.mock("../triage-actions", () => ({
   loadMoreTriageInboxAction: vi.fn(),
   refreshTriageThreadAction: vi.fn(),
 }));
+vi.mock("../triage-linkedin-review-actions", () => ({
+  resolveLinkedInReviewAction: vi.fn(),
+}));
 vi.mock("./thread-pane", () => ({
   ThreadPane: (props: unknown) => {
     mocks.threadPane(props);
@@ -38,6 +41,7 @@ function props(overrides: Partial<TriagePageProps> = {}): TriagePageProps {
         actorHasAssignedRoles: false,
         counts: { interested: 2, not_interested: 0, other: 1, unmatched: 0 },
         generatedAt,
+        linkedinReviewCount: 0,
         scope: "all_roles",
       },
     },
@@ -62,6 +66,8 @@ function props(overrides: Partial<TriagePageProps> = {}): TriagePageProps {
         },
       ),
     },
+    linkedInReview: null,
+    linkedInReviews: null,
     query: { ...emptyTriageSearchQuery, search: "dana" },
     tab: "other",
     thread: null,

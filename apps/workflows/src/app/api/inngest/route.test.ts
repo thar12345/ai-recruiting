@@ -3,8 +3,12 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { createHeyReachInbox } from "@provena/integrations/heyreach/inbox";
+import {
+  createHeyReachInbox,
+  createHeyReachReplySender,
+} from "@provena/integrations/heyreach/inbox";
 import { createHeyReachCampaigns } from "@provena/integrations/heyreach/campaigns";
+import { createHeyReachDelivery } from "@provena/integrations/heyreach/delivery";
 
 import { loadWorkflowsConfig } from "@provena/config/workflows";
 import { createDatabase } from "@provena/database";
@@ -38,9 +42,21 @@ import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/integrations/heyreach/inbox", () => ({
   createHeyReachInbox: vi.fn(() => ({})),
+  createHeyReachReplySender: vi.fn(() => ({ sendMessage: vi.fn() })),
 }));
 vi.mock("@provena/integrations/heyreach/campaigns", () => ({
   createHeyReachCampaigns: vi.fn(() => ({})),
+}));
+vi.mock("@provena/integrations/heyreach/delivery", () => ({
+  createHeyReachDelivery: vi.fn(() => ({
+    addLead: vi.fn(),
+    startCampaign: vi.fn(),
+    stopLead: vi.fn(),
+    pauseCampaign: vi.fn(),
+    readCampaign: vi.fn(),
+    readListLead: vi.fn(),
+    readCampaignLeadPage: vi.fn(),
+  })),
 }));
 
 vi.mock("@provena/config/workflows", () => ({
@@ -53,6 +69,9 @@ vi.mock("@provena/config/workflows", () => ({
       triageReplySendEnabled: false,
       heyReachInboxEnabled: false,
       marketRefreshEnabled: false,
+      heyReachControlsEnabled: false,
+      heyReachDeliveryEnabled: false,
+      heyReachManualReplyEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -533,7 +552,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 94,
+      function_count: 99,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -642,6 +661,177 @@ describe("Inngest serve route", () => {
     );
     expect(response.status).toBe(200);
     expect(createHeyReachInbox).toHaveBeenCalledExactlyOnceWith({
+      apiKey: "synthetic-key",
+      workspaceId: "12",
+      fetchApi: fetch,
+    });
+  });
+
+  it.each([
+    {
+      heyReachControlsEnabled: false,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    {
+      heyReachControlsEnabled: false,
+      heyReachPreparationEnabled: true,
+      sendingReleaseEnabled: true,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    { heyReachControlsEnabled: true },
+    { heyReachControlsEnabled: true, heyReachApiKey: "synthetic-key" },
+    { heyReachControlsEnabled: true, heyReachWorkspaceId: "12" },
+  ])(
+    "leaves remote negative controls unavailable without their own gate, key and workspace",
+    async (config) => {
+      vi.mocked(createHeyReachDelivery).mockClear();
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...config }),
+      );
+      const response = await GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+      expect(response.status).toBe(200);
+      expect(createHeyReachDelivery).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      heyReachManualReplyEnabled: false,
+      heyReachControlsEnabled: true,
+      heyReachInboxEnabled: true,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    { heyReachManualReplyEnabled: true },
+    { heyReachManualReplyEnabled: true, heyReachApiKey: "synthetic-key" },
+    { heyReachManualReplyEnabled: true, heyReachWorkspaceId: "12" },
+  ])(
+    "leaves manual LinkedIn replies unavailable without their own gate, key and workspace",
+    async (config) => {
+      vi.mocked(createHeyReachReplySender).mockClear();
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...config }),
+      );
+      const response = await GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+      expect(response.status).toBe(200);
+      expect(createHeyReachReplySender).not.toHaveBeenCalled();
+    },
+  );
+
+  it("composes the manual LinkedIn reply sender with its own gate, key and workspace", async () => {
+    vi.mocked(createHeyReachReplySender).mockClear();
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        heyReachManualReplyEnabled: true,
+        heyReachApiKey: "synthetic-key",
+        heyReachWorkspaceId: "12",
+      }),
+    );
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(createHeyReachReplySender).toHaveBeenCalledExactlyOnceWith({
+      apiKey: "synthetic-key",
+      workspaceId: "12",
+      fetchApi: fetch,
+    });
+  });
+
+  it("composes remote negative controls with their own gate even while sending is off", async () => {
+    vi.mocked(createHeyReachDelivery).mockClear();
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        heyReachControlsEnabled: true,
+        heyReachPreparationEnabled: false,
+        sendingReleaseEnabled: false,
+        heyReachApiKey: "synthetic-key",
+        heyReachWorkspaceId: "12",
+      }),
+    );
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(createHeyReachDelivery).toHaveBeenCalledExactlyOnceWith({
+      apiKey: "synthetic-key",
+      workspaceId: "12",
+      fetchApi: fetch,
+    });
+  });
+
+  it.each([
+    {
+      heyReachDeliveryEnabled: false,
+      heyReachControlsEnabled: false,
+      heyReachPreparationEnabled: true,
+      heyReachManualReplyEnabled: true,
+      sendingReleaseEnabled: true,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    { heyReachDeliveryEnabled: true },
+    { heyReachDeliveryEnabled: true, heyReachApiKey: "synthetic-key" },
+    { heyReachDeliveryEnabled: true, heyReachWorkspaceId: "12" },
+  ])(
+    "leaves positive LinkedIn delivery unavailable without its own gate, key and workspace",
+    async (config) => {
+      vi.mocked(createHeyReachDelivery).mockClear();
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...config }),
+      );
+      const response = await GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+      expect(response.status).toBe(200);
+      expect(createHeyReachDelivery).not.toHaveBeenCalled();
+    },
+  );
+
+  it("composes positive LinkedIn delivery only with its own gate, key and workspace", async () => {
+    vi.mocked(createHeyReachDelivery).mockClear();
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        heyReachDeliveryEnabled: true,
+        heyReachControlsEnabled: false,
+        heyReachPreparationEnabled: false,
+        sendingReleaseEnabled: false,
+        heyReachApiKey: "synthetic-key",
+        heyReachWorkspaceId: "12",
+      }),
+    );
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(createHeyReachDelivery).toHaveBeenCalledExactlyOnceWith({
       apiKey: "synthetic-key",
       workspaceId: "12",
       fetchApi: fetch,
@@ -1336,6 +1526,7 @@ describe("Inngest serve route", () => {
           1,
         ],
         ["provena-workflows-connect-client-mailboxes-v1", 1],
+        ["provena-workflows-deliver-linkedin-actions-v1", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
@@ -1375,10 +1566,12 @@ describe("Inngest serve route", () => {
         ["provena-workflows-notify-calcom-booking-v1", 2],
         ["provena-workflows-notify-interested-reply-v1", 2],
         ["provena-workflows-notify-interested-reply-v1-failure", 1],
+        ["provena-workflows-observe-linkedin-delivery-v1", 1],
         ["provena-workflows-poll-linkedin-inbox-v1", 1],
         ["provena-workflows-post-submission-card-v1", 2],
         ["provena-workflows-prepare-linkedin-stage-v1", 2],
         ["provena-workflows-process-calcom-inbox-v1", 2],
+        ["provena-workflows-process-linkedin-controls-v1", 1],
         ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
         ["provena-workflows-provision-role-sending-v1", 2],
@@ -1411,10 +1604,12 @@ describe("Inngest serve route", () => {
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1-failure", 1],
+        ["provena-workflows-send-linkedin-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-setup-calcom-connection-v1", 2],
         ["provena-workflows-stop-enrollment-v1", 2],
+        ["provena-workflows-sweep-linkedin-replies-v1", 1],
         ["provena-workflows-sync-slack-threads-v1", 1],
         ["provena-workflows-update-autonomous-sourcing-learnings-v1", 1],
         [

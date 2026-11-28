@@ -25,6 +25,7 @@ export no_proxy="$NO_PROXY"
 export GH_PROMPT_DISABLED=1 GH_PAGER=cat AWS_PAGER=''
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 NEXT_TELEMETRY_DISABLED=1
 export INSTANTLY_PROVIDER_EXECUTION_ENABLED= TRIAGE_REPLY_SEND_ENABLED= SLACK_CLIENT_APPROVAL_ENABLED=
+export HEYREACH_MANUAL_REPLY_ENABLED= HEYREACH_DELIVERY_ENABLED=
 ENV
 for provena_profile in /root/.bashrc /root/.profile; do
   grep -Fqx 'source /root/.provena-codex-env.sh' "$provena_profile" ||

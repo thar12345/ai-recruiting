@@ -38,6 +38,7 @@ const lead: HeyReachDeliveryLead = {
   ...target,
   profileUrl,
   firstName: "Synthetic",
+  lastName: "Candidate",
 };
 const context = (): ProviderCallContext => ({
   correlationId: "synthetic-correlation",
@@ -101,7 +102,7 @@ const receipt = {
 afterEach(() => vi.useRealTimers());
 
 describe("HeyReach delivery mutations", () => {
-  it("imports exactly one frozen recipient and sender with both resume flags false", async () => {
+  it("imports exactly one frozen recipient into the draft's own list", async () => {
     const { port, fetchApi } = setup([
       Response.json({
         addedLeadsCount: 1,
@@ -115,8 +116,10 @@ describe("HeyReach delivery mutations", () => {
     });
     expect(fetchApi).toHaveBeenCalledTimes(1);
     const [url, init] = fetchApi.mock.calls[0] ?? [];
+    // HeyReach answers AddLeadsToCampaignV2 on a DRAFT with 400 "You cannot
+    // add new leads to a draft campaign"; list leads are enrolled at Start.
     expect(url).toBe(
-      "https://api.heyreach.io/api/public/campaign/AddLeadsToCampaignV2",
+      "https://api.heyreach.io/api/public/list/AddLeadsToListV2",
     );
     expect(init).toMatchObject({
       method: "POST",
@@ -125,32 +128,24 @@ describe("HeyReach delivery mutations", () => {
     });
     expect(typeof init?.body).toBe("string");
     expect(JSON.parse(String(init?.body))).toEqual({
-      campaignId: 999,
-      accountLeadPairs: [
+      listId: 456,
+      leads: [
         {
-          linkedInAccountId: 789,
-          lead: {
-            firstName: "Synthetic",
-            lastName: "",
-            location: "",
-            summary: "",
-            companyName: "",
-            position: "",
-            about: "",
-            emailAddress: "",
-            customUserFields: [],
-            profileUrl,
-          },
+          firstName: "Synthetic",
+          lastName: "Candidate",
+          location: "",
+          summary: "",
+          companyName: "",
+          position: "",
+          about: "",
+          emailAddress: "",
+          customUserFields: [],
+          profileUrl,
         },
       ],
-      resumeFinishedCampaign: false,
-      resumePausedCampaign: false,
     });
   });
-  it.each([
-    { addedLeadsCount: 0, updatedLeadsCount: 1, failedLeadsCount: 0 },
-    { addedLeadsCount: 0, updatedLeadsCount: 0, failedLeadsCount: 1 },
-  ])(
+  it.each([{ addedLeadsCount: 0, updatedLeadsCount: 1, failedLeadsCount: 0 }])(
     "retains import counters as acknowledgments without claiming contact",
     async (counts) => {
       const { port } = setup([Response.json(counts)]);
@@ -162,6 +157,18 @@ describe("HeyReach delivery mutations", () => {
       expect(result).not.toHaveProperty("actualSentAt");
     },
   );
+  it.each([
+    { addedLeadsCount: 0, updatedLeadsCount: 0, failedLeadsCount: 0 },
+    { addedLeadsCount: 0, updatedLeadsCount: 0, failedLeadsCount: 1 },
+  ])("refuses an import that left the list unchanged", async (counts) => {
+    const { port } = setup([Response.json(counts)]);
+    expect(await port.addLead(lead, context())).toEqual({
+      outcome: "rejected",
+      errorCode: "heyreach_import_not_added",
+      kind: "permanent",
+      retryable: false,
+    });
+  });
   it("starts, pauses and stops as separate one-request effects", async () => {
     const { port, fetchApi } = setup([
       new Response(null, { status: 200 }),
@@ -216,7 +223,6 @@ describe("HeyReach delivery mutations", () => {
     expect(await port.pauseCampaign(target, context())).toEqual(receipt);
   });
   it.each([
-    { addedLeadsCount: 0, updatedLeadsCount: 0, failedLeadsCount: 0 },
     { addedLeadsCount: 1, updatedLeadsCount: 1, failedLeadsCount: 0 },
     { addedLeadsCount: -1, updatedLeadsCount: 0, failedLeadsCount: 0 },
     { addedLeadsCount: "1", updatedLeadsCount: 0, failedLeadsCount: 0 },
@@ -322,7 +328,7 @@ describe("HeyReach delivery mutations", () => {
     const mutable = { ...lead, specification: { ...lead.specification } };
     const pending = port.addLead(mutable, context());
     mutable.campaignId = "1000";
-    mutable.specification.senderAccountId = "790";
+    mutable.specification.listId = "457";
     mutable.firstName = "Replacement";
     release();
     expect(await pending).toMatchObject({
@@ -330,11 +336,8 @@ describe("HeyReach delivery mutations", () => {
       campaignId: "999",
     });
     const body = JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body));
-    expect(body.campaignId).toBe(999);
-    expect(body.accountLeadPairs[0]).toMatchObject({
-      linkedInAccountId: 789,
-      lead: { firstName: "Synthetic" },
-    });
+    expect(body.listId).toBe(456);
+    expect(body.leads[0]).toMatchObject({ firstName: "Synthetic" });
   });
 });
 
@@ -411,8 +414,7 @@ describe("HeyReach delivery admission boundaries", () => {
       ),
     ).toMatchObject({ outcome: "acknowledged" });
     expect(
-      JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body)).accountLeadPairs[0]
-        .lead.firstName,
+      JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body)).leads[0].firstName,
     ).toBe("");
   });
   it("validates UTF-16 length after first-name expansion instead of truncating it", async () => {
@@ -466,11 +468,18 @@ describe("HeyReach delivery admission boundaries", () => {
         await port.addLead({ ...lead, firstName, specification }, context()),
       ).toMatchObject({ outcome: "acknowledged" });
       expect(
-        JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))
-          .accountLeadPairs[0].lead.firstName,
+        JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body)).leads[0]
+          .firstName,
       ).toBe(firstName);
     },
   );
+  it("makes no import call without a last name, which HeyReach requires", async () => {
+    const { port, fetchApi } = setup();
+    expect(
+      await port.addLead({ ...lead, lastName: "" }, context()),
+    ).toMatchObject({ outcome: "rejected", retryable: false });
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
   it("makes no call for a deadline already expired or invalid", async () => {
     const { port, fetchApi } = setup();
     for (const deadline of [new Date(0), new Date(Number.NaN)]) {

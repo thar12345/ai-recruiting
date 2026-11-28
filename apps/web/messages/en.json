@@ -2418,6 +2418,65 @@
           "conflict": "This request changed. Edit a field and try again.",
           "unavailable": "The company could not be created. Try again."
         }
+      },
+      "linkedinSenders": {
+        "title": "LinkedIn senders to reconnect",
+        "description": "HeyReach reports these hiring manager LinkedIn accounts for {company} as disconnected. LinkedIn outreach from an account cannot continue until it reconnects. Reconnecting does not lift other holds, such as client review or a pause.",
+        "disconnected": "Disconnected",
+        "openedAt": "Disconnected since {date}",
+        "owner": "Owner: {name}",
+        "ownerYou": "Owner: you",
+        "needsHandoff": {
+          "title": "Needs a new owner",
+          "description": "{name} no longer has access to Provena. They remain the owner until a Member claims this or assigns it to someone else."
+        },
+        "affectedRoles": "Affected roles",
+        "roleCurrent": "Uses this account",
+        "rolePast": "Earlier outreach used this account",
+        "rolesTruncated": "More roles are affected than are shown here.",
+        "noRoles": "No active role uses this account.",
+        "reconnect": "Reconnect account",
+        "reconnectFrom": "Reconnect from {role}",
+        "reconnectNoRole": "No active role uses this account. It can be reconnected from an active role’s Outreach tab for this company. If that role has no LinkedIn sender yet, the reconnected account becomes its sender.",
+        "incidentsTruncated": "Older disconnections are not shown here.",
+        "unavailable": {
+          "title": "LinkedIn senders could not be loaded",
+          "description": "Refresh to try again. The rest of this company remains available."
+        },
+        "ownerChange": {
+          "trigger": "Claim or reassign",
+          "triggerReassign": "Reassign",
+          "title": "Change the owner for {sender}",
+          "description": "The owner is responsible for getting this account reconnected, now and if it disconnects again later.",
+          "noAuthority": "Changing the owner does not grant permission to send from this account and does not clear any holds on outreach.",
+          "current": "Current owner: {name}",
+          "memberLabel": "New owner",
+          "memberPlaceholder": "Choose a Member",
+          "you": "{name} (you)",
+          "membersTruncated": "Only the first 100 Members are listed.",
+          "noEligible": "No other Member can take this over right now.",
+          "confirm": "Make {name} the owner",
+          "confirmClaim": "Claim as owner",
+          "confirmEmpty": "Choose a new owner",
+          "refresh": "Refresh",
+          "conflictOwner": "The owner is now {name}.",
+          "success": {
+            "claimed": "You are now the owner.",
+            "reassigned": "The new owner is saved.",
+            "replayed": "This owner change was already saved."
+          },
+          "errors": {
+            "invalid": "Choose a Member and try again.",
+            "forbidden": "You no longer have access to change this owner.",
+            "not_found": "This disconnection could not be found. Refresh to see the latest list.",
+            "resolved": "This account has reconnected, so there is no owner to change.",
+            "target_ineligible": "That Member can no longer own this. Choose someone else.",
+            "conflict": "Someone changed the owner while you were deciding. Refresh and review the current owner before trying again.",
+            "unavailable": "The change could not be confirmed. Refresh to see whether it was saved."
+          },
+          "unchanged": "{name} is already the owner. Nothing changed.",
+          "unchangedUnknown": "That Member is already the owner. Nothing changed."
+        }
       }
     },
     "Company": {
@@ -3455,6 +3514,8 @@
           "senderUnavailable": "Original sender could not be verified",
           "version": "Sequence v{number, number}",
           "lastActivity": "Last activity: {date}",
+          "replyActivity": "{count, plural, one {# LinkedIn reply} other {# LinkedIn replies}} · latest {date}",
+          "openInTriage": "Open the reply in Triage",
           "eligibleFrom": "Eligible from {date}",
           "accountChecked": "Sender checked: {date}",
           "observed": "Status read: {date}",
@@ -3498,7 +3559,8 @@
             "unknown": "LinkedIn eligibility could not be verified.",
             "email_outreach_exists": "Email outreach already exists for this role. This person cannot enter a fresh LinkedIn sequence."
           },
-          "holdTitle": "Current holds"
+          "holdTitle": "Current holds",
+          "senderIncidentLink": "Reconnect {name}’s LinkedIn account"
         }
       },
       "enrichment": {
@@ -4760,13 +4822,15 @@
         "reviewRecorded": "Client review recorded.",
         "fieldEmpty": "{field} cannot be empty.",
         "fieldLength": "{field} has {count} characters after substitution. Maximum {maximum}.",
+        "noteCount": "About {count} of {maximum} characters with sample values. LinkedIn may cut notes from free accounts at 200.",
         "fieldToken": "{field} has an unsupported, unavailable or invalid variable: {token}.",
         "fieldPlainText": "{field} must be plain text with valid variable syntax."
       },
       "linkedinConnection": {
-        "title": "Connect your LinkedIn account",
-        "context": "Connect your account for {role} at {company}.",
-        "profile": "Expected LinkedIn profile",
+        "brand": "Provena",
+        "title": "Connect your LinkedIn",
+        "context": "For the {role} role at {company}.",
+        "profile": "Sign in as",
         "username": "LinkedIn email",
         "password": "LinkedIn password",
         "connect": "Connect LinkedIn",
@@ -4775,11 +4839,15 @@
         "submitPin": "Submit verification code",
         "refresh": "Check connection status",
         "reconnect": "Reconnect LinkedIn",
-        "forgotPassword": "Usually sign in with Google or Apple? If you do not have a LinkedIn password, open LinkedIn and choose Forgot password. Use the email address for your existing LinkedIn account, then return here once the password works.",
-        "openLinkedIn": "Open LinkedIn",
-        "privacy": "Your login details are securely sent to HeyReach to connect your LinkedIn account. Provena does not save your password or verification code. HeyReach retains credentials to reconnect your account.",
-        "noSend": "Connecting your account does not start outreach. Your recruiting partner reviews and activates outreach separately.",
-        "unavailable": "This connection link is unavailable. Ask your recruiting partner for a new link.",
+        "forgotPassword": "Sign in to LinkedIn with Google or Apple?",
+        "openLinkedIn": "Set a LinkedIn password first",
+        "privacyTitle": "Private and secure",
+        "privacy": "Your login goes to HeyReach, our LinkedIn partner, which keeps it so your account stays connected. Provena never stores your password.",
+        "noSend": "Connecting sends nothing. Your recruiting partner starts outreach separately.",
+        "unavailableTitle": "This link is unavailable",
+        "unavailable": "It may have expired. Ask the person who sent it for a new link.",
+        "connectedHint": "All set. You can close this page.",
+        "footer": "Questions? Contact the person who sent you this link.",
         "requestUnavailable": "The result could not be confirmed. Check the connection status before trying again.",
         "status": {
           "pending": "Ready to connect",
@@ -4793,6 +4861,13 @@
           "expired": "This link has expired. Ask your recruiting partner for a new link.",
           "disconnected": "Disconnected",
           "restricted": "Restricted"
+        },
+        "senderConflict": "This change could not be saved. Once LinkedIn outreach has contacted candidates, the role's sender and title stay fixed; reconnect the same account if it disconnected. Otherwise, refresh to load the latest state.",
+        "senderStatus": {
+          "connected": "Connected",
+          "disconnected": "Disconnected. The hiring manager needs to reconnect this account.",
+          "restricted": "Restricted by LinkedIn",
+          "unknown": "Connection not confirmed yet"
         },
         "setupTitle": "LinkedIn account",
         "setupDescription": "Share a private link with the hiring manager to connect their account.",
@@ -4826,13 +4901,41 @@
         "pinNotPending": "LinkedIn is no longer requesting that code. Check the connection status. Ask your recruiting partner for help if access remains blocked.",
         "recoverLink": "If a link was created but its result was lost, revoke that pending link below and create a new one.",
         "revokedNotice": "Link revoked.",
-        "refreshSetup": "Refresh connection setup"
+        "refreshSetup": "Refresh connection setup",
+        "reconnectSender": {
+          "title": "Reconnect {name}",
+          "description": "Creates a private link for the hiring manager to reconnect this same LinkedIn account. The profile cannot be changed. Reconnecting does not start or resume outreach.",
+          "otherSenderNotice": "This role uses {current}. Reconnecting {name} restores that account but does not change this role’s sender.",
+          "unknownSender": "another LinkedIn account",
+          "submit": "Create reconnection link",
+          "created": "Share this private link with the hiring manager to reconnect their account.",
+          "statusNotice": {
+            "disconnected": "HeyReach reports this account as disconnected.",
+            "restricted": "HeyReach reports this account as restricted. Reconnecting may not lift a LinkedIn restriction.",
+            "unknown": "This account’s connection could not be confirmed recently.",
+            "connected": "This account still has an open disconnection that only a verified reconnection closes."
+          },
+          "bindsRoleNotice": "This role has no LinkedIn sender yet. If the connection succeeds, {name} becomes this role’s sender. Nothing is sent until outreach is reviewed and started."
+        }
       },
       "linkedinControls": {
         "title": "LinkedIn outreach controls",
         "description": "Pause LinkedIn outreach for this role, or stop individual candidates in Members.",
         "unavailable": "LinkedIn controls could not be loaded. Refresh the page to try again.",
         "notActivated": "This role has not been activated for LinkedIn outreach.",
+        "activate": {
+          "trigger": "Start LinkedIn outreach",
+          "title": "Start LinkedIn outreach for this role?",
+          "description": "Qualifying LinkedIn-only candidates are queued with the client-reviewed sequence and sender. Invitations go out only after Provena's delivery checks pass, within the sender's daily limits. You can pause LinkedIn outreach at any time.",
+          "confirm": "Start outreach",
+          "activated": "LinkedIn outreach started. Qualifying candidates are being queued.",
+          "needsReview": "Record the client's review of the LinkedIn sequence and sender to start outreach.",
+          "errors": {
+            "reviewRequired": "The sequence or sender changed since the client reviewed it. Record a new review, then try again.",
+            "senderUnavailable": "The LinkedIn sender is not connected or has not been checked recently. Check the LinkedIn account, then try again.",
+            "roleUnavailable": "This role cannot start LinkedIn outreach. It may be inactive or paused."
+          }
+        },
         "roleInactive": "This role is inactive for LinkedIn outreach.",
         "pauseTrigger": "Pause LinkedIn",
         "stopTrigger": "Stop LinkedIn",
@@ -4857,6 +4960,77 @@
           "conflict": "This outreach changed while you were reviewing it. Refresh before trying again.",
           "incomplete": "LinkedIn outreach could not be safely paused or stopped. Nothing was changed. Ask Provena to check it before continuing.",
           "unavailable": "This request could not be confirmed. Refresh to check its saved state before trying again."
+        },
+        "remote": {
+          "title": "HeyReach control state",
+          "description": "What HeyReach has reported for this role’s pause and stop requests. A paused campaign or candidate does not prove that queued contact was cancelled.",
+          "unavailable": "HeyReach control state could not be loaded. Refresh the page to try again.",
+          "empty": "No HeyReach pause or stop requests are recorded for this role yet.",
+          "stagesLabel": "Campaign pauses",
+          "stageStatus": "HeyReach campaign: {status}",
+          "pendingPauseIntents": "{count, plural, one {# HeyReach pause request is} other {# HeyReach pause requests are}} still being prepared. Requests reach HeyReach only while Provena’s HeyReach controls are running.",
+          "candidatesLabel": "Candidate stops",
+          "candidateGroup": "{count, plural, one {# candidate} other {# candidates}}: {status}",
+          "enrollment": "HeyReach: {status}",
+          "progress": {
+            "requested": "Requested — Provena has not sent this to HeyReach yet.",
+            "retrying": "Retrying — an earlier request may already have reached HeyReach.",
+            "sent": "Sent — waiting for HeyReach to respond.",
+            "acknowledged": "Acknowledged — HeyReach accepted the request; this does not prove queued contact was cancelled.",
+            "observedPaused": "HeyReach shows paused — queued contact is not proven cancelled.",
+            "observedInactive": "HeyReach shows this as not running — this does not prove queued contact was cancelled.",
+            "contradiction": "HeyReach still shows activity — Provena is asking again.",
+            "unknown": "Unknown — {reason}",
+            "noRemoteResource": "Not in HeyReach — no HeyReach campaign was created for this stage.",
+            "needsReview": "Needs review — {reason}"
+          },
+          "unknownReasons": {
+            "mutationUnresolved": "HeyReach did not confirm whether it received the request.",
+            "readUnavailable": "HeyReach could not be read to check the result.",
+            "scopeMismatchCampaign": "HeyReach returned a campaign that does not match this role.",
+            "scopeMismatchLead": "HeyReach returned a candidate record that does not match this candidate.",
+            "leadNotVisible": "HeyReach did not list this candidate in the campaign.",
+            "memberUnresolved": "The candidate’s HeyReach record could not be identified."
+          },
+          "operatorReasons": {
+            "participationUnresolved": "Provena could not tell which HeyReach campaign holds this candidate.",
+            "stageResourceUnknown": "Provena could not tell whether a HeyReach campaign exists for this stage.",
+            "providerNotFound": "HeyReach reported the campaign or candidate as not found.",
+            "providerRejected": "HeyReach rejected the request.",
+            "unauthorizedExhausted": "HeyReach refused access after repeated attempts.",
+            "specUnbuildable": "The stop request could not be built from the saved LinkedIn messages.",
+            "contradictionExhausted": "HeyReach kept showing activity after repeated requests.",
+            "unknownExhausted": "The HeyReach result stayed unknown after repeated checks."
+          }
+        },
+        "resume": {
+          "trigger": "Resume LinkedIn",
+          "title": "Resume LinkedIn outreach for this role?",
+          "description": "Provena will be able to prepare new LinkedIn outreach for this role again. Resuming does not restart HeyReach campaigns or send anything. Candidates who were stopped stay stopped.",
+          "reviewHeading": "HeyReach results to review",
+          "noReviewItems": "No HeyReach results need review.",
+          "notConfirmedPaused": "Some of these items were not confirmed paused in HeyReach.",
+          "reviewCandidatesHint": "Each candidate’s HeyReach result is also shown on their row in Members.",
+          "confirmLabel": "I reviewed these HeyReach results",
+          "confirmHint": "Confirm that you reviewed the HeyReach results to resume.",
+          "confirm": "Resume LinkedIn outreach",
+          "pending": "Resuming…",
+          "blockedPending": "Resume is unavailable while HeyReach pause requests are still being prepared. They progress only while Provena’s HeyReach controls are running. Refresh to check again.",
+          "blockedInFlight": "Resume is unavailable while a HeyReach pause is still in progress, its result is unknown or HeyReach still shows activity. Refresh to check again.",
+          "blockedUnavailable": "Resume is unavailable because the HeyReach control state could not be loaded. Refresh to try again.",
+          "resumed": "LinkedIn resumed in Provena. HeyReach campaigns were not restarted and nothing was sent.",
+          "refresh": "Refresh HeyReach results",
+          "errors": {
+            "invalid": "This request could not be read. Refresh and try again.",
+            "forbidden": "You do not have access to resume this outreach.",
+            "notFound": "This LinkedIn outreach could not be found.",
+            "conflict": "This role’s LinkedIn outreach changed while you were reviewing it. Refresh before trying again.",
+            "notResumable": "This role’s LinkedIn outreach cannot be resumed. Archived roles and stopped candidates stay stopped.",
+            "controlsInFlight": "A HeyReach pause is still being prepared or in progress, its result is unknown or HeyReach still shows activity. Nothing was changed. Refresh to check again.",
+            "reviewStale": "The HeyReach results changed since you reviewed them. Nothing was changed. Refresh and review them again.",
+            "incomplete": "LinkedIn outreach could not be safely resumed. Nothing was changed. Ask Provena to check it before continuing.",
+            "unavailable": "Resume could not be confirmed. Refresh to check its saved state before trying again."
+          }
         }
       }
     },
@@ -4884,7 +5058,9 @@
         },
         "unmatched": {
           "label": "Unmatched",
-          "withCount": "Unmatched · {count, number}"
+          "withCount": "Unmatched · {count, number}",
+          "withLinkedInReviews": "Unmatched · {count, number} · {reviews, number} LinkedIn to review",
+          "linkedInReviewsOnly": "Unmatched · {reviews, number} LinkedIn to review"
         }
       },
       "labels": {
@@ -4930,6 +5106,7 @@
         "moreUnavailable": "More replies could not be loaded.",
         "row": {
           "pendingHistoricalReview": "Reply needs role review",
+          "linkedin": "LinkedIn",
           "unread": "Unread",
           "unnamed": "Unknown sender",
           "youPrefix": "You: {snippet}",
@@ -4959,7 +5136,7 @@
           },
           "unmatched": {
             "title": "Nothing to match.",
-            "description": "Email replies Instantly could not tie to a candidate land here."
+            "description": "Email and LinkedIn replies Provena could not tie to a candidate land here."
           },
           "inbox": {
             "title": "No replies yet.",
@@ -5012,6 +5189,7 @@
         "regionUnnamed": "Thread",
         "loading": "Loading the thread",
         "channelEmail": "Email",
+        "channelLinkedIn": "LinkedIn",
         "meta": {
           "full": "{title} at {company} · <role>{companyName}, {roleTitle}</role>",
           "titleOnly": "{title} · <role>{companyName}, {roleTitle}</role>",
@@ -5065,6 +5243,7 @@
       "messages": {
         "region": "Message history",
         "noSubject": "No subject",
+        "linkedinConversation": "LinkedIn conversation",
         "subjectCount": "{count, plural, one {# message} other {# messages}}",
         "outboundSender": "{name} · {address} · {date} · Step {position, number} of {count, number}",
         "outboundSenderNoStep": "{name} · {address} · {date}",
@@ -5138,7 +5317,8 @@
           "lost": "Instantly did not confirm it and no sent copy was found",
           "provider_refused": "Instantly refused it",
           "could_not_send": "it could not be sent",
-          "mailbox_daily_limit": "this inbox has reached its daily outreach limit. Try again after the daily allowance resets"
+          "mailbox_daily_limit": "this inbox has reached its daily outreach limit. Try again after the daily allowance resets",
+          "channel_unsupported": "Provena cannot send LinkedIn replies"
         },
         "editAndResend": "Edit and resend"
       },
@@ -5166,7 +5346,9 @@
           "reply_in_flight": "Reply is off while we confirm the last one.",
           "reply_in_flight_elsewhere": "Reply is off while we confirm a reply on another thread with this candidate.",
           "recipient_unverified": "Reply is off: they wrote from an address we never wrote to, so suppression cannot be checked.",
-          "no_inbound_to_answer": "Reply is off: there is no reply here to answer."
+          "no_inbound_to_answer": "Reply is off: there is no reply here to answer.",
+          "channel_unsupported": "Reply is off: Provena cannot send LinkedIn replies yet. Answer them on LinkedIn.",
+          "submit_channel_unsupported": "Submit is off: submitting from a LinkedIn conversation is not available yet."
         },
         "reload": "Reload",
         "submittedReceipt": "Submitted by {name} · {date}",
@@ -5357,9 +5539,75 @@
         "templatePill": "Intro from the template",
         "editFreely": "Edit freely",
         "sendBelow": "Send the intro below.",
+        "linkedinApproved": "The client approved. Introduce the candidate with a LinkedIn reply below.",
         "noSchedulingLink": "This Role has no scheduling link yet.",
         "addSchedulingLink": "Add one on the Role overview",
         "sent": "Intro sent {date}."
+      },
+      "linkedinReply": {
+        "heading": "Reply on LinkedIn",
+        "replyAs": "Sends from {sender}'s LinkedIn account, in this conversation.",
+        "replyAsUnnamed": "Sends from the LinkedIn account this conversation started from, in this conversation.",
+        "bodyLabel": "Your message",
+        "counter": "{count, number} of {max, number} characters",
+        "plainText": "Plain text only. Nothing is added: no subject, signature or intro.",
+        "bodyEmpty": "Write a message before sending.",
+        "bodyTooLong": "Shorten the message to {max, number} characters or fewer.",
+        "bodyControl": "Remove the hidden control characters from the message.",
+        "send": "Send on LinkedIn",
+        "pending": "Sending…",
+        "cancel": "Cancel",
+        "anyHour": "Sent when you press Send, at any hour. Suppression and the sender are checked again before it goes.",
+        "changed": "A new message arrived or someone else changed this conversation. Your text is kept; read the new message, then send again.",
+        "theOriginalSender": "the original hiring manager",
+        "errors": {
+          "invalid": "That message could not be read. Check it and try again.",
+          "idempotency_conflict": "This send was already used for different text. Press Send again.",
+          "not_found": "This conversation is no longer available.",
+          "not_enabled": "Triage is not available here.",
+          "unavailable": "Provena could not confirm whether the reply was queued. Reload the conversation before writing again."
+        },
+        "blocked": {
+          "reply_disabled": "Reply is off: replying to LinkedIn conversations from Provena is not available yet. Answer on LinkedIn for now.",
+          "authority_unavailable": "Reply is off: replying to LinkedIn conversations from Provena is not available yet. Answer on LinkedIn for now.",
+          "original_sender_unavailable": "Reply is off: {sender}'s LinkedIn account is not available, and Provena never replies from a different account. The history stays readable.",
+          "sender_incident_open": "Reply is off: {sender}'s LinkedIn account has an open sender incident. Replies resume once it is resolved.",
+          "person_suppressed": "Reply is off: this person is suppressed at {company}.",
+          "inbound_unreviewed": "Reply is off: a LinkedIn message from this person needs review first. Resolve it in Needs review, then reply.",
+          "thread_contested": "Reply is off: Provena cannot confirm which Role this LinkedIn thread belongs to.",
+          "thread_binding_unproven": "Reply is off: Provena cannot confirm this is the LinkedIn conversation it started.",
+          "history_unavailable": "Reply is off: this conversation's LinkedIn history is no longer held.",
+          "send_in_flight": "Reply is off while the last LinkedIn reply is being sent.",
+          "send_outcome_unknown": "Reply is off: the last reply may have been sent. Check LinkedIn before writing again.",
+          "state_unavailable": "Reply is off: the LinkedIn reply status could not be loaded. Reload to try again.",
+          "thread_unmatched": "Reply is off: this conversation is not linked to a candidate.",
+          "thread_closed": "Reply is off: this conversation is closed."
+        },
+        "bubble": {
+          "label": "Your LinkedIn reply, {status}",
+          "sentBy": "{member} · {date}",
+          "sentByUnnamed": "A Member · {date}",
+          "sending": "Sending…",
+          "sent": "Sent",
+          "delivered": "Delivered on LinkedIn",
+          "not_sent": "Not sent: {reason}",
+          "maybe_sent": "May have been sent. Check LinkedIn before writing again."
+        },
+        "notSent": {
+          "thread_binding_unproven": "Provena could not confirm the conversation.",
+          "history_unavailable": "the conversation history is no longer held.",
+          "original_sender_unavailable": "the original LinkedIn account was not available.",
+          "sender_incident_open": "the sender has an open incident.",
+          "person_suppressed": "this person is suppressed.",
+          "inbound_unreviewed": "a new message needs review first.",
+          "thread_contested": "the Role for this thread could not be confirmed.",
+          "authority_unavailable": "replying from Provena is not available yet.",
+          "expired": "it waited too long to send.",
+          "rate_limited": "LinkedIn's sending limit was reached.",
+          "provider_refused": "HeyReach refused it.",
+          "could_not_send": "it could not be sent.",
+          "thread_changed": "the candidate wrote again before it went out. Review the conversation and reply again."
+        }
       },
       "historicalReview": {
         "open": "Review this reply's role",
@@ -5374,6 +5622,76 @@
         "empty": "No eligible historical conversation remains. You can dismiss this reply if it is not from a candidate.",
         "reviewed": "This reply has been reviewed. Follow-ups have not been resumed.",
         "unavailable": "Reply ownership reviews could not be loaded."
+      },
+      "linkedinReview": {
+        "groupTitle": "LinkedIn · needs review",
+        "groupDescription": "Messages Provena could not confirm as a candidate's reply. They are not in Triage yet.",
+        "truncated": "More LinkedIn messages need review than are listed here. Resolve these to see the rest.",
+        "unavailable": "LinkedIn messages that need review could not be loaded.",
+        "row": {
+          "unnamed": "LinkedIn message",
+          "linkedin": "LinkedIn",
+          "needsReview": "Needs review",
+          "placement": "{company} · {role}"
+        },
+        "panel": {
+          "region": "LinkedIn message review",
+          "title": "LinkedIn message needs review",
+          "linkedin": "LinkedIn",
+          "needsReview": "Needs review",
+          "status": "Needs review — LinkedIn outreach for {count, plural, one {this candidate} other {these candidates}} is stopped and does not resume on its own.",
+          "notAReply": "Provena could not confirm this is a reply from a candidate, so it is not in Triage and nobody has been told it is a reply.",
+          "received": "Received {date} · polled from {company} · {role}",
+          "reasons": {
+            "direction_unproven": "Provena could not confirm who sent this message.",
+            "thread_contested": "More than one outreach was using this LinkedIn conversation when it arrived.",
+            "poll_conflict": "The LinkedIn inbox read disagreed with an earlier read of this conversation.",
+            "evidence_redacted": "The message content was removed before it could be checked.",
+            "control_inventory_incomplete": "LinkedIn outreach could not be fully checked when this arrived.",
+            "scope_mismatch": "This conversation no longer matches the outreach it was read for.",
+            "reduction_failed": "Provena could not finish checking this message, so it held LinkedIn outreach and asked an operator to look."
+          },
+          "messageHeading": "Message",
+          "bodyUnavailable": "The message content is not available.",
+          "link": {
+            "heading": "Attach it to a candidate",
+            "description": "Linking attaches this message to the chosen candidate's original Role conversation as their reply. It then appears in Triage for that Role. This cannot be undone.",
+            "legend": "Candidate",
+            "choice": "{name} · {role} at {company}",
+            "noChoices": "No candidate can be chosen for this message. You can dismiss it.",
+            "chooseFirst": "Choose a candidate first.",
+            "confirm": "Link message",
+            "pending": "Linking…"
+          },
+          "dismiss": {
+            "heading": "Not from a candidate",
+            "description": "Dismissing records that this message needs no reply. LinkedIn outreach for these candidates does not resume.",
+            "noteLabel": "Why (optional)",
+            "confirm": "Dismiss",
+            "pending": "Dismissing…"
+          },
+          "linked": "Linked. The message is now in the candidate's Role conversation.",
+          "openConversation": "Open the conversation",
+          "dismissed": "Dismissed. LinkedIn outreach did not resume.",
+          "resolvedTitle": "LinkedIn message reviewed",
+          "conversationPending": "The conversation appears in Triage once Provena has taken in the reply.",
+          "backToUnmatched": "Back to Unmatched",
+          "reload": "Reload",
+          "errors": {
+            "conflict": "Another Member changed this review since you opened it. Reload to see it.",
+            "already_resolved": "This message was already reviewed. Reload to see what was decided.",
+            "choice_not_offered": "That candidate can no longer be chosen. Reload and choose again.",
+            "incomplete": "LinkedIn outreach could not be fully checked, so nothing was linked. Try again in a few minutes.",
+            "idempotency_conflict": "That did not save. Reload and try again.",
+            "invalid": "Check the highlighted field and try again.",
+            "note_too_long": "Keep the note to {max, number} characters or fewer.",
+            "not_enabled": "Triage is not available in this environment.",
+            "not_found": "This review is no longer pending. Reload to see the list.",
+            "unavailable": "That did not save. Try again."
+          },
+          "unavailableState": "This message could not be loaded.",
+          "notFound": "That review does not exist, or it is no longer pending."
+        }
       },
       "unmatched": {
         "header": "{name} · {address}",
@@ -5516,6 +5834,12 @@
       "title": "My Tasks",
       "emptyTitle": "Nothing needs you right now.",
       "emptyDescription": "Client decisions, deliveries that failed and cards waiting too long show up here.",
+      "emptyDescriptionLinkedIn": "LinkedIn senders that disconnect show up here.",
+      "emptyDescriptionWithLinkedIn": "Client decisions, deliveries that failed, cards waiting too long and LinkedIn senders that disconnect show up here.",
+      "sourceUnavailable": {
+        "slack": "Slack tasks could not be loaded. The tasks below may not be all of them.",
+        "linkedin": "LinkedIn sender tasks could not be loaded. The tasks below may not be all of them."
+      },
       "unavailable": "My tasks could not be loaded.",
       "tryAgain": "Try again",
       "dismissed": "Dismissed this week ({count, number})",
@@ -5578,7 +5902,25 @@
         "idempotency_conflict": "That task changed. Reload and try again."
       },
       "taskDismissed": "Task dismissed.",
-      "taskRestored": "Task restored."
+      "taskRestored": "Task restored.",
+      "linkedin": {
+        "sentence": "{sender}'s LinkedIn account is disconnected",
+        "roles": "{company} · {roles}",
+        "rolesMore": "{company} · {roles} and more",
+        "noRoles": "{company} · No open Role uses this account",
+        "ownerYou": "You own this.",
+        "ownerNamed": "Owner: {name}",
+        "needsHandoff": "{name} no longer has an active Provena account, so this needs a new owner. Anyone with access to {company} can take it over on the Company page.",
+        "takeOver": "Take over on the Company page",
+        "reconnect": "Reconnect on {role}",
+        "reconnectUnnamed": "Reconnect the account",
+        "openCompany": "Open {company}",
+        "noRoleExplanation": "No open Role is using this account, so there is no Outreach tab to reconnect it from.",
+        "truth": "Only reconnecting the account closes this task. Dismissing hides it; the account stays disconnected and nothing resumes.",
+        "errors": {
+          "work_completed": "This account has reconnected, so the task is already closed."
+        }
+      }
     },
     "AutonomousSourcing": {
       "title": "Autonomous sourcing",
@@ -9010,7 +9352,6 @@
     "Database": {
       "documentTitle": "Database – Provena OS",
       "title": "Talent intelligence",
-      "description": "The companies we track across all clients, their size and funding, and the signals that suggest their people may be open to moving. Refreshed every day.",
       "refresh": {
         "label": "Refresh",
         "lastRefresh": "Last refresh",

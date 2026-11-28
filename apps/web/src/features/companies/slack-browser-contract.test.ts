@@ -46,6 +46,7 @@ describe("Slack browser suite", () => {
       url: "http://127.0.0.1:3102/api/health",
     });
     expect(webServer.env).toMatchObject({
+      HEYREACH_MANUAL_REPLY_ENABLED: "",
       TRIAGE_CLASSIFIER_ENABLED: "",
       TRIAGE_INBOX_ENABLED: "1",
       TRIAGE_REPLY_SEND_ENABLED: "1",
