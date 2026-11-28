@@ -7559,13 +7559,12 @@
           "opennessBar": "Openness for {name}"
         },
         "trendChart": {
-          "label": "Trend",
-          "noFigure": "No figure",
+          "gapNote": "A gap means too few to show a rate: under {minimum, number} in that period.",
+          "label": "Trend chart",
+          "legend": "Series",
           "period": "Period",
-          "value": {
-            "count": "{value, number}",
-            "percent": "{value, number}%"
-          }
+          "showValues": "Show values",
+          "tooFew": "Too few to show"
         }
       }
     },
