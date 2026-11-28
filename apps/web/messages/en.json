@@ -7446,13 +7446,26 @@
           }
         },
         "metricTiles": {
-          "approvalCount": "{approved, number} of {decided, number} decided were approved",
-          "approvalRate": "Approval rate",
-          "label": "Role health",
-          "minimum": "A rate shows once at least {count, number} people are counted.",
-          "notEnough": "Not enough yet",
-          "replyCount": "{replied, number} of {contacted, number} contacted replied",
-          "replyRate": "Reply rate"
+          "approval": {
+            "label": "Approval rate",
+            "sample": "{approved, number} of {decided, number} decided",
+            "tooFew": "rates show from {needed, number} decided"
+          },
+          "cost": {
+            "label": "Cost per approval",
+            "spent": "{amount} spent"
+          },
+          "decisionTime": {
+            "label": "Time to decide",
+            "sample": "median · p90 {time}"
+          },
+          "label": "Role health for {role}, last {days, number} days",
+          "ofCount": "{count, number} of {total, number}",
+          "reply": {
+            "label": "Reply rate",
+            "sample": "{replied, number} of {contacted, number} contacted",
+            "tooFew": "rates show from {needed, number} contacted"
+          }
         },
         "needsYouDigest": {
           "empty": "Nothing needs you right now.",
