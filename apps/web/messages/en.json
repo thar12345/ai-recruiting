@@ -7494,13 +7494,15 @@
         },
         "replyDraft": {
           "cancel": "Cancel",
-          "cancelled": "Cancelled. Nothing was changed.",
-          "done": "Done.",
-          "failed": "That didn't go through. Nothing was changed.",
-          "label": "Reply draft",
-          "running": "Sending…",
-          "send": "Send reply",
-          "title": "Reply to {name}",
+          "cancelled": "Not sent. Nothing was changed.",
+          "edit": "Edit",
+          "editLabel": "Your reply to {name}",
+          "empty": "Write a reply before sending.",
+          "heading": "To {name} · Re: {role} at {company}",
+          "label": "Draft reply",
+          "saveAndSend": "Save and send",
+          "send": "Send",
+          "sending": "Sending…",
           "tryAgain": "Try again"
         },
         "resultList": {
