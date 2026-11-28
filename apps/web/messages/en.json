@@ -7366,9 +7366,31 @@
           "label": "Choose one"
         },
         "companyCard": {
-          "label": "Company",
-          "settingUp": "Still setting up. Nothing has been learned about this company yet.",
-          "source": "Source: {source}"
+          "brain": {
+            "heading": "From the Company Brain",
+            "label": "Company Brain",
+            "separator": "·",
+            "settingUp": "Not built yet. Add a kickoff call transcript or client documents.",
+            "sourceDated": "{document}, {date}",
+            "sourceLabel": "Source:",
+            "topic": {
+              "benefits": "Benefits",
+              "compensation": "Compensation",
+              "culture": "Culture",
+              "pitch": "Pitch",
+              "process": "Process"
+            },
+            "topicLabel": "{topic}:"
+          },
+          "facts": {
+            "headcount": "Headcount",
+            "industry": "Industry",
+            "location": "Location",
+            "stage": "Stage"
+          },
+          "label": "Client company",
+          "open": "Open company",
+          "roles": "{count, plural, =0 {No roles yet} one {# role} other {# roles}}"
         },
         "confirmation": {
           "cancel": "Cancel",
