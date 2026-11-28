@@ -7461,12 +7461,15 @@
         },
         "notice": {
           "label": "Notice",
+          "open": "Open {screen}",
           "tone": {
             "error": "Error",
             "info": "Info",
             "unavailable": "Unavailable",
             "warning": "Warning"
-          }
+          },
+          "tonePrefix": "{tone}:",
+          "tryAgain": "Try again"
         },
         "outreachSequence": {
           "label": "Outreach sequence",
