@@ -12,10 +12,7 @@ const weeklyPrompt = "Show approval and reply rate by week";
 const weeklyTitle = "Approval and reply rate to date, by week";
 const cyclePrompt = "Approval rate by cycle";
 const cycleTitle = "Approval rate by cycle";
-const openInMetrics = v2.Chat.message.openInScreen.replace(
-  "{screen}",
-  v2.Shell.nav.metrics,
-);
+const metricsLink = v2.Shell.nav.metrics;
 
 async function expectNoHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => ({
@@ -72,7 +69,7 @@ test.describe("v2 chat trend chart on desktop", () => {
       part.getByText(copy.gapNote.replace("{minimum, number}", "10")),
     ).toBeVisible();
     await expect(
-      answer.getByRole("link", { name: openInMetrics, exact: true }),
+      answer.getByRole("link", { name: metricsLink, exact: true }),
     ).toHaveAttribute("href", "/v2/metrics?company=string&role=fe");
     await expect(
       answer.getByText(v2.Chat.parts.followUpSuggestions.next, { exact: true }),
@@ -136,7 +133,7 @@ test.describe("v2 chat trend chart on desktop", () => {
       ).toHaveCount(1);
     }
     await expect(
-      answer.getByRole("link", { name: openInMetrics, exact: true }),
+      answer.getByRole("link", { name: metricsLink, exact: true }),
     ).toHaveAttribute("href", "/v2/metrics?company=string&role=fe");
     await expect(
       answer.getByRole("button", { name: weeklyPrompt, exact: true }),
