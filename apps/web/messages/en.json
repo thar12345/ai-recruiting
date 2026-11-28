@@ -7255,6 +7255,7 @@
         "triage": "Triage",
         "metrics": "Metrics",
         "database": "Database",
+        "mcp": "MCP",
         "settings": "Settings"
       },
       "environment": {
@@ -8091,6 +8092,7 @@
           "chatgpt": "ChatGPT"
         },
         "connected": "{connector} · connected",
+        "accessRemoved": "{connector} · access removed",
         "notConnected": "Not connected",
         "inviteSent": "invite sent",
         "brainVersion": "Version {version, number} · updated {days, plural, =0 {today} =1 {yesterday} =7 {last week} other {# days ago}}",
@@ -9059,6 +9061,127 @@
       "empty": {
         "title": "Nothing in this table yet",
         "description": "Rows appear here once the daily refresh has run."
+      }
+    },
+    "Mcp": {
+      "documentTitle": "MCP – Provena OS",
+      "title": "MCP",
+      "focus": {
+        "companyOnly": "Company only",
+        "statusLabel": "{name}, connector {status, select, active {active} inactive {inactive} other {not connected}}"
+      },
+      "status": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "notConnected": "Not connected"
+      },
+      "assistant": {
+        "claude": "Claude",
+        "chatgpt": "ChatGPT"
+      },
+      "connection": {
+        "title": "{name} connector",
+        "subtitle": "Provena MCP server in {name}'s {assistant}",
+        "waiting": "Waiting for {name} to add Provena to their assistant",
+        "removedWarning": "Access was removed in {assistant} on {date}. Showing the context pulled before then.",
+        "connectedBy": "Connected by",
+        "person": "{name}, {title}",
+        "connectedOn": "Connected",
+        "lastPull": "Last pull",
+        "requests": "Requests",
+        "requestsThisWeek": "{count, number} this week",
+        "requestsNoneSince": "None since {date}",
+        "sources": "Sources the assistant can reach",
+        "invite": "Invite",
+        "inviteSent": "Sent {date} to {email}",
+        "inviteResent": "Resent {date} to {email}",
+        "reconnectAsked": "Asked today"
+      },
+      "actions": {
+        "pull": "Pull fresh context",
+        "pulling": "Pulling…",
+        "reconnect": "Ask {name} to reconnect",
+        "sending": "Sending…",
+        "resend": "Resend invite",
+        "copyUrl": "Copy connector URL"
+      },
+      "pull": {
+        "running": "Asking {name}'s assistant for fresh context…",
+        "added": "Pulled just now. {count, plural, one {# new source} other {# new sources}}, added to the {brain} as a new version.",
+        "addedElsewhere": "Pulled just now. Nothing new for this view; the new context went into another Brain.",
+        "nothingNew": "Pulled just now. Nothing new since the last pull.",
+        "failed": "The pull didn't go through. Nothing was added. Try again.",
+        "companyBrain": "Company Brain",
+        "roleBrain": "Role Brain"
+      },
+      "toast": {
+        "reconnect": "Asked {name} to reconnect.",
+        "resent": "Invite resent to {name}.",
+        "copied": "Connector URL copied.",
+        "copyFailed": "Couldn't copy the connector URL. Select it and copy it by hand."
+      },
+      "format": {
+        "justNow": "Just now",
+        "today": "Today",
+        "todayAt": "Today, {time}",
+        "yesterdayAt": "Yesterday, {time}",
+        "dateAt": "{date}, {time}",
+        "atToday": "today at {time}",
+        "atYesterday": "yesterday at {time}",
+        "atDate": "{date} at {time}"
+      },
+      "brain": {
+        "companyTitle": "Company Brain · {name}",
+        "roleTitle": "Role Brain · {role}",
+        "updated": "Version {version, number} · Updated {when}",
+        "lastUpdated": "Version {version, number} · Last updated {when}",
+        "updatedJustNow": "Version {version, number} · Updated just now",
+        "updatedViaKickoff": "Version {version, number} · Updated {when} from the kickoff call",
+        "new": "New"
+      },
+      "sections": {
+        "whatTheyDo": "What they do",
+        "customers": "Customers",
+        "competitors": "Competitors",
+        "technology": "Technology",
+        "stageAndFunding": "Stage and funding",
+        "momentum": "Momentum",
+        "team": "Team",
+        "sellingPoints": "Selling points",
+        "mustHaves": "Must-haves",
+        "niceToHaves": "Nice-to-haves",
+        "antiPatterns": "Anti-patterns",
+        "targetCompanies": "Target companies",
+        "seniority": "Seniority",
+        "location": "Location",
+        "salaryBand": "Salary band"
+      },
+      "sourceType": {
+        "doc": "Doc",
+        "transcript": "Transcript",
+        "slack": "Slack",
+        "web": "Web",
+        "orgChart": "Org chart"
+      },
+      "pulled": {
+        "title": "Pulled context",
+        "source": "Source",
+        "type": "Type",
+        "pulled": "Pulled",
+        "usedInHeading": "Used in",
+        "usedIn": "{count, plural, one {# item} other {# items}}",
+        "summary": "{type} · {pulled} · {used}",
+        "kind": {
+          "document": "Document",
+          "jobDescription": "Job description",
+          "transcript": "Transcript",
+          "slackThread": "Slack thread",
+          "orgChart": "Org chart"
+        }
+      },
+      "empty": {
+        "title": "Nothing pulled yet",
+        "description": "{name} hasn't connected yet, so there's no context to show. The Company Brain is built from the first pull."
       }
     },
     "Settings": {

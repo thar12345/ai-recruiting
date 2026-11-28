@@ -60,6 +60,12 @@ describe("CompaniesScreen", () => {
       within(cardNamed("Northwind")).getByText("Version 2 · updated today"),
     ).toBeVisible();
     expect(
+      within(cardNamed("Lumen")).getByText("Claude · access removed"),
+    ).toBeVisible();
+    expect(
+      within(cardNamed("Lumen")).queryByText("Claude · connected"),
+    ).not.toBeInTheDocument();
+    expect(
       within(cardNamed("Lumen")).getByText("Version 6 · updated last week"),
     ).toBeVisible();
     expect(
