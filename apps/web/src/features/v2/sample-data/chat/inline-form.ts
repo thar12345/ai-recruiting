@@ -9,25 +9,68 @@ import type {
 
 import { v2ChatReply } from "./helpers";
 
-export const inlineFormSample: V2ChatPartData<"inline-form"> = {
-  title: "New role",
+const createRoleProposalId = "inline-form.create-role";
+const addCompanyProposalId = "inline-form.add-company";
+
+function draftRoleForm(company: string): V2ChatPartData<"inline-form"> {
+  return {
+    intent: "draftRole",
+    title: "New role",
+    fields: [
+      {
+        key: "roleTitle",
+        label: "Role title",
+        required: true,
+        placeholder: "Founding Designer",
+      },
+      { key: "company", label: "Company", required: true, value: company },
+      {
+        key: "hiringManager",
+        label: "Hiring manager",
+        required: false,
+        placeholder: "Optional",
+      },
+      {
+        key: "location",
+        label: "Location",
+        required: false,
+        placeholder: "Optional",
+      },
+    ],
+    submitLabel: "Create role",
+    proposalId: createRoleProposalId,
+  };
+}
+
+export const inlineFormSample: V2ChatPartData<"inline-form"> =
+  draftRoleForm("String");
+
+export const inlineFormHarborSample: V2ChatPartData<"inline-form"> =
+  draftRoleForm("Harbor");
+
+export const inlineFormCompanySample: V2ChatPartData<"inline-form"> = {
+  intent: "company",
+  title: "New company",
   fields: [
     {
-      key: "title",
-      label: "Role title",
+      key: "name",
+      label: "Company name",
       required: true,
-      placeholder: "Founding Designer",
+      placeholder: "Juniper Labs",
     },
-    { key: "company", label: "Company", required: true, value: "Harbor" },
     {
-      key: "location",
-      label: "Location",
+      key: "domain",
+      label: "Website",
       required: false,
-      placeholder: "London, UK",
+      placeholder: "Optional",
     },
   ],
-  submitLabel: "Create role",
+  submitLabel: "Add company",
+  proposalId: addCompanyProposalId,
 };
+
+const createRoleText =
+  "A few details and I'll create it as a Draft. You can add the job description later.";
 
 export const inlineFormTurns: readonly V2ScriptedTurn[] = [
   {
@@ -35,12 +78,65 @@ export const inlineFormTurns: readonly V2ScriptedTurn[] = [
     examples: ["Show me the new role form"],
     patterns: [/new role form/iu],
     reply: v2ChatReply({
-      checked: ["Companies"],
-      text: "Fill in these details and I will propose the role for you to confirm.",
+      text: createRoleText,
       parts: [chatPart("inline-form", inlineFormSample)],
-      openIn: [{ screen: "roles", view: "draft" }],
+    }),
+  },
+  {
+    id: "inline-form.create-role",
+    examples: ["Create a role", "Create a new role", "Add a role"],
+    patterns: [/^\s*(?:create|add|start) (?:a )?(?:new )?role[?.!\s]*$/iu],
+    reply: v2ChatReply({
+      text: createRoleText,
+      parts: [chatPart("inline-form", inlineFormSample)],
+    }),
+  },
+  {
+    id: "inline-form.create-role-harbor",
+    examples: ["Create a role at Harbor"],
+    patterns: [
+      /^\s*(?:create|add|start) (?:a )?new role (?:at|for) harbor[?.!\s]*$/iu,
+      /^\s*(?:add|start) (?:a )?role (?:at|for) harbor[?.!\s]*$/iu,
+    ],
+    reply: v2ChatReply({
+      text: createRoleText,
+      parts: [chatPart("inline-form", inlineFormHarborSample)],
+    }),
+  },
+  {
+    id: "inline-form.add-company",
+    examples: ["Add a company", "Add a new company"],
+    patterns: [/^\s*(?:add|create) (?:a )?(?:new )?company[?.!\s]*$/iu],
+    reply: v2ChatReply({
+      text: "A couple of details and I'll add it. You can connect its sources later.",
+      parts: [chatPart("inline-form", inlineFormCompanySample)],
     }),
   },
 ];
 
-export const inlineFormProposals: readonly V2ScriptedProposal[] = [];
+/**
+ * The forms carry their own confirmation: a valid submit confirms the
+ * proposal, so `confirmation` is never displayed.
+ */
+export const inlineFormProposals: readonly V2ScriptedProposal[] = [
+  {
+    id: createRoleProposalId,
+    lead: "Here is what I would create.",
+    confirmation: {
+      proposalId: createRoleProposalId,
+      title: "Create a Draft role",
+      changes: ["Create the role as a Draft"],
+    },
+    outcomes: [{ status: "done", summary: "The role was created as a Draft." }],
+  },
+  {
+    id: addCompanyProposalId,
+    lead: "Here is what I would add.",
+    confirmation: {
+      proposalId: addCompanyProposalId,
+      title: "Add a company",
+      changes: ["Add the company"],
+    },
+    outcomes: [{ status: "done", summary: "The company was added." }],
+  },
+];
