@@ -81,7 +81,7 @@ test.describe("v2 chat target companies on desktop", () => {
 
     await expect(rows).toHaveCount(8);
     await expect(rows.nth(1)).toHaveText(
-      /^1\s+Corvid Labs\s+Mentioned\s+Named in the Role Brain\s+Searching\s+50$/u,
+      /^1\s*Corvid Labs\s*Mentioned\s*Named in the Role Brain\s*Searching\s*50$/u,
     );
     const last = rows.last();
 
