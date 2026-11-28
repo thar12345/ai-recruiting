@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { askV2Chat, latestAssistantMessage } from "./v2-chat-helpers";
+import { askV2Chat } from "./v2-chat-helpers";
 
 const chat = englishMessages.V2.Chat.screen;
 const question =
@@ -37,9 +37,10 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 function questionPart(page: Page) {
-  return latestAssistantMessage(page).locator(
-    '[data-part-kind="clarifying-question"]',
-  );
+  return assistantMessages(page)
+    .filter({ has: page.locator('[data-part-kind="clarifying-question"]') })
+    .last()
+    .locator('[data-part-kind="clarifying-question"]');
 }
 
 function option(page: Page, name: string) {
