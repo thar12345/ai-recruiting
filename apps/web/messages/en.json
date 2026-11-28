@@ -7554,9 +7554,31 @@
           }
         },
         "targetCompanies": {
+          "columns": {
+            "company": "Company",
+            "openness": "Openness",
+            "rank": "Rank",
+            "rankSymbol": "#",
+            "source": "Source",
+            "status": "Status",
+            "why": "Why"
+          },
+          "heading": "Target companies for {role}",
           "label": "Target companies",
-          "openness": "Openness {score, number} out of 100",
-          "opennessBar": "Openness for {name}"
+          "notRanked": "Not ranked",
+          "notRankedSymbol": "–",
+          "source": {
+            "market": "Market",
+            "member": "Member",
+            "mentioned": "Mentioned",
+            "recommended": "Recommended"
+          },
+          "status": {
+            "dropped": "Dropped",
+            "exhausted": "Exhausted",
+            "queued": "Queued",
+            "searching": "Searching"
+          }
         },
         "trendChart": {
           "label": "Trend",
