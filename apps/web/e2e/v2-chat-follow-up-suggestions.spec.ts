@@ -79,15 +79,16 @@ test.describe("v2 chat follow-up suggestions on desktop", () => {
     ).toBeVisible();
   });
 
-  test("v2 chat offers follow-ups under a role health answer", async ({
+  // Each kind's spec asserts its own turn's chips; this one uses a turn the screen ships.
+  test("v2 chat offers follow-ups under another kind's answer", async ({
     page,
   }) => {
     await openChat(page);
-    await askV2Chat(page, "How is this role doing?");
+    await askV2Chat(page, "Who's waiting for review?");
 
     await expect(
       latestAssistantMessage(page).locator(rowSelector).getByRole("button"),
-    ).not.toHaveCount(0);
+    ).toHaveText(["Approve the strong candidates"]);
   });
 });
 
