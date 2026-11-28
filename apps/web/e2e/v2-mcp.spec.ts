@@ -316,13 +316,13 @@ test.describe("v2 mcp on a phone", () => {
 
     const card = connection(page, "String");
     const connectedBy = await card
-      .getByText(mcp.connection.connectedBy)
+      .getByText(mcp.connection.connectedBy, { exact: true })
       .boundingBox();
     const connectedOn = await card
-      .getByText(mcp.connection.connectedOn)
+      .getByText(mcp.connection.connectedOn, { exact: true })
       .boundingBox();
     const lastPull = await card
-      .getByText(mcp.connection.lastPull)
+      .getByText(mcp.connection.lastPull, { exact: true })
       .boundingBox();
     expect(connectedOn?.y).toBeGreaterThan(connectedBy?.y ?? 0);
     expect(connectedOn?.x).toBe(connectedBy?.x);
