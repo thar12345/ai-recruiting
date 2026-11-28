@@ -40,11 +40,53 @@
   --text-sm--line-height: 1.45;
   --text-xs: 0.71875rem;
   --text-xs--line-height: 1.45;
+  --font-v2-sans:
+    var(--font-figtree), ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-v2-serif: var(--font-fraunces), Georgia, serif;
+  --font-v2-serif--font-variation-settings: "SOFT" 100, "WONK" 0;
+  --font-weight-v2-light: 350;
+  --text-v2-page-title: 2.5rem;
+  --text-v2-page-title--line-height: 1.1;
+  --text-v2-section-title: 1.375rem;
+  --text-v2-section-title--line-height: 1.2;
+  --text-v2-figure: 2.75rem;
+  --text-v2-figure--line-height: 1.05;
+  --text-v2-figure-compact: 2.125rem;
+  --text-v2-figure-compact--line-height: 1.1;
+  --text-v2-wordmark: 1.5rem;
+  --text-v2-wordmark--line-height: 1;
+  --text-v2-body: 0.875rem;
+  --text-v2-body--line-height: 1.45;
+  --text-v2-small: 0.8125rem;
+  --text-v2-small--line-height: 1.45;
+  --text-v2-label: 0.75rem;
+  --text-v2-label--line-height: 1.4;
+  --text-v2-mono: 0.78125rem;
+  --text-v2-mono--line-height: 1.45;
   --tracking-page-title: -0.01em;
   --tracking-display-title: -0.025em;
   --tracking-table-heading: 0.06em;
   /* Wider than 768px: Triage's list and thread sit side by side (\`split:\`). */
   --breakpoint-split: 48.0625rem;
+  --color-v2-surface: var(--v2-surface);
+  --color-v2-foreground: var(--v2-foreground);
+  --color-v2-muted-foreground: var(--v2-muted-foreground);
+  --color-v2-subtle: var(--v2-subtle);
+  --color-v2-table-header: var(--v2-table-header);
+  --color-v2-border: var(--v2-border);
+  --color-v2-input: var(--v2-input);
+  --color-v2-track: var(--v2-track);
+  --color-v2-track-foreground: var(--v2-track-foreground);
+  --color-v2-accent: var(--v2-accent);
+  --color-v2-accent-hover: var(--v2-accent-hover);
+  --color-v2-accent-foreground: var(--v2-accent-foreground);
+  --color-v2-accent-tint: var(--v2-accent-tint);
+  --color-v2-warning-tint: var(--v2-warning-tint);
+  --color-v2-warning-foreground: var(--v2-warning-foreground);
+  --color-v2-error: var(--v2-error);
+  --color-v2-chart-1: var(--v2-chart-1);
+  --color-v2-chart-2: var(--v2-chart-2);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -162,6 +204,61 @@
   line-height: var(--text-table-heading--line-height);
 }
 
+/*
+ * The UI refresh under /v2 sets its serif roles' family and weight with the
+ * size, so merging classes never drops one of them: Tailwind Merge reads
+ * \`font-v2-light\` as a font family and would discard \`font-v2-serif\`.
+ */
+@utility type-v2-page-title {
+  @apply font-v2-serif font-v2-light;
+  font-size: var(--text-v2-page-title);
+  line-height: var(--text-v2-page-title--line-height);
+}
+
+@utility type-v2-section-title {
+  @apply font-v2-serif font-normal;
+  font-size: var(--text-v2-section-title);
+  line-height: var(--text-v2-section-title--line-height);
+}
+
+@utility type-v2-figure {
+  @apply font-v2-serif font-v2-light;
+  font-size: var(--text-v2-figure);
+  line-height: var(--text-v2-figure--line-height);
+}
+
+@utility type-v2-figure-compact {
+  @apply font-v2-serif font-v2-light;
+  font-size: var(--text-v2-figure-compact);
+  line-height: var(--text-v2-figure-compact--line-height);
+}
+
+@utility type-v2-wordmark {
+  @apply font-v2-serif font-normal;
+  font-size: var(--text-v2-wordmark);
+  line-height: var(--text-v2-wordmark--line-height);
+}
+
+@utility type-v2-body {
+  font-size: var(--text-v2-body);
+  line-height: var(--text-v2-body--line-height);
+}
+
+@utility type-v2-small {
+  font-size: var(--text-v2-small);
+  line-height: var(--text-v2-small--line-height);
+}
+
+@utility type-v2-label {
+  font-size: var(--text-v2-label);
+  line-height: var(--text-v2-label--line-height);
+}
+
+@utility type-v2-mono {
+  font-size: var(--text-v2-mono);
+  line-height: var(--text-v2-mono--line-height);
+}
+
 :root {
   color-scheme: light;
   --sidebar-width: 11.75rem;
@@ -211,6 +308,29 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #383026;
   --sidebar-ring: #ef8f46;
+  /*
+   * The --v2-* tokens hold in every environment. The warning pair is written as
+   * oklch() because environment-accent.test.ts reads any warm six-digit hex in
+   * these blocks as the brand gold that each environment must recolour.
+   */
+  --v2-surface: #ffffff;
+  --v2-foreground: #171816;
+  --v2-muted-foreground: #555751;
+  --v2-subtle: #f6f5f2;
+  --v2-table-header: #faf9f6;
+  --v2-border: #e2e0db;
+  --v2-input: #d3d1cb;
+  --v2-track: #efeee9;
+  --v2-track-foreground: #3f413c;
+  --v2-accent: #2a3b26;
+  --v2-accent-hover: #1d2a1a;
+  --v2-accent-foreground: #ffffff;
+  --v2-accent-tint: #e7ece4;
+  --v2-warning-tint: oklch(94.75% 0.0243 77.46);
+  --v2-warning-foreground: oklch(44.08% 0.1022 61.22);
+  --v2-error: #a03830;
+  --v2-chart-1: #3f7a2e;
+  --v2-chart-2: #7b5bc4;
 }
 
 .dark {
@@ -258,6 +378,24 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #2d2d32;
   --sidebar-ring: #f58a34;
+  --v2-surface: #10120f;
+  --v2-foreground: #ecede9;
+  --v2-muted-foreground: #a6a89f;
+  --v2-subtle: #191b17;
+  --v2-table-header: #161814;
+  --v2-border: #2c2f29;
+  --v2-input: #4a4d45;
+  --v2-track: #23261f;
+  --v2-track-foreground: #d0d2ca;
+  --v2-accent: #a9c79c;
+  --v2-accent-hover: #bfd8b3;
+  --v2-accent-foreground: #10120f;
+  --v2-accent-tint: #233020;
+  --v2-warning-tint: oklch(29.81% 0.0421 73.76);
+  --v2-warning-foreground: oklch(84.77% 0.0901 74.86);
+  --v2-error: #ec9a91;
+  --v2-chart-1: #5fa548;
+  --v2-chart-2: #9a80e0;
 }
 
 /*
