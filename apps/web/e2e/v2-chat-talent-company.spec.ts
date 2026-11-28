@@ -73,10 +73,7 @@ test.describe("v2 chat talent company on desktop", () => {
     await expect(
       latestAssistantMessage(page)
         .getByRole("link", {
-          name: v2.Chat.message.openInScreen.replace(
-            "{screen}",
-            v2.Shell.nav.database,
-          ),
+          name: v2.Shell.nav.database,
           exact: true,
         })
         .last(),
