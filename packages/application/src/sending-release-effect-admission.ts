@@ -18,6 +18,9 @@ export const sendingReleaseEffectAdmissionDenials = Object.freeze([
   "provider_connection_unavailable",
   "provider_binding_mismatch",
   "control_unavailable",
+  "prior_role_contact",
+  "concurrent_outreach",
+  "outcome_uncertain",
   "stale_control",
   "conflict",
 ] as const);

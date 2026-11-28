@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { createPollLinkedInInbox } from "../../../inngest/poll-linkedin-inbox";
+import { createHeyReachInboxPolling } from "../../../lib/heyreach-inbox";
+import {
+  createAdmitLinkedInCandidates,
+  createRequestLinkedInEnrollmentStage,
+} from "../../../inngest/admit-linkedin-candidates";
+import { createPrepareLinkedInStage } from "../../../inngest/prepare-linkedin-stage";
+import { createHeyReachStagePreparation } from "../../../lib/heyreach-stage-preparation";
 import {
   loadWorkflowsConfig,
   type WorkflowsConfig,
 } from "@provena/config/workflows";
 import type { NextRequest } from "next/server";
 import { serve } from "inngest/next";
+import { createHeyReachAccountHealth } from "../../../lib/heyreach-account-health";
 import {
   createDatabase,
   sendingDayAuthorizationStoreFor,
@@ -448,13 +457,30 @@ function createHandlers(config: WorkflowsConfig) {
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
+        createAdmitLinkedInCandidates(client, database),
+        createRequestLinkedInEnrollmentStage(client, database),
+        createPrepareLinkedInStage(client, {
+          repository: database,
+          idempotency: providerIdempotencyFor(database),
+          ...createHeyReachStagePreparation(config, fetch),
+        }),
+        createPollLinkedInInbox(client, {
+          store: database,
+          ...createHeyReachInboxPolling(config, fetch),
+        }),
         createReconcileProvider(
           client,
           database,
           sendingInfrastructure,
           undefined,
           crustDiscovery,
-          { observeSendingOnly: config.sendingScopedAcceptance !== undefined },
+          {
+            observeSendingOnly: config.sendingScopedAcceptance !== undefined,
+            linkedInHealth: {
+              repository: database,
+              ...createHeyReachAccountHealth(config, fetch),
+            },
+          },
         ),
         createReconcileSending(
           client,

@@ -3,7 +3,10 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { archiveRole } from "@provena/application";
+import {
+  archiveRole,
+  LinkedInControlInventoryIncompleteError,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { revalidatePath } from "next/cache";
@@ -56,7 +59,9 @@ export async function archiveRoleAction(
       correlationId: randomUUID(),
       roleId: input.data.roleId,
     }));
-  } catch {
+  } catch (error) {
+    if (error instanceof LinkedInControlInventoryIncompleteError)
+      return { status: "error", code: "linkedin_control_incomplete" };
     // An uncertain command is never reported as archived.
     return { status: "error", code: "unavailable" };
   } finally {

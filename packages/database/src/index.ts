@@ -384,7 +384,6 @@ export {
   type EnrichmentQueryExecutor,
 } from "./enrichment-repository-values.ts";
 
-export { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
 export {
   createEnrichmentConnectionRepository,
   createEnrichmentDiscoveryProbeRepository,
@@ -464,3 +463,21 @@ export {
   createCalcomBookingAlertRepository,
   createCalcomBookingReviewRepository,
 } from "./calcom-booking-review-repository.ts";
+
+export {
+  createLinkedInAccountHealthRepository,
+  createClientLinkedInRepository,
+} from "./client-linkedin-repository.ts";
+
+export { createLinkedInSequenceRepository } from "./linkedin-sequence-repository.ts";
+
+export { createLinkedInAdmissionRepository } from "./linkedin-admission-repository.ts";
+export { createLinkedInStageRepository } from "./linkedin-stage-repository.ts";
+
+export { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
+
+export { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
+
+export { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
+
+export { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";

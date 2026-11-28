@@ -258,6 +258,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.client_linkedin_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_linkedin_invitations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.client_mailbox_assignments",
       "disposition": "exported"
     },
@@ -442,6 +450,86 @@
       "disposition": "exported"
     },
     {
+      "name": "app.linkedin_admission_observations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_campaign_stage_effects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_campaign_stages",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_company_workspaces",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_control_intents",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_effect_members",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_effect_subjects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_enrollment_actions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_inbox_polls",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_message_observations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_physical_senders",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_role_activations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_role_senders",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sender_accounts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sender_profile_owners",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sequence_reviews",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sequence_sender_contexts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sequence_states",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sequence_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_stage_participations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.local_outreach_acceptance_database_identity",
       "disposition": "exported"
     },
@@ -555,6 +643,18 @@
     },
     {
       "name": "app.outbox_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outreach_contact_history",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outreach_contact_identity_keys",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outreach_person_reservations",
       "disposition": "exported"
     },
     {

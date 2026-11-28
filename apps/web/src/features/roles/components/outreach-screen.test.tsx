@@ -1,5 +1,15 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
+import {
+  act,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { describe, expect, it, vi, onTestFinished } from "vitest";
 
 // The tab's cards reach Server Action modules, which are `server-only`.
 // Mocking them keeps this file about what the screen composes.
@@ -41,15 +51,48 @@ const sequenceActions = vi.hoisted(() => ({
   saveCampaignSequenceAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/sequence-actions", () => sequenceActions);
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
+vi.mock("@/features/outreach/linkedin-sequence-actions", () => ({
+  saveLinkedInSequenceAction: vi.fn(),
+  reviewLinkedInSequenceAction: vi.fn(),
 }));
 
+vi.mock("@/features/outreach/client-linkedin-actions", () => ({
+  commandClientLinkedInAction: vi.fn(),
+  attachClientLinkedInSenderAction: vi.fn(),
+}));
+
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => "/roles/synthetic-role/outreach",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+vi.mock("@/features/outreach/members-actions", () => ({
+  dismissMembersBatchAction: vi.fn(),
+  publishCampaignMembersAction: vi.fn(),
+}));
+vi.mock("@/features/outreach/enrichment-actions", () => ({
+  retryEnrichmentBatchAction: vi.fn(),
+}));
+vi.mock("@/features/outreach/publish-selection-actions", () => ({
+  loadReadyPoolAction: vi.fn(),
+}));
+vi.mock("@/features/outreach/member-sending-control-actions", () => ({
+  stopEnrollmentAction: vi.fn(),
+  resumeEnrollmentAction: vi.fn(),
+}));
+import { MembersCard } from "@/features/outreach/components/members-card";
+import { toMembersView } from "@/features/outreach/members-view-model";
+import { linkedInSnapshot } from "@/test/linkedin-members-fixture";
+import { membersNow } from "@/test/members-fixture";
 import { renderWithIntl } from "@/test/render-with-intl";
 import type { OutreachSendingData } from "@/features/outreach/sending-view-model";
 
 import { OutreachScreen } from "./outreach-screen";
+import englishMessages from "../../../../messages/en.json";
+import { ClientLinkedInSetupCard } from "@/features/outreach/components/client-linkedin-setup-card";
+import { commandClientLinkedInAction } from "@/features/outreach/client-linkedin-actions";
 
 const now = new Date("2026-09-04T12:00:00.000Z");
 
@@ -271,4 +314,194 @@ describe("OutreachScreen", () => {
       screen.queryByRole("button", { name: /Resume/u }),
     ).not.toBeInTheDocument();
   });
+});
+
+describe("Outreach channel draft preservation", () => {
+  const copy = englishMessages.Product.Outreach;
+  const linkedin = {
+    status: "ready" as const,
+    view: {
+      currentVersionId: null,
+      reviewedVersionId: null,
+      lockVersion: null,
+      reviewedVersion: null,
+      versions: [],
+      hasMore: false,
+      sender: null,
+    },
+  };
+  it("preserves unsaved LinkedIn text while keyboard switching channels and hides inactive controls", async () => {
+    renderScreen({ linkedin, roleId: sending().view.roleId });
+    const email = screen.getByRole("tab", {
+      name: copy.linkedin.emailTab,
+    });
+    const linkedInTab = screen.getByRole("tab", {
+      name: copy.linkedin.tab,
+    });
+    expect(
+      screen.queryByRole("textbox", { name: copy.linkedin.note }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(linkedInTab);
+    const note = screen.getByRole("textbox", { name: copy.linkedin.note });
+    const message = screen.getByRole("textbox", {
+      name: copy.linkedin.message,
+    });
+    fireEvent.change(note, {
+      target: { value: "Hi {first_name}, let us connect." },
+    });
+    fireEvent.change(message, {
+      target: { value: "About our {role_title} role." },
+    });
+    linkedInTab.focus();
+    fireEvent.keyDown(linkedInTab, { key: "ArrowLeft" });
+    await waitFor(() => expect(email).toHaveFocus());
+    // Native button keyboard activation emits a click with detail zero.
+    fireEvent.click(email, { detail: 0 });
+    expect(email).toHaveAttribute("aria-selected", "true");
+    expect(note).toBeInTheDocument();
+    expect(note).not.toBeVisible();
+    expect(
+      screen.queryByRole("textbox", { name: copy.linkedin.note }),
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(email, { key: "ArrowRight" });
+    await waitFor(() => expect(linkedInTab).toHaveFocus());
+    fireEvent.click(linkedInTab, { detail: 0 });
+    expect(
+      screen.getByRole("textbox", { name: copy.linkedin.note }),
+    ).toHaveValue("Hi {first_name}, let us connect.");
+    expect(
+      screen.getByRole("textbox", { name: copy.linkedin.message }),
+    ).toHaveValue("About our {role_title} role.");
+  });
+  it("keeps a newly generated client link after switching away and back without creating another invitation", async () => {
+    const token = "a".repeat(43);
+    vi.mocked(commandClientLinkedInAction).mockResolvedValueOnce({
+      status: "success",
+      invitationId: "synthetic-invitation",
+      lockVersion: 0,
+      token,
+    });
+    renderScreen({
+      linkedin,
+      roleId: sending().view.roleId,
+      linkedinSetup: (
+        <ClientLinkedInSetupCard
+          companyId="synthetic-company"
+          roleId={sending().view.roleId}
+          available
+          data={{
+            status: "ready",
+            view: {
+              outcome: "loaded",
+              roleSender: null,
+              invitations: [],
+              senders: [],
+              hasMore: false,
+            },
+          }}
+        />
+      ),
+    });
+    fireEvent.click(screen.getByRole("tab", { name: copy.linkedin.tab }));
+    const panel = screen.getByRole("tabpanel", { name: copy.linkedin.tab });
+    fireEvent.change(
+      within(panel).getByLabelText(copy.linkedinConnection.expectedProfile),
+      { target: { value: "https://www.linkedin.com/in/synthetic-sender/" } },
+    );
+    fireEvent.change(
+      within(panel).getByLabelText(copy.linkedinConnection.country),
+      { target: { value: "CA" } },
+    );
+    const create = within(panel).getByRole("button", {
+      name: copy.linkedinConnection.createLink,
+    });
+    const form = create.closest("form");
+    if (!form) throw new Error("Missing invitation form");
+    fireEvent.submit(form);
+    const path = `/connect/linkedin/${token}`;
+    const link = await screen.findByRole("link", { name: path });
+    fireEvent.click(screen.getByRole("tab", { name: copy.linkedin.emailTab }));
+    expect(link).toBeInTheDocument();
+    expect(link).not.toBeVisible();
+    expect(screen.queryByRole("link", { name: path })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: copy.linkedin.tab }));
+    expect(screen.getByRole("link", { name: path })).toHaveAttribute(
+      "href",
+      path,
+    );
+    expect(commandClientLinkedInAction).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("keeps one visible Members card and refresh owner across both outreach channels", () => {
+  vi.useFakeTimers();
+  router.refresh.mockClear();
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("visible");
+  onTestFinished(() => {
+    rendered.unmount();
+    vi.useRealTimers();
+    visibility.mockRestore();
+  });
+  const view = toMembersView(
+    linkedInSnapshot(),
+    { outcome: "unavailable" },
+    membersNow,
+    null,
+  );
+  const rendered = renderScreen({
+    sending: sending("published"),
+    members: <MembersCard data={{ status: "ready", view }} gate="open" />,
+  });
+  const card = screen.getByTestId("members-card");
+  expect(card).toBeVisible();
+  expect(screen.getAllByTestId("members-card")).toHaveLength(1);
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+  const copy = englishMessages.Product.Outreach;
+  fireEvent.click(screen.getByRole("tab", { name: copy.linkedin.tab }));
+  expect(screen.getByTestId("members-card")).toBe(card);
+  expect(card).toBeVisible();
+  expect(
+    within(card).getByRole("button", { name: copy.members.refresh }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: copy.linkedin.emailTab }));
+  expect(screen.getByTestId("members-card")).toBe(card);
+  expect(card).toBeVisible();
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(router.refresh).toHaveBeenCalledTimes(2);
+});
+
+it("keeps active LinkedIn progress visible and refreshing while Email authoring is brain-locked", () => {
+  vi.useFakeTimers();
+  router.refresh.mockClear();
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("visible");
+  onTestFinished(() => {
+    rendered.unmount();
+    vi.useRealTimers();
+    visibility.mockRestore();
+  });
+  const view = toMembersView(
+    linkedInSnapshot(),
+    { outcome: "unavailable" },
+    membersNow,
+    null,
+  );
+  const rendered = renderScreen({
+    sending: sending("published"),
+    members: (
+      <MembersCard data={{ status: "ready", view }} gate="brain_locked" />
+    ),
+  });
+  const card = screen.getByTestId("members-card");
+  expect(within(card).getByRole("table")).toBeVisible();
+  expect(within(card).getByText("Synthetic candidate 1")).toBeVisible();
+  expect(
+    within(card).queryByRole("button", { name: /publish/iu }),
+  ).not.toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(router.refresh).toHaveBeenCalledTimes(1);
 });

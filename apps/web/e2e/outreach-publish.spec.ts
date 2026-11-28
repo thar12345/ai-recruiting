@@ -864,13 +864,19 @@ test.describe("public Publish on the Outreach route", () => {
       await page.reload();
       const row = card.getByRole("row").filter({ hasText: missedName });
       await expect(
-        row.getByText(members.status.linkedinOnly, { exact: true }),
+        row.getByText(members.linkedin.stages.not_enrolled, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        row.getByText(members.linkedin.channel, { exact: true }),
       ).toBeVisible();
       await expect(
         row
-          .getByText("No email found", { exact: true })
+          .getByText(members.linkedin.observed.replace("{date}", "").trim(), {
+            exact: false,
+          })
           .filter({ visible: true }),
       ).toBeVisible();
+      await expect(row.getByRole("button")).toHaveCount(0);
     } finally {
       await restoreSyntheticEnrichmentGlobals(globals, fixture.roleId);
     }
@@ -1074,9 +1080,22 @@ test.describe("public Publish on the Outreach route", () => {
         );
       }
       const missRow = card.getByRole("row").filter({ hasText: names.miss });
-      const missCells = missRow.getByRole("cell");
-      await expect(missCells.nth(1)).toContainText(members.status.linkedinOnly);
-      await expect(missCells.nth(2)).toContainText("No email found");
+      await expect(
+        missRow.getByText(members.linkedin.stages.not_enrolled, {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        missRow.getByText(members.linkedin.channel, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        missRow
+          .getByText(members.linkedin.observed.replace("{date}", "").trim(), {
+            exact: false,
+          })
+          .filter({ visible: true }),
+      ).toBeVisible();
+      await expect(missRow.getByRole("button")).toHaveCount(0);
       const failedRow = card.getByRole("row").filter({ hasText: names.failed });
       const failedCells = failedRow.getByRole("cell");
       await expect(failedCells.nth(1)).toContainText("Failed");

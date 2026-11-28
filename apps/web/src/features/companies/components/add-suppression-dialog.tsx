@@ -34,6 +34,7 @@ import {
 export type AddSuppressionDialogProps = Readonly<{
   companyName: string;
   defaultOpen?: boolean;
+  pending?: boolean;
   errorField: SuppressionFormFields | null;
   errorMessage: string | null;
   onDismissError: () => void;
@@ -42,7 +43,7 @@ export type AddSuppressionDialogProps = Readonly<{
     email: string;
     linkedInUrl: string;
     reasonNote: string;
-  }) => SuppressionSubmission;
+  }) => SuppressionSubmission | null | Promise<SuppressionSubmission | null>;
   trigger: ReactNode;
 }>;
 
@@ -54,6 +55,7 @@ export type AddSuppressionDialogProps = Readonly<{
 export function AddSuppressionDialog({
   companyName,
   defaultOpen = false,
+  pending = false,
   errorField,
   errorMessage,
   onDismissError,
@@ -65,9 +67,11 @@ export function AddSuppressionDialog({
   const fieldId = useId();
   const errorId = useId();
   const [open, setOpen] = useState(defaultOpen);
+  const confirmText = t(pending ? "dialog.saving" : "dialog.confirm");
   const formRef = useRef<HTMLFormElement>(null);
 
   function changeOpen(nextOpen: boolean) {
+    if (pending) return;
     setOpen(nextOpen);
     if (!nextOpen) {
       onDismissError();
@@ -79,23 +83,29 @@ export function AddSuppressionDialog({
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const result = onSubmit({
+    if (pending) return;
+    const submitted = onSubmit({
       displayName: String(data.get("displayName") ?? ""),
       email: String(data.get("email") ?? ""),
       linkedInUrl: String(data.get("linkedInUrl") ?? ""),
       reasonNote: String(data.get("reasonNote") ?? ""),
     });
 
-    if (result.ok) {
-      changeOpen(false);
-      return;
+    function finish(result: SuppressionSubmission | null) {
+      if (result === null) return;
+      if (result.ok) {
+        setOpen(false);
+        onDismissError();
+        formRef.current?.reset();
+        return;
+      }
+      const invalid = form.elements.namedItem(
+        suppressionErrorField(result.error),
+      );
+      if (invalid instanceof HTMLElement) invalid.focus();
     }
-
-    // Send focus to the control the CPL has to fix, not back to the top.
-    const invalid = form.elements.namedItem(
-      suppressionErrorField(result.error),
-    );
-    if (invalid instanceof HTMLElement) invalid.focus();
+    if (submitted instanceof Promise) void submitted.then(finish);
+    else finish(submitted);
   }
 
   function fieldProps(field: SuppressionFormFields) {
@@ -105,13 +115,21 @@ export function AddSuppressionDialog({
       "aria-invalid": invalid,
       id: `${fieldId}-${field}`,
       name: field,
+      disabled: pending,
     } as const;
   }
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogTrigger render={<Button size="sm" />}>{trigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-lg" closeLabel={t("dialog.close")}>
+      <DialogTrigger render={<Button size="sm" disabled={pending} />}>
+        {trigger}
+      </DialogTrigger>
+      <DialogContent
+        className="sm:max-w-lg"
+        closeLabel={t("dialog.close")}
+        closeDisabled={pending}
+        aria-busy={pending}
+      >
         <DialogHeader>
           <DialogTitle>{t("dialog.title")}</DialogTitle>
           <DialogDescription>
@@ -124,6 +142,8 @@ export function AddSuppressionDialog({
           className="flex flex-col gap-4"
           noValidate
           onSubmit={handleSubmit}
+          aria-busy={pending}
+          data-outreach-mutation
         >
           <FieldGroup>
             <Field data-invalid={errorField === "displayName"}>
@@ -179,12 +199,15 @@ export function AddSuppressionDialog({
           </Alert>
 
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" type="button" />}>
+            <DialogClose
+              disabled={pending}
+              render={<Button variant="outline" type="button" />}
+            >
               {common("cancel")}
             </DialogClose>
-            <Button type="submit">
+            <Button type="submit" disabled={pending}>
               <ShieldBanIcon data-icon="inline-start" aria-hidden="true" />
-              {t("dialog.confirm")}
+              {confirmText}
             </Button>
           </DialogFooter>
         </form>

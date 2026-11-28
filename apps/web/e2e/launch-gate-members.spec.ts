@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { createTranslator } from "next-intl";
 import type { CampaignMembershipStatus } from "@provena/domain";
 
 import messages from "../messages/en.json";
@@ -12,6 +13,7 @@ import {
 
 const launch = messages.Product.Outreach.sending.launch;
 const sendingFeedback = messages.Product.Outreach.sending.feedback;
+const gateMessage = createTranslator({ locale: "en", messages: launch.gates });
 const cases: readonly Readonly<{
   title: string;
   statuses: readonly CampaignMembershipStatus[];
@@ -33,8 +35,10 @@ const cases: readonly Readonly<{
   {
     title: "LinkedIn only",
     statuses: ["linkedin_only"],
-    detail:
-      "1 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
+    detail: gateMessage("noneEligibleWithLinkedIn", {
+      count: 1,
+      linkedinCount: 1,
+    }),
     eligible: false,
   },
   {
@@ -58,8 +62,10 @@ const cases: readonly Readonly<{
   {
     title: "blocked with a LinkedIn-only subset",
     statuses: ["blocked", "blocked", "linkedin_only"],
-    detail:
-      "3 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
+    detail: gateMessage("noneEligibleWithLinkedIn", {
+      count: 3,
+      linkedinCount: 1,
+    }),
     eligible: false,
   },
   {
@@ -108,9 +114,7 @@ for (const scenario of cases) {
     await expect(
       gates.getByText(scenario.detail, { exact: true }),
     ).toBeVisible();
-    if (!scenario.statuses.includes("linkedin_only")) {
-      await expect(gates).not.toContainText("HeyReach");
-    }
+    await expect(gates).not.toContainText(/heyreach|export/iu);
     await expect(
       gates.getByRole("checkbox", {
         name: launch.gates.warmedInbox,
@@ -162,6 +166,7 @@ for (const scenario of cases) {
     expect(await readCampaignExecutionState(fixture.roleId)).toEqual(before);
 
     await page.reload();
+    await expect(gates).not.toContainText(/heyreach|export/iu);
     await expect(
       gates.getByText(scenario.detail, { exact: true }),
     ).toBeVisible();
@@ -192,10 +197,11 @@ for (const colorScheme of ["light", "dark"] as const) {
       exact: true,
     });
     const detail = gates.getByText(
-      "1 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
+      gateMessage("noneEligibleWithLinkedIn", { count: 1, linkedinCount: 1 }),
       { exact: true },
     );
     await expect(detail).toBeVisible();
+    await expect(gates).not.toContainText(/heyreach|export/iu);
     await expect(
       gates.getByRole("checkbox", {
         name: launch.gates.sendingApproval,

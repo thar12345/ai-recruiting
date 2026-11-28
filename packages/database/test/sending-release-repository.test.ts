@@ -167,6 +167,41 @@ describe("sending release repository", () => {
     },
   );
 
+  it.each([
+    "prior_role_contact",
+    "concurrent_outreach",
+    "outcome_uncertain",
+  ] as const)(
+    "preserves known late contact policy denial %s",
+    async (reason) => {
+      const { store } = repository([
+        { result: { schemaVersion: 1, outcome: "denied", reason } },
+      ]);
+      await expect(
+        store.admitSendingReleaseEffect({
+          controlRequestId,
+          expectedClaimToken: claimToken,
+          expectedClaimGeneration: 3,
+          expectedEffectClaimToken: effectClaimToken,
+          expectedEffectClaimGeneration: 4,
+          providerCredentialSha256: credentialSha256,
+          correlationId,
+        }),
+      ).resolves.toEqual({ outcome: "denied", reason });
+    },
+  );
+
+  it.each([
+    "prior_role_contact",
+    "concurrent_outreach",
+    "outcome_uncertain",
+  ] as const)("preserves fresh safety policy reason %s", async (reason) => {
+    const { store } = repository([{ reason }]);
+    await expect(store.checkReleaseSafety({ batchId })).resolves.toEqual({
+      reason,
+    });
+  });
+
   it("fails closed on an unknown admission result", async () => {
     const { store } = repository([{ result: { outcome: "surprise" } }]);
 

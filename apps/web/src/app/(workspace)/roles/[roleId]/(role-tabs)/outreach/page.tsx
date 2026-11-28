@@ -1,3 +1,11 @@
+import {
+  loadClientLinkedInSetupData,
+  clientLinkedInConnectionAvailable,
+} from "@/features/outreach/client-linkedin-data";
+import { ClientLinkedInSetupCard } from "@/features/outreach/components/client-linkedin-setup-card";
+import { LinkedInRoleControls } from "@/features/outreach/components/linkedin-controls";
+import { loadLinkedInControlData } from "@/features/outreach/linkedin-control-data";
+import { loadLinkedInSequenceData } from "@/features/outreach/linkedin-sequence-data";
 import { loadClientMailboxesData } from "@/features/outreach/client-mailbox-data";
 import { loadCampaignSequenceData } from "@/features/outreach/sequence-data";
 import { loadCampaignSendingStateData } from "@/features/outreach/campaign-sending-state-data";
@@ -82,9 +90,30 @@ export default async function RoleOutreachPage(
               sequence.view.summaryLine.kind,
             )));
 
+  const [linkedin, linkedinControls, linkedinSetup, clientMailboxes] =
+    await Promise.all([
+      loadLinkedInSequenceData(roleId),
+      loadLinkedInControlData(roleId),
+      loadClientLinkedInSetupData(workspace.view.companyId, roleId),
+      loadClientMailboxesData({ companyId: workspace.view.companyId, roleId }),
+    ]);
+
   return (
     <OutreachScreen
       campaignControlsRuntimeAvailable={campaignReleaseRuntimeAvailable()}
+      roleId={roleId}
+      linkedin={linkedin}
+      linkedinControls={
+        <LinkedInRoleControls roleId={roleId} data={linkedinControls} />
+      }
+      linkedinSetup={
+        <ClientLinkedInSetupCard
+          companyId={workspace.view.companyId}
+          roleId={roleId}
+          data={linkedinSetup}
+          available={clientLinkedInConnectionAvailable()}
+        />
+      }
       companyName={workspace.view.companyName}
       companySlug={workspace.view.companySlug}
       roleStatus={workspace.view.status}
@@ -93,10 +122,7 @@ export default async function RoleOutreachPage(
       sending={sending}
       campaignSending={campaignSending}
       mailboxHealth={mailboxHealth}
-      clientMailboxes={await loadClientMailboxesData({
-        companyId: workspace.view.companyId,
-        roleId,
-      })}
+      clientMailboxes={clientMailboxes}
       members={
         <Suspense fallback={<MembersSkeleton />}>
           <MembersSection

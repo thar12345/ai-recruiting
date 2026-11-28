@@ -1,3 +1,7 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import type { Route } from "next";
 import {
   act,
@@ -15,8 +19,6 @@ const mocks = vi.hoisted(() => ({
   dismissMembersBatchAction: vi.fn(),
   publishCampaignMembersAction: vi.fn(),
   loadReadyPoolAction: vi.fn(),
-  createHeyReachExportAction: vi.fn(),
-  loadHeyReachExportPreviewAction: vi.fn(),
   retryEnrichmentBatchAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
@@ -30,12 +32,6 @@ vi.mock("@/features/outreach/members-actions", () => ({
 }));
 vi.mock("@/features/outreach/publish-selection-actions", () => ({
   loadReadyPoolAction: mocks.loadReadyPoolAction,
-}));
-vi.mock("@/features/outreach/heyreach-export-actions", () => ({
-  createHeyReachExportAction: mocks.createHeyReachExportAction,
-}));
-vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
-  loadHeyReachExportPreviewAction: mocks.loadHeyReachExportPreviewAction,
 }));
 vi.mock("@/features/outreach/enrichment-actions", () => ({
   retryEnrichmentBatchAction: mocks.retryEnrichmentBatchAction,
@@ -383,9 +379,6 @@ describe("persisted Members card", () => {
     );
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Exports" }));
-    expect(screen.getByText("Exports could not be loaded")).toBeVisible();
-    expect(screen.queryByText("No exports yet")).not.toBeInTheDocument();
     expect(screen.getByText("Synthetic candidate 1")).toBeVisible();
   });
 
@@ -955,6 +948,7 @@ describe("the real Publish entry", () => {
 describe("Enrichment's words on the row", () => {
   function row(overrides: Partial<MemberView>): MemberView {
     return {
+      managedLinkedIn: false,
       id: "10000000-0000-4000-8000-000000000001",
       fullName: "Synthetic candidate 1",
       title: "Engineer",
@@ -968,8 +962,6 @@ describe("Enrichment's words on the row", () => {
       failureReason: null,
       failureAttempts: 0,
       missReason: null,
-      exportId: null,
-      exportedAt: null,
       sending: { kind: "unavailable" },
       ...overrides,
     };

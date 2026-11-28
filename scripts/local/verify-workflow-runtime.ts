@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 90;
+export const workflowRuntimeFunctionCount = 94;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -90,6 +90,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
   Object.freeze([
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
+    ["admit-linkedin-candidates-v1", 2],
     ["advance-autonomous-sourcing-v1", 1],
     ["backfill-market-headcount-v1", 2],
     ["backfill-market-headcount-v1-failure", 1],
@@ -140,8 +141,10 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
+    ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
     ["process-calcom-inbox-v1", 2],
+    ["prepare-linkedin-stage-v1", 2],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
     ["provision-role-sending-v1", 2],
@@ -162,6 +165,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["renew-sending-days-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1-failure", 1],
+    ["request-linkedin-enrollment-stage-v1", 2],
     ["rescore-sourcing-run-v1", 1],
     ["rescore-sourcing-run-v1-failure", 1],
     ["research-market-news-v1", 1],

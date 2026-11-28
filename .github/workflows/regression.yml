@@ -168,6 +168,24 @@ jobs:
       - name: Verify Slack decision concurrency
         run: pnpm test:slack-decision-concurrency
 
+      - name: Reprovision before LinkedIn concurrency
+        run: pnpm local:setup
+
+      - name: Verify inactive LinkedIn stage preparation
+        run: pnpm test:linkedin-stage-preparation-foundation
+
+      - name: Verify LinkedIn admission concurrency
+        run: pnpm test:linkedin-admission-concurrency-foundation
+
+      - name: Verify LinkedIn inbox concurrency
+        run: pnpm test:linkedin-inbox-concurrency-foundation
+
+      - name: Verify LinkedIn delivery ledger concurrency
+        run: pnpm test:linkedin-delivery-ledger-concurrency-foundation
+
+      - name: Verify LinkedIn control concurrency
+        run: pnpm test:linkedin-control-concurrency-foundation
+
       - name: Upload acceptance Playwright HTML report
         if: ${{ failure() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

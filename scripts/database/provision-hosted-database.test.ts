@@ -3234,6 +3234,66 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 489"]),
     version: "20261127071815",
   }),
+  Object.freeze({
+    filename: "20261127080100_linkedin_sequence_authoring.sql",
+    name: "linkedin_sequence_authoring",
+    statements: Object.freeze(["select 490"]),
+    version: "20261127080100",
+  }),
+  Object.freeze({
+    filename: "20261127080200_client_linkedin_connection_lifecycle.sql",
+    name: "client_linkedin_connection_lifecycle",
+    statements: Object.freeze(["select 491"]),
+    version: "20261127080200",
+  }),
+  Object.freeze({
+    filename: "20261127080300_install_verified_linkedin_sequence_contexts.sql",
+    name: "install_verified_linkedin_sequence_contexts",
+    statements: Object.freeze(["select 492"]),
+    version: "20261127080300",
+  }),
+  Object.freeze({
+    filename: "20261127080400_linkedin_candidate_admission.sql",
+    name: "linkedin_candidate_admission",
+    statements: Object.freeze(["select 493"]),
+    version: "20261127080400",
+  }),
+  Object.freeze({
+    filename: "20261127080500_linkedin_inactive_stage_preparation.sql",
+    name: "linkedin_inactive_stage_preparation",
+    statements: Object.freeze(["select 494"]),
+    version: "20261127080500",
+  }),
+  Object.freeze({
+    filename: "20261127080600_retire_heyreach_csv_runtime.sql",
+    name: "retire_heyreach_csv_runtime",
+    statements: Object.freeze(["select 495"]),
+    version: "20261127080600",
+  }),
+  Object.freeze({
+    filename: "20261127080700_linkedin_members_facts.sql",
+    name: "linkedin_members_facts",
+    statements: Object.freeze(["select 496"]),
+    version: "20261127080700",
+  }),
+  Object.freeze({
+    filename: "20261127080800_linkedin_inbox_polling_transport.sql",
+    name: "linkedin_inbox_polling_transport",
+    statements: Object.freeze(["select 497"]),
+    version: "20261127080800",
+  }),
+  Object.freeze({
+    filename: "20261127080900_linkedin_delivery_participation_ledger.sql",
+    name: "linkedin_delivery_participation_ledger",
+    statements: Object.freeze(["select 498"]),
+    version: "20261127080900",
+  }),
+  Object.freeze({
+    filename: "20261127081000_linkedin_local_control_authority.sql",
+    name: "linkedin_local_control_authority",
+    statements: Object.freeze(["select 499"]),
+    version: "20261127081000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4956,7 +5016,9 @@ test("client-mailbox maintenance admits all reviewed intermediate boundaries", (
     const minimum =
       floors.get(version) ?? (version < "20261117024934" ? sourceFloor : floor);
     for (const environment of ["staging", "production"] as const) {
-      const reviewed = environment === "production" || version >= stagingSource;
+      const reviewed =
+        version <= target &&
+        (environment === "production" || version >= stagingSource);
       assert.equal(
         isReviewedClientMailboxContractBridge(
           environment,
@@ -5012,7 +5074,7 @@ test("client-mailbox maintenance admits all reviewed intermediate boundaries", (
   );
 });
 
-test("client-mailbox bridge verifies the populated ledger and rejects historical sources", async () => {
+test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection head", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261030235629";
   let floor = "20261030202059";
@@ -5077,7 +5139,7 @@ test("client-mailbox bridge verifies the populated ledger and rejects historical
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261127071815");
+    assert.equal(MAX_SCHEMA_REVISION, "20261127081000");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117030958");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
@@ -5102,14 +5164,14 @@ test("client-mailbox bridge verifies the populated ledger and rejects historical
     }
     revision = "20261116101100";
     floor = "20261101021046";
-    await verifyProduction();
+    await assert.rejects(verifyProduction());
     await assert.rejects(verifyProduction(staging));
     revision = "20261116181739";
-    await verifyProduction(staging);
+    await assert.rejects(verifyProduction(staging));
     revision = MAX_SCHEMA_REVISION;
     floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
-    await verifyProduction(staging);
-    await verifyProduction();
+    await assert.rejects(verifyProduction(staging));
+    await assert.rejects(verifyProduction());
     await verifyHostedReleaseCompatibility(production, inventory);
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),
