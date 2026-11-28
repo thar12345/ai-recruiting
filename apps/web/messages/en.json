@@ -7455,8 +7455,28 @@
           "replyRate": "Reply rate"
         },
         "needsYouDigest": {
-          "empty": "Nothing needs you right now.",
+          "action": {
+            "open": "Open",
+            "review": "Review"
+          },
+          "empty": {
+            "paused": "Nothing needs you on this role right now. Sourcing is paused, and no replies are held.",
+            "running": "Nothing needs you on this role right now."
+          },
+          "kind": {
+            "brief": "Brief",
+            "client": "Client",
+            "paused": "Paused",
+            "reply": "Reply",
+            "review": "Review",
+            "template": "Template"
+          },
           "label": "Needs you",
+          "linkLabel": {
+            "open": "Open {title}",
+            "review": "Review {title}"
+          },
+          "listLabel": "Waiting on you for {role}",
           "urgent": "Urgent"
         },
         "notice": {
