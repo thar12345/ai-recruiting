@@ -7432,18 +7432,31 @@
           }
         },
         "jobProgress": {
-          "label": "Progress",
+          "footer": {
+            "charged": "{amount} was charged.",
+            "finishedAt": "Finished at {time}",
+            "finishedJustNow": "Finished just now",
+            "next": "next {job, select, refresh {refresh} sourcingCycle {cycle} other {run}} {day, select, today {today} tomorrow {tomorrow} other {on {date}}} at {time}",
+            "nothingCharged": "Nothing was charged.",
+            "separator": "·",
+            "spent": "{amount} spent",
+            "spentSoFar": "{amount} spent so far",
+            "started": "Started {minutes, plural, =0 {just now} one {# minute ago} other {# minutes ago}}"
+          },
+          "label": "Job progress",
           "status": {
+            "announcement": "{title}: {status}",
             "completed": "Completed",
             "failed": "Failed",
             "running": "Running"
           },
-          "stepStatus": {
+          "step": {
             "done": "Done",
             "failed": "Failed",
             "inProgress": "In progress",
             "pending": "Pending"
-          }
+          },
+          "stepsLabel": "Steps"
         },
         "metricTiles": {
           "approvalCount": "{approved, number} of {decided, number} decided were approved",
