@@ -80,16 +80,19 @@ export function ChatScreen({
         }}
         onOpenChat={engine.openChat}
       />
-      <V2Card className="flex min-h-[calc(100svh-14rem)] min-w-0 grow flex-col md:min-h-0">
+      <V2Card className="relative flex min-h-[calc(100svh-14rem)] min-w-0 grow flex-col md:min-h-0">
         {conversation.messages.length === 0 ? (
           <ChatEmptyState onAsk={send} />
         ) : (
-          <ChatMessageList
-            actionsFor={actionsFor}
-            conversationId={conversation.id}
-            messages={conversation.messages}
-            working={engine.state.working}
-          />
+          <>
+            <h2 className="sr-only">{t("log.label")}</h2>
+            <ChatMessageList
+              actionsFor={actionsFor}
+              conversationId={conversation.id}
+              messages={conversation.messages}
+              working={engine.state.working}
+            />
+          </>
         )}
         <div className="sticky bottom-0 rounded-b-[1rem] bg-v2-surface p-3 md:static md:p-4">
           <ChatComposer
