@@ -57,15 +57,17 @@ test.describe("v2 chat result list", () => {
     await expect(open).toHaveCount(3);
     await expect(open.first()).toHaveAttribute(
       "href",
-      "/v2/database?view=signals",
+      "/v2/database?company=string&role=fe&view=signals",
     );
     await expect(open.nth(1)).toHaveAttribute(
       "href",
-      "/v2/database?view=companies",
+      "/v2/database?company=string&role=fe&view=companies",
     );
 
     await open.first().click();
-    await expect(page).toHaveURL(/\/v2\/database\?view=signals/u);
+    await expect(page).toHaveURL(
+      /\/v2\/database\?company=string&role=fe&view=signals/u,
+    );
     await expect(
       page.getByRole("heading", {
         level: 1,
