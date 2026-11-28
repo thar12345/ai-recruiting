@@ -71,7 +71,7 @@ test.describe("v2 chat contact details on desktop", () => {
     ).toHaveCount(0);
     await expect(
       latestAssistantMessage(page)
-        .getByRole("link", { name: "Open in Candidates", exact: true })
+        .getByRole("link", { name: "Candidates", exact: true })
         .last(),
     ).toHaveAttribute("href", /\/v2\/candidates\?.*company=string&role=fe/u);
   });
@@ -96,7 +96,7 @@ test.describe("v2 chat contact details on desktop", () => {
     ).toHaveCount(0);
 
     const toast = page
-      .getByRole("status")
+      .locator('div[role="status"]')
       .filter({ hasText: "Enrichment finished for Oliver Grant" });
     const confirm = latestAssistantMessage(page).getByRole("button", {
       name: confirmation.confirm,
