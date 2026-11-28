@@ -18,12 +18,6 @@ vi.mock("@/features/outreach/members-actions", () => ({
 vi.mock("@/features/outreach/publish-selection-actions", () => ({
   loadReadyPoolAction: vi.fn(),
 }));
-vi.mock("@/features/outreach/heyreach-export-actions", () => ({
-  createHeyReachExportAction: vi.fn(),
-}));
-vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
-  loadHeyReachExportPreviewAction: vi.fn(),
-}));
 vi.mock("@/features/outreach/enrichment-actions", () => ({
   retryEnrichmentBatchAction: vi.fn(),
 }));

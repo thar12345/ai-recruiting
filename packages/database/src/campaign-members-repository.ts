@@ -1,4 +1,5 @@
 import type {
+  LinkedInMembersPort,
   CampaignBounceAcknowledgementRead,
   CampaignMemberRow,
   CampaignMembersBaseRead,
@@ -10,8 +11,6 @@ import type {
   CampaignMemberSendingFacetPort,
   CampaignMemberEnrichmentFacetRead,
   CampaignMemberSendingFacetRead,
-  HeyReachExportHistoryRow,
-  HeyReachExportHistoryQuery,
 } from "@provena/application";
 import {
   campaignMembershipStatuses,
@@ -46,19 +45,13 @@ export type CampaignMembersReadTransaction = <T>(
 ) => Promise<T>;
 /** Factories are database adapters bound to this handle; never providers or second connections. */
 export type CampaignMembersOptionalReaderFactories = Readonly<{
+  linkedin?: (execute: CampaignPublicationQueryExecutor) => LinkedInMembersPort;
   enrichment?: (
     execute: CampaignPublicationQueryExecutor,
   ) => CampaignMemberEnrichmentFacetPort;
   sending?: (
     execute: CampaignPublicationQueryExecutor,
   ) => CampaignMemberSendingFacetPort;
-  exports?: (
-    execute: CampaignPublicationQueryExecutor,
-  ) => (
-    query: HeyReachExportHistoryQuery,
-  ) => Promise<
-    CampaignMembersOptionalRead<readonly HeyReachExportHistoryRow[]>
-  >;
 }>;
 
 function statusCounts(
@@ -107,6 +100,7 @@ function summaryMember(value: unknown): SummaryMember {
 function memberRow(value: unknown): CampaignMemberRow {
   const row = publicationKeys(value, [
     "membershipId",
+    "managedLinkedIn",
     "candidacyId",
     "personId",
     "fullName",
@@ -123,16 +117,13 @@ function memberRow(value: unknown): CampaignMemberRow {
     "exportedAt",
     "otherRoleTitle",
   ]);
-  const exportId = publicationNullable(row.exportId, publicationUuid);
-  const exportedAt = publicationNullable(row.exportedAt, publicationDate);
-  if ((exportId === null) !== (exportedAt === null))
-    throw new TypeError("Incoherent publication export lineage.");
   return Object.freeze({
     ...membershipState({
       status: row.status,
       blockedReason: row.blockedReason,
     }),
     membershipId: publicationUuid(row.membershipId),
+    managedLinkedIn: publicationBoolean(row.managedLinkedIn),
     candidacyId: publicationUuid(row.candidacyId),
     personId: publicationUuid(row.personId),
     fullName: publicationString(row.fullName),
@@ -149,8 +140,6 @@ function memberRow(value: unknown): CampaignMemberRow {
     linkedinOnlyAt: publicationNullable(row.linkedinOnlyAt, publicationDate),
     batchId: publicationUuid(row.batchId),
     batchConfirmedAt: publicationDate(row.batchConfirmedAt),
-    exportId,
-    exportedAt,
     otherRoleTitle: publicationNullable(row.otherRoleTitle, publicationString),
   });
 }
@@ -238,9 +227,6 @@ function parseBase(
   ]);
   const members = publicationRows(summary.members).map(summaryMember);
   const counts = statusCounts(summary.statusCounts);
-  const unexportedLinkedinOnlyCount = publicationCount(
-    summary.unexportedLinkedinOnlyCount,
-  );
   const total = publicationCount(summary.totalMembers);
   const id = publicationUuid(summary.roleId);
   const campaignId = publicationNullable(summary.campaignId, publicationUuid);
@@ -263,8 +249,7 @@ function parseBase(
       (state) =>
         members.filter((member) => member.status === state).length !==
         counts[state],
-    ) ||
-    unexportedLinkedinOnlyCount > counts.linkedin_only
+    )
   )
     throw new TypeError("Incoherent publication summary.");
   const page = rows.slice(1).map((value) => {
@@ -299,7 +284,6 @@ function parseBase(
       rows: Object.freeze(page),
       summary: Object.freeze({
         statusCounts: counts,
-        unexportedLinkedinOnlyCount,
         totalMembers: total,
         offset,
         limit,
@@ -489,7 +473,7 @@ export function createCampaignMembersRepository(
           const baseRead = await isolated(execute, async () =>
             parseBase(
               await execute`
-          select outcome, row_json as "row", summary_json as "summary" from private.load_campaign_members(
+          select outcome, row_json as "row", summary_json as "summary" from private.load_campaign_members_with_linkedin(
             ${query.actorMemberId}::uuid, ${query.actorAuthUserId}::uuid, ${query.roleId}::uuid, ${query.offset}::integer, ${query.limit}::integer)
         `,
               query,
@@ -521,18 +505,42 @@ export function createCampaignMembersRepository(
                     parsed.base.rows.map((row) => row.membershipId),
                   ),
                 });
-          const exportsRead =
-            facetQuery && factories.exports
-              ? await isolated(execute, () =>
-                  factories.exports!(execute)(
-                    Object.freeze({
-                      actorMemberId: query.actorMemberId,
-                      actorAuthUserId: query.actorAuthUserId,
-                      roleId: parsed.base.roleId,
-                    }),
-                  ),
+          const linkedin = factories.linkedin
+            ? await isolated(execute, async () => {
+                const read = await factories.linkedin!(
+                  execute,
+                ).loadLinkedInMemberFacts(
+                  {
+                    actorMemberId: query.actorMemberId,
+                    actorAuthUserId: query.actorAuthUserId,
+                  },
+                  {
+                    roleId: query.roleId,
+                    membershipIds: parsed.base.rows.map(
+                      (row) => row.membershipId,
+                    ),
+                  },
+                );
+                if (read.outcome !== "loaded")
+                  throw new TypeError("LinkedIn facet unavailable.");
+                if (
+                  read.value.companyId !== parsed.base.companyId ||
+                  read.value.roleId !== parsed.base.roleId ||
+                  read.value.members.length !== parsed.base.rows.length ||
+                  read.value.members.some(
+                    (row) =>
+                      !parsed.base.rows.some(
+                        (base) =>
+                          base.membershipId === row.membershipId &&
+                          base.status === row.baseStatus &&
+                          base.managedLinkedIn === (row.enrollment !== null),
+                      ),
+                  )
                 )
-              : unavailable;
+                  throw new TypeError("Incoherent LinkedIn Members scope.");
+                return read.value;
+              })
+            : unavailable;
           const enrichmentRead =
             facetQuery && factories.enrichment
               ? await isolated(execute, async () =>
@@ -559,8 +567,6 @@ export function createCampaignMembersRepository(
                   ),
                 )
               : unavailable;
-          const exports =
-            exportsRead.kind === "available" ? exportsRead.value : unavailable;
           const enrichment =
             enrichmentRead.kind === "available"
               ? enrichmentRead.value
@@ -605,8 +611,8 @@ export function createCampaignMembersRepository(
             outcome: "loaded" as const,
             snapshot: Object.freeze({
               base: parsed.base,
+              linkedin,
               batches,
-              exports,
               enrichment,
               sending,
               buckets,

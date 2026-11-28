@@ -8,6 +8,9 @@ import {
 } from "./fixtures.js";
 
 const workflowsConfigKeys = [
+  "heyReachConnectionEnabled",
+  "heyReachPreparationEnabled",
+  "heyReachInboxEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",

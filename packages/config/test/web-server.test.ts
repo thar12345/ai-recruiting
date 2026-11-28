@@ -9,6 +9,7 @@ import {
 } from "./fixtures.js";
 
 const webServerConfigKeys = [
+  "heyReachConnectionEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",

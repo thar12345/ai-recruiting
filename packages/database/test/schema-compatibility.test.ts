@@ -1132,9 +1132,16 @@ describe("schema compatibility", () => {
     // batch begin, its settle, the replay's begin and the review queue read. Every old door keeps its
     // signature and shape and writes nulls, so the ledger floor stays. The new worker calls three of the
     // new doors and the new web build one, so both minimums move to this revision, which is also the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127071815");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127071815");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127071815");
+    // LinkedIn Members adds versioned web read doors; legacy readers and the
+    // worker contract remain compatible, so only the web minimum and maximum move.
+    // Polling transport adds worker-only fenced doors; the web minimum and
+    // ledger floor remain compatible while the worker requires those doors.
+    // The delivery ledger adds worker-only bookkeeping doors with no send permit;
+    // its worker minimum moves while the web and ledger floor remain compatible.
+    expect(MAX_SCHEMA_REVISION).toBe("20261127080900");
+    // The web build calls the new reject and switch doors, so its minimum moves.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127080700");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127080900");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1182,6 +1189,9 @@ describe("schema compatibility", () => {
     const outcomeMetricsRevision = "20261125001916";
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
+      // The LinkedIn Members facts revision later raised the web minimum past
+      // the outcome metrics one, so a compatible database is at that minimum.
       [WEB_MIN_SCHEMA_REVISION, "compatible"],
     ] as const) {
       expect(
@@ -1269,11 +1279,12 @@ describe("schema compatibility", () => {
     // load_autonomous_sourcing_review_queue_v4, so a database before them must fail either one's
     // readiness and not a cycle's judging step or a Member's review page.
     const personaBandRevision = "20261127053514";
+    const judgeBandRevision = "20261127071815";
     for (const minimum of [
       WEB_MIN_SCHEMA_REVISION,
       WORKER_MIN_SCHEMA_REVISION,
     ]) {
-      expect(minimum).toBe(MAX_SCHEMA_REVISION);
+      expect(minimum >= judgeBandRevision).toBe(true);
       expect(
         evaluateSchemaCompatibility(
           {

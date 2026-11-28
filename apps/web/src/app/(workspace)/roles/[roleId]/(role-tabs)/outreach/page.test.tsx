@@ -32,8 +32,23 @@ const mocks = vi.hoisted(() => ({
   triageInboxEnabled: vi.fn(() => false),
 }));
 
+vi.mock("@provena/config/web-server", () => ({
+  loadWebServerConfig: () => ({ heyReachConnectionEnabled: false }),
+}));
+vi.mock("@/features/outreach/client-linkedin-data", () => ({
+  loadClientLinkedInSetupData: vi.fn(async () => ({ status: "unavailable" })),
+  clientLinkedInConnectionAvailable: () => false,
+}));
+vi.mock("@/features/outreach/components/client-linkedin-setup-card", () => ({
+  ClientLinkedInSetupCard: () => null,
+}));
+
 vi.mock("@/features/outreach/client-mailbox-data", () => ({
   loadClientMailboxesData: vi.fn(async () => ({ status: "unavailable" })),
+}));
+
+vi.mock("@/features/outreach/linkedin-sequence-data", () => ({
+  loadLinkedInSequenceData: vi.fn(async () => ({ status: "unavailable" })),
 }));
 
 vi.mock("@/features/outreach/campaign-runtime-availability.server", () => ({

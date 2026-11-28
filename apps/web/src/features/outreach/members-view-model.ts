@@ -1,3 +1,8 @@
+import {
+  projectLinkedInMembers,
+  type LinkedInMemberView,
+  type LinkedInMembersSummaryView,
+} from "./linkedin-member-view";
 import type {
   CampaignMembersSnapshot,
   ReadyPoolResult,
@@ -61,6 +66,8 @@ export type MembersCount = Readonly<{
   count: number;
 }>;
 export type MemberView = Readonly<{
+  linkedin?: LinkedInMemberView;
+  managedLinkedIn: boolean;
   id: string;
   fullName: string;
   title: string | null;
@@ -76,8 +83,6 @@ export type MemberView = Readonly<{
   failureReason: EnrichmentFailureReason | null;
   failureAttempts: number;
   missReason: EnrichmentMissReason | null;
-  exportId: string | null;
-  exportedAt: string | null;
   /** Sending's rich, exact-page projection; unavailable never borrows base state. */
   sending: SendingMemberView;
   clientDelivery?:
@@ -105,13 +110,6 @@ export type MembersBatchView = Readonly<{
 export type MembersOptionalView<T> =
   | Readonly<{ status: "available"; value: T }>
   | Readonly<{ status: "unavailable" }>;
-/** Display metadata for one stored export. The artifact is read by its own route. */
-export type MembersExportView = Readonly<{
-  id: string;
-  createdAt: string;
-  createdByName: string | null;
-  rowCount: number;
-}>;
 export type MembersSummary =
   | Readonly<{ kind: "empty"; readyCount: number | null }>
   | Readonly<{ kind: "archived"; total: number }>
@@ -124,6 +122,7 @@ export type MembersSummary =
       acknowledgeBouncesToken: string | null;
     }>;
 export type MembersView = Readonly<{
+  linkedinSummary?: LinkedInMembersSummaryView;
   roleId: string;
   archived: boolean;
   preLaunch: boolean;
@@ -140,10 +139,7 @@ export type MembersView = Readonly<{
   /** Whole-Role persisted Sending reason; never inferred from this page. */
   notSendingReason: "all_mailboxes_halted" | "provider_disconnected" | null;
   unmatchedReplies: number | null;
-  /** Whole-campaign protected operand; never derived from a visible page. */
-  unexportedLinkedinOnlyCount: number;
   batches: MembersOptionalView<readonly MembersBatchView[]>;
-  exports: MembersOptionalView<readonly MembersExportView[]>;
 }>;
 export type MembersData =
   | Readonly<{ status: "ready"; view: MembersView }>
@@ -166,6 +162,7 @@ export function toMembersView(
   sendingFacet: SendingMemberFacets | null = null,
 ): MembersView {
   const { base } = snapshot;
+  const linkedin = projectLinkedInMembers(snapshot, now);
   // A facet the snapshot published but Publish cannot read is unavailable to
   // Publish. Buckets stay as the validated reader computed them.
   const enrichmentReadable =
@@ -221,8 +218,11 @@ export function toMembersView(
       !["blocked", "bounced"].includes(projection.bucket)
         ? projectSendingMember(sendingRow)
         : ({ kind: "unavailable" } as const);
+    const linkedInMember = linkedin.members.get(row.membershipId);
     return {
       id: row.membershipId,
+      managedLinkedIn: row.managedLinkedIn,
+      ...(linkedInMember === undefined ? {} : { linkedin: linkedInMember }),
       fullName: row.fullName,
       title: row.currentTitle,
       company: row.currentCompanyName,
@@ -251,8 +251,6 @@ export function toMembersView(
         projection.bucket === "linkedin_only"
           ? (member?.missReason ?? null)
           : null,
-      exportId: row.exportId,
-      exportedAt: row.exportedAt?.toISOString() ?? null,
       sending: sendingView,
       clientDelivery:
         sendingReadable && sendingRow?.baseStatus === row.status
@@ -295,6 +293,7 @@ export function toMembersView(
           acknowledgeBouncesToken: attention.acknowledgeToken,
         };
   return {
+    ...(linkedin.summary === null ? {} : { linkedinSummary: linkedin.summary }),
     roleId: base.roleId,
     archived: base.roleArchived,
     preLaunch,
@@ -303,7 +302,10 @@ export function toMembersView(
     total: base.summary.totalMembers,
     page: Math.floor(base.summary.offset / membersPageSize) + 1,
     pageCount: base.summary.pageCount,
-    pending: base.summary.statusCounts.pending_enrichment > 0,
+    pending:
+      base.summary.statusCounts.pending_enrichment > 0 ||
+      (linkedin.summary?.status === "available" &&
+        linkedin.summary.summary.pendingCount > 0),
     // Retain the four signed figures at zero and every other nonzero bucket.
     // The panel must account for the whole campaign, including unknown outcomes.
     totals: campaignMemberSummaryBuckets
@@ -328,7 +330,6 @@ export function toMembersView(
       sendingReadable && sendingFacet !== null
         ? sendingFacet.summary.unmatchedReplyCount
         : null,
-    unexportedLinkedinOnlyCount: base.summary.unexportedLinkedinOnlyCount,
     batches:
       snapshot.batches.kind === "unavailable"
         ? { status: "unavailable" }
@@ -370,19 +371,6 @@ export function toMembersView(
                 enrichment: enrichmentFacet?.batches.get(batch.batchId) ?? null,
               };
             }),
-          },
-    // Only display metadata crosses RSC. Storage paths and artifacts never do.
-    exports:
-      snapshot.exports.kind === "unavailable"
-        ? { status: "unavailable" }
-        : {
-            status: "available",
-            value: snapshot.exports.value.map((row) => ({
-              id: row.exportId,
-              createdAt: row.createdAt.toISOString(),
-              createdByName: row.createdByName,
-              rowCount: row.rowCount,
-            })),
           },
   };
 }

@@ -26,6 +26,7 @@ export function memberFixture(
 ): CampaignMemberRow {
   const id = `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
   return {
+    managedLinkedIn: false,
     membershipId: id,
     candidacyId: id,
     personId: id,
@@ -39,8 +40,6 @@ export function memberFixture(
     linkedinOnlyAt: null,
     batchId: membersBatchId,
     batchConfirmedAt: new Date("2026-09-07T11:40:00.000Z"),
-    exportId: null,
-    exportedAt: null,
     otherRoleTitle: null,
     ...overrides,
   };
@@ -279,9 +278,6 @@ export function membersSnapshot(
       rows,
       summary: {
         statusCounts,
-        unexportedLinkedinOnlyCount: rows.filter(
-          (row) => row.status === "linkedin_only" && row.exportedAt === null,
-        ).length,
         totalMembers: rows.length,
         offset: 0,
         limit: 50,
@@ -303,7 +299,6 @@ export function membersSnapshot(
         },
       ],
     },
-    exports: { kind: "unavailable" },
     enrichment: { kind: "unavailable" },
     sending: { kind: "unavailable" },
     buckets,

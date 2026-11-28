@@ -108,6 +108,26 @@ const clientJdAdapterRestrictions = [
       "Client Components cannot dynamically import the server-only JD extraction adapter.",
   },
 ];
+const clientHeyReachAdapterRestrictions = [
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) > ImportDeclaration[source.value="@provena/integrations/heyreach/connection"]',
+    message:
+      "Client Components cannot import the server-only HeyReach connection adapter.",
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) ImportExpression[source.value="@provena/integrations/heyreach/connection"]',
+    message:
+      "Client Components cannot dynamically import the server-only HeyReach connection adapter.",
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked="@provena/integrations/heyreach/connection"]',
+    message:
+      "Client Components cannot dynamically import the server-only HeyReach connection adapter.",
+  },
+];
 
 // Slack's interactive subpath is the one provider execution the web app does
 // (opening a modal and answering privately from the ingress route); compose is
@@ -121,6 +141,10 @@ const webIntegrationSubpathsSelector =
 // A server-only adapter is reachable from exactly one designated server
 // composition file, named by its subpath in selector and plain regex forms.
 const designatedServerAdapters = Object.freeze({
+  heyReachConnection: {
+    plain: "heyreach/connection",
+    selector: "heyreach\\/connection",
+  },
   jdExtraction: { plain: "jd-extraction", selector: "jd-extraction" },
   slackImageCheck: {
     plain: "slack/image-check",
@@ -291,6 +315,7 @@ function webRestrictedImports(designated, options = {}) {
 
 const catalogBackedCopyRestrictions = [
   ...clientJdAdapterRestrictions,
+  ...clientHeyReachAdapterRestrictions,
   {
     selector: `${localizedTextPropSelector}[value.type="Literal"][value.value=/\\S/]`,
     message: copyPolicyMessage,
@@ -429,6 +454,10 @@ const eslintConfig = defineConfig([
       designatedServerAdapters.slackImageCheck,
     ],
     ["src/server/agent-chat-model.ts", designatedServerAdapters.agentChatModel],
+    [
+      "src/server/heyreach-connection.ts",
+      designatedServerAdapters.heyReachConnection,
+    ],
   ].map(([file, designated]) => ({
     files: [file],
     ignores: ["src/**/*.test.{ts,tsx}", "src/**/*.spec.{ts,tsx}"],

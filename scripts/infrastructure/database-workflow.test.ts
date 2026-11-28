@@ -52,9 +52,18 @@ test("the fast Database workflow and local core script run the same stateful seq
         step === "local:setup" ? [steps[index - 1]] : [],
       )
       .slice(1),
-    ["test:autonomous-sourcing-judge-replay-concurrency", "db:drift"],
+    [
+      "test:autonomous-sourcing-judge-replay-concurrency",
+      "db:drift",
+      "test:slack-decision-concurrency",
+    ],
   );
-  assert.equal(steps.at(-1), "test:slack-decision-concurrency");
+  assert.deepEqual(steps.slice(steps.lastIndexOf("local:setup") + 1), [
+    "test:linkedin-stage-preparation-foundation",
+    "test:linkedin-admission-concurrency-foundation",
+    "test:linkedin-inbox-concurrency-foundation",
+    "test:linkedin-delivery-ledger-concurrency-foundation",
+  ]);
   assert.doesNotMatch(
     databaseWorkflow.slice(0, databaseWorkflow.indexOf("  recovery:")),
     /backup:recovery:smoke|test:integration/u,
@@ -77,6 +86,11 @@ test("the full regression retains recovery, integration and later concurrency in
     "test:enrollment-control-concurrency",
     "test:triage-acceptance",
     "test:slack-decision-concurrency",
+    "local:setup",
+    "test:linkedin-stage-preparation-foundation",
+    "test:linkedin-admission-concurrency-foundation",
+    "test:linkedin-inbox-concurrency-foundation",
+    "test:linkedin-delivery-ledger-concurrency-foundation",
   ]);
   assert.match(regressionWorkflow, /schedule:[\s\S]*workflow_dispatch:/u);
 });
@@ -154,5 +168,44 @@ test("the Triage acceptance lane remains in full regression", () => {
   assert.equal(
     packageJson.scripts["test:triage-acceptance"],
     "tsx scripts/local/verify-triage-acceptance.ts --database-port=54322 --confirm-disposable-local",
+  );
+});
+
+test("LinkedIn stage SQL interoperability uses public exports under the server condition and explicit disposable target", () => {
+  assert.equal(
+    packageJson.scripts["test:linkedin-stage-preparation-foundation"],
+    "node --conditions=react-server --import tsx scripts/local/verify-linkedin-stage-preparation.ts --database-port=54322 --confirm-disposable-local",
+  );
+  const source = readFileSync(
+    new URL("../local/verify-linkedin-stage-preparation.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /from "@provena\/database"/u);
+  assert.match(source, /from "@provena\/application"/u);
+  assert.match(source, /from "@provena\/testkit"/u);
+  assert.doesNotMatch(source, /@provena\/integrations|HEYREACH_API_KEY/u);
+  assert.ok(
+    source.indexOf("await requireEmptyLocalMembers()") <
+      source.indexOf("await owner.connect()"),
+  );
+  assert.ok(
+    source.indexOf("await verifyLocalSupabaseTopology(") <
+      source.indexOf("await owner.connect()"),
+  );
+  assert.match(source, /process\.argv\[2\] !== "--database-port=54322"/u);
+  assert.match(source, /process\.argv\[3\] !== "--confirm-disposable-local"/u);
+});
+
+test("LinkedIn inbox contention requires explicit disposable admission", () => {
+  assert.equal(
+    packageJson.scripts["test:linkedin-inbox-concurrency-foundation"],
+    "pnpm local:members:require-empty && tsx scripts/local/verify-linkedin-inbox-concurrency.ts --database-port=54322 --confirm-disposable-local",
+  );
+});
+
+test("LinkedIn delivery ledger races require an explicit disposable target", () => {
+  assert.equal(
+    packageJson.scripts["test:linkedin-delivery-ledger-concurrency-foundation"],
+    "pnpm local:members:require-empty && tsx scripts/local/verify-linkedin-delivery-ledger-concurrency.ts --database-port=54322 --confirm-disposable-local",
   );
 });

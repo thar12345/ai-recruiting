@@ -130,7 +130,6 @@ describe("persisted Members projection", () => {
       page: 2,
       pageCount: 3,
       pending: true,
-      unexportedLinkedinOnlyCount: 0,
     });
     expect(view.summary).toMatchObject({
       kind: "members",
@@ -155,38 +154,7 @@ describe("persisted Members projection", () => {
       pageCount: 3,
       rows: [],
       pending: true,
-      unexportedLinkedinOnlyCount: 0,
     });
-  });
-
-  it("keeps the protected unexported LinkedIn-only count independent of the page", () => {
-    const all = Array.from({ length: 61 }, (_, index) =>
-      memberFixture(index + 1, {
-        status: "linkedin_only",
-        exportId:
-          index < 7
-            ? `20000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`
-            : null,
-        exportedAt: index < 7 ? membersNow : null,
-      }),
-    );
-    const snapshot = membersSnapshot(all);
-    const view = toMembersView(
-      {
-        ...snapshot,
-        base: {
-          ...snapshot.base,
-          rows: all.slice(50),
-          summary: { ...snapshot.base.summary, offset: 50 },
-        },
-      },
-      unavailablePool,
-      membersNow,
-      null,
-    );
-
-    expect(view.rows).toHaveLength(11);
-    expect(view.unexportedLinkedinOnlyCount).toBe(54);
   });
 
   it("does not infer failure or a slow threshold from absent enrichment", () => {
@@ -372,39 +340,24 @@ describe("persisted Members projection", () => {
     ).toBe("status_unavailable");
   });
 
-  it("uses the canonical bounced reason and never exposes an address, person key or storage path", () => {
+  it("uses the canonical bounced reason without exposing person or retired export identities", () => {
     const row = memberFixture(1, {
       status: "blocked",
       blockedReason: "email_bounced",
     });
     const view = toMembersView(
-      membersSnapshot([row], {
-        exports: {
-          kind: "available",
-          value: [
-            {
-              exportId: "export",
-              createdAt: membersNow,
-              createdByName: null,
-              rowCount: 1,
-              formatVersion: 1,
-              fileArtifactId: "artifact",
-              objectPath: "private/secret.csv",
-            },
-          ],
-        },
-      }),
+      membersSnapshot([row]),
       unavailablePool,
       membersNow,
       null,
     );
     expect(view.rows[0]?.bucket).toBe("bounced");
     expect(view.rows[0]).not.toHaveProperty("personId");
-    expect(JSON.stringify(view)).not.toContain("private/secret.csv");
-    expect(JSON.stringify(view)).not.toContain("artifact");
+    expect(view.rows[0]).not.toHaveProperty("exportId");
+    expect(view).not.toHaveProperty("exports");
   });
 
-  it("keeps named exclusions after dismissal and distinguishes unreadable exports from empty exports", () => {
+  it("keeps named exclusions after dismissal", () => {
     const original = membersSnapshot();
     const batch =
       original.batches.kind === "available" ? original.batches.value[0]! : null;
@@ -443,17 +396,6 @@ describe("persisted Members projection", () => {
         },
       ],
     });
-    expect(
-      toMembersView(snapshot, unavailablePool, membersNow, null).exports,
-    ).toEqual({ status: "unavailable" });
-    expect(
-      toMembersView(
-        { ...snapshot, exports: { kind: "available", value: [] } },
-        unavailablePool,
-        membersNow,
-        null,
-      ).exports,
-    ).toEqual({ status: "available", value: [] });
   });
 
   it("does not label base batch completions as replies or failures", () => {

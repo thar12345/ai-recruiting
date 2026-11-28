@@ -62,6 +62,33 @@ describe("sending release admission composition", () => {
     });
   });
 
+  it.each([
+    "prior_role_contact",
+    "concurrent_outreach",
+    "outcome_uncertain",
+  ] as const)(
+    "forwards credential-bound D14 denial %s without losing its policy reason",
+    async (reason) => {
+      const port = createSendingReleaseEffectAdmission(
+        {
+          instantlyProviderExecutionEnabled: true,
+          sendingReleaseEnabled: true,
+          instantlyApiKey: "private-test-key",
+        },
+        {
+          admitSendingReleaseEffect: async () => ({
+            outcome: "denied",
+            reason,
+          }),
+        },
+      );
+      await expect(port.admit(request)).resolves.toEqual({
+        outcome: "denied",
+        reason,
+      });
+    },
+  );
+
   it("binds the loaded credential by digest without exposing the raw value", async () => {
     const admitSendingReleaseEffect = vi.fn(async () => ({
       outcome: "admitted" as const,
