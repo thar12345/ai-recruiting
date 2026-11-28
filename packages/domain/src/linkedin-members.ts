@@ -76,6 +76,8 @@ export type LinkedInMemberFacts = Readonly<{
     message: LinkedInMemberAction | null;
     conversationId: string | null;
     repliedAt: Date | null;
+    /** Every attributed reply on the enrollment; null exactly when none. */
+    replyActivity: Readonly<{ lastRepliedAt: Date; count: number }> | null;
   }> | null;
 }>;
 export type LinkedInMemberProjection = Readonly<{

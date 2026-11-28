@@ -202,7 +202,8 @@ function useSelectFirstUnread(
   const { selectAutomatically } = useTriageRefresher();
   const first = groups[0]?.rows.find((row) => row.unread)?.conversationId;
   useEffect(() => {
-    if (query.threadId !== null || first === undefined) return;
+    if (query.threadId !== null || query.reviewId !== null) return;
+    if (first === undefined) return;
     if (!window.matchMedia?.(triageSideBySideQuery).matches) return;
     // One transition, so the thread is never drawn before it is known to be
     // automatic. Apart, the mark can land after the navigation: this effect

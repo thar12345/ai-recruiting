@@ -28,6 +28,7 @@ const readyCounts = {
     actorHasAssignedRoles: true,
     counts: { interested: 2, not_interested: 1, other: 0, unmatched: 1 },
     generatedAt: "2026-09-16T10:00:00.000000+00:00",
+    linkedinReviewCount: 0,
     scope: "my_roles",
   },
 } as const satisfies { status: "ready"; view: TriageCountsView };
@@ -35,6 +36,39 @@ const readyCounts = {
 describe("InboxTabs", () => {
   beforeEach(() => {
     mocks.push.mockReset();
+  });
+
+  it("names pending LinkedIn reviews beside the Unmatched count, never inside it", () => {
+    const withReviews = (unmatched: number, reviews: number) =>
+      toTriageTabs({
+        status: "ready",
+        view: {
+          ...readyCounts.view,
+          counts: { ...readyCounts.view.counts, unmatched },
+          linkedinReviewCount: reviews,
+        },
+      });
+    const { unmount } = renderWithIntl(
+      withRefresher(
+        <Tabs value="unmatched">
+          <InboxTabs query={emptyTriageSearchQuery} tabs={withReviews(1, 2)} />
+        </Tabs>,
+      ),
+    );
+    expect(screen.getAllByRole("tab").at(-1)).toHaveTextContent(
+      "Unmatched · 1 · 2 LinkedIn to review",
+    );
+    unmount();
+    renderWithIntl(
+      withRefresher(
+        <Tabs value="unmatched">
+          <InboxTabs query={emptyTriageSearchQuery} tabs={withReviews(0, 3)} />
+        </Tabs>,
+      ),
+    );
+    expect(screen.getAllByRole("tab").at(-1)).toHaveTextContent(
+      "Unmatched · 3 LinkedIn to review",
+    );
   });
 
   it("names four tabs in order with counts, zero drawing the name alone", () => {

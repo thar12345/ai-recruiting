@@ -220,9 +220,9 @@ function ReadyThread({
     !ownerInactive &&
     effectiveClientDecision === "approve" &&
     thread.introSentAt === null &&
-    thread.actionRow.introSendEligible &&
+    thread.actionRow?.introSendEligible === true &&
     model.clientState?.submissionId !== undefined;
-  const latestIntroSend = thread.actionRow.latestReplySend?.isIntro
+  const latestIntroSend = thread.actionRow?.latestReplySend?.isIntro
     ? thread.actionRow.latestReplySend
     : null;
   const introBusy =
@@ -245,7 +245,7 @@ function ReadyThread({
         latestIntroSend !== null &&
         latestIntroSend.sendId !== introQueuedFor?.priorSendId)) &&
     replyOpen === null;
-  const introSender = thread.actionRow.replyComposer?.sender;
+  const introSender = thread.actionRow?.replyComposer?.sender;
   const introTemplate =
     introFailed && latestIntroSend !== null && latestIntroSend.bodyText !== null
       ? latestIntroSend.bodyText

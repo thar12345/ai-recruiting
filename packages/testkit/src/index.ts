@@ -267,3 +267,4 @@ export {
 } from "./market-signals-fakes.ts";
 export { FakeCalcomApi, fakeCalcomSecretCipher } from "./calcom-fakes.ts";
 export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
+export { FakeLinkedInInboundReducer } from "./linkedin-inbound-reducer-fake.ts";

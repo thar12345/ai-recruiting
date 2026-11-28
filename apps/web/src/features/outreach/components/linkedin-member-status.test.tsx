@@ -198,3 +198,73 @@ describe("canonical LinkedIn member states", () => {
     expect(screen.getByText(/1 Paused/u)).toBeVisible();
   });
 });
+
+describe("a replied LinkedIn member (PRO-618)", () => {
+  const conversationId = "00000000-0000-4000-8000-000000000201";
+  const lastRepliedAt = new Date(sentAt.getTime() + 7_200_000);
+  const replied = () =>
+    managed({
+      status: "replied",
+      request: linkedInAction({ state: "confirmed", sentAt }),
+      acceptance: linkedInAction({ state: "confirmed", observedAt: sentAt }),
+      message: linkedInAction({ state: "confirmed", sentAt }),
+      conversationId,
+      repliedAt: sentAt,
+      replyActivity: { lastRepliedAt, count: 3 },
+    });
+  function renderDetail(triageEnabled: boolean) {
+    const view = toMembersView(
+      linkedInSnapshot(replied()),
+      { outcome: "unavailable" },
+      membersNow,
+      null,
+    );
+    const member = view.rows[0];
+    if (!member) throw new Error("Missing member fixture");
+    renderWithIntl(
+      <>
+        <MemberStatus member={member} />
+        <MemberDetail member={member} triageEnabled={triageEnabled} />
+      </>,
+    );
+  }
+
+  it("names the reply count and links its Role conversation while Triage is on", () => {
+    renderDetail(true);
+    expect(screen.getByText(copy.stages.replied)).toBeVisible();
+    expect(screen.getByText(/3 LinkedIn replies · latest/u)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: copy.openInTriage }),
+    ).toHaveAttribute("href", `/triage?thread=${conversationId}`);
+  });
+
+  it("names the reply but links nothing while the Triage inbox gate is closed", () => {
+    renderDetail(false);
+    expect(screen.getByText(/3 LinkedIn replies · latest/u)).toBeVisible();
+    expect(screen.queryByRole("link", { name: copy.openInTriage })).toBeNull();
+  });
+
+  it("fails closed when the table is given no gate", () => {
+    const view = toMembersView(
+      linkedInSnapshot(replied()),
+      { outcome: "unavailable" },
+      membersNow,
+      null,
+    );
+    renderWithIntl(<MembersTable view={view} />);
+    expect(screen.queryByRole("link", { name: copy.openInTriage })).toBeNull();
+  });
+
+  it("links from the table when the card passes the open gate", () => {
+    const view = toMembersView(
+      linkedInSnapshot(replied()),
+      { outcome: "unavailable" },
+      membersNow,
+      null,
+    );
+    renderWithIntl(<MembersTable view={view} triageEnabled />);
+    expect(
+      screen.getAllByRole("link", { name: copy.openInTriage })[0],
+    ).toHaveAttribute("href", `/triage?thread=${conversationId}`);
+  });
+});

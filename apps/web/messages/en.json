@@ -3514,6 +3514,8 @@
           "senderUnavailable": "Original sender could not be verified",
           "version": "Sequence v{number, number}",
           "lastActivity": "Last activity: {date}",
+          "replyActivity": "{count, plural, one {# LinkedIn reply} other {# LinkedIn replies}} · latest {date}",
+          "openInTriage": "Open the reply in Triage",
           "eligibleFrom": "Eligible from {date}",
           "accountChecked": "Sender checked: {date}",
           "observed": "Status read: {date}",
@@ -5030,7 +5032,9 @@
         },
         "unmatched": {
           "label": "Unmatched",
-          "withCount": "Unmatched · {count, number}"
+          "withCount": "Unmatched · {count, number}",
+          "withLinkedInReviews": "Unmatched · {count, number} · {reviews, number} LinkedIn to review",
+          "linkedInReviewsOnly": "Unmatched · {reviews, number} LinkedIn to review"
         }
       },
       "labels": {
@@ -5076,6 +5080,7 @@
         "moreUnavailable": "More replies could not be loaded.",
         "row": {
           "pendingHistoricalReview": "Reply needs role review",
+          "linkedin": "LinkedIn",
           "unread": "Unread",
           "unnamed": "Unknown sender",
           "youPrefix": "You: {snippet}",
@@ -5158,6 +5163,7 @@
         "regionUnnamed": "Thread",
         "loading": "Loading the thread",
         "channelEmail": "Email",
+        "channelLinkedIn": "LinkedIn",
         "meta": {
           "full": "{title} at {company} · <role>{companyName}, {roleTitle}</role>",
           "titleOnly": "{title} · <role>{companyName}, {roleTitle}</role>",
@@ -5211,6 +5217,7 @@
       "messages": {
         "region": "Message history",
         "noSubject": "No subject",
+        "linkedinConversation": "LinkedIn conversation",
         "subjectCount": "{count, plural, one {# message} other {# messages}}",
         "outboundSender": "{name} · {address} · {date} · Step {position, number} of {count, number}",
         "outboundSenderNoStep": "{name} · {address} · {date}",
@@ -5284,7 +5291,8 @@
           "lost": "Instantly did not confirm it and no sent copy was found",
           "provider_refused": "Instantly refused it",
           "could_not_send": "it could not be sent",
-          "mailbox_daily_limit": "this inbox has reached its daily outreach limit. Try again after the daily allowance resets"
+          "mailbox_daily_limit": "this inbox has reached its daily outreach limit. Try again after the daily allowance resets",
+          "channel_unsupported": "Provena cannot send LinkedIn replies"
         },
         "editAndResend": "Edit and resend"
       },
@@ -5312,7 +5320,9 @@
           "reply_in_flight": "Reply is off while we confirm the last one.",
           "reply_in_flight_elsewhere": "Reply is off while we confirm a reply on another thread with this candidate.",
           "recipient_unverified": "Reply is off: they wrote from an address we never wrote to, so suppression cannot be checked.",
-          "no_inbound_to_answer": "Reply is off: there is no reply here to answer."
+          "no_inbound_to_answer": "Reply is off: there is no reply here to answer.",
+          "channel_unsupported": "Reply is off: Provena cannot send LinkedIn replies yet. Answer them on LinkedIn.",
+          "submit_channel_unsupported": "Submit is off: submitting from a LinkedIn conversation is not available yet."
         },
         "reload": "Reload",
         "submittedReceipt": "Submitted by {name} · {date}",
@@ -5520,6 +5530,76 @@
         "empty": "No eligible historical conversation remains. You can dismiss this reply if it is not from a candidate.",
         "reviewed": "This reply has been reviewed. Follow-ups have not been resumed.",
         "unavailable": "Reply ownership reviews could not be loaded."
+      },
+      "linkedinReview": {
+        "groupTitle": "LinkedIn · needs review",
+        "groupDescription": "Messages Provena could not confirm as a candidate's reply. They are not in Triage yet.",
+        "truncated": "More LinkedIn messages need review than are listed here. Resolve these to see the rest.",
+        "unavailable": "LinkedIn messages that need review could not be loaded.",
+        "row": {
+          "unnamed": "LinkedIn message",
+          "linkedin": "LinkedIn",
+          "needsReview": "Needs review",
+          "placement": "{company} · {role}"
+        },
+        "panel": {
+          "region": "LinkedIn message review",
+          "title": "LinkedIn message needs review",
+          "linkedin": "LinkedIn",
+          "needsReview": "Needs review",
+          "status": "Needs review — LinkedIn outreach for {count, plural, one {this candidate} other {these candidates}} is stopped and does not resume on its own.",
+          "notAReply": "Provena could not confirm this is a reply from a candidate, so it is not in Triage and nobody has been told it is a reply.",
+          "received": "Received {date} · polled from {company} · {role}",
+          "reasons": {
+            "direction_unproven": "Provena could not confirm who sent this message.",
+            "thread_contested": "More than one outreach was using this LinkedIn conversation when it arrived.",
+            "poll_conflict": "The LinkedIn inbox read disagreed with an earlier read of this conversation.",
+            "evidence_redacted": "The message content was removed before it could be checked.",
+            "control_inventory_incomplete": "LinkedIn outreach could not be fully checked when this arrived.",
+            "scope_mismatch": "This conversation no longer matches the outreach it was read for.",
+            "reduction_failed": "Provena could not finish checking this message, so it held LinkedIn outreach and asked an operator to look."
+          },
+          "messageHeading": "Message",
+          "bodyUnavailable": "The message content is not available.",
+          "link": {
+            "heading": "Attach it to a candidate",
+            "description": "Linking attaches this message to the chosen candidate's original Role conversation as their reply. It then appears in Triage for that Role. This cannot be undone.",
+            "legend": "Candidate",
+            "choice": "{name} · {role} at {company}",
+            "noChoices": "No candidate can be chosen for this message. You can dismiss it.",
+            "chooseFirst": "Choose a candidate first.",
+            "confirm": "Link message",
+            "pending": "Linking…"
+          },
+          "dismiss": {
+            "heading": "Not from a candidate",
+            "description": "Dismissing records that this message needs no reply. LinkedIn outreach for these candidates does not resume.",
+            "noteLabel": "Why (optional)",
+            "confirm": "Dismiss",
+            "pending": "Dismissing…"
+          },
+          "linked": "Linked. The message is now in the candidate's Role conversation.",
+          "openConversation": "Open the conversation",
+          "dismissed": "Dismissed. LinkedIn outreach did not resume.",
+          "resolvedTitle": "LinkedIn message reviewed",
+          "conversationPending": "The conversation appears in Triage once Provena has taken in the reply.",
+          "backToUnmatched": "Back to Unmatched",
+          "reload": "Reload",
+          "errors": {
+            "conflict": "Another Member changed this review since you opened it. Reload to see it.",
+            "already_resolved": "This message was already reviewed. Reload to see what was decided.",
+            "choice_not_offered": "That candidate can no longer be chosen. Reload and choose again.",
+            "incomplete": "LinkedIn outreach could not be fully checked, so nothing was linked. Try again in a few minutes.",
+            "idempotency_conflict": "That did not save. Reload and try again.",
+            "invalid": "Check the highlighted field and try again.",
+            "note_too_long": "Keep the note to {max, number} characters or fewer.",
+            "not_enabled": "Triage is not available in this environment.",
+            "not_found": "This review is no longer pending. Reload to see the list.",
+            "unavailable": "That did not save. Try again."
+          },
+          "unavailableState": "This message could not be loaded.",
+          "notFound": "That review does not exist, or it is no longer pending."
+        }
       },
       "unmatched": {
         "header": "{name} · {address}",

@@ -60,6 +60,7 @@ test("the fast Database workflow and local core script run the same stateful seq
   );
   assert.deepEqual(steps.slice(steps.lastIndexOf("local:setup") + 1), [
     "test:linkedin-stage-preparation-foundation",
+    "test:linkedin-reply-capture-concurrency-foundation",
     "test:linkedin-admission-concurrency-foundation",
     "test:linkedin-inbox-concurrency-foundation",
     "test:linkedin-delivery-ledger-concurrency-foundation",
@@ -91,6 +92,7 @@ test("the full regression retains recovery, integration and later concurrency in
     "test:slack-decision-concurrency",
     "local:setup",
     "test:linkedin-stage-preparation-foundation",
+    "test:linkedin-reply-capture-concurrency-foundation",
     "test:linkedin-admission-concurrency-foundation",
     "test:linkedin-inbox-concurrency-foundation",
     "test:linkedin-delivery-ledger-concurrency-foundation",

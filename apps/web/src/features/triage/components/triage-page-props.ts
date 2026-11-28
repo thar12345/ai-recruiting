@@ -15,6 +15,10 @@ import type {
   TagTriageThreadActionState,
   TagTriageThreadInput,
 } from "../triage-action-state";
+import type {
+  LinkedInReviewDetailData,
+  LinkedInReviewListData,
+} from "../linkedin-review-data";
 import type { TriageSearchQuery } from "../triage-search-params";
 import type {
   TriageCountsView,
@@ -60,6 +64,10 @@ export type TriagePageProps = Readonly<{
   /** The server clock at render; relative times are computed against it. */
   generatedAt: string;
   inbox: TriageRegionData<TriageInboxView>;
+  /** The selected LinkedIn review; null when the URL names none. */
+  linkedInReview: LinkedInReviewDetailData | null;
+  /** Unmatched's LinkedIn group; null on every other tab. */
+  linkedInReviews: LinkedInReviewListData | null;
   /** The address as parsed; `query.tab` is null when the URL names none. */
   query: TriageSearchQuery;
   /** The tab drawn: the URL's, else the deep-linked thread's, else Interested. */

@@ -32,6 +32,7 @@ describe("parseTriageSearchParams", () => {
       }),
     ).toEqual({
       companyId,
+      reviewId: null,
       roleId,
       scope: "all_roles",
       search: "dana",
@@ -85,6 +86,7 @@ describe("triageHref", () => {
   it("writes only what is set, and round-trips through the parser", () => {
     const query = {
       companyId,
+      reviewId: null,
       roleId,
       scope: "my_roles",
       search: "dana fox",
@@ -101,6 +103,22 @@ describe("triageHref", () => {
       new URL(href, "http://localhost").searchParams,
     );
     expect(parseTriageSearchParams(params)).toEqual(query);
+  });
+
+  it("selects a LinkedIn review only when no thread is open", () => {
+    const reviewId = "3c2b1a09-8f7e-4d6c-9b5a-0123456789ab";
+    const href = triageHref({ reviewId, tab: "unmatched" });
+    expect(href).toBe(`/triage?tab=unmatched&review=${reviewId}`);
+    expect(
+      parseTriageSearchParams({ review: reviewId, tab: "unmatched" }),
+    ).toEqual({ ...emptyTriageSearchQuery, reviewId, tab: "unmatched" });
+    // A thread and a review never select together: the open thread wins.
+    expect(triageHref({ reviewId, tab: "unmatched", threadId })).toBe(
+      `/triage?tab=unmatched&thread=${threadId}`,
+    );
+    expect(
+      parseTriageSearchParams({ review: reviewId, thread: threadId }),
+    ).toEqual({ ...emptyTriageSearchQuery, threadId });
   });
 
   it("drops the thread for the list's own address", () => {

@@ -494,6 +494,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.linkedin_inbound_dispositions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.linkedin_inbox_polls",
       "disposition": "exported"
     },
@@ -503,6 +507,10 @@
     },
     {
       "name": "app.linkedin_physical_senders",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_reply_quarantine_resolutions",
       "disposition": "exported"
     },
     {

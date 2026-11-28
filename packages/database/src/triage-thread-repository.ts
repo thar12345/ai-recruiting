@@ -1,13 +1,17 @@
-import type {
-  AnnotateReplyLabelEventCommand,
-  AnnotateReplyLabelEventPortResult,
-  OpenTriageThreadCommand,
-  OpenTriageThreadPortResult,
-  RelabelTriageThreadCommand,
-  RelabelTriageThreadPortResult,
-  TagTriageThreadCommand,
-  TagTriageThreadPortResult,
-  TriageThreadCommandStorePort,
+import {
+  linkedInReplyQuarantineNoteMaxLength,
+  type LinkedInReplyQuarantineStorePort,
+  type ResolveLinkedInReplyQuarantineCommand,
+  type ResolveLinkedInReplyQuarantineResult,
+  type AnnotateReplyLabelEventCommand,
+  type AnnotateReplyLabelEventPortResult,
+  type OpenTriageThreadCommand,
+  type OpenTriageThreadPortResult,
+  type RelabelTriageThreadCommand,
+  type RelabelTriageThreadPortResult,
+  type TagTriageThreadCommand,
+  type TagTriageThreadPortResult,
+  type TriageThreadCommandStorePort,
 } from "@provena/application";
 import {
   isReplyLabel,
@@ -26,6 +30,8 @@ import {
   readInteger,
   readMember,
   readNull,
+  isRecord,
+  readRecord,
   readSingleRow,
   readUuid,
   type TriageErrorFactory,
@@ -33,6 +39,66 @@ import {
 } from "./triage-repository-values.ts";
 
 export type TriageThreadQueryExecutor = TriageQueryExecutor;
+
+/**
+ * `resolve_linkedin_reply_quarantine` answers one `result` document. A link
+ * names the Role conversation the message joined; a dismissal names none.
+ */
+function mapResolveQuarantine(
+  value: unknown,
+  decision: "dismiss" | "link",
+): ResolveLinkedInReplyQuarantineResult {
+  const row = readSingleRow(value, ["result"]);
+  if (!isRecord(row.result)) fail();
+  const document = row.result;
+  if (document.outcome === "resolved") {
+    readRecord(document, [
+      "conversationId",
+      "decision",
+      "outcome",
+      "replayed",
+      "version",
+    ]);
+    if (document.decision !== decision) fail();
+    const version = readInteger(document.version, 2);
+    const replayed = readBoolean(document.replayed);
+    return decision === "link"
+      ? Object.freeze({
+          conversationId: readUuid(document.conversationId),
+          decision,
+          outcome: "resolved",
+          replayed,
+          version,
+        })
+      : Object.freeze({
+          conversationId: readNull(document.conversationId),
+          decision,
+          outcome: "resolved",
+          replayed,
+          version,
+        });
+  }
+  if (document.outcome === "quarantine_conflict") {
+    readRecord(document, ["outcome", "version"]);
+    return Object.freeze({
+      outcome: "quarantine_conflict",
+      version: readInteger(document.version, 1),
+    });
+  }
+  readRecord(document, ["outcome"]);
+  const outcome = readMember(document.outcome, [
+    "already_resolved",
+    "enrollment_not_offered",
+    "idempotency_conflict",
+    "incomplete",
+    "invalid_request",
+    "not_found",
+    "actor_forbidden",
+  ] as const);
+  // Only a link captures a reply, so only a link can find the inventory short.
+  if (outcome === "incomplete" && decision !== "link") fail();
+  return Object.freeze({ outcome });
+}
 
 const openKeys = ["outcome", "triageState"] as const;
 
@@ -156,7 +222,7 @@ export function createTriageThreadRepository(
   execute: TriageThreadQueryExecutor,
   createError: TriageErrorFactory = () =>
     new Error("Triage thread database unavailable."),
-): TriageThreadCommandStorePort {
+): TriageThreadCommandStorePort & LinkedInReplyQuarantineStorePort {
   return Object.freeze({
     async openTriageThread(command: OpenTriageThreadCommand) {
       try {
@@ -289,6 +355,53 @@ export function createTriageThreadRepository(
           )
         `;
         return mapTag(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async resolveLinkedInReplyQuarantine(
+      command: ResolveLinkedInReplyQuarantineCommand,
+    ) {
+      try {
+        const actor = readActor(command.actor);
+        const observationId = normalizeUuidInput(command.observationId);
+        const idempotencyKey = normalizeUuidInput(command.idempotencyKey);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        const decision = command.decision;
+        const enrollmentId =
+          decision.kind === "link"
+            ? normalizeUuidInput(decision.enrollmentId)
+            : null;
+        const note = decision.kind === "dismiss" ? decision.note : null;
+        if (
+          actor === null ||
+          observationId === null ||
+          idempotencyKey === null ||
+          correlationId === null ||
+          !isLockVersion(command.expectedVersion) ||
+          command.expectedVersion < 1 ||
+          (decision.kind !== "link" && decision.kind !== "dismiss") ||
+          (decision.kind === "link" && enrollmentId === null) ||
+          (note !== null &&
+            (typeof note !== "string" ||
+              [...note].length > linkedInReplyQuarantineNoteMaxLength))
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select private.resolve_linkedin_reply_quarantine(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${observationId}::pg_catalog.uuid,
+            ${decision.kind}::pg_catalog.text,
+            ${enrollmentId}::pg_catalog.uuid,
+            ${note}::pg_catalog.text,
+            ${command.expectedVersion}::pg_catalog.int8,
+            ${idempotencyKey}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid
+          ) as result
+        `;
+        return mapResolveQuarantine(rows, decision.kind);
       } catch {
         throw createError();
       }

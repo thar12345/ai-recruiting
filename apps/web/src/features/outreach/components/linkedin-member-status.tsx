@@ -1,6 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
+import { triageHref } from "@/features/triage/triage-search-params";
 import type { LinkedInMemberView } from "../linkedin-member-view";
 const reasonKeys = {
   email_outreach_exists: "reasons.email_outreach_exists",
@@ -56,8 +58,11 @@ export function LinkedInMemberStatus({
 }
 export function LinkedInMemberDetail({
   member,
+  triageEnabled = false,
 }: {
   member: LinkedInMemberView;
+  /** The Triage inbox gate. Closed, the reply is named but not linked. */
+  triageEnabled?: boolean;
 }) {
   const t = useTranslations("Product.Outreach.members.linkedin");
   const formatter = useFormatter();
@@ -89,6 +94,24 @@ export function LinkedInMemberDetail({
       ) : null}
       {member.lastActivityAt !== null ? (
         <p>{t("lastActivity", { date: date(member.lastActivityAt) })}</p>
+      ) : null}
+      {member.reply ? (
+        <p>
+          {t("replyActivity", {
+            count: member.reply.count,
+            date: date(member.reply.lastRepliedAt),
+          })}
+        </p>
+      ) : null}
+      {member.reply && triageEnabled ? (
+        <p>
+          <Link
+            className="underline underline-offset-2"
+            href={triageHref({ threadId: member.reply.conversationId })}
+          >
+            {t("openInTriage")}
+          </Link>
+        </p>
       ) : null}
       {member.eligibleFrom !== null ? (
         <p>{t("eligibleFrom", { date: date(member.eligibleFrom) })}</p>

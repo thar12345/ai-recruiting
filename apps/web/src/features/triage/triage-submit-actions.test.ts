@@ -490,6 +490,11 @@ describe("submitFromTriageAction", () => {
       { code: "role_brain_unapproved", status: "error" },
       false,
     ],
+    [
+      "channel_unsupported",
+      { code: "channel_unsupported", status: "error" },
+      false,
+    ],
     ["draft_not_usable", { code: "draft_not_usable", status: "error" }, false],
     [
       "draft_already_submitted",

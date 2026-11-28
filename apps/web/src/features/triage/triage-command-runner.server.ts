@@ -26,6 +26,7 @@ export type TriageOperation =
   | "decline"
   | "discard_reply_draft"
   | "dismiss_unmatched"
+  | "resolve_linkedin_review"
   | "review_historical_reply"
   | "link_unmatched"
   | "load_card_preview"

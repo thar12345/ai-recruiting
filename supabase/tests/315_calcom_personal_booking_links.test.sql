@@ -89,7 +89,9 @@ select is(private.candidacy_scheduling_url((select candidacy_id from fixture whe
   'https://cal.com/hm/intro', 'without a live connection the plain link is kept');
 update app.provider_connections set status = 'connected' where id = pg_temp.p(41);
 select ok(pg_catalog.strpos(pg_catalog.pg_get_functiondef(
-  'private.load_triage_thread(uuid,uuid,uuid)'::regprocedure), 'candidacy_scheduling_url') > 0
+  'private.load_triage_thread_without_channel(uuid,uuid,uuid)'::regprocedure), 'candidacy_scheduling_url') > 0
+  and pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+  'private.load_triage_thread(uuid,uuid,uuid)'::regprocedure), 'load_triage_thread_without_channel') > 0
   and pg_catalog.strpos(pg_catalog.pg_get_functiondef(
   'private.claim_message_draft(uuid)'::regprocedure), 'candidacy_scheduling_url') > 0,
   'the intro thread and the drafter both use the personal link');

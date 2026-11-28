@@ -1617,12 +1617,35 @@ export {
   type InterestedReplyAlertStorePort,
 } from "./triage/interested-reply-alert.ts";
 export {
+  linkedInReplyQuarantineNoteMaxLength,
+  linkedInReplyQuarantinePageLimit,
+  linkedInReplyQuarantineReasons,
+  resolveLinkedInReplyQuarantineOutcomes,
+  triageChannels,
   triageCloseReasonSources,
   triageClosingChipKinds,
   triageInboxPageLimit,
   triageInboxScopes,
   triageReplyHandoffStates,
   triageThreadMessageSenderKinds,
+  type LinkedInReplyQuarantine,
+  type LinkedInReplyQuarantineChoice,
+  type LinkedInReplyQuarantineDetail,
+  type LinkedInReplyQuarantineReadPort,
+  type LinkedInReplyQuarantineReason,
+  type LinkedInReplyQuarantineStorePort,
+  type LoadLinkedInReplyQuarantineDetailQuery,
+  type LoadLinkedInReplyQuarantineDetailResult,
+  type LoadLinkedInReplyQuarantinesQuery,
+  type LoadLinkedInReplyQuarantinesResult,
+  type ResolveLinkedInReplyQuarantineCommand,
+  type ResolveLinkedInReplyQuarantineOutcome,
+  type ResolveLinkedInReplyQuarantineResult,
+  type TriageChannel,
+  type TriageEmailInboxRow,
+  type TriageEmailThreadView,
+  type TriageLinkedInInboxRow,
+  type TriageLinkedInThreadView,
   type LoadTriageCountsQuery,
   type LoadTriageInboxQuery,
   type TriageBadgeResult,
@@ -1640,6 +1663,7 @@ export {
   type TriageThreadMessage,
   type TriageThreadMessageSenderKind,
   type TriageThreadResult,
+  type TriageThreadActionRow,
   type TriageThreadReplySendView,
   type TriageThreadView,
 } from "./triage/inbox.ts";
@@ -3219,6 +3243,16 @@ export type {
   LinkedInInboxFence,
   LinkedInInboxSettlement,
 } from "./linkedin-inbox.ts";
+export type {
+  LinkedInInboundDisposition,
+  LinkedInInboundQuarantineReason,
+  LinkedInInboundReduction,
+  LinkedInInboundReducerStore,
+} from "./linkedin-inbound.ts";
+export {
+  reduceLinkedInInboundObservations,
+  type LinkedInInboundReductionCounts,
+} from "./reduce-linkedin-inbound.ts";
 export type {
   HeyReachDeliveryTarget,
   HeyReachDeliveryLead,

@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import type {
   TriageThreadMessage,
-  TriageThreadView,
+  TriageEmailThreadView,
 } from "@provena/application";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -66,7 +66,7 @@ function message(
   };
 }
 
-function thread(triageLockVersion = 4): TriageThreadView {
+function thread(triageLockVersion = 4): TriageEmailThreadView {
   const reply = message({
     body: "Sounds good. Reach me on dana@example.test or call after five.",
     direction: "inbound",
@@ -164,6 +164,7 @@ function thread(triageLockVersion = 4): TriageThreadView {
       unattributedInboundOpen: false,
     },
     personId: "c0000000-0000-4000-8000-000000000005",
+    channel: "email",
     receivingMailboxAddress: "sarah@example.test",
     roleId: "c0000000-0000-4000-8000-000000000006",
     roleTitle: "Sr SDR",

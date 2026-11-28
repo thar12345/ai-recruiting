@@ -2204,6 +2204,7 @@ model conversations {
   members_conversations_triage_last_actor_member_idTomembers                                   members?                        @relation("conversations_triage_last_actor_member_idTomembers", fields: [triage_last_actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "conversations_triage_last_actor_fkey")
   enrollment_conversations                                                                     enrollment_conversations[]
   interested_reply_notifications                                                               interested_reply_notifications?
+  linkedin_inbound_dispositions                                                                linkedin_inbound_dispositions[]
   linkedin_inbox_polls                                                                         linkedin_inbox_polls[]
   message_drafts                                                                               message_drafts[]
   messages_messages_conversation_id_channel_provider_connection_idToconversations              messages[]                      @relation("messages_conversation_id_channel_provider_connection_idToconversations")
@@ -3443,6 +3444,7 @@ model members {
   imports                                                                                                 imports[]
   intake_transcripts                                                                                      intake_transcripts[]
   job_description_versions                                                                                job_description_versions[]
+  linkedin_reply_quarantine_resolutions                                                                   linkedin_reply_quarantine_resolutions[]
   linkedin_role_activations                                                                               linkedin_role_activations[]
   linkedin_role_resumes                                                                                   linkedin_role_resumes[]
   linkedin_role_senders                                                                                   linkedin_role_senders[]
@@ -3669,7 +3671,9 @@ model messages {
   slack_deleted_at                                                                                           DateTime?                               @db.Timestamptz(6)
   slack_last_event_at                                                                                        DateTime?                               @db.Timestamptz(6)
   contact_safety_checks                                                                                      contact_safety_checks[]
+  linkedin_inbound_dispositions                                                                              linkedin_inbound_dispositions?
   linkedin_message_observations                                                                              linkedin_message_observations[]
+  linkedin_reply_quarantine_resolutions                                                                      linkedin_reply_quarantine_resolutions?
   message_delivery_events                                                                                    message_delivery_events[]
   message_drafts                                                                                             message_drafts[]
   message_participants                                                                                       message_participants[]
@@ -4639,47 +4643,49 @@ model sending_inboxes {
 }
 
 model sequence_enrollments {
-  id                                                                                                                                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  campaign_membership_id                                                                                                            String                              @db.Uuid
-  campaign_version_id                                                                                                               String?                             @db.Uuid
-  candidacy_id                                                                                                                      String                              @db.Uuid
-  person_id                                                                                                                         String                              @db.Uuid
+  id                                                                                                                                String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaign_membership_id                                                                                                            String                                  @db.Uuid
+  campaign_version_id                                                                                                               String?                                 @db.Uuid
+  candidacy_id                                                                                                                      String                                  @db.Uuid
+  person_id                                                                                                                         String                                  @db.Uuid
   channel                                                                                                                           message_channel
-  contact_method_id                                                                                                                 String?                             @db.Uuid
-  status                                                                                                                            sequence_status                     @default(pending)
-  provider_connection_id                                                                                                            String                              @db.Uuid
-  provider_mapping_id                                                                                                               String?                             @db.Uuid
-  enrolled_at                                                                                                                       DateTime?                           @db.Timestamptz(6)
-  paused_at                                                                                                                         DateTime?                           @db.Timestamptz(6)
-  resumed_at                                                                                                                        DateTime?                           @db.Timestamptz(6)
-  completed_at                                                                                                                      DateTime?                           @db.Timestamptz(6)
+  contact_method_id                                                                                                                 String?                                 @db.Uuid
+  status                                                                                                                            sequence_status                         @default(pending)
+  provider_connection_id                                                                                                            String                                  @db.Uuid
+  provider_mapping_id                                                                                                               String?                                 @db.Uuid
+  enrolled_at                                                                                                                       DateTime?                               @db.Timestamptz(6)
+  paused_at                                                                                                                         DateTime?                               @db.Timestamptz(6)
+  resumed_at                                                                                                                        DateTime?                               @db.Timestamptz(6)
+  completed_at                                                                                                                      DateTime?                               @db.Timestamptz(6)
   stop_reason                                                                                                                       String?
   idempotency_key                                                                                                                   String
-  created_at                                                                                                                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                                                                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  company_id                                                                                                                        String?                             @db.Uuid
-  sending_inbox_id                                                                                                                  String?                             @db.Uuid
-  release_batch_id                                                                                                                  String?                             @db.Uuid
-  released_at                                                                                                                       DateTime?                           @db.Timestamptz(6)
+  created_at                                                                                                                        DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                                                        DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  company_id                                                                                                                        String?                                 @db.Uuid
+  sending_inbox_id                                                                                                                  String?                                 @db.Uuid
+  release_batch_id                                                                                                                  String?                                 @db.Uuid
+  released_at                                                                                                                       DateTime?                               @db.Timestamptz(6)
   provider_lead_id                                                                                                                  String?
-  reassigned_from_enrollment_id                                                                                                     String?                             @db.Uuid
-  last_reconciled_at                                                                                                                DateTime?                           @db.Timestamptz(6)
-  mailbox_health_stop_owed_at                                                                                                       DateTime?                           @db.Timestamptz(6)
-  linkedin_version_id                                                                                                               String?                             @db.Uuid
-  linkedin_sender_context_id                                                                                                        String?                             @db.Uuid
-  linkedin_sender_account_id                                                                                                        String?                             @db.Uuid
-  linkedin_review_id                                                                                                                String?                             @db.Uuid
+  reassigned_from_enrollment_id                                                                                                     String?                                 @db.Uuid
+  last_reconciled_at                                                                                                                DateTime?                               @db.Timestamptz(6)
+  mailbox_health_stop_owed_at                                                                                                       DateTime?                               @db.Timestamptz(6)
+  linkedin_version_id                                                                                                               String?                                 @db.Uuid
+  linkedin_sender_context_id                                                                                                        String?                                 @db.Uuid
+  linkedin_sender_account_id                                                                                                        String?                                 @db.Uuid
+  linkedin_review_id                                                                                                                String?                                 @db.Uuid
   linkedin_rendering_json                                                                                                           Json?
   linkedin_profile_url                                                                                                              String?
-  linkedin_first_eligible_at                                                                                                        DateTime?                           @db.Timestamptz(6)
-  linkedin_queue_entered_at                                                                                                         DateTime?                           @db.Timestamptz(6)
+  linkedin_first_eligible_at                                                                                                        DateTime?                               @db.Timestamptz(6)
+  linkedin_queue_entered_at                                                                                                         DateTime?                               @db.Timestamptz(6)
   enrollment_control_transitions                                                                                                    enrollment_control_transitions[]
   enrollment_conversations                                                                                                          enrollment_conversations?
   enrollment_holds                                                                                                                  enrollment_holds[]
   linkedin_admission_observations                                                                                                   linkedin_admission_observations[]
   linkedin_control_intents                                                                                                          linkedin_control_intents[]
   linkedin_enrollment_actions                                                                                                       linkedin_enrollment_actions[]
+  linkedin_inbound_dispositions                                                                                                     linkedin_inbound_dispositions[]
   linkedin_inbox_polls                                                                                                              linkedin_inbox_polls?
+  linkedin_reply_quarantine_resolutions                                                                                             linkedin_reply_quarantine_resolutions[]
   linkedin_sender_profile_owners                                                                                                    linkedin_sender_profile_owners[]
   linkedin_stage_participations                                                                                                     linkedin_stage_participations[]
   outreach_person_reservations                                                                                                      outreach_person_reservations[]
@@ -4689,19 +4695,19 @@ model sequence_enrollments {
   send_release_batch_members                                                                                                        send_release_batch_members[]
   sending_address_ownership                                                                                                         sending_address_ownership?
   sending_observations                                                                                                              sending_observations[]
-  campaign_memberships_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships campaign_memberships                @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships", fields: [campaign_membership_id, candidacy_id, person_id], references: [id, candidacy_id, person_id], onUpdate: NoAction, map: "sequence_enrollments_campaign_membership_id_fkey")
-  companies                                                                                                                         companies?                          @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  contact_methods                                                                                                                   contact_methods?                    @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sequence_enrollments_contact_method_id_fkey")
-  sending_inboxes                                                                                                                   sending_inboxes?                    @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_inbox_company_fkey")
-  linkedin_sequence_reviews                                                                                                         linkedin_sequence_reviews?          @relation(fields: [linkedin_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  linkedin_sender_accounts                                                                                                          linkedin_sender_accounts?           @relation(fields: [linkedin_sender_account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  linkedin_sequence_sender_contexts                                                                                                 linkedin_sequence_sender_contexts?  @relation(fields: [linkedin_sender_context_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  linkedin_sequence_versions                                                                                                        linkedin_sequence_versions?         @relation(fields: [linkedin_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  provider_connections                                                                                                              provider_connections                @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
-  provider_object_mappings                                                                                                          provider_object_mappings?           @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sequence_enrollments_provider_mapping_id_fkey")
-  sequence_enrollments                                                                                                              sequence_enrollments?               @relation("sequence_enrollmentsTosequence_enrollments", fields: [reassigned_from_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  other_sequence_enrollments                                                                                                        sequence_enrollments[]              @relation("sequence_enrollmentsTosequence_enrollments")
-  send_release_batches                                                                                                              send_release_batches?               @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_release_batch_fkey")
+  campaign_memberships_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships campaign_memberships                    @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships", fields: [campaign_membership_id, candidacy_id, person_id], references: [id, candidacy_id, person_id], onUpdate: NoAction, map: "sequence_enrollments_campaign_membership_id_fkey")
+  companies                                                                                                                         companies?                              @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  contact_methods                                                                                                                   contact_methods?                        @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sequence_enrollments_contact_method_id_fkey")
+  sending_inboxes                                                                                                                   sending_inboxes?                        @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_inbox_company_fkey")
+  linkedin_sequence_reviews                                                                                                         linkedin_sequence_reviews?              @relation(fields: [linkedin_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  linkedin_sender_accounts                                                                                                          linkedin_sender_accounts?               @relation(fields: [linkedin_sender_account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  linkedin_sequence_sender_contexts                                                                                                 linkedin_sequence_sender_contexts?      @relation(fields: [linkedin_sender_context_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  linkedin_sequence_versions                                                                                                        linkedin_sequence_versions?             @relation(fields: [linkedin_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_connections                                                                                                              provider_connections                    @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  provider_object_mappings                                                                                                          provider_object_mappings?               @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sequence_enrollments_provider_mapping_id_fkey")
+  sequence_enrollments                                                                                                              sequence_enrollments?                   @relation("sequence_enrollmentsTosequence_enrollments", fields: [reassigned_from_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  other_sequence_enrollments                                                                                                        sequence_enrollments[]                  @relation("sequence_enrollmentsTosequence_enrollments")
+  send_release_batches                                                                                                              send_release_batches?                   @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_release_batch_fkey")
   sequence_send_plans                                                                                                               sequence_send_plans[]
   sequence_slot_fulfillments                                                                                                        sequence_slot_fulfillments[]
   sequence_step_executions                                                                                                          sequence_step_executions[]
@@ -7898,6 +7904,7 @@ model linkedin_inbox_polls {
   history_coverage              String                          @default("unobserved")
   boundary_ambiguous            Boolean                         @default(false)
   created_at                    DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_inbound_dispositions linkedin_inbound_dispositions[]
   linkedin_sender_accounts      linkedin_sender_accounts        @relation(fields: [sender_account_id], references: [id], onUpdate: NoAction, map: "linkedin_inbox_polls_account_fkey")
   linkedin_enrollment_actions   linkedin_enrollment_actions     @relation(fields: [first_managed_action_id], references: [id], onUpdate: NoAction, map: "linkedin_inbox_polls_action_fkey")
   candidacies                   candidacies                     @relation(fields: [candidacy_id], references: [id], onUpdate: NoAction, map: "linkedin_inbox_polls_candidacy_fkey")
@@ -7910,31 +7917,34 @@ model linkedin_inbox_polls {
   linkedin_message_observations linkedin_message_observations[]
 
   @@index([next_poll_at, last_started_at, id], map: "linkedin_inbox_polls_due_idx")
+  @@index([provider_account_id, profile_url, history_start_at], map: "linkedin_inbox_polls_identity_idx")
   @@schema("app")
 }
 
 model linkedin_message_observations {
-  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  poll_id                String               @db.Uuid
-  provider_connection_id String               @db.Uuid
-  provider_account_id    String
-  provider_message_id    String
-  external_thread_id     String
-  identity_sha256        String
-  payload_sha256         String
-  direction              String
-  kind                   String
-  occurred_at            DateTime             @db.Timestamptz(6)
-  payload_json           Json
-  message_id             String?              @db.Uuid
-  first_received_at      DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  retention_expires_at   DateTime             @default(dbgenerated("(transaction_timestamp() + '30 days'::interval)")) @db.Timestamptz(6)
-  redacted_at            DateTime?            @db.Timestamptz(6)
-  provider_connections   provider_connections @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_message_observations_connection_fkey")
-  messages               messages?            @relation(fields: [message_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_message_observations_message_fkey")
-  linkedin_inbox_polls   linkedin_inbox_polls @relation(fields: [poll_id], references: [id], onUpdate: NoAction, map: "linkedin_message_observations_poll_fkey")
+  id                            String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  poll_id                       String                         @db.Uuid
+  provider_connection_id        String                         @db.Uuid
+  provider_account_id           String
+  provider_message_id           String
+  external_thread_id            String
+  identity_sha256               String
+  payload_sha256                String
+  direction                     String
+  kind                          String
+  occurred_at                   DateTime                       @db.Timestamptz(6)
+  payload_json                  Json
+  message_id                    String?                        @db.Uuid
+  first_received_at             DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  retention_expires_at          DateTime                       @default(dbgenerated("(transaction_timestamp() + '30 days'::interval)")) @db.Timestamptz(6)
+  redacted_at                   DateTime?                      @db.Timestamptz(6)
+  linkedin_inbound_dispositions linkedin_inbound_dispositions?
+  provider_connections          provider_connections           @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_message_observations_connection_fkey")
+  messages                      messages?                      @relation(fields: [message_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_message_observations_message_fkey")
+  linkedin_inbox_polls          linkedin_inbox_polls           @relation(fields: [poll_id], references: [id], onUpdate: NoAction, map: "linkedin_message_observations_poll_fkey")
 
   @@unique([provider_connection_id, identity_sha256], map: "linkedin_message_observations_identity_key")
+  @@index([first_received_at, id], map: "linkedin_message_observations_received_idx")
   @@index([retention_expires_at, id], map: "linkedin_message_observations_retention_idx", where: raw("(redacted_at IS NULL)"))
   @@schema("app")
 }
@@ -8144,5 +8154,61 @@ model linkedin_sender_incidents {
   @@unique([sender_account_id, episode], map: "linkedin_sender_incidents_episode_key")
   @@unique([sender_account_id, company_id], map: "linkedin_sender_incidents_unresolved_key", where: raw("(resolved_at IS NULL)"))
   @@index([company_id, opened_at], map: "linkedin_sender_incidents_company_unresolved_idx", where: raw("(resolved_at IS NULL)"))
+  @@schema("app")
+}
+
+model linkedin_inbound_dispositions {
+  observation_id                        String                                 @id @db.Uuid
+  provider_connection_id                String                                 @db.Uuid
+  identity_sha256                       String
+  poll_id                               String                                 @db.Uuid
+  disposition                           String
+  reason_code                           String?
+  message_id                            String?                                @unique(map: "linkedin_inbound_dispositions_message_key") @db.Uuid
+  company_id                            String                                 @db.Uuid
+  role_id                               String                                 @db.Uuid
+  candidacy_id                          String                                 @db.Uuid
+  person_id                             String                                 @db.Uuid
+  enrollment_id                         String                                 @db.Uuid
+  conversation_id                       String?                                @db.Uuid
+  sender_account_id                     String                                 @db.Uuid
+  physical_sender_id                    String                                 @db.Uuid
+  occurred_at                           DateTime                               @db.Timestamptz(6)
+  reduced_at                            DateTime                               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  correlation_id                        String                                 @db.Uuid
+  review_version                        BigInt                                 @default(1)
+  conversations                         conversations?                         @relation(fields: [conversation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_inbound_dispositions_conversation_fkey")
+  sequence_enrollments                  sequence_enrollments                   @relation(fields: [enrollment_id], references: [id], onUpdate: NoAction, map: "linkedin_inbound_dispositions_enrollment_fkey")
+  messages                              messages?                              @relation(fields: [message_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_inbound_dispositions_message_fkey")
+  linkedin_message_observations         linkedin_message_observations          @relation(fields: [observation_id], references: [id], onUpdate: NoAction, map: "linkedin_inbound_dispositions_observation_fkey")
+  linkedin_inbox_polls                  linkedin_inbox_polls                   @relation(fields: [poll_id], references: [id], onUpdate: NoAction, map: "linkedin_inbound_dispositions_poll_fkey")
+  linkedin_reply_quarantine_resolutions linkedin_reply_quarantine_resolutions?
+
+  @@unique([provider_connection_id, identity_sha256], map: "linkedin_inbound_dispositions_identity_key")
+  @@index([conversation_id], map: "linkedin_inbound_dispositions_conversation_idx")
+  @@index([enrollment_id, occurred_at], map: "linkedin_inbound_dispositions_enrollment_idx")
+  @@index([occurred_at, observation_id], map: "linkedin_inbound_dispositions_pending_idx", where: raw("((disposition = 'quarantined'::text) AND (review_version = 1))"))
+  @@index([poll_id], map: "linkedin_inbound_dispositions_poll_idx")
+  @@schema("app")
+}
+
+model linkedin_reply_quarantine_resolutions {
+  id                            String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  observation_id                String                        @unique(map: "linkedin_reply_quarantine_resolutions_observation_key") @db.Uuid
+  decision                      String
+  enrollment_id                 String?                       @db.Uuid
+  message_id                    String?                       @unique(map: "linkedin_reply_quarantine_resolutions_message_key") @db.Uuid
+  actor_member_id               String                        @db.Uuid
+  note                          String?
+  idempotency_key               String                        @db.Uuid
+  correlation_id                String                        @db.Uuid
+  resolved_at                   DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_inbound_dispositions linkedin_inbound_dispositions @relation(fields: [observation_id], references: [observation_id], onUpdate: NoAction, map: "linkedin_reply_quarantine_resolutions_disposition_fkey")
+  sequence_enrollments          sequence_enrollments?         @relation(fields: [enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_reply_quarantine_resolutions_enrollment_fkey")
+  members                       members                       @relation(fields: [actor_member_id], references: [id], onUpdate: NoAction, map: "linkedin_reply_quarantine_resolutions_member_fkey")
+  messages                      messages?                     @relation(fields: [message_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_reply_quarantine_resolutions_message_fkey")
+
+  @@index([enrollment_id], map: "linkedin_reply_quarantine_resolutions_enrollment_idx")
+  @@index([actor_member_id], map: "linkedin_reply_quarantine_resolutions_member_idx")
   @@schema("app")
 }

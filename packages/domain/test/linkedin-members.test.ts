@@ -39,6 +39,7 @@ const enrollment: NonNullable<LinkedInMemberFacts["enrollment"]> = {
   message: action(),
   conversationId: null,
   repliedAt: null,
+  replyActivity: null,
 };
 function facts(
   patch: Partial<NonNullable<LinkedInMemberFacts["enrollment"]>> = {},

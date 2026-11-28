@@ -39,6 +39,7 @@ describe("the shell badge reads", () => {
     mocks.loadTriageBadge.mockResolvedValueOnce({
       count: 4,
       generatedAt: "2026-10-14T12:00:00.000Z",
+      linkedinReviewCount: 0,
       outcome: "loaded",
     });
     await expect(readTriageUnread(database, pair)).resolves.toEqual({
@@ -49,6 +50,7 @@ describe("the shell badge reads", () => {
     mocks.loadTriageBadge.mockResolvedValueOnce({
       count: 0,
       generatedAt: "2026-10-14T12:00:00.000Z",
+      linkedinReviewCount: 0,
       outcome: "loaded",
     });
     await expect(readTriageUnread(database, pair)).resolves.toEqual({

@@ -2,6 +2,7 @@ import { createLinkedInControlsRepository } from "./linkedin-controls-repository
 import { createLinkedInRemoteControlsRepository } from "./linkedin-remote-controls-repository.ts";
 import { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
 import { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
+import { createLinkedInInboundRepository } from "./linkedin-inbound-repository.ts";
 import { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
 import type {
   LinkedInControlsPort,
@@ -10,6 +11,9 @@ import type {
   LinkedInRemoteControlStorePort,
   LinkedInDeliveryLedgerPort,
   LinkedInInboxStore,
+  LinkedInInboundReducerStore,
+  LinkedInReplyQuarantineReadPort,
+  LinkedInReplyQuarantineStorePort,
   LinkedInMembersPort,
   LinkedInAdmissionPort,
   LinkedInStagePreparationPort,
@@ -574,6 +578,9 @@ export interface Database
     LinkedInAdmissionPort,
     LinkedInStagePreparationPort,
     LinkedInInboxStore,
+    LinkedInInboundReducerStore,
+    LinkedInReplyQuarantineReadPort,
+    LinkedInReplyQuarantineStorePort,
     LinkedInDeliveryLedgerPort,
     LinkedInControlsPort,
     LinkedInRemoteControlStorePort,
@@ -1156,6 +1163,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const linkedInInbox = createLinkedInInboxRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInInbound = createLinkedInInboundRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2843,6 +2854,30 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageReads.loadTriageThread(...arguments_);
+    },
+    loadLinkedInReplyQuarantines: async (
+      ...arguments_: Parameters<
+        LinkedInReplyQuarantineReadPort["loadLinkedInReplyQuarantines"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadLinkedInReplyQuarantines(...arguments_);
+    },
+    loadLinkedInReplyQuarantineDetail: async (
+      ...arguments_: Parameters<
+        LinkedInReplyQuarantineReadPort["loadLinkedInReplyQuarantineDetail"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadLinkedInReplyQuarantineDetail(...arguments_);
+    },
+    resolveLinkedInReplyQuarantine: async (
+      ...arguments_: Parameters<
+        LinkedInReplyQuarantineStorePort["resolveLinkedInReplyQuarantine"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageThreads.resolveLinkedInReplyQuarantine(...arguments_);
     },
     declineTriageThread: async (
       ...arguments_: Parameters<TriageDecisionStorePort["declineTriageThread"]>
@@ -4746,6 +4781,15 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return linkedInInbox.redactLinkedInInboxObservations(...args);
+    },
+    reduceLinkedInInboundObservation: async (
+      ...args: Parameters<
+        LinkedInInboundReducerStore["reduceLinkedInInboundObservation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInInbound.reduceLinkedInInboundObservation(...args);
     },
     releaseLinkedInPreContactReservation: async (
       ...args: Parameters<
