@@ -56,6 +56,7 @@ describe("V2Sidebar", () => {
     expect(labels).toEqual([
       v2Routes.home,
       v2Routes.home,
+      v2Routes.chat,
       v2Routes.roles,
       v2Routes.companies,
       v2Routes.sourcing,

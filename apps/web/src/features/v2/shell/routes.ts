@@ -2,6 +2,7 @@ import type { Route } from "next";
 
 export const v2Routes = {
   home: "/v2",
+  chat: "/v2/chat",
   roles: "/v2/roles",
   companies: "/v2/companies",
   sourcing: "/v2/sourcing",

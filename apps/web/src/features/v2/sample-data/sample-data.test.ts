@@ -11,8 +11,9 @@ import { sampleCompanies, sampleRoles } from "./shared";
 const directory = fileURLToPath(new URL(".", import.meta.url));
 
 // Read as text so a screen's own sample-data file is covered without editing
-// this test. The test files themselves are skipped.
-const sources = readdirSync(directory)
+// this test, including those in subfolders such as chat/. The test files
+// themselves are skipped.
+const sources = readdirSync(directory, { recursive: true, encoding: "utf8" })
   .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
   .map((name) => ({
     name,
