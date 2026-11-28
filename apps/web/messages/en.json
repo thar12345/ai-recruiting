@@ -7482,15 +7482,18 @@
           "label": "Persona"
         },
         "pipelineFunnel": {
-          "label": "Pipeline",
+          "conversion": "{rate} of previous",
+          "label": "Pipeline stages",
           "stage": {
             "approved": "Approved",
             "contacted": "Contacted",
+            "interested": "Interested",
             "interviewing": "Interviewing",
             "replied": "Replied",
             "withClient": "With client"
           },
-          "window": "{role}, last {days, plural, one {# day} other {# days}}"
+          "title": "{role}, last {days, number} days",
+          "tooFew": "Too few for a rate"
         },
         "replyDraft": {
           "cancel": "Cancel",
