@@ -77,6 +77,12 @@ describe("the candidate comparison sample", () => {
     }
   });
 
+  it("offers Rahul's profile after comparing Tom and Rahul", () => {
+    expect(matchV2ChatTurn("Show Rahul's profile")?.id).toBe(
+      "candidate-profile.rahul",
+    );
+  });
+
   it("keeps the turn the foundation shipped", () => {
     expect(v2ChatScriptedTurns.map(({ id }) => id)).toContain(
       "candidate-comparison.tom-aiko",

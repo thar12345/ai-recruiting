@@ -177,7 +177,7 @@ export const candidateComparisonTurns: readonly V2ScriptedTurn[] = [
       text: "Here's how Tom and Rahul line up against the must-haves:",
       parts: [chatPart("candidate-comparison", candidateComparisonSample)],
       openIn: [sourcingQueue],
-      followUps: ["Approve Tom"],
+      followUps: ["Approve Tom", "Show Rahul's profile"],
     }),
   },
   {
