@@ -154,4 +154,71 @@ export const colourBook = {
       tokens: ["--chart-5"],
     },
   ],
+  v2: [
+    {
+      className: "bg-v2-surface text-v2-foreground",
+      labelKey: "colors.v2Surface",
+      tokens: ["--v2-surface", "--v2-foreground"],
+    },
+    {
+      className: "bg-v2-subtle text-v2-muted-foreground",
+      labelKey: "colors.v2Subtle",
+      tokens: ["--v2-subtle", "--v2-muted-foreground"],
+    },
+    {
+      className: "bg-v2-table-header text-v2-foreground",
+      labelKey: "colors.v2TableHeader",
+      tokens: ["--v2-table-header", "--v2-foreground"],
+    },
+    {
+      className: "bg-v2-accent text-v2-accent-foreground",
+      labelKey: "colors.v2Accent",
+      tokens: ["--v2-accent", "--v2-accent-foreground"],
+    },
+    {
+      className: "bg-v2-accent-hover text-v2-accent-foreground",
+      labelKey: "colors.v2AccentHover",
+      tokens: ["--v2-accent-hover", "--v2-accent-foreground"],
+    },
+    {
+      className: "bg-v2-accent-tint text-v2-accent",
+      labelKey: "colors.v2AccentTint",
+      tokens: ["--v2-accent-tint", "--v2-accent"],
+    },
+    {
+      className: "bg-v2-track text-v2-track-foreground",
+      labelKey: "colors.v2Track",
+      tokens: ["--v2-track", "--v2-track-foreground"],
+    },
+    {
+      className: "bg-v2-warning-tint text-v2-warning-foreground",
+      labelKey: "colors.v2Warning",
+      tokens: ["--v2-warning-tint", "--v2-warning-foreground"],
+    },
+    {
+      className: "bg-v2-surface text-v2-error",
+      labelKey: "colors.v2Error",
+      tokens: ["--v2-surface", "--v2-error"],
+    },
+    {
+      className: "bg-v2-border",
+      labelKey: "colors.v2Border",
+      tokens: ["--v2-border"],
+    },
+    {
+      className: "bg-v2-input",
+      labelKey: "colors.v2Input",
+      tokens: ["--v2-input"],
+    },
+    {
+      className: "bg-v2-chart-1",
+      labelKey: "colors.v2Chart1",
+      tokens: ["--v2-chart-1"],
+    },
+    {
+      className: "bg-v2-chart-2",
+      labelKey: "colors.v2Chart2",
+      tokens: ["--v2-chart-2"],
+    },
+  ],
 } as const satisfies Record<string, readonly ColourSpecimen[]>;
