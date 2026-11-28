@@ -1,66 +1,108 @@
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
+import { useId, type ReactNode } from "react";
+
+import { useMetricsFormat } from "@/features/v2/metrics/use-metrics-format";
+import type { Rate } from "@/features/v2/metrics/metrics-figures";
 
 import type { V2ChatPartProps } from "../actions";
-import { V2ChatCard, V2ChatCardHeading } from "../chat-card";
+import { V2ChatCard } from "../chat-card";
 import { v2ChatRoleLabel } from "../shared-labels";
-import { metricTilesMinimum, type MetricTilesData } from "./schema";
+import { metricTiles } from "./metric-tiles-figures";
+import type { MetricTilesData } from "./schema";
 
 function Tile({
   caption,
   label,
   value,
-}: Readonly<{ caption: string; label: string; value: string }>) {
+}: Readonly<{ caption: string; label: string; value: ReactNode }>) {
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1 rounded-lg bg-v2-subtle p-3">
-      <span className="type-v2-small text-v2-muted-foreground">{label}</span>
-      <span className="type-v2-figure-compact">{value}</span>
-      <span className="type-v2-small text-v2-muted-foreground">{caption}</span>
-    </div>
+    <V2ChatCard className="min-w-0 gap-1 break-words">
+      <dt className="type-v2-small text-v2-muted-foreground">{label}</dt>
+      <dd className="type-v2-figure-compact tabular-nums">{value}</dd>
+      <dd className="type-v2-small text-v2-muted-foreground">{caption}</dd>
+    </V2ChatCard>
   );
 }
 
 export function MetricTilesPart({ data }: V2ChatPartProps<MetricTilesData>) {
   const t = useTranslations("V2.Chat.parts.metricTiles");
-  const format = useFormatter();
+  const format = useMetricsFormat();
+  const headingId = useId();
 
-  function rate(count: number, total: number): string {
-    return total >= metricTilesMinimum
-      ? format.number(count / total, {
-          style: "percent",
-          maximumFractionDigits: 0,
-        })
-      : t("notEnough");
+  function rateValue(rate: Rate): string {
+    return rate.kind === "rate"
+      ? format.percent(rate.ratio)
+      : t("ofCount", { count: rate.numerator, total: rate.denominator });
   }
 
   return (
-    <V2ChatCard>
-      <div className="flex flex-col gap-0.5">
-        <V2ChatCardHeading>{t("label")}</V2ChatCardHeading>
-        <p className="type-v2-small text-v2-muted-foreground">
-          {v2ChatRoleLabel(data.roleId)}
-        </p>
-      </div>
-      <div className="flex flex-wrap gap-3">
-        <Tile
-          label={t("approvalRate")}
-          value={rate(data.approval.approved, data.approval.decided)}
-          caption={t("approvalCount", {
-            approved: data.approval.approved,
-            decided: data.approval.decided,
-          })}
-        />
-        <Tile
-          label={t("replyRate")}
-          value={rate(data.reply.replied, data.reply.contacted)}
-          caption={t("replyCount", {
-            replied: data.reply.replied,
-            contacted: data.reply.contacted,
-          })}
-        />
-      </div>
-      <p className="type-v2-small text-v2-muted-foreground">
-        {t("minimum", { count: metricTilesMinimum })}
-      </p>
-    </V2ChatCard>
+    <section aria-labelledby={headingId} className="relative">
+      <h3 id={headingId} className="sr-only">
+        {t("label", {
+          role: v2ChatRoleLabel(data.roleId),
+          days: data.windowDays,
+        })}
+      </h3>
+      <dl className="grid grid-cols-2 gap-3 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+        {metricTiles(data).map((tile) => {
+          switch (tile.id) {
+            case "approval":
+              return (
+                <Tile
+                  key={tile.id}
+                  label={t("approval.label")}
+                  value={rateValue(tile.rate)}
+                  caption={
+                    tile.rate.kind === "rate"
+                      ? t("approval.sample", {
+                          approved: tile.rate.numerator,
+                          decided: tile.rate.denominator,
+                        })
+                      : t("approval.tooFew", { needed: tile.rate.needed })
+                  }
+                />
+              );
+            case "reply":
+              return (
+                <Tile
+                  key={tile.id}
+                  label={t("reply.label")}
+                  value={rateValue(tile.rate)}
+                  caption={
+                    tile.rate.kind === "rate"
+                      ? t("reply.sample", {
+                          replied: tile.rate.numerator,
+                          contacted: tile.rate.denominator,
+                        })
+                      : t("reply.tooFew", { needed: tile.rate.needed })
+                  }
+                />
+              );
+            case "cost":
+              return (
+                <Tile
+                  key={tile.id}
+                  label={t("cost.label")}
+                  value={format.money(tile.cents)}
+                  caption={t("cost.spent", {
+                    amount: format.money(tile.spentCents),
+                  })}
+                />
+              );
+            case "decisionTime":
+              return (
+                <Tile
+                  key={tile.id}
+                  label={t("decisionTime.label")}
+                  value={format.duration(tile.medianSeconds)}
+                  caption={t("decisionTime.sample", {
+                    time: format.duration(tile.p90Seconds),
+                  })}
+                />
+              );
+          }
+        })}
+      </dl>
+    </section>
   );
 }
