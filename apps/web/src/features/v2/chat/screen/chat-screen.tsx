@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import type { V2ChatPartActions } from "@/features/v2/chat/parts/actions";
 import { V2Card } from "@/features/v2/kit/v2-card";
+import { sampleAccount } from "@/features/v2/sample-data/shared";
 
 import { confirmationEntry, confirmationKey } from "./chat-engine";
 import { ChatComposer } from "./chat-composer";
@@ -82,7 +83,7 @@ export function ChatScreen({
       />
       <V2Card className="relative flex min-h-[calc(100svh-14rem)] min-w-0 grow flex-col md:min-h-0">
         {conversation.messages.length === 0 ? (
-          <ChatEmptyState onAsk={send} />
+          <ChatEmptyState name={sampleAccount.name} onAsk={send} />
         ) : (
           <>
             <h2 className="sr-only">{t("log.label")}</h2>

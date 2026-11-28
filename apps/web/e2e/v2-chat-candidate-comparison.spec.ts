@@ -3,12 +3,16 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { askV2Chat, latestAssistantMessage } from "./v2-chat-helpers";
+import {
+  askV2Chat,
+  latestAssistantMessage,
+  v2ChatGreeting,
+} from "./v2-chat-helpers";
 
 const v2 = englishMessages.V2;
 const copy = v2.Chat.parts.candidateComparison;
 const card = v2.Chat.parts.confirmation;
-const heading = v2.Chat.screen.empty.heading;
+const heading = v2ChatGreeting;
 const tableTitle = copy.title.replace("{role}", "Founding Engineer · String");
 
 async function openChat(page: Page) {
