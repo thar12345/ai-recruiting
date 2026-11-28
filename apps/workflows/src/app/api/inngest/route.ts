@@ -7,6 +7,8 @@ import {
 } from "../../../inngest/admit-linkedin-candidates";
 import { createPrepareLinkedInStage } from "../../../inngest/prepare-linkedin-stage";
 import { createHeyReachStagePreparation } from "../../../lib/heyreach-stage-preparation";
+import { createProcessLinkedInControls } from "../../../inngest/process-linkedin-controls";
+import { createHeyReachControls } from "../../../lib/heyreach-controls";
 import {
   loadWorkflowsConfig,
   type WorkflowsConfig,
@@ -463,6 +465,10 @@ function createHandlers(config: WorkflowsConfig) {
           repository: database,
           idempotency: providerIdempotencyFor(database),
           ...createHeyReachStagePreparation(config, fetch),
+        }),
+        createProcessLinkedInControls(client, {
+          store: database,
+          ...createHeyReachControls(config, fetch),
         }),
         createPollLinkedInInbox(client, {
           store: database,

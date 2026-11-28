@@ -11,6 +11,7 @@ const workflowsConfigKeys = [
   "heyReachConnectionEnabled",
   "heyReachPreparationEnabled",
   "heyReachInboxEnabled",
+  "heyReachControlsEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",

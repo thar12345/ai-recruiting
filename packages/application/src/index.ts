@@ -3144,8 +3144,13 @@ export type {
   LinkedInAdmissionPort,
 } from "./linkedin-admission.ts";
 
-export { prepareLinkedInStage } from "./linkedin-stage-preparation.ts";
+export {
+  prepareLinkedInStage,
+  renderLinkedInStageProviderText,
+  buildLinkedInStageSpecification,
+} from "./linkedin-stage-preparation.ts";
 export type {
+  LinkedInStageSpecificationInputs,
   LinkedInStageSummary,
   LinkedInStagePreparationPort,
   LinkedInStageClaim,
@@ -3931,3 +3936,28 @@ export {
   type MarketNewsResearchPrompt,
   type MarketNewsResearchRequest,
 } from "./market-news-research-port.ts";
+export type {
+  LinkedInControlOperation,
+  LinkedInControlExecutionState,
+  LinkedInControlUnknownReason,
+  LinkedInControlOperatorReason,
+  LinkedInControlExecutionClaim,
+  LinkedInControlExecutionResult,
+  LinkedInControlFencedOutcome,
+  LinkedInRemoteControlStorePort,
+  LinkedInControlExecutionView,
+  LinkedInRoleResumeResult,
+  LinkedInRemoteControlReadPort,
+  LinkedInControlSpecificationInputs,
+  LinkedInControlSpecificationPort,
+  LinkedInRemoteControlProcessorPorts,
+  LinkedInControlProcessingOutcome,
+  LinkedInControlProcessingResult,
+} from "./linkedin-remote-controls.ts";
+export {
+  processLinkedInControlExecutions,
+  linkedInControlMaximumExecutionsPerRun,
+  linkedInControlLeaseSeconds,
+  linkedInControlLeadScanPages,
+  linkedInControlLeadScanPageSize,
+} from "./linkedin-remote-controls.ts";

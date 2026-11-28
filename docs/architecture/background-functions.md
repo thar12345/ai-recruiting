@@ -59,6 +59,7 @@ Schedules are in each function definition.
 | `admit-linkedin-candidates-v1`         | `linkedin.admission.requested.v1`, cron     | Admit eligible no-email memberships under current SQL authority.                                                     |
 | `request-linkedin-enrollment-stage-v1` | `linkedin.enrollment.admitted.v1`, cron     | Request inactive stage intent and recover admitted enrollments missing it.                                           |
 | `prepare-linkedin-stage-v1`            | `linkedin.stage.prepare.requested.v1`, cron | Prepare and verify empty, fixed-sender provider drafts with durable effects.                                         |
+| `process-linkedin-controls-v1`         | cron                                        | Execute retained LinkedIn pause and Stop intents at HeyReach, then read back. Gated by `HEYREACH_CONTROLS_ENABLED`.  |
 | `poll-linkedin-inbox-v1`               | cron                                        | Discover managed threads, retain attributable observations and redact expired raw content.                           |
 | `launch-campaign-v1` F                 | `provider-campaign.launch.requested.v1`     | Create inactive provider campaigns.                                                                                  |
 | `join-ready-sending-mailboxes-v1`      | cron                                        | Join ready mailboxes to campaigns.                                                                                   |

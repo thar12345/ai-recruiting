@@ -4857,6 +4857,77 @@
           "conflict": "This outreach changed while you were reviewing it. Refresh before trying again.",
           "incomplete": "LinkedIn outreach could not be safely paused or stopped. Nothing was changed. Ask Provena to check it before continuing.",
           "unavailable": "This request could not be confirmed. Refresh to check its saved state before trying again."
+        },
+        "remote": {
+          "title": "HeyReach control state",
+          "description": "What HeyReach has reported for this role’s pause and stop requests. A paused campaign or candidate does not prove that queued contact was cancelled.",
+          "unavailable": "HeyReach control state could not be loaded. Refresh the page to try again.",
+          "empty": "No HeyReach pause or stop requests are recorded for this role yet.",
+          "stagesLabel": "Campaign pauses",
+          "stageStatus": "HeyReach campaign: {status}",
+          "pendingPauseIntents": "{count, plural, one {# HeyReach pause request is} other {# HeyReach pause requests are}} still being prepared. Requests reach HeyReach only while Provena’s HeyReach controls are running.",
+          "candidatesLabel": "Candidate stops",
+          "candidateGroup": "{count, plural, one {# candidate} other {# candidates}}: {status}",
+          "enrollment": "HeyReach: {status}",
+          "progress": {
+            "requested": "Requested — Provena has not sent this to HeyReach yet.",
+            "retrying": "Retrying — an earlier request may already have reached HeyReach.",
+            "sent": "Sent — waiting for HeyReach to respond.",
+            "acknowledged": "Acknowledged — HeyReach accepted the request; this does not prove queued contact was cancelled.",
+            "observedPaused": "HeyReach shows paused — queued contact is not proven cancelled.",
+            "observedInactive": "HeyReach shows this as not running — this does not prove queued contact was cancelled.",
+            "contradiction": "HeyReach still shows activity — Provena is asking again.",
+            "unknown": "Unknown — {reason}",
+            "noRemoteResource": "Not in HeyReach — no HeyReach campaign was created for this stage.",
+            "needsReview": "Needs review — {reason}"
+          },
+          "unknownReasons": {
+            "mutationUnresolved": "HeyReach did not confirm whether it received the request.",
+            "readUnavailable": "HeyReach could not be read to check the result.",
+            "scopeMismatchCampaign": "HeyReach returned a campaign that does not match this role.",
+            "scopeMismatchLead": "HeyReach returned a candidate record that does not match this candidate.",
+            "leadNotVisible": "HeyReach did not list this candidate in the campaign.",
+            "memberUnresolved": "The candidate’s HeyReach record could not be identified."
+          },
+          "operatorReasons": {
+            "participationUnresolved": "Provena could not tell which HeyReach campaign holds this candidate.",
+            "stageResourceUnknown": "Provena could not tell whether a HeyReach campaign exists for this stage.",
+            "providerNotFound": "HeyReach reported the campaign or candidate as not found.",
+            "providerRejected": "HeyReach rejected the request.",
+            "unauthorizedExhausted": "HeyReach refused access after repeated attempts.",
+            "specUnbuildable": "The stop request could not be built from the saved LinkedIn messages.",
+            "contradictionExhausted": "HeyReach kept showing activity after repeated requests.",
+            "unknownExhausted": "The HeyReach result stayed unknown after repeated checks."
+          }
+        },
+        "resume": {
+          "trigger": "Resume LinkedIn",
+          "title": "Resume LinkedIn outreach for this role?",
+          "description": "Provena will be able to prepare new LinkedIn outreach for this role again. Resuming does not restart HeyReach campaigns or send anything. Candidates who were stopped stay stopped.",
+          "reviewHeading": "HeyReach results to review",
+          "noReviewItems": "No HeyReach results need review.",
+          "notConfirmedPaused": "Some of these items were not confirmed paused in HeyReach.",
+          "reviewCandidatesHint": "Each candidate’s HeyReach result is also shown on their row in Members.",
+          "confirmLabel": "I reviewed these HeyReach results",
+          "confirmHint": "Confirm that you reviewed the HeyReach results to resume.",
+          "confirm": "Resume LinkedIn outreach",
+          "pending": "Resuming…",
+          "blockedPending": "Resume is unavailable while HeyReach pause requests are still being prepared. They progress only while Provena’s HeyReach controls are running. Refresh to check again.",
+          "blockedInFlight": "Resume is unavailable while a HeyReach pause is still in progress, its result is unknown or HeyReach still shows activity. Refresh to check again.",
+          "blockedUnavailable": "Resume is unavailable because the HeyReach control state could not be loaded. Refresh to try again.",
+          "resumed": "LinkedIn resumed in Provena. HeyReach campaigns were not restarted and nothing was sent.",
+          "refresh": "Refresh HeyReach results",
+          "errors": {
+            "invalid": "This request could not be read. Refresh and try again.",
+            "forbidden": "You do not have access to resume this outreach.",
+            "notFound": "This LinkedIn outreach could not be found.",
+            "conflict": "This role’s LinkedIn outreach changed while you were reviewing it. Refresh before trying again.",
+            "notResumable": "This role’s LinkedIn outreach cannot be resumed. Archived roles and stopped candidates stay stopped.",
+            "controlsInFlight": "A HeyReach pause is still being prepared or in progress, its result is unknown or HeyReach still shows activity. Nothing was changed. Refresh to check again.",
+            "reviewStale": "The HeyReach results changed since you reviewed them. Nothing was changed. Refresh and review them again.",
+            "incomplete": "LinkedIn outreach could not be safely resumed. Nothing was changed. Ask Provena to check it before continuing.",
+            "unavailable": "Resume could not be confirmed. Refresh to check its saved state before trying again."
+          }
         }
       }
     },

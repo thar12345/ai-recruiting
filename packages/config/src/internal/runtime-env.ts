@@ -106,6 +106,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "HEYREACH_CONNECTION_ENABLED",
   "HEYREACH_PREPARATION_ENABLED",
   "HEYREACH_INBOX_ENABLED",
+  "HEYREACH_CONTROLS_ENABLED",
   "SLACK_BOT_TOKEN",
   "SLACK_CORE_MEMBER_USER_IDS",
   "SLACK_INTERESTED_REPLY_CHANNEL_ID",
@@ -203,6 +204,7 @@ const workflowsSchema = z.object({
   HEYREACH_CONNECTION_ENABLED: optionalEnabledSchema,
   HEYREACH_PREPARATION_ENABLED: optionalEnabledSchema,
   HEYREACH_INBOX_ENABLED: optionalEnabledSchema,
+  HEYREACH_CONTROLS_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
   SLACK_INTERESTED_REPLY_CHANNEL_ID: optionalStringSchema,
@@ -365,6 +367,9 @@ export interface WorkflowsConfig
   readonly heyReachPreparationEnabled: boolean;
   /** Exact-`1` scoped polling gate. Requires the configured HeyReach key and workspace. */
   readonly heyReachInboxEnabled: boolean;
+  /** Exact-`1` remote negative-control gate (stop, pause, readback). Requires the
+   * key and workspace; independent of preparation and every sending gate. */
+  readonly heyReachControlsEnabled: boolean;
   readonly slackBotToken?: string;
   /** Ordered Thar, Hayk, Shivam user IDs in the bot's own Slack workspace. */
   readonly slackCoreMemberUserIds?: readonly string[];
@@ -827,6 +832,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     HEYREACH_CONNECTION_ENABLED: environment.HEYREACH_CONNECTION_ENABLED,
     HEYREACH_PREPARATION_ENABLED: environment.HEYREACH_PREPARATION_ENABLED,
     HEYREACH_INBOX_ENABLED: environment.HEYREACH_INBOX_ENABLED,
+    HEYREACH_CONTROLS_ENABLED: environment.HEYREACH_CONTROLS_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     SLACK_CORE_MEMBER_USER_IDS: environment.SLACK_CORE_MEMBER_USER_IDS,
     SLACK_INTERESTED_REPLY_CHANNEL_ID:
@@ -1113,6 +1119,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     heyReachConnectionEnabled: parsed.HEYREACH_CONNECTION_ENABLED === "1",
     heyReachPreparationEnabled: parsed.HEYREACH_PREPARATION_ENABLED === "1",
     heyReachInboxEnabled: parsed.HEYREACH_INBOX_ENABLED === "1",
+    heyReachControlsEnabled: parsed.HEYREACH_CONTROLS_ENABLED === "1",
     ...(parsed.HEYREACH_API_KEY === undefined
       ? {}
       : { heyReachApiKey: parsed.HEYREACH_API_KEY }),

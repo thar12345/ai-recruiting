@@ -59,8 +59,10 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.workflows.HEYREACH_CONNECTION_ENABLED, "");
   assert.equal(bundle.workflows.HEYREACH_PREPARATION_ENABLED, "");
   assert.equal(bundle.workflows.HEYREACH_INBOX_ENABLED, "");
+  assert.equal(bundle.workflows.HEYREACH_CONTROLS_ENABLED, "");
   assert.equal("HEYREACH_PREPARATION_ENABLED" in bundle.web, false);
   assert.equal("HEYREACH_INBOX_ENABLED" in bundle.web, false);
+  assert.equal("HEYREACH_CONTROLS_ENABLED" in bundle.web, false);
   assert.equal(bundle.workflows.HEYREACH_WORKSPACE_ID, "");
   assert.equal(bundle.web.SLACK_BOT_TOKEN, "");
   assert.equal(bundle.workflows.SLACK_CLIENT_APPROVAL_ENABLED, "");

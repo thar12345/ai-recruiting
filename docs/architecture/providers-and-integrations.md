@@ -50,6 +50,7 @@ exceptions in web.
 | AWS S3 and KMS                              | Out: encrypted production backups.                                                                                                                                                                        | Backup tooling.                                                                                                                                                                                                                                                                     | `infrastructure/aws/`, `packages/config/src/internal/backup-env.ts`                                                                                                                                                            | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_BACKUP_ROLE_ARN`, `AWS_RESTORE_ROLE_ARN`, `AWS_REGION`, `BACKUP_DATABASE_URL`             | Protected GitHub workflows.                                                                                                                                                  | None.                                                                                                            | None.                                                                                                                                     |
 | Sentry and OTLP                             | Out: errors and traces.                                                                                                                                                                                   | Both apps.                                                                                                                                                                                                                                                                          | `packages/observability/src/sentry.ts`                                                                                                                                                                                         | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`                                    | Empty disables.                                                                                                                                                              | None.                                                                                                            | None.                                                                                                                                     |
 | Inngest                                     | Durable functions and events.                                                                                                                                                                             | Workflows runtime.                                                                                                                                                                                                                                                                  | `apps/workflows/src/inngest/client.ts`                                                                                                                                                                                         | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, `INNGEST_SIGNING_KEY_FALLBACK`, `INNGEST_DEV`, `INNGEST_BASE_URL`; release-only `INNGEST_API_KEY` | None.                                                                                                                                                                        | `RecordingEventPublisher`, `InMemoryOutbox`                                                                      | None.                                                                                                                                     |
+| HeyReach delivery                           | Out: one-lead import, campaign Start/Pause and per-lead Stop. In: campaign, sequence, list-lead and scoped campaign-lead readback.                                                                        | LinkedIn remote controls (Pause, Stop and readback only). See [linkedin-remote-controls.md](linkedin-remote-controls.md).                                                                                                                                                           | `heyreach/delivery.ts`, `./heyreach/delivery`, workflows-only, composed in `apps/workflows/src/lib/heyreach-controls.ts`                                                                                                       | `HEYREACH_API_KEY`, `HEYREACH_WORKSPACE_ID`                                                                                                   | Controls need `HEYREACH_CONTROLS_ENABLED=1` with key and workspace. No positive delivery composition or gate.                                                                | `FakeHeyReachDelivery`                                                                                           | Synthetic scoped receipts and incomplete lead pages.                                                                                      |
 
 Rate and credit handling in code:
 
@@ -192,6 +193,13 @@ Rate and credit handling in code:
   contact, acceptance or cancellation of in-flight work. The delivery adapter
   makes no automatic retry and exposes malformed post-dispatch responses as
   ambiguous. Preparation and inbox gates compose no delivery path.
+- Remote LinkedIn controls compose only the delivery adapter's Stop, Pause,
+  campaign read and campaign-lead page read in
+  `apps/workflows/src/lib/heyreach-controls.ts`. They call
+  `campaign/StopLeadInCampaign`, `campaign/Pause`, `campaign/GetById` and
+  `campaign/GetLeadsFromCampaign`. Import, Start and settings calls are not
+  reachable from that composition. A `PAUSED` or `Paused` readback is not
+  cancellation proof. See [linkedin-remote-controls.md](linkedin-remote-controls.md).
 - `executeProviderEffect` claims, performs outside any transaction, then
   completes, fails or releases. See [background-jobs.md](background-jobs.md).
 - Timeout means ambiguous. `callProviderWithDeadline` turns an abort or an
@@ -231,6 +239,9 @@ Rate and credit handling in code:
 - Scoped HeyReach inbox reads use the independent workflows-only gate
   `HEYREACH_INBOX_ENABLED`. Redaction continues with this gate off. Managed
   history boundaries and retained observations are in [linkedin-inbox.md](linkedin-inbox.md).
+- Remote LinkedIn Pause and Stop use the independent workflows-only gate
+  `HEYREACH_CONTROLS_ENABLED`. It is off unless set to `1` and needs no
+  preparation or sending gate. With it off the control worker claims nothing.
 - Both runtimes accept `HEYREACH_API_KEY`, `HEYREACH_WORKSPACE_ID` and
   `HEYREACH_CONNECTION_ENABLED`. The web adapter is restricted to one server
   composition module. The provider key stays server-only. The deployment
@@ -304,8 +315,8 @@ Rate and credit handling in code:
 
 ## Known gaps
 
-- HeyReach delivery has no runtime composition or application dispatch command.
-  The port supplies no approval, calendar, shared-capacity, pending-invitation,
+- HeyReach delivery has no positive runtime composition or application dispatch
+  command. Only the negative-control subset is composed. The port supplies no approval, calendar, shared-capacity, pending-invitation,
   reply-readiness or stop-protection admission.
 - Mailbox health sync does not initialize the connection's workspace binding.
   Authenticated webhook intake or the protected scoped-adoption operator door

@@ -54,6 +54,7 @@ describe("provider-free test environment", () => {
       HEYREACH_CONNECTION_ENABLED: "",
       HEYREACH_PREPARATION_ENABLED: "",
       HEYREACH_INBOX_ENABLED: "",
+      HEYREACH_CONTROLS_ENABLED: "",
       SLACK_BOT_TOKEN: "",
       SLACK_CORE_MEMBER_USER_IDS: "",
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
@@ -80,6 +81,7 @@ describe("provider-free test environment", () => {
       HEYREACH_CONNECTION_ENABLED: "1",
       HEYREACH_PREPARATION_ENABLED: "1",
       HEYREACH_INBOX_ENABLED: "1",
+      HEYREACH_CONTROLS_ENABLED: "1",
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
       SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "C0INTERNAL1",
@@ -99,6 +101,7 @@ describe("provider-free test environment", () => {
     expect(parsed.heyReachConnectionEnabled).toBe(false);
     expect(parsed.heyReachPreparationEnabled).toBe(false);
     expect(parsed.heyReachInboxEnabled).toBe(false);
+    expect(parsed.heyReachControlsEnabled).toBe(false);
     expect(parsed.openAiApiKey).toBeUndefined();
     expect(parsed.instantlyApiKey).toBeUndefined();
     expect(parsed.instantlyProviderExecutionEnabled).toBe(false);

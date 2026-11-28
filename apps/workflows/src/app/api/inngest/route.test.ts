@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createHeyReachInbox } from "@provena/integrations/heyreach/inbox";
 import { createHeyReachCampaigns } from "@provena/integrations/heyreach/campaigns";
+import { createHeyReachDelivery } from "@provena/integrations/heyreach/delivery";
 
 import { loadWorkflowsConfig } from "@provena/config/workflows";
 import { createDatabase } from "@provena/database";
@@ -42,6 +43,14 @@ vi.mock("@provena/integrations/heyreach/inbox", () => ({
 vi.mock("@provena/integrations/heyreach/campaigns", () => ({
   createHeyReachCampaigns: vi.fn(() => ({})),
 }));
+vi.mock("@provena/integrations/heyreach/delivery", () => ({
+  createHeyReachDelivery: vi.fn(() => ({
+    stopLead: vi.fn(),
+    pauseCampaign: vi.fn(),
+    readCampaign: vi.fn(),
+    readCampaignLeadPage: vi.fn(),
+  })),
+}));
 
 vi.mock("@provena/config/workflows", () => ({
   loadWorkflowsConfig: vi.fn(() =>
@@ -53,6 +62,7 @@ vi.mock("@provena/config/workflows", () => ({
       triageReplySendEnabled: false,
       heyReachInboxEnabled: false,
       marketRefreshEnabled: false,
+      heyReachControlsEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -533,7 +543,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 94,
+      function_count: 95,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -642,6 +652,66 @@ describe("Inngest serve route", () => {
     );
     expect(response.status).toBe(200);
     expect(createHeyReachInbox).toHaveBeenCalledExactlyOnceWith({
+      apiKey: "synthetic-key",
+      workspaceId: "12",
+      fetchApi: fetch,
+    });
+  });
+
+  it.each([
+    {
+      heyReachControlsEnabled: false,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    {
+      heyReachControlsEnabled: false,
+      heyReachPreparationEnabled: true,
+      sendingReleaseEnabled: true,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    { heyReachControlsEnabled: true },
+    { heyReachControlsEnabled: true, heyReachApiKey: "synthetic-key" },
+    { heyReachControlsEnabled: true, heyReachWorkspaceId: "12" },
+  ])(
+    "leaves remote negative controls unavailable without their own gate, key and workspace",
+    async (config) => {
+      vi.mocked(createHeyReachDelivery).mockClear();
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...config }),
+      );
+      const response = await GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+      expect(response.status).toBe(200);
+      expect(createHeyReachDelivery).not.toHaveBeenCalled();
+    },
+  );
+
+  it("composes remote negative controls with their own gate even while sending is off", async () => {
+    vi.mocked(createHeyReachDelivery).mockClear();
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        heyReachControlsEnabled: true,
+        heyReachPreparationEnabled: false,
+        sendingReleaseEnabled: false,
+        heyReachApiKey: "synthetic-key",
+        heyReachWorkspaceId: "12",
+      }),
+    );
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(createHeyReachDelivery).toHaveBeenCalledExactlyOnceWith({
       apiKey: "synthetic-key",
       workspaceId: "12",
       fetchApi: fetch,
@@ -1379,6 +1449,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-post-submission-card-v1", 2],
         ["provena-workflows-prepare-linkedin-stage-v1", 2],
         ["provena-workflows-process-calcom-inbox-v1", 2],
+        ["provena-workflows-process-linkedin-controls-v1", 1],
         ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
         ["provena-workflows-provision-role-sending-v1", 2],

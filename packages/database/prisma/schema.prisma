@@ -3444,6 +3444,7 @@ model members {
   intake_transcripts                                                                                      intake_transcripts[]
   job_description_versions                                                                                job_description_versions[]
   linkedin_role_activations                                                                               linkedin_role_activations[]
+  linkedin_role_resumes                                                                                   linkedin_role_resumes[]
   linkedin_role_senders                                                                                   linkedin_role_senders[]
   linkedin_sender_accounts                                                                                linkedin_sender_accounts[]
   linkedin_sequence_reviews                                                                               linkedin_sequence_reviews[]
@@ -4493,6 +4494,7 @@ model roles {
   job_description_versions_job_description_versions_role_idToroles                       job_description_versions[]                        @relation("job_description_versions_role_idToroles")
   linkedin_campaign_stages                                                               linkedin_campaign_stages[]
   linkedin_inbox_polls                                                                   linkedin_inbox_polls[]
+  linkedin_role_resumes                                                                  linkedin_role_resumes[]
   linkedin_role_senders                                                                  linkedin_role_senders?
   linkedin_stage_participations                                                          linkedin_stage_participations[]
   local_outreach_acceptance_runs                                                         local_outreach_acceptance_runs[]
@@ -7749,6 +7751,7 @@ model linkedin_campaign_stages {
   linkedin_sequence_reviews         linkedin_sequence_reviews           @relation(fields: [campaign_id, review_id], references: [campaign_id, id], onUpdate: NoAction, map: "linkedin_campaign_stages_review_fkey")
   roles                             roles                               @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "linkedin_campaign_stages_role_fkey")
   linkedin_sequence_versions        linkedin_sequence_versions          @relation(fields: [campaign_id, version_id], references: [campaign_id, id], onUpdate: NoAction, map: "linkedin_campaign_stages_version_fkey")
+  linkedin_control_executions       linkedin_control_executions?
   linkedin_delivery_effect_subjects linkedin_delivery_effect_subjects[]
   linkedin_stage_participations     linkedin_stage_participations[]
 
@@ -7950,6 +7953,7 @@ model linkedin_stage_participations {
   member_id                         String?
   membership_observed_at            DateTime?                          @db.Timestamptz(6)
   created_at                        DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_control_executions       linkedin_control_executions?
   linkedin_control_intents          linkedin_control_intents[]
   linkedin_delivery_effect_members  linkedin_delivery_effect_members[]
   linkedin_sender_accounts          linkedin_sender_accounts           @relation(fields: [sender_account_id], references: [id], onUpdate: NoAction, map: "linkedin_stage_participations_account_fkey")
@@ -7981,6 +7985,7 @@ model linkedin_delivery_effect_subjects {
   unknown_at                       DateTime?                          @db.Timestamptz(6)
   unknown_reason                   String?
   created_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  activation_generation            BigInt?
   linkedin_delivery_effect_members linkedin_delivery_effect_members[]
   linkedin_campaign_stages         linkedin_campaign_stages           @relation(fields: [stage_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_effect_subjects_stage_fkey")
 
@@ -8002,22 +8007,109 @@ model linkedin_delivery_effect_members {
 }
 
 model linkedin_control_intents {
-  id                            String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id                    String                         @db.Uuid
-  role_id                       String                         @db.Uuid
-  sequence_enrollment_id        String?                        @db.Uuid
-  participation_id              String?                        @db.Uuid
-  kind                          String
-  cause                         String
-  source_key                    String
-  target_key                    String
-  target_json                   Json
-  correlation_id                String                         @db.Uuid
-  requested_at                  DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sequence_enrollments          sequence_enrollments?          @relation(fields: [sequence_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_intents_enrollment_fkey")
-  linkedin_stage_participations linkedin_stage_participations? @relation(fields: [participation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_intents_participation_fkey")
+  id                                 String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                         String                              @db.Uuid
+  role_id                            String                              @db.Uuid
+  sequence_enrollment_id             String?                             @db.Uuid
+  participation_id                   String?                             @db.Uuid
+  kind                               String
+  cause                              String
+  source_key                         String
+  target_key                         String
+  target_json                        Json
+  correlation_id                     String                              @db.Uuid
+  requested_at                       DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_control_execution_intents linkedin_control_execution_intents?
+  sequence_enrollments               sequence_enrollments?               @relation(fields: [sequence_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_intents_enrollment_fkey")
+  linkedin_stage_participations      linkedin_stage_participations?      @relation(fields: [participation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_intents_participation_fkey")
 
   @@unique([cause, source_key, target_key], map: "linkedin_control_intents_causation_key")
   @@index([company_id, role_id, sequence_enrollment_id, id], map: "linkedin_control_intents_role_idx")
+  @@schema("app")
+}
+
+model linkedin_control_executions {
+  id                                 String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  operation                          String
+  company_id                         String                               @db.Uuid
+  role_id                            String                               @db.Uuid
+  stage_id                           String?                              @unique(map: "linkedin_control_executions_open_pause_key", where: raw("((operation = 'pause_campaign'::text) AND (closed_by_resume_id IS NULL))")) @db.Uuid
+  participation_id                   String?                              @unique(map: "linkedin_control_executions_stop_key", where: raw("((operation = 'stop_lead'::text) AND (participation_id IS NOT NULL))")) @db.Uuid
+  sequence_enrollment_id             String?                              @unique(map: "linkedin_control_executions_unresolved_key", where: raw("((operation = 'stop_lead'::text) AND (participation_id IS NULL))")) @db.Uuid
+  provider_campaign_id               String?
+  provider_member_id                 String?
+  state                              String
+  claim_token                        String?                              @db.Uuid
+  claim_generation                   BigInt                               @default(0)
+  lease_expires_at                   DateTime?                            @db.Timestamptz(6)
+  dispatch_generation                BigInt?
+  next_attempt_at                    DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  attempts                           Int                                  @default(0)
+  failure_count                      Int                                  @default(0)
+  possible_dispatch_at               DateTime?                            @db.Timestamptz(6)
+  acknowledged_at                    DateTime?                            @db.Timestamptz(6)
+  observed_at                        DateTime?                            @db.Timestamptz(6)
+  observed_campaign_status           String?
+  observed_lead_status               String?
+  unknown_reason                     String?
+  operator_reason                    String?
+  closed_by_resume_id                String?                              @db.Uuid
+  revision                           BigInt                               @default(0)
+  quiescence                         String                               @default("unproven")
+  created_at                         DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                         DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_control_execution_intents linkedin_control_execution_intents[]
+  linkedin_stage_participations      linkedin_stage_participations?       @relation(fields: [participation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_executions_participation_fkey")
+  linkedin_role_resumes              linkedin_role_resumes?               @relation(fields: [closed_by_resume_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_executions_resume_fkey")
+  linkedin_campaign_stages           linkedin_campaign_stages?            @relation(fields: [stage_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_executions_stage_fkey")
+  linkedin_control_observations      linkedin_control_observations[]
+
+  @@index([state, next_attempt_at, id], map: "linkedin_control_executions_due_idx", where: raw("(closed_by_resume_id IS NULL)"))
+  @@index([company_id, role_id, id], map: "linkedin_control_executions_role_idx")
+  @@schema("app")
+}
+
+model linkedin_control_execution_intents {
+  execution_id                String                      @db.Uuid
+  intent_id                   String                      @unique(map: "linkedin_control_execution_intents_intent_key") @db.Uuid
+  linked_at                   DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_control_executions linkedin_control_executions @relation(fields: [execution_id], references: [id], onUpdate: NoAction, map: "linkedin_control_execution_intents_execution_fkey")
+  linkedin_control_intents    linkedin_control_intents    @relation(fields: [intent_id], references: [id], onUpdate: NoAction, map: "linkedin_control_execution_intents_intent_fkey")
+
+  @@id([execution_id, intent_id])
+  @@schema("app")
+}
+
+model linkedin_control_observations {
+  id                          String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  execution_id                String                      @db.Uuid
+  claim_generation            BigInt
+  kind                        String
+  campaign_status             String?
+  lead_status                 String?
+  reason_code                 String?
+  observed_at                 DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_control_executions linkedin_control_executions @relation(fields: [execution_id], references: [id], onUpdate: NoAction, map: "linkedin_control_observations_execution_fkey")
+
+  @@index([execution_id, observed_at, id], map: "linkedin_control_observations_execution_idx")
+  @@schema("app")
+}
+
+model linkedin_role_resumes {
+  id                          String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                  String                        @db.Uuid
+  role_id                     String                        @db.Uuid
+  from_generation             BigInt
+  to_generation               BigInt
+  actor_member_id             String                        @db.Uuid
+  idempotency_key             String
+  review_fingerprint          String
+  correlation_id              String                        @db.Uuid
+  resumed_at                  DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_control_executions linkedin_control_executions[]
+  members                     members                       @relation(fields: [actor_member_id], references: [id], onUpdate: NoAction, map: "linkedin_role_resumes_member_fkey")
+  roles                       roles                         @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "linkedin_role_resumes_role_fkey")
+
+  @@unique([role_id, to_generation], map: "linkedin_role_resumes_generation_key")
   @@schema("app")
 }
