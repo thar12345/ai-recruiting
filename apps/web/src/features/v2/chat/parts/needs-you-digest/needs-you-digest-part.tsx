@@ -1,10 +1,9 @@
 import { useTranslations } from "next-intl";
 
-import { V2Tag } from "../../../kit/v2-tag";
 import type { V2ChatPartProps } from "../actions";
 import { V2ChatCard, V2ChatCardHeading } from "../chat-card";
 import { v2ChatRoleLabel } from "../shared-labels";
-import { V2ChatTargetLink } from "../target-link";
+import { NeedsYouDigestRow } from "./needs-you-digest-row";
 import type { NeedsYouDigestData } from "./schema";
 
 export function NeedsYouDigestPart({
@@ -12,35 +11,31 @@ export function NeedsYouDigestPart({
   data,
 }: V2ChatPartProps<NeedsYouDigestData>) {
   const t = useTranslations("V2.Chat.parts.needsYouDigest");
+  const roleLabel = v2ChatRoleLabel(data.roleId);
 
   return (
-    <V2ChatCard>
-      <div className="flex flex-col gap-0.5">
-        <V2ChatCardHeading>{t("label")}</V2ChatCardHeading>
-        <p className="type-v2-small text-v2-muted-foreground">
-          {v2ChatRoleLabel(data.roleId)}
+    <V2ChatCard data-state={data.state}>
+      <div className="flex flex-col gap-0.5 border-b border-v2-border pb-3">
+        <p className="type-v2-label font-semibold tracking-table-heading text-v2-muted-foreground uppercase">
+          {t("label")}
         </p>
+        <V2ChatCardHeading>{roleLabel}</V2ChatCardHeading>
       </div>
-      {data.items.length === 0 ? (
-        <p className="type-v2-body text-v2-muted-foreground">{t("empty")}</p>
+      {data.state === "clear" ? (
+        <p className="type-v2-body text-v2-muted-foreground">
+          {data.sourcing === "paused" ? t("empty.paused") : t("empty.running")}
+        </p>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul
+          aria-label={t("listLabel", { role: roleLabel })}
+          className="divide-y divide-v2-border"
+        >
           {data.items.map((item, index) => (
-            <li
-              key={`${index}-${item.title}`}
-              className="flex flex-col items-start gap-1 border-t border-v2-border pt-3 first:border-t-0 first:pt-0"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="type-v2-body font-semibold">{item.title}</span>
-                {item.urgent ? (
-                  <V2Tag tone="warning">{t("urgent")}</V2Tag>
-                ) : null}
-              </div>
-              <p className="type-v2-small text-v2-muted-foreground">
-                {item.reason}
-              </p>
-              <V2ChatTargetLink actions={actions} target={item.target} />
-            </li>
+            <NeedsYouDigestRow
+              key={`${index}-${item.kind}`}
+              actions={actions}
+              item={item}
+            />
           ))}
         </ul>
       )}
