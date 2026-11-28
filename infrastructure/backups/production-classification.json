@@ -522,6 +522,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.linkedin_sender_incidents",
+      "disposition": "exported"
+    },
+    {
       "name": "app.linkedin_sender_profile_owners",
       "disposition": "exported"
     },

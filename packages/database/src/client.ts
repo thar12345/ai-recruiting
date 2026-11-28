@@ -58,6 +58,7 @@ import { createCompanyCreationRepository } from "./company-creation-repository.t
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
 import { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
+import { createLinkedInSenderTasksRepository } from "./linkedin-sender-tasks-repository.ts";
 import { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
 import { createSlackMemberClientFacetsRepository } from "./slack-member-client-facets-repository.ts";
 import {
@@ -207,6 +208,7 @@ import type {
   TriageClientStateReadPort,
   SlackThreadStore,
   OperatorTasksPort,
+  LinkedInSenderTasksPort,
   SendingMemberClientDecisionsPort,
   SlackChannelWorkerStore,
   SlackSubmissionWorkerStore,
@@ -685,6 +687,7 @@ export interface Database
     TriageClientStateReadPort,
     SlackThreadStore,
     OperatorTasksPort,
+    LinkedInSenderTasksPort,
     SendingMemberClientDecisionsPort,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
@@ -1654,6 +1657,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const slackOperatorTasks = createSlackOperatorTasksRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInSenderTasks = createLinkedInSenderTasksRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3914,6 +3921,66 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return slackOperatorTasks.restoreOperatorTask(...arguments_);
+    },
+    loadLinkedInSenderTasks: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["loadLinkedInSenderTasks"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.loadLinkedInSenderTasks(...arguments_);
+    },
+    countOpenLinkedInSenderTasks: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["countOpenLinkedInSenderTasks"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.countOpenLinkedInSenderTasks(...arguments_);
+    },
+    dismissLinkedInSenderTask: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["dismissLinkedInSenderTask"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.dismissLinkedInSenderTask(...arguments_);
+    },
+    restoreLinkedInSenderTask: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["restoreLinkedInSenderTask"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.restoreLinkedInSenderTask(...arguments_);
+    },
+    loadCompanyLinkedInSenderIncidents: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["loadCompanyLinkedInSenderIncidents"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.loadCompanyLinkedInSenderIncidents(
+        ...arguments_,
+      );
+    },
+    loadRoleLinkedInSenderIncident: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["loadRoleLinkedInSenderIncident"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.loadRoleLinkedInSenderIncident(...arguments_);
+    },
+    changeLinkedInSenderIncidentOwner: async (
+      ...arguments_: Parameters<
+        LinkedInSenderTasksPort["changeLinkedInSenderIncidentOwner"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSenderTasks.changeLinkedInSenderIncidentOwner(
+        ...arguments_,
+      );
     },
     loadSlackThreadContext: async (
       ...arguments_: Parameters<SlackThreadStore["loadSlackThreadContext"]>

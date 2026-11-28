@@ -3447,6 +3447,8 @@ model members {
   linkedin_role_resumes                                                                                   linkedin_role_resumes[]
   linkedin_role_senders                                                                                   linkedin_role_senders[]
   linkedin_sender_accounts                                                                                linkedin_sender_accounts[]
+  linkedin_sender_incidents_linkedin_sender_incidents_owner_changed_by_member_idTomembers                 linkedin_sender_incidents[]                  @relation("linkedin_sender_incidents_owner_changed_by_member_idTomembers")
+  linkedin_sender_incidents_linkedin_sender_incidents_owner_member_idTomembers                            linkedin_sender_incidents[]                  @relation("linkedin_sender_incidents_owner_member_idTomembers")
   linkedin_sequence_reviews                                                                               linkedin_sequence_reviews[]
   linkedin_sequence_versions                                                                              linkedin_sequence_versions[]
   local_outreach_acceptance_runs                                                                          local_outreach_acceptance_runs[]
@@ -3747,33 +3749,36 @@ model operator_activity_intervals {
 }
 
 model operator_tasks {
-  id                                                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                                                     String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   type                                                   String
-  assigned_member_id                                     String?         @db.Uuid
-  company_id                                             String?         @db.Uuid
-  role_id                                                String?         @db.Uuid
-  role_request_id                                        String?         @db.Uuid
-  candidacy_id                                           String?         @db.Uuid
-  submission_id                                          String?         @db.Uuid
-  message_draft_id                                       String?         @db.Uuid
-  status                                                 String          @default("open")
-  due_at                                                 DateTime?       @db.Timestamptz(6)
-  created_at                                             DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  completed_at                                           DateTime?       @db.Timestamptz(6)
-  dedupe_key                                             String          @unique(map: "operator_tasks_active_dedupe_key", where: raw("(status = 'open'::text)"))
-  webhook_inbox_id                                       String?         @db.Uuid
-  dismissed_at                                           DateTime?       @db.Timestamptz(6)
-  dismissed_by_member_id                                 String?         @db.Uuid
-  members                                                members?        @relation(fields: [assigned_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  candidacies                                            candidacies?    @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  companies                                              companies?      @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members_operator_tasks_dismissed_by_member_idTomembers members?        @relation("operator_tasks_dismissed_by_member_idTomembers", fields: [dismissed_by_member_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  message_drafts                                         message_drafts? @relation(fields: [message_draft_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  roles                                                  roles?          @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  role_requests                                          role_requests?  @relation(fields: [role_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  submissions                                            submissions?    @relation(fields: [submission_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  webhook_inbox                                          webhook_inbox?  @relation(fields: [webhook_inbox_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "operator_tasks_webhook_inbox_fkey")
+  assigned_member_id                                     String?                    @db.Uuid
+  company_id                                             String?                    @db.Uuid
+  role_id                                                String?                    @db.Uuid
+  role_request_id                                        String?                    @db.Uuid
+  candidacy_id                                           String?                    @db.Uuid
+  submission_id                                          String?                    @db.Uuid
+  message_draft_id                                       String?                    @db.Uuid
+  status                                                 String                     @default("open")
+  due_at                                                 DateTime?                  @db.Timestamptz(6)
+  created_at                                             DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                                           DateTime?                  @db.Timestamptz(6)
+  dedupe_key                                             String                     @unique(map: "operator_tasks_active_dedupe_key", where: raw("(status = 'open'::text)"))
+  webhook_inbox_id                                       String?                    @db.Uuid
+  dismissed_at                                           DateTime?                  @db.Timestamptz(6)
+  dismissed_by_member_id                                 String?                    @db.Uuid
+  linkedin_sender_incident_id                            String?                    @db.Uuid
+  members                                                members?                   @relation(fields: [assigned_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  candidacies                                            candidacies?               @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  companies                                              companies?                 @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members_operator_tasks_dismissed_by_member_idTomembers members?                   @relation("operator_tasks_dismissed_by_member_idTomembers", fields: [dismissed_by_member_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  linkedin_sender_incidents                              linkedin_sender_incidents? @relation(fields: [linkedin_sender_incident_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "operator_tasks_linkedin_sender_incident_fkey")
+  message_drafts                                         message_drafts?            @relation(fields: [message_draft_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  roles                                                  roles?                     @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  role_requests                                          role_requests?             @relation(fields: [role_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  submissions                                            submissions?               @relation(fields: [submission_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  webhook_inbox                                          webhook_inbox?             @relation(fields: [webhook_inbox_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "operator_tasks_webhook_inbox_fkey")
 
+  @@unique([linkedin_sender_incident_id, company_id], map: "operator_tasks_linkedin_sender_incident_key", where: raw("(linkedin_sender_incident_id IS NOT NULL)"))
   @@index([assigned_member_id, status, due_at], map: "operator_tasks_assignee_status_due_idx")
   @@schema("app")
 }
@@ -4708,6 +4713,7 @@ model sequence_enrollments {
   @@unique([campaign_membership_id, channel], map: "sequence_enrollments_linkedin_membership_key", where: raw("((channel = 'linkedin'::app.message_channel) AND (linkedin_version_id IS NOT NULL))"))
   @@index([sending_inbox_id, status], map: "sequence_enrollments_inbox_status_idx", where: raw("(status = ANY (ARRAY['pending'::app.sequence_status, 'active'::app.sequence_status, 'stopping'::app.sequence_status, 'paused'::app.sequence_status]))"))
   @@index([release_batch_id], map: "sequence_enrollments_release_batch_idx")
+  @@index([linkedin_sender_account_id], map: "sequence_enrollments_linkedin_sender_account_idx", where: raw("(linkedin_sender_account_id IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -7539,6 +7545,7 @@ model linkedin_sender_accounts {
   members                       members                         @relation(fields: [owner_member_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_accounts_owner_fkey")
   linkedin_physical_senders     linkedin_physical_senders       @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_accounts_sender_fkey")
   linkedin_company_workspaces   linkedin_company_workspaces     @relation(fields: [company_id, provider_connection_id], references: [company_id, provider_connection_id], onUpdate: NoAction, map: "linkedin_sender_accounts_workspace_fkey")
+  linkedin_sender_incidents     linkedin_sender_incidents?
   linkedin_stage_participations linkedin_stage_participations[]
   sequence_enrollments          sequence_enrollments[]
 
@@ -7561,6 +7568,7 @@ model linkedin_role_senders {
   roles                    roles                    @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "linkedin_role_senders_role_fkey")
 
   @@unique([company_id, role_id], map: "linkedin_role_senders_company_role_key")
+  @@index([sender_account_id], map: "linkedin_role_senders_account_idx")
   @@schema("app")
 }
 
@@ -8111,5 +8119,30 @@ model linkedin_role_resumes {
   roles                       roles                         @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "linkedin_role_resumes_role_fkey")
 
   @@unique([role_id, to_generation], map: "linkedin_role_resumes_generation_key")
+  @@schema("app")
+}
+
+model linkedin_sender_incidents {
+  id                                                                    String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                                                            String                   @db.Uuid
+  sender_account_id                                                     String                   @db.Uuid
+  episode                                                               BigInt
+  opened_at                                                             DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  opened_by                                                             String
+  resolved_at                                                           DateTime?                @db.Timestamptz(6)
+  resolution_code                                                       String?
+  owner_member_id                                                       String                   @db.Uuid
+  owner_lock_version                                                    BigInt                   @default(0)
+  owner_changed_at                                                      DateTime?                @db.Timestamptz(6)
+  owner_changed_by_member_id                                            String?                  @db.Uuid
+  linkedin_sender_accounts                                              linkedin_sender_accounts @relation(fields: [sender_account_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_sender_incidents_account_fkey")
+  members_linkedin_sender_incidents_owner_changed_by_member_idTomembers members?                 @relation("linkedin_sender_incidents_owner_changed_by_member_idTomembers", fields: [owner_changed_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_sender_incidents_changed_by_fkey")
+  members_linkedin_sender_incidents_owner_member_idTomembers            members                  @relation("linkedin_sender_incidents_owner_member_idTomembers", fields: [owner_member_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_incidents_owner_fkey")
+  operator_tasks                                                        operator_tasks?
+
+  @@unique([id, company_id], map: "linkedin_sender_incidents_id_company_key")
+  @@unique([sender_account_id, episode], map: "linkedin_sender_incidents_episode_key")
+  @@unique([sender_account_id, company_id], map: "linkedin_sender_incidents_unresolved_key", where: raw("(resolved_at IS NULL)"))
+  @@index([company_id, opened_at], map: "linkedin_sender_incidents_company_unresolved_idx", where: raw("(resolved_at IS NULL)"))
   @@schema("app")
 }

@@ -2884,6 +2884,37 @@ export {
 } from "./slack-operator-tasks.ts";
 
 export {
+  type LinkedInSenderAffectedRole,
+  type LinkedInSenderTask,
+  parseLinkedInSenderTask,
+  type LoadLinkedInSenderTasksResult,
+  parseLoadLinkedInSenderTasksResult,
+  type CountOpenLinkedInSenderTasksResult,
+  parseCountOpenLinkedInSenderTasksResult,
+  type DismissLinkedInSenderTaskResult,
+  parseDismissLinkedInSenderTaskResult,
+  type RestoreLinkedInSenderTaskResult,
+  parseRestoreLinkedInSenderTaskResult,
+  type LinkedInSenderIncidentView,
+  type LinkedInSenderIncidentEligibleMember,
+  type CompanyLinkedInSenderIncidents,
+  parseCompanyLinkedInSenderIncidents,
+  type RoleLinkedInSenderIncidentView,
+  type RoleLinkedInSenderIncident,
+  parseRoleLinkedInSenderIncident,
+  type LinkedInSenderIncidentActor,
+  type LinkedInSenderCompanyScope,
+  parseLinkedInSenderCompanyScope,
+  type LinkedInSenderRoleScope,
+  parseLinkedInSenderRoleScope,
+  type ChangeLinkedInSenderIncidentOwnerCommand,
+  parseChangeLinkedInSenderIncidentOwnerCommand,
+  type ChangeLinkedInSenderIncidentOwnerResult,
+  parseChangeLinkedInSenderIncidentOwnerResult,
+  type LinkedInSenderTasksPort,
+} from "./linkedin-sender-tasks.ts";
+
+export {
   type SendingMemberClientDecisionDelivery,
   type SendingMemberFacetsWithClientDecisions,
   parseSendingMemberFacetsWithClientDecisions,

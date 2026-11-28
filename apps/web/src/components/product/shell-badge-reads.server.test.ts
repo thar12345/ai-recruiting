@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  countOpenLinkedInSenderTasks: vi.fn(),
   countOpenOperatorTasks: vi.fn(),
   loadTriageBadge: vi.fn(),
   warn: vi.fn(),
@@ -14,6 +15,8 @@ import type { Database } from "@provena/database";
 
 import {
   badgeNumber,
+  combineTaskReads,
+  readLinkedInTasksOpen,
   readTasksOpen,
   readTriageUnread,
 } from "./shell-badge-reads.server";
@@ -22,6 +25,7 @@ const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const pair = { actorAuthUserId: id(2), actorMemberId: id(1) };
 const database = {
+  countOpenLinkedInSenderTasks: mocks.countOpenLinkedInSenderTasks,
   countOpenOperatorTasks: mocks.countOpenOperatorTasks,
   loadTriageBadge: mocks.loadTriageBadge,
 } as unknown as Database;
@@ -99,6 +103,48 @@ describe("the shell badge reads", () => {
       ],
       [{ badge: "tasks" }, "shell_badge_read_failed"],
     ]);
+  });
+
+  it("reads the open LinkedIn sender tasks through their own door", async () => {
+    mocks.countOpenLinkedInSenderTasks
+      .mockResolvedValueOnce({ count: 2, outcome: "loaded" })
+      .mockResolvedValueOnce({ outcome: "actor_forbidden" })
+      .mockRejectedValueOnce(new Error("down with secret detail"));
+    await expect(readLinkedInTasksOpen(database, pair)).resolves.toEqual({
+      count: 2,
+      status: "ready",
+    });
+    expect(mocks.countOpenLinkedInSenderTasks).toHaveBeenCalledWith(pair);
+    expect(mocks.countOpenOperatorTasks).not.toHaveBeenCalled();
+    await expect(readLinkedInTasksOpen(database, pair)).resolves.toEqual({
+      status: "unavailable",
+    });
+    await expect(readLinkedInTasksOpen(database, pair)).resolves.toEqual({
+      status: "unavailable",
+    });
+    expect(mocks.warn.mock.calls).toEqual([
+      [
+        { badge: "linkedin_tasks", outcome: "actor_forbidden" },
+        "shell_badge_read_refused",
+      ],
+      [{ badge: "linkedin_tasks" }, "shell_badge_read_failed"],
+    ]);
+  });
+
+  it("combines the gated task reads, keeping a single source as read", () => {
+    const three = { count: 3, status: "ready" } as const;
+    const zero = { count: 0, status: "ready" } as const;
+    const down = { status: "unavailable" } as const;
+    expect(combineTaskReads([null, null])).toBeNull();
+    expect(combineTaskReads([three, null])).toBe(three);
+    expect(combineTaskReads([down, null])).toBe(down);
+    expect(combineTaskReads([null, zero])).toBe(zero);
+    expect(combineTaskReads([three, { count: 2, status: "ready" }])).toEqual({
+      count: 5,
+      status: "ready",
+    });
+    expect(combineTaskReads([three, down])).toEqual(down);
+    expect(combineTaskReads([down, three])).toEqual(down);
   });
 
   it("draws a badge only for a positive count", () => {

@@ -25,6 +25,12 @@ import { triageInboxEnabled } from "@/features/triage/triage-runtime-availabilit
 import { triageHref } from "@/features/triage/triage-search-params";
 import { requireMember } from "@/lib/auth/require-member";
 import { notFound } from "next/navigation";
+import { z } from "zod";
+import { loadRoleLinkedInIncidentData } from "@/features/companies/company-linkedin-incident-data";
+import {
+  LinkedInSenderIncidentProvider,
+  type LinkedInSenderIncidentLink,
+} from "@/features/outreach/components/linkedin-members-summary";
 
 async function MembersSection({
   roleId,
@@ -33,6 +39,7 @@ async function MembersSection({
   refreshSending,
   triageUnmatchedHref,
   linkedinControlItems,
+  senderIncident,
 }: {
   roleId: string;
   page: number;
@@ -40,16 +47,19 @@ async function MembersSection({
   refreshSending: boolean;
   triageUnmatchedHref: Route | null;
   linkedinControlItems: readonly LinkedInControlExecutionItem[];
+  senderIncident: LinkedInSenderIncidentLink | null;
 }) {
   return (
-    <LinkedInEnrollmentControlStates items={linkedinControlItems}>
-      <MembersCard
-        data={await loadMembersData(roleId, page)}
-        gate={gate}
-        refreshSending={refreshSending}
-        triageUnmatchedHref={triageUnmatchedHref}
-      />
-    </LinkedInEnrollmentControlStates>
+    <LinkedInSenderIncidentProvider incident={senderIncident}>
+      <LinkedInEnrollmentControlStates items={linkedinControlItems}>
+        <MembersCard
+          data={await loadMembersData(roleId, page)}
+          gate={gate}
+          refreshSending={refreshSending}
+          triageUnmatchedHref={triageUnmatchedHref}
+        />
+      </LinkedInEnrollmentControlStates>
+    </LinkedInSenderIncidentProvider>
   );
 }
 
@@ -101,13 +111,22 @@ export default async function RoleOutreachPage(
               sequence.view.summaryLine.kind,
             )));
 
-  const [linkedin, linkedinControls, linkedinSetup, clientMailboxes] =
-    await Promise.all([
-      loadLinkedInSequenceData(roleId),
-      loadLinkedInControlData(roleId),
-      loadClientLinkedInSetupData(workspace.view.companyId, roleId),
-      loadClientMailboxesData({ companyId: workspace.view.companyId, roleId }),
-    ]);
+  const [
+    linkedin,
+    linkedinControls,
+    linkedinSetup,
+    clientMailboxes,
+    linkedinIncident,
+  ] = await Promise.all([
+    loadLinkedInSequenceData(roleId),
+    loadLinkedInControlData(roleId),
+    loadClientLinkedInSetupData(workspace.view.companyId, roleId),
+    loadClientMailboxesData({ companyId: workspace.view.companyId, roleId }),
+    loadRoleLinkedInIncidentData(roleId),
+  ]);
+  // A Task or incident link names the sender to reconnect; anything that is
+  // not a single UUID is ignored rather than trusted.
+  const reconnect = z.uuid().safeParse(searchParams.linkedinReconnect);
 
   return (
     <OutreachScreen
@@ -123,6 +142,12 @@ export default async function RoleOutreachPage(
           roleId={roleId}
           data={linkedinSetup}
           available={clientLinkedInConnectionAvailable()}
+          reconnectSenderAccountId={reconnect.success ? reconnect.data : null}
+          incidentSenderAccountId={
+            linkedinIncident.status === "ready"
+              ? (linkedinIncident.incident?.senderAccountId ?? null)
+              : null
+          }
         />
       }
       companyName={workspace.view.companyName}
@@ -144,6 +169,16 @@ export default async function RoleOutreachPage(
             linkedinControlItems={linkedInEnrollmentControlItems(
               linkedinControls,
             )}
+            senderIncident={
+              linkedinIncident.status === "ready" &&
+              linkedinIncident.incident !== null
+                ? {
+                    roleId,
+                    senderAccountId: linkedinIncident.incident.senderAccountId,
+                    senderFullName: linkedinIncident.incident.senderFullName,
+                  }
+                : null
+            }
             triageUnmatchedHref={
               triageInboxEnabled()
                 ? triageHref({

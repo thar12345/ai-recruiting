@@ -483,7 +483,8 @@ an unrelated edit preserves its saved contents.
 
 - `app.operator_tasks`: `type` (role_request_alert, post_approval_intro,
   pending_client_chase, manual_triage, provider_failure, sending_attention,
-  slack_channel_unhealthy, submission_delivery_failed, client_passed), `status`
+  slack_channel_unhealthy, submission_delivery_failed, client_passed,
+  linkedin_sender_disconnected), `status`
   (`open`, `completed`, `dismissed`) and a `dedupe_key` unique while open.
 - Only the system creates tasks, inside doors and workers. Members can dismiss
   and restore in `apps/web/src/features/tasks/tasks-actions.ts`. Completion is
@@ -491,7 +492,11 @@ an unrelated edit preserves its saved contents.
 - `private.slack_task_is_visible` shows five types, only where the Role is
   unassigned or assigned to the viewer. `load_operator_tasks` returns open tasks
   and tasks dismissed within a bounded window. `count_open_operator_tasks` feeds the nav badge.
-- `/tasks` works only when `SLACK_CLIENT_APPROVAL_ENABLED` is on.
+- `/tasks` reads two gated sources. Slack tasks need
+  `SLACK_CLIENT_APPROVAL_ENABLED`. LinkedIn sender tasks need the HeyReach key
+  and workspace, and use their own doors and visibility. See
+  [linkedin-sender-incidents.md](linkedin-sender-incidents.md#tasks-source).
+- `/tasks` and its badge are hidden only when both sources are closed.
 
 ## Settings
 

@@ -101,6 +101,7 @@ Newer vocabularies are `text` with a named check constraint.
 | `linkedin_control_executions`                                                                           | One remote pause_campaign or stop_lead per provider resource, claim fence, write-once dispatch and acknowledgement times, optional Resume closure.                                                     | **state** requested, claimed, dispatching, acknowledged, observed_paused, observed_inactive, observed_contradiction, unknown, no_remote_resource, operator_required; `quiescence` fixed unproven |
 | `linkedin_control_execution_intents`                                                                    | Append-only link from each pause or stop intent to exactly one execution.                                                                                                                              | None.                                                                                                                                                                                            |
 | `linkedin_control_observations`                                                                         | Append-only acknowledgement, readback, unknown and rejection codes per claim generation. No profile URL, member identity or body.                                                                      | **kind** acknowledged, readback, unknown, rejected                                                                                                                                               |
+| `linkedin_sender_incidents`                                                                             | One episode per definite sender disconnect, numbered per account. Current owner under an owner lock version; one unresolved episode per account.                                                       | **resolution_code** verified_reconnected; **opened_by** health, attempt, backfill                                                                                                                |
 | `linkedin_role_resumes`                                                                                 | Append-only reviewed Resume receipts: generation step, actor, review fingerprint and correlation.                                                                                                      | None.                                                                                                                                                                                            |
 | `linkedin_inbox_polls`                                                                                  | Immutable enrollment, original sender, verified contact boundary and managed thread; scoped discovery cursor, charged read lease and freshness.                                                        | **mode** discovery, thread; `generation`, `hold_reasons`, `history_coverage`                                                                                                                     |
 | `linkedin_message_observations`                                                                         | Stable connection/account/provider-message identity, content fingerprint, protected post-boundary payload and optional canonical outbound message.                                                     | **direction** outbound, unknown; `retention_expires_at`, `redacted_at`                                                                                                                           |
@@ -175,15 +176,15 @@ setup, address, history and warm-up, and the address stays claimed.
 
 ### Client approval and tasks
 
-| Table                                                                                         | Purpose and key foreign keys                                          | Status                                |
-| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------- |
-| `provider_connections` -> `slack_installations` -> `slack_channels`                           | Slack connection and one live channel per Company.                    | **status** `connection_status`        |
-| `slack_channel_requests`                                                                      | Channel creation requests.                                            | requested, created, failed            |
-| `submissions`                                                                                 | `[candidacy_id, role_id]`, `slack_channel_id`, `delivery_channel_id`. | **status** `submission_status`        |
-| `submission_decisions`, `submission_decision_corrections`                                     | Append-only client decisions and Member corrections.                  | `decision` approve, pass, bypass      |
-| `submission_transcript_messages`, `submission_slack_transcript_chunks`, `slack_thread_events` | Frozen transcript and receipts.                                       | none                                  |
-| `slack_client_policy`                                                                         | Singleton chase policy.                                               | none                                  |
-| `operator_tasks`                                                                              | Tasks surface. Unique `dedupe_key` while open.                        | **status** open, completed, dismissed |
+| Table                                                                                         | Purpose and key foreign keys                                                                                             | Status                                |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| `provider_connections` -> `slack_installations` -> `slack_channels`                           | Slack connection and one live channel per Company.                                                                       | **status** `connection_status`        |
+| `slack_channel_requests`                                                                      | Channel creation requests.                                                                                               | requested, created, failed            |
+| `submissions`                                                                                 | `[candidacy_id, role_id]`, `slack_channel_id`, `delivery_channel_id`.                                                    | **status** `submission_status`        |
+| `submission_decisions`, `submission_decision_corrections`                                     | Append-only client decisions and Member corrections.                                                                     | `decision` approve, pass, bypass      |
+| `submission_transcript_messages`, `submission_slack_transcript_chunks`, `slack_thread_events` | Frozen transcript and receipts.                                                                                          | none                                  |
+| `slack_client_policy`                                                                         | Singleton chase policy.                                                                                                  | none                                  |
+| `operator_tasks`                                                                              | Tasks surface. Unique `dedupe_key` while open. `linkedin_sender_incident_id` links one task per sender incident episode. | **status** open, completed, dismissed |
 
 ### Booking sync
 
@@ -566,6 +567,9 @@ control scope is incomplete. See [linkedin-controls.md](linkedin-controls.md).
 Remote executions converge those intents per provider resource. No execution
 state certifies cancellation, and an explicit reviewed Resume advances the
 generation. See [linkedin-remote-controls.md](linkedin-remote-controls.md).
+A status trigger on `linkedin_sender_accounts` opens a sender incident only on
+`disconnected` and resolves it only on verified reconnection. See
+[linkedin-sender-incidents.md](linkedin-sender-incidents.md).
 
 ## Cross-cutting tables
 

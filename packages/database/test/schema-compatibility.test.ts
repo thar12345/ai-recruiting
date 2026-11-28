@@ -1143,9 +1143,13 @@ describe("schema compatibility", () => {
     // Remote control execution adds worker claim/record doors and web read and
     // Resume doors; both runtimes call them, so both minimums move, while the
     // additive tables and same-shape subject registration keep the ledger floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127081100");
+    // Sender incident Tasks add web-only read, dismiss/restore and owner doors;
+    // the worker's health settlement keeps its signature and only gains an
+    // internal trigger, so the web minimum moves while the worker minimum and
+    // ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261127081200");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081100");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081200");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
