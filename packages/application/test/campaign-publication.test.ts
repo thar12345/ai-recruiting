@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   campaignPublicationRefusalCodes,
   prepareCampaignPublicationRequest,
-  prepareHeyReachExportRequest,
 } from "../src/index.js";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
@@ -28,27 +27,6 @@ describe("publication request preparation", () => {
     ])
       expect(
         await prepareCampaignPublicationRequest({ ...input, ...extra }),
-      ).toEqual({ ok: false, reason: "invalid_request" });
-  });
-
-  it("never admits artifact identity or scope expansion into export preparation", async () => {
-    const input = {
-      roleId,
-      scope: { kind: "member", membershipId: candidacyId },
-      idempotencyKey,
-    };
-    expect(await prepareHeyReachExportRequest(input)).toMatchObject({
-      ok: true,
-      value: { request: input },
-    });
-    for (const extra of [
-      { artifactId: candidacyId },
-      { campaignId: candidacyId },
-      { requestHash: "trusted" },
-      { emails: ["synthetic@example.com"] },
-    ])
-      expect(
-        await prepareHeyReachExportRequest({ ...input, ...extra }),
       ).toEqual({ ok: false, reason: "invalid_request" });
   });
 

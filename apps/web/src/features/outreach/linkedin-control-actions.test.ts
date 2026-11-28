@@ -1,0 +1,210 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({
+  actor: vi.fn(),
+  workspace: vi.fn(),
+  create: vi.fn(),
+  close: vi.fn(),
+  pause: vi.fn(),
+  stop: vi.fn(),
+  revalidate: vi.fn(),
+  config: vi.fn(),
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/require-member", () => ({
+  requireActiveMember: mocks.actor,
+}));
+vi.mock("@/features/roles/role-workspace-data", () => ({
+  loadRoleWorkspaceData: mocks.workspace,
+}));
+vi.mock("@provena/database", () => ({ createDatabase: mocks.create }));
+vi.mock("@provena/config/web-server", () => ({
+  loadWebServerConfig: mocks.config,
+}));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
+import {
+  pauseLinkedInRoleAction,
+  stopLinkedInEnrollmentAction,
+} from "./linkedin-control-actions";
+import { idleLinkedInControlState } from "./linkedin-control-action-state";
+const roleId = "00000000-0000-4000-8000-000000000101";
+const enrollmentId = "00000000-0000-4000-8000-000000000102";
+const companyId = "00000000-0000-4000-8000-000000000103";
+const idempotencyKey = "00000000-0000-4000-8000-000000000104";
+function form(kind: "pause" | "stop") {
+  const data = new FormData();
+  for (const [key, value] of Object.entries({
+    roleId,
+    idempotencyKey,
+    ...(kind === "pause"
+      ? { expectedGeneration: "3" }
+      : { enrollmentId, expectedStatus: "active" }),
+  }))
+    data.set(key, value);
+  return data;
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.actor.mockResolvedValue({ id: "member", authUserId: "auth" });
+  mocks.workspace.mockResolvedValue({ status: "ready", view: { companyId } });
+  mocks.create.mockReturnValue({
+    pauseLinkedInRole: mocks.pause,
+    stopLinkedInEnrollment: mocks.stop,
+    close: mocks.close,
+  });
+  mocks.close.mockResolvedValue(undefined);
+  mocks.config.mockReturnValue({
+    databaseUrl: "postgresql://test-only",
+    heyReachConnectionEnabled: false,
+  });
+  mocks.pause.mockResolvedValue({
+    outcome: "paused",
+    generation: 4,
+    intentsCreated: 1,
+  });
+  mocks.stop.mockResolvedValue({
+    outcome: "stopping",
+    generation: null,
+    intentsCreated: 1,
+  });
+});
+for (const kind of ["pause", "stop"] as const)
+  describe(`${kind} LinkedIn control boundary`, () => {
+    const action =
+      kind === "pause" ? pauseLinkedInRoleAction : stopLinkedInEnrollmentAction;
+    it.each([
+      "actorMemberId",
+      "actorAuthUserId",
+      "companyId",
+      "providerAccountId",
+    ])(
+      "rejects injected %s before trusted lookup or database",
+      async (field) => {
+        const data = form(kind);
+        data.set(field, companyId);
+        expect(await action(idleLinkedInControlState, data)).toEqual({
+          status: "error",
+          code: "invalid",
+        });
+        expect(mocks.workspace).not.toHaveBeenCalled();
+        expect(mocks.create).not.toHaveBeenCalled();
+      },
+    );
+    it("rejects duplicate pins and malformed identities", async () => {
+      const duplicate = form(kind);
+      duplicate.append("roleId", roleId);
+      expect(await action(idleLinkedInControlState, duplicate)).toEqual({
+        status: "error",
+        code: "invalid",
+      });
+      const bad = form(kind);
+      bad.set("idempotencyKey", "bad");
+      expect(await action(idleLinkedInControlState, bad)).toEqual({
+        status: "error",
+        code: "invalid",
+      });
+      expect(mocks.create).not.toHaveBeenCalled();
+    });
+    it("derives company from trusted role and preserves exact CAS/idempotency without provider gates", async () => {
+      expect((await action(idleLinkedInControlState, form(kind))).status).toBe(
+        "success",
+      );
+      expect(kind === "pause" ? mocks.pause : mocks.stop).toHaveBeenCalledWith(
+        { actorMemberId: "member", actorAuthUserId: "auth" },
+        expect.objectContaining({
+          companyId,
+          roleId,
+          idempotencyKey,
+          ...(kind === "pause"
+            ? { expectedGeneration: 3 }
+            : { enrollmentId, expectedStatus: "active" }),
+        }),
+      );
+    });
+    it.each([
+      ["actor_forbidden", "forbidden"],
+      ["not_found", "not_found"],
+      ["not_activated", "not_activated"],
+      ["invalid_request", "invalid"],
+      ["conflict", "conflict"],
+      ["incomplete", "incomplete"],
+      ["future_outcome", "unavailable"],
+    ])("maps %s closed", async (value, code) => {
+      (kind === "pause" ? mocks.pause : mocks.stop).mockResolvedValue({
+        outcome: value,
+      });
+      expect(await action(idleLinkedInControlState, form(kind))).toEqual({
+        status: "error",
+        code,
+      });
+    });
+    it("retains accepted local result when refresh and close fail", async () => {
+      mocks.revalidate.mockImplementation(() => {
+        throw new Error("cache");
+      });
+      mocks.close.mockRejectedValue(new Error("close"));
+      expect(await action(idleLinkedInControlState, form(kind))).toEqual({
+        status: "success",
+        outcome: kind === "pause" ? "paused" : "stopping",
+      });
+    });
+    it("maps command/config failures without raw details", async () => {
+      (kind === "pause" ? mocks.pause : mocks.stop).mockRejectedValue(
+        new Error("private detail"),
+      );
+      expect(await action(idleLinkedInControlState, form(kind))).toEqual({
+        status: "error",
+        code: "unavailable",
+      });
+      mocks.config.mockImplementation(() => {
+        throw new Error("private config");
+      });
+      expect(await action(idleLinkedInControlState, form(kind))).toEqual({
+        status: "error",
+        code: "unavailable",
+      });
+    });
+    it("propagates authentication redirects", async () => {
+      const redirect = new Error("redirect");
+      mocks.actor.mockRejectedValue(redirect);
+      await expect(action(idleLinkedInControlState, form(kind))).rejects.toBe(
+        redirect,
+      );
+      expect(mocks.create).not.toHaveBeenCalled();
+    });
+    it("does not mutate when trusted role scope is unavailable", async () => {
+      mocks.workspace.mockResolvedValue({ status: "unavailable" });
+      expect(await action(idleLinkedInControlState, form(kind))).toEqual({
+        status: "error",
+        code: "unavailable",
+      });
+      expect(mocks.create).not.toHaveBeenCalled();
+    });
+  });
+it("rejects a new stop for already-stopping or terminal statuses", async () => {
+  for (const status of ["stopping", "stopped", "replied", "suppressed"]) {
+    const data = form("stop");
+    data.set("expectedStatus", status);
+    expect(
+      await stopLinkedInEnrollmentAction(idleLinkedInControlState, data),
+    ).toEqual({ status: "error", code: "invalid" });
+  }
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+it("rejects invalid generation pins and action-mismatched success outcomes", async () => {
+  for (const generation of ["-1", "01", "1.5", "9007199254740992"]) {
+    const data = form("pause");
+    data.set("expectedGeneration", generation);
+    expect(
+      await pauseLinkedInRoleAction(idleLinkedInControlState, data),
+    ).toEqual({ status: "error", code: "invalid" });
+  }
+  mocks.pause.mockResolvedValue({ outcome: "stopped" });
+  expect(
+    await pauseLinkedInRoleAction(idleLinkedInControlState, form("pause")),
+  ).toEqual({ status: "error", code: "unavailable" });
+  mocks.stop.mockResolvedValue({ outcome: "paused" });
+  expect(
+    await stopLinkedInEnrollmentAction(idleLinkedInControlState, form("stop")),
+  ).toEqual({ status: "error", code: "unavailable" });
+});

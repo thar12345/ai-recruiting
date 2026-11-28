@@ -188,6 +188,11 @@ jobs:
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
+          HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
+          HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
+          HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
@@ -1645,6 +1650,11 @@ jobs:
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
+          HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
+          HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
+          HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
@@ -1697,6 +1707,11 @@ jobs:
             --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
             --env="SLACK_CORE_MEMBER_USER_IDS=${SLACK_CORE_MEMBER_USER_IDS}" \
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
+            --env="HEYREACH_WORKSPACE_ID=${HEYREACH_WORKSPACE_ID}" \
+            --env="HEYREACH_API_KEY=${HEYREACH_API_KEY}" \
+            --env="HEYREACH_CONNECTION_ENABLED=${HEYREACH_CONNECTION_ENABLED}" \
+            --env="HEYREACH_PREPARATION_ENABLED=${HEYREACH_PREPARATION_ENABLED}" \
+            --env="HEYREACH_INBOX_ENABLED=${HEYREACH_INBOX_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="SLACK_INTERESTED_REPLY_CHANNEL_ID=${SLACK_INTERESTED_REPLY_CHANNEL_ID}" \
             --env="SLACK_BOOKING_ALERT_CHANNEL_ID=${SLACK_BOOKING_ALERT_CHANNEL_ID}" \
@@ -1835,7 +1850,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 90 and
+            .function_count == 94 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -2027,7 +2042,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 90 and
+              .function_count == 94 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2166,7 +2181,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 90 and
+                .data.functionCount == 94 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2192,9 +2207,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=90" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=94" && \
               jq --exit-status '
-                (.data | length) == 90 and
+                (.data | length) == 94 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2202,6 +2217,7 @@ jobs:
                 ([.data[].id] | sort) == [
               "accept-reply-v1",
               "accept-reply-v1-failure",
+              "admit-linkedin-candidates-v1",
               "advance-autonomous-sourcing-v1",
               "backfill-market-headcount-v1",
               "backfill-market-headcount-v1-failure",
@@ -2252,7 +2268,9 @@ jobs:
               "notify-calcom-booking-v1",
               "notify-interested-reply-v1",
               "notify-interested-reply-v1-failure",
+              "poll-linkedin-inbox-v1",
               "post-submission-card-v1",
+              "prepare-linkedin-stage-v1",
               "process-calcom-inbox-v1",
               "process-slack-inbox-v1",
               "process-webhook-inbox-v1",
@@ -2274,6 +2292,7 @@ jobs:
               "renew-sending-days-v1",
               "replay-autonomous-sourcing-judgement-v1",
               "replay-autonomous-sourcing-judgement-v1-failure",
+              "request-linkedin-enrollment-stage-v1",
               "rescore-sourcing-run-v1",
               "rescore-sourcing-run-v1-failure",
               "research-market-news-v1",
@@ -2294,6 +2313,7 @@ jobs:
                 ([.data[] | [.id, (.triggers | length)]] | sort) == [
               ["accept-reply-v1", 1],
               ["accept-reply-v1-failure", 1],
+              ["admit-linkedin-candidates-v1", 2],
               ["advance-autonomous-sourcing-v1", 1],
               ["backfill-market-headcount-v1", 2],
               ["backfill-market-headcount-v1-failure", 1],
@@ -2344,7 +2364,9 @@ jobs:
               ["notify-calcom-booking-v1", 2],
               ["notify-interested-reply-v1", 2],
               ["notify-interested-reply-v1-failure", 1],
+              ["poll-linkedin-inbox-v1", 1],
               ["post-submission-card-v1", 2],
+              ["prepare-linkedin-stage-v1", 2],
               ["process-calcom-inbox-v1", 2],
               ["process-slack-inbox-v1", 2],
               ["process-webhook-inbox-v1", 2],
@@ -2366,6 +2388,7 @@ jobs:
               ["renew-sending-days-v1", 1],
               ["replay-autonomous-sourcing-judgement-v1", 1],
               ["replay-autonomous-sourcing-judgement-v1-failure", 1],
+              ["request-linkedin-enrollment-stage-v1", 2],
               ["rescore-sourcing-run-v1", 1],
               ["rescore-sourcing-run-v1-failure", 1],
               ["research-market-news-v1", 1],
@@ -2479,6 +2502,9 @@ jobs:
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
+          HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
+          HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
+          HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
@@ -2523,6 +2549,9 @@ jobs:
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
+            --env="HEYREACH_WORKSPACE_ID=${HEYREACH_WORKSPACE_ID}" \
+            --env="HEYREACH_API_KEY=${HEYREACH_API_KEY}" \
+            --env="HEYREACH_CONNECTION_ENABLED=${HEYREACH_CONNECTION_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="CALCOM_TOKEN_ENCRYPTION_KEY=${CALCOM_TOKEN_ENCRYPTION_KEY}" \

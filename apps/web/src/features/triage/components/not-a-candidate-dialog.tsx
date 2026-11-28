@@ -43,6 +43,8 @@ function refusalText(
   switch (code) {
     case "note_too_long":
       return t("decisions.textTooLong", { max: unmatchedDismissNoteMaxLength });
+    case "linkedin_control_incomplete":
+      return t("errors.linkedinControlIncomplete");
     case "not_enabled":
       return t("errors.notEnabled");
     case "not_found":

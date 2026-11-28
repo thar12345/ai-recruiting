@@ -61,7 +61,6 @@ function snapshot(
           enrolled: 0,
           completed: 0,
         },
-        unexportedLinkedinOnlyCount: 0,
         totalMembers: bounced,
         offset: 0,
         limit: 1,
@@ -69,7 +68,6 @@ function snapshot(
       },
     },
     batches: { kind: "unavailable" },
-    exports: { kind: "unavailable" },
     enrichment: { kind: "unavailable" },
     sending: { kind: "unavailable" },
     buckets: {

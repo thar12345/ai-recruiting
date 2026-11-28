@@ -1,3 +1,4 @@
+import { rethrowLinkedInControlInventoryIncomplete } from "./linkedin-control-errors.ts";
 import { retryPublicationSerialization } from "./publication-values.ts";
 import type {
   ApplyCompanySuppressionCommand,
@@ -117,8 +118,10 @@ export function createCompanySuppressionRepository(
       }),
     );
 
-    const result = await retryPublicationSerialization(
-      () => execute`
+    let result: unknown;
+    try {
+      result = await retryPublicationSerialization(
+        () => execute`
       select
         applied.outcome as "outcome",
         applied.suppression_id as "suppressionId",
@@ -136,7 +139,11 @@ export function createCompanySuppressionRepository(
         ${command.correlationId}::uuid
       ) as applied
     `,
-    );
+      );
+    } catch (error) {
+      rethrowLinkedInControlInventoryIncomplete(error);
+      throw error;
+    }
 
     const row = rows(result).at(0);
     if (row === undefined) throw createError();

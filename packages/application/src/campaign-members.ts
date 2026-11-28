@@ -1,3 +1,4 @@
+import type { LinkedInMemberFactsRead } from "./linkedin-members.ts";
 import type {
   CampaignMemberEnrichmentSummaryFacet,
   CampaignMemberSendingSummaryFacet,
@@ -15,6 +16,7 @@ export type CampaignMembersQuery = CampaignPublicationActor &
 export type CampaignMemberRow = CampaignMembershipState &
   Readonly<{
     membershipId: string;
+    managedLinkedIn: boolean;
     candidacyId: string;
     personId: string;
     fullName: string;
@@ -25,9 +27,6 @@ export type CampaignMemberRow = CampaignMembershipState &
     linkedinOnlyAt: Date | null;
     batchId: string;
     batchConfirmedAt: Date;
-    /** Latest exact committed HeyReach export by created time and stable ID. */
-    exportId: string | null;
-    exportedAt: Date | null;
     otherRoleTitle: string | null;
   }>;
 
@@ -41,8 +40,6 @@ export type CampaignMembersBaseRead = Readonly<{
   /** Whole-campaign operands, present even when rows is empty or offset is beyond the last page. */
   summary: Readonly<{
     statusCounts: Readonly<Record<CampaignMembershipStatus, number>>;
-    /** Current LinkedIn-only memberships with no immutable export-row lineage. */
-    unexportedLinkedinOnlyCount: number;
     totalMembers: number;
     offset: number;
     limit: number;
@@ -62,19 +59,6 @@ export type CampaignPublicationBatchRead = Readonly<{
   statusCounts: Readonly<Record<CampaignMembershipStatus, number>>;
   dismissed: boolean;
 }>;
-export type HeyReachExportHistoryQuery = CampaignPublicationActor &
-  Readonly<{ roleId: string }>;
-
-export type HeyReachExportHistoryRow = Readonly<{
-  exportId: string;
-  createdAt: Date;
-  createdByName: string | null;
-  rowCount: number;
-  formatVersion: 1;
-  fileArtifactId: string;
-  objectPath: string;
-}>;
-
 /** Whole-campaign bounce acknowledgement state; never derived from a visible page. */
 export type CampaignBounceAcknowledgementRead = Readonly<{
   acknowledgedCount: number;
@@ -136,8 +120,8 @@ export type CampaignMembersSnapshot<
   S extends CampaignMemberSendingFacetRead = CampaignMemberSendingFacetRead,
 > = Readonly<{
   base: CampaignMembersBaseRead;
+  linkedin?: CampaignMembersOptionalRead<LinkedInMemberFactsRead>;
   batches: CampaignMembersOptionalRead<readonly CampaignPublicationBatchRead[]>;
-  exports: CampaignMembersOptionalRead<readonly HeyReachExportHistoryRow[]>;
   enrichment: CampaignMembersOptionalRead<E>;
   sending: CampaignMembersOptionalRead<S>;
   /** Computed from the full scoped snapshot, independently of the paginated rows. */

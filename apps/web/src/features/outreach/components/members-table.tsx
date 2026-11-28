@@ -15,76 +15,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { MemberView, MembersView } from "../members-view-model";
-import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import {
   ResumeEnrollmentControl,
   StopEnrollmentDialog,
 } from "./member-sending-controls";
 import { MemberDetail, MemberStatus } from "./members-status";
 import { ReassignDialog } from "./reassign-dialog";
-
-/**
- * `screens.md` PS26/PS32/PS33a. One person, one decision.
- *
- * A bounced member was reachable once, so they never join the automatic
- * campaign or batch population; the row is where that second channel is chosen
- * for them, one at a time. Both entry points open the same single-member sheet,
- * and neither appears once the person has an export on record -- a repeat is a
- * fresh decision taken from the campaign sheet, not a second press here.
- */
-function MemberExportAction({
-  member,
-  view,
-}: {
-  member: MemberView;
-  view: MembersView;
-}) {
-  const t = useTranslations("Product.Outreach.members");
-  const exportT = useTranslations("Product.Outreach.members.export");
-  const exportable =
-    !view.archived &&
-    member.exportedAt === null &&
-    (member.bucket === "linkedin_only" || member.bucket === "bounced");
-  if (
-    member.bucket === "linkedin_only" &&
-    member.exportedAt !== null &&
-    member.exportId !== null
-  )
-    return (
-      <Button
-        variant="link"
-        size="sm"
-        nativeButton={false}
-        role="link"
-        render={
-          <a
-            href={`/roles/${view.roleId}/outreach/exports/${member.exportId}`}
-          />
-        }
-      >
-        {exportT("downloadMember")}
-      </Button>
-    );
-  if (!exportable)
-    return <span className="text-muted-foreground">{t("noAction")}</span>;
-  return (
-    <HeyReachExportSheet
-      exports={view.exports}
-      roleId={view.roleId}
-      scope={{
-        bounced: member.bucket === "bounced",
-        fullName: member.fullName,
-        kind: "member",
-        membershipId: member.id,
-      }}
-      triggerLabel={
-        member.bucket === "bounced"
-          ? exportT("openBounced")
-          : exportT("openMember")
-      }
-    />
-  );
-}
+import { LinkedInEnrollmentStop } from "./linkedin-controls";
 
 function MemberSendingActions({
   member,
@@ -141,26 +78,47 @@ function MemberSendingActions({
 function MemberActions({
   member,
   view,
+  emailActionsAvailable,
 }: {
   member: MemberView;
   view: MembersView;
+  emailActionsAvailable: boolean;
 }) {
   const sending = <MemberSendingActions member={member} view={view} />;
   const hasSendingActions =
+    emailActionsAvailable &&
+    !member.managedLinkedIn &&
+    !member.linkedin &&
     !view.archived &&
     member.sending.kind !== "unavailable" &&
     member.sending.kind !== "queued" &&
     (member.sending.actions.stop ||
       member.sending.actions.resume !== null ||
       member.sending.actions.reassignUnavailable);
+  const t = useTranslations("Product.Outreach.members");
+  if (member.managedLinkedIn && member.linkedin?.control && !view.archived)
+    return (
+      <LinkedInEnrollmentStop
+        roleId={view.roleId}
+        candidateName={member.fullName}
+        enrollmentId={member.linkedin.control.enrollmentId}
+        status={member.linkedin.control.status}
+      />
+    );
   return hasSendingActions ? (
     sending
   ) : (
-    <MemberExportAction member={member} view={view} />
+    <span className="text-muted-foreground">{t("noAction")}</span>
   );
 }
 
-export function MembersTable({ view }: { view: MembersView }) {
+export function MembersTable({
+  view,
+  emailActionsAvailable = true,
+}: {
+  view: MembersView;
+  emailActionsAvailable?: boolean;
+}) {
   const t = useTranslations("Product.Outreach.members");
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -247,7 +205,11 @@ export function MembersTable({ view }: { view: MembersView }) {
                 <span className="sr-only @2xl/members:hidden">
                   {t("columns.whatNow")}
                 </span>
-                <MemberActions member={member} view={view} />
+                <MemberActions
+                  member={member}
+                  view={view}
+                  emailActionsAvailable={emailActionsAvailable}
+                />
               </TableCell>
             </TableRow>
           ))}

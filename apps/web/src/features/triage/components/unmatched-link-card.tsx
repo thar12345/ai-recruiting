@@ -124,6 +124,8 @@ function refusalText(
       return t("unmatched.link.notPublished", { name: candidate.name, role });
     case "provider_connection_mismatch":
       return t("unmatched.link.connectionMismatch", { name: candidate.name });
+    case "linkedin_control_incomplete":
+      return t("errors.linkedinControlIncomplete");
     case "not_enabled":
       return t("errors.notEnabled");
     case "not_found":

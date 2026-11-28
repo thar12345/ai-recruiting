@@ -149,6 +149,9 @@ const safetyReasons: ReadonlySet<string> = new Set([
   "day_not_authorized",
   "outside_window",
   "suppression_found",
+  "prior_role_contact",
+  "concurrent_outreach",
+  "outcome_uncertain",
   "connection_unavailable",
 ]);
 const enqueueOutcomes: ReadonlySet<string> = new Set([
@@ -367,6 +370,16 @@ export function createSendingReleaseRepository(
           outcome: value.outcome,
           admissionId: value.admissionId,
         });
+      const contactPolicyReason = [
+        "prior_role_contact",
+        "concurrent_outreach",
+        "outcome_uncertain",
+      ] as const;
+      const policyDenial = contactPolicyReason.find(
+        (reason) => value.outcome === "denied" && value.reason === reason,
+      );
+      if (policyDenial !== undefined)
+        return { outcome: "denied" as const, reason: policyDenial };
       const denied = new Map<string, SendingReleaseEffectAdmissionResult>([
         [
           "authorization_missing",
