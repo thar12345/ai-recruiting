@@ -3,6 +3,9 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
+import { createHeyReachInbox } from "@provena/integrations/heyreach/inbox";
+import { createHeyReachCampaigns } from "@provena/integrations/heyreach/campaigns";
+
 import { loadWorkflowsConfig } from "@provena/config/workflows";
 import { createDatabase } from "@provena/database";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
@@ -33,6 +36,12 @@ import { createOpenAIMessageDrafter } from "@provena/integrations/triage/openai-
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@provena/integrations/heyreach/inbox", () => ({
+  createHeyReachInbox: vi.fn(() => ({})),
+}));
+vi.mock("@provena/integrations/heyreach/campaigns", () => ({
+  createHeyReachCampaigns: vi.fn(() => ({})),
+}));
 
 vi.mock("@provena/config/workflows", () => ({
   loadWorkflowsConfig: vi.fn(() =>
@@ -42,6 +51,7 @@ vi.mock("@provena/config/workflows", () => ({
       sendingReleaseEnabled: false,
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
+      heyReachInboxEnabled: false,
       marketRefreshEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
@@ -523,7 +533,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 90,
+      function_count: 94,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -534,6 +544,108 @@ describe("Inngest serve route", () => {
     });
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
     expect(createOpenAISourcingChatAgent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      heyReachPreparationEnabled: false,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    { heyReachPreparationEnabled: true },
+    { heyReachPreparationEnabled: true, heyReachApiKey: "synthetic-key" },
+    { heyReachPreparationEnabled: true, heyReachWorkspaceId: "12" },
+  ])(
+    "leaves campaign preparation unavailable without its gate, key and workspace",
+    async (config) => {
+      vi.mocked(createHeyReachCampaigns).mockClear();
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...config }),
+      );
+      const response = await GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+      expect(response.status).toBe(200);
+      expect(createHeyReachCampaigns).not.toHaveBeenCalled();
+    },
+  );
+
+  it("composes inactive preparation only with its own gate and scoped key", async () => {
+    vi.mocked(createHeyReachCampaigns).mockClear();
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        heyReachPreparationEnabled: true,
+        heyReachApiKey: "synthetic-key",
+        heyReachWorkspaceId: "12",
+      }),
+    );
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(createHeyReachCampaigns).toHaveBeenCalledExactlyOnceWith({
+      apiKey: "synthetic-key",
+      workspaceId: "12",
+      fetchApi: fetch,
+    });
+  });
+
+  it.each([
+    {
+      heyReachInboxEnabled: false,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    { heyReachInboxEnabled: true },
+    { heyReachInboxEnabled: true, heyReachApiKey: "synthetic-key" },
+    { heyReachInboxEnabled: true, heyReachWorkspaceId: "12" },
+  ])(
+    "leaves inbox polling unavailable without its gate, key and workspace",
+    async (config) => {
+      vi.mocked(createHeyReachInbox).mockClear();
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...config }),
+      );
+      const response = await GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+      expect(response.status).toBe(200);
+      expect(createHeyReachInbox).not.toHaveBeenCalled();
+    },
+  );
+
+  it("composes scoped inbox polling only with its own gate and scoped key", async () => {
+    vi.mocked(createHeyReachInbox).mockClear();
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        heyReachInboxEnabled: true,
+        heyReachApiKey: "synthetic-key",
+        heyReachWorkspaceId: "12",
+      }),
+    );
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(createHeyReachInbox).toHaveBeenCalledExactlyOnceWith({
+      apiKey: "synthetic-key",
+      workspaceId: "12",
+      fetchApi: fetch,
+    });
   });
 
   it("keeps the shared key active for A2/A3 without activating A4", async () => {
@@ -1206,6 +1318,7 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
+        ["provena-workflows-admit-linkedin-candidates-v1", 2],
         ["provena-workflows-advance-autonomous-sourcing-v1", 1],
         ["provena-workflows-backfill-market-headcount-v1", 2],
         ["provena-workflows-backfill-market-headcount-v1-failure", 1],
@@ -1262,7 +1375,9 @@ describe("Inngest serve route", () => {
         ["provena-workflows-notify-calcom-booking-v1", 2],
         ["provena-workflows-notify-interested-reply-v1", 2],
         ["provena-workflows-notify-interested-reply-v1-failure", 1],
+        ["provena-workflows-poll-linkedin-inbox-v1", 1],
         ["provena-workflows-post-submission-card-v1", 2],
+        ["provena-workflows-prepare-linkedin-stage-v1", 2],
         ["provena-workflows-process-calcom-inbox-v1", 2],
         ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
@@ -1287,6 +1402,7 @@ describe("Inngest serve route", () => {
           "provena-workflows-replay-autonomous-sourcing-judgement-v1-failure",
           1,
         ],
+        ["provena-workflows-request-linkedin-enrollment-stage-v1", 2],
         ["provena-workflows-rescore-sourcing-run-v1", 1],
         ["provena-workflows-rescore-sourcing-run-v1-failure", 1],
         ["provena-workflows-research-market-news-v1", 1],

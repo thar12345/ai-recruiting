@@ -17,13 +17,13 @@ import {
   type MembersView,
 } from "../members-view-model";
 import type { PublishedSelection } from "../publish-selection-state";
-import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { MembersAttentionBadge } from "./members-attention-badge";
 import { LatestMembersBatch, MembersHistory } from "./members-batches";
 import { MembersRefresher, MembersRefreshProvider } from "./members-refresher";
 import { PublishEntry } from "./publish-entry";
 import { MembersCounts } from "./members-status";
 import { MembersTable } from "./members-table";
+import { LinkedInMembersSummary } from "./linkedin-members-summary";
 
 const phaseKeys = {
   working: "phase.working",
@@ -126,6 +126,7 @@ function MembersBody({
           batch={latest}
           view={view}
           onDismissed={onDismissed}
+          enrichmentRetryAvailable={gate !== "brain_locked"}
         />
       ) : null}
       {view.total > 0 ? (
@@ -151,9 +152,13 @@ function MembersBody({
               {t(`notSending.${view.notSendingReason}`)}
             </p>
           ) : null}
-          <MembersTable view={view} />
+          <MembersTable
+            view={view}
+            emailActionsAvailable={gate !== "brain_locked"}
+          />
         </>
       ) : null}
+      <LinkedInMembersSummary data={view.linkedinSummary} />
       <MembersHistory view={view} />
     </div>
   );
@@ -176,7 +181,6 @@ export function MembersCard({
   triageUnmatchedHref?: Route | null;
 }) {
   const t = useTranslations("Product.Outreach.members");
-  const exportT = useTranslations("Product.Outreach.members.export");
   const sequenceT = useTranslations("Product.Outreach.sequence");
   const headingId = useId();
   const [dismissedBatchId, setDismissedBatchId] = useState<string | null>(null);
@@ -201,8 +205,15 @@ export function MembersCard({
     data.view.summary.phase === "attention"
       ? "warning"
       : "secondary";
-  const locked =
+  const brainLocked =
     data.status === "ready" && !data.view.archived && gate === "brain_locked";
+  const hasLinkedIn =
+    data.status === "ready" &&
+    (data.view.linkedinSummary?.status === "unavailable" ||
+      (data.view.linkedinSummary?.status === "available" &&
+        data.view.linkedinSummary.summary.totalMembers > 0) ||
+      data.view.rows.some((member) => member.linkedin !== undefined));
+  const locked = brainLocked && !hasLinkedIn;
   return (
     <MembersRefreshProvider
       pendingMembers={
@@ -242,7 +253,9 @@ export function MembersCard({
                       somebody in it, and the card body beside it already names
                       whichever is missing. An unknown pool is not an empty one,
                       so it stays enabled and the dialog reports what it finds. */}
-                  {data.status === "ready" && !data.view.archived ? (
+                  {data.status === "ready" &&
+                  !data.view.archived &&
+                  !brainLocked ? (
                     <PublishEntry
                       roleId={data.view.roleId}
                       gate={gate}
@@ -255,21 +268,6 @@ export function MembersCard({
                           data.view.summary.readyCount === 0)
                       }
                       onPublished={onPublished}
-                    />
-                  ) : null}
-                  {/* screens.md §E. The protected whole-campaign operand is
-                      independent of this page. The sheet still re-reads its
-                      exact mutable population before writing. */}
-                  {data.status === "ready" &&
-                  !data.view.archived &&
-                  data.view.unexportedLinkedinOnlyCount > 0 ? (
-                    <HeyReachExportSheet
-                      exports={data.view.exports}
-                      roleId={data.view.roleId}
-                      scope={{ kind: "campaign" }}
-                      triggerLabel={exportT("open", {
-                        count: data.view.unexportedLinkedinOnlyCount,
-                      })}
                     />
                   ) : null}
                   <MembersRefresher retry={data.status !== "ready"} />
@@ -301,6 +299,7 @@ export function MembersCard({
                   )
                 ) : null}
                 {data.view.summary.kind === "members" &&
+                !brainLocked &&
                 data.view.summary.phase === "attention" &&
                 data.view.summary.acknowledgeBouncesToken !== null &&
                 !data.view.archived ? (
@@ -374,11 +373,22 @@ export function MembersCard({
                 </AlertDescription>
               </Alert>
             ) : (
-              <MembersBody
-                view={data.view}
-                gate={gate}
-                onDismissed={onDismissed}
-              />
+              <>
+                {brainLocked ? (
+                  <Alert variant="info" role="status">
+                    <LockIcon aria-hidden="true" />
+                    <AlertTitle>{sequenceT("brainLocked.title")}</AlertTitle>
+                    <AlertDescription>
+                      {sequenceT("brainLocked.description")}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                <MembersBody
+                  view={data.view}
+                  gate={gate}
+                  onDismissed={onDismissed}
+                />
+              </>
             )}
           </CardContent>
         </Card>

@@ -130,17 +130,19 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("client-mailbox maintenance checks the exact production release candidate", async () => {
+test("client-mailbox maintenance refuses an unreviewed schema head", async () => {
   let calls = 0;
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  await verifyOutreachProductionMaintenance(candidate, async () => {
-    calls++;
-  });
-  assert.equal(calls, 1);
+  await assert.rejects(
+    verifyOutreachProductionMaintenance(candidate, async () => {
+      calls++;
+    }),
+  );
+  assert.equal(calls, 0);
   assert.equal(
     stagingMaintenanceSourceFromLedger("20261116101100", "20261101021046"),
     "client_mailbox_production",

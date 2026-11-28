@@ -59,52 +59,13 @@ insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publicat
  select membership_id,pg_temp.exp_id(42401),
  pg_temp.exp_id(42501),pg_temp.exp_id(42601),candidacy_id,
  pg_temp.exp_id(42101),person_id,'linkedin_only',now(),now() from exp_candidates;
-create function pg_temp.exp_scope(kind text,n integer default null) returns jsonb language sql immutable as $f$
- select case kind when 'member' then jsonb_build_object('kind',kind,'membershipId',pg_temp.exp_id(44000+n))
- when 'batch' then jsonb_build_object('kind',kind,'batchId',pg_temp.exp_id(42600+n)) else jsonb_build_object('kind',kind) end;
-$f$;
-create function pg_temp.exp_path(n integer) returns text language sql immutable as $f$
- select pg_temp.exp_id(42021)::text||'/'||pg_temp.exp_id(42101)::text||'/'||pg_temp.exp_id(n)::text||'/heyreach-v1.csv';
-$f$;
-create function pg_temp.exp_members(scope_value jsonb) returns jsonb language sql stable as $f$
- select coalesce(jsonb_agg(jsonb_build_object('membershipId',membership_id,'linkedinUrlSnapshot',linkedin_url) order by membership_id),'[]')
- from private.heyreach_export_population(pg_temp.exp_id(42401),scope_value) where linkedin_url is not null;
-$f$;
-create function pg_temp.exp_commit(scope_value jsonb,key_value integer,artifact integer,member_values jsonb)
- returns table(outcome text,receipt_json jsonb) language sql volatile as $f$
- select * from private.create_heyreach_export(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),scope_value,member_values,
- pg_temp.exp_id(artifact),pg_temp.exp_path(artifact),repeat('c',64),100,pg_temp.exp_id(key_value),pg_temp.exp_id(42999));
-$f$;
-grant execute on function pg_temp.exp_commit(jsonb,integer,integer,jsonb),pg_temp.exp_id(integer),pg_temp.exp_scope(text,integer),pg_temp.exp_path(integer) to provena_web;
-grant execute on function pg_temp.exp_id(integer),pg_temp.exp_path(integer) to authenticated;
-
-
 select is((select first_name from app.people where id=pg_temp.exp_id(43001)),'Synthetic','full-name-only insertion populates first name');
 select is((select last_name from app.people where id=pg_temp.exp_id(43002)),'de la Cruz','multi-part surnames remain intact');
 select is((select last_name from app.people where id=pg_temp.exp_id(43003)),null::text,'mononyms do not invent a surname');
 select is(private.normalize_sending_recipient_first_name((select first_name from app.people where id=pg_temp.exp_id(43003))),'Prince','mononyms pass the release name guard');
-select is((select first_name||'|'||last_name from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('member',2))),'María|de la Cruz','CSV population consumes canonical repaired name parts');
-select outcome,receipt_json->>'exportId' as original_export from pg_temp.exp_commit(pg_temp.exp_scope('campaign'),45001,46001,pg_temp.exp_members(pg_temp.exp_scope('campaign'))) \gset
-select is(:'outcome'::text,'created','initial full scope is committed');
-select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign'))),0,'automatic export still excludes previously exported candidates');
-select jsonb_build_object('kind','export','exportId',:'original_export') as regenerate_scope \gset
-select is(private.heyreach_export_request_hash(pg_temp.exp_id(42101),:'regenerate_scope'),encode(extensions.digest('{"formatVersion":1,"roleId":"00000000-0000-4000-8000-000000042101","scope":{"exportId":"'||:'original_export'||'","kind":"export"}}','sha256'),'hex'),'regeneration hash matches the application canonical document');
-update app.people set first_name='Corrected',last_name='Alpha' where id=pg_temp.exp_id(43001);
-select is((select first_name from private.heyreach_export_population(pg_temp.exp_id(42401),:'regenerate_scope') where person_id=pg_temp.exp_id(43001)),'Corrected','regeneration reads current corrected names');
-select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42402),:'regenerate_scope')),0,'a foreign campaign cannot reuse prior export scope');
-select pg_temp.exp_members(:'regenerate_scope') as regenerate_members \gset
-set local role provena_web;
-select outcome,receipt_json->>'exportId' as regenerated_export from pg_temp.exp_commit(:'regenerate_scope',45002,46002,:'regenerate_members') \gset
-set local role provena_migrator;
-select is(:'outcome'::text,'created','runtime web regenerates an exact prior scope');
-select isnt(:'regenerated_export'::text,:'original_export'::text,'regeneration creates a separate immutable artifact');
-select is((select count(*)::integer from app.export_rows where export_id=:'original_export'),3,'original export lineage is preserved');
-select is((select count(*)::integer from app.export_rows where export_id=:'regenerated_export'),3,'regenerated export retains all three eligible members');
-select is((select outcome from pg_temp.exp_commit(:'regenerate_scope',45002,46003,'[]')),'replayed','retry returns the same regenerated artifact');
 insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
 values(pg_temp.exp_id(47001),pg_temp.exp_id(43001),'email','personal','candidate@example.test','candidate@example.test','verified',now(),now(),now());
 update app.campaign_memberships set status='email_eligible',linkedin_only_at=null,selected_contact_method_id=pg_temp.exp_id(47001) where id=pg_temp.exp_id(44001);
-select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),:'regenerate_scope')),2,'regeneration excludes candidates no longer LinkedIn-only');
 update app.people set full_name='...',first_name=null,last_name=null where id=pg_temp.exp_id(43001);
 set local role provena_web;
 select is(private.load_role_unusable_recipient_name_count(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101)),1,'name blockers are visible before launch');

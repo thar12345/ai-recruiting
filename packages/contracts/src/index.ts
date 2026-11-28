@@ -843,6 +843,18 @@ export {
   type AgentCompanyLookupRequest,
   type AgentCompanyLookupResponse,
 } from "./agent-company-lookup.ts";
+
+export {
+  linkedInAdmissionRequestedEnvelopeSchema,
+  linkedInAdmissionRequestedEventName,
+  linkedInEnrollmentAdmittedEnvelopeSchema,
+  linkedInEnrollmentAdmittedEventName,
+  linkedInStagePrepareRequestedEnvelopeSchema,
+  linkedInStagePrepareRequestedEventName,
+  type LinkedInAdmissionRequestedEnvelope,
+  type LinkedInEnrollmentAdmittedEnvelope,
+  type LinkedInStagePrepareRequestedEnvelope,
+} from "./outbox-events.ts";
 export {
   calcomBookingProjectionSchema,
   calcomBookingStatus,

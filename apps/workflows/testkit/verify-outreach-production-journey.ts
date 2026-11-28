@@ -1119,6 +1119,7 @@ async function clean(
     }>(
       `select table_name,column_name from information_schema.columns
        where table_schema='app' and column_name=any($1::text[])
+         and udt_schema='pg_catalog' and udt_name='uuid'
        order by table_name,column_name`,
       [[...recognized.keys()]],
     );

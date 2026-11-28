@@ -1,3 +1,25 @@
+import { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
+import { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
+import { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
+import type {
+  LinkedInDeliveryLedgerPort,
+  LinkedInInboxStore,
+  LinkedInMembersPort,
+  LinkedInAdmissionPort,
+  LinkedInStagePreparationPort,
+} from "@provena/application";
+import { createLinkedInAdmissionRepository } from "./linkedin-admission-repository.ts";
+import { createLinkedInStageRepository } from "./linkedin-stage-repository.ts";
+import type {
+  LinkedInAccountHealthPort,
+  ClientLinkedInPort,
+} from "@provena/application";
+import {
+  createLinkedInAccountHealthRepository,
+  createClientLinkedInRepository,
+} from "./client-linkedin-repository.ts";
+import type { LinkedInSequencePort } from "@provena/application";
+import { createLinkedInSequenceRepository } from "./linkedin-sequence-repository.ts";
 import {
   createClientMailboxRepository,
   createClientMailboxWorkerRepository,
@@ -49,10 +71,7 @@ import {
   reportReadDiagnostic,
   type ReadDiagnosticReporter,
 } from "@provena/application";
-import type {
-  HeyReachExportPorts,
-  HeyReachExportReadPort,
-} from "@provena/application";
+import type {} from "@provena/application";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ContactInvalidationStore,
@@ -463,8 +482,6 @@ import {
 } from "./scoped-sending-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
-import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
-
 import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
 import {
   createAgentConversationRepository,
@@ -522,11 +539,6 @@ export interface Database
     AgentProposalCardPort,
     ChatPilotPort,
     AgentTranscriptRedactionStore,
-    Pick<
-      HeyReachExportPorts,
-      "loadExportReplay" | "loadExportCandidates" | "commitExport"
-    >,
-    HeyReachExportReadPort,
     ContactInvalidationStore,
     CrustCapabilityDiscoveryProbePort,
     CrustCapabilityReadPort,
@@ -547,6 +559,14 @@ export interface Database
     CampaignBounceAcknowledgementPort,
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
+    ClientLinkedInPort,
+    LinkedInAccountHealthPort,
+    LinkedInSequencePort,
+    LinkedInMembersPort,
+    LinkedInAdmissionPort,
+    LinkedInStagePreparationPort,
+    LinkedInInboxStore,
+    LinkedInDeliveryLedgerPort,
     SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleActivationPort,
@@ -1022,10 +1042,6 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
-  const heyReachExports = createHeyReachExportRepository(
-    executeMemberAccessQuery,
-    () => new RuntimeDatabaseError(),
-  );
   const campaignMembers = createCampaignMembersRepository(
     (read) =>
       withReportedConnection(() =>
@@ -1040,11 +1056,11 @@ export function createDatabase(
         ),
       ),
     {
-      exports: (execute) =>
-        createHeyReachExportRepository(
+      linkedin: (execute) =>
+        createLinkedInMembersRepository(
           execute,
           () => new RuntimeDatabaseError(),
-        ).loadExportHistory,
+        ),
       enrichment: (execute) => createEnrichmentMemberFacetsRepository(execute),
       sending: (execute) => createSendingMemberFacetsRepository(execute),
       ...options.campaignMembersReaders,
@@ -1095,6 +1111,38 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const companyBrainRecovery = createCompanyBrainRecoveryRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInAccountHealth = createLinkedInAccountHealthRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientLinkedIn = createClientLinkedInRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInMembers = createLinkedInMembersRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInAdmission = createLinkedInAdmissionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInDeliveryLedger = createLinkedInDeliveryLedgerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInInbox = createLinkedInInboxRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInStage = createLinkedInStageRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInSequence = createLinkedInSequenceRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4450,35 +4498,11 @@ export function createDatabase(
       }
       return agentConversations.redactExpiredAgentTranscripts(...arguments_);
     },
-    loadExportReplay: async (
-      ...arguments_: Parameters<HeyReachExportPorts["loadExportReplay"]>
+    loadLinkedInMemberFacts: async (
+      ...args: Parameters<LinkedInMembersPort["loadLinkedInMemberFacts"]>
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return heyReachExports.loadExportReplay(...arguments_);
-    },
-    loadExportCandidates: async (
-      ...arguments_: Parameters<HeyReachExportPorts["loadExportCandidates"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return heyReachExports.loadExportCandidates(...arguments_);
-    },
-    commitExport: async (
-      ...arguments_: Parameters<HeyReachExportPorts["commitExport"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return heyReachExports.commitExport(...arguments_);
-    },
-    loadCommittedExport: async (
-      ...arguments_: Parameters<HeyReachExportReadPort["loadCommittedExport"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return heyReachExports.loadCommittedExport(...arguments_);
-    },
-    loadExportHistory: async (
-      ...arguments_: Parameters<HeyReachExportReadPort["loadExportHistory"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return heyReachExports.loadExportHistory(...arguments_);
+      return linkedInMembers.loadLinkedInMemberFacts(...args);
     },
     loadCampaignMembersSnapshot: async (
       ...arguments_: Parameters<
@@ -4487,6 +4511,269 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return campaignMembers.loadCampaignMembersSnapshot(...arguments_);
+    },
+    ensureLinkedInStageParticipation: async (
+      ...args: Parameters<
+        LinkedInDeliveryLedgerPort["ensureLinkedInStageParticipation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDeliveryLedger.ensureLinkedInStageParticipation(...args);
+    },
+    ensureLinkedInDeliveryEffectSubject: async (
+      ...args: Parameters<
+        LinkedInDeliveryLedgerPort["ensureLinkedInDeliveryEffectSubject"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDeliveryLedger.ensureLinkedInDeliveryEffectSubject(
+        ...args,
+      );
+    },
+    recordLinkedInDeliveryEffectEvidence: async (
+      ...args: Parameters<
+        LinkedInDeliveryLedgerPort["recordLinkedInDeliveryEffectEvidence"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDeliveryLedger.recordLinkedInDeliveryEffectEvidence(
+        ...args,
+      );
+    },
+    loadLinkedInDeliveryControlTargets: async (
+      ...args: Parameters<
+        LinkedInDeliveryLedgerPort["loadLinkedInDeliveryControlTargets"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDeliveryLedger.loadLinkedInDeliveryControlTargets(...args);
+    },
+    claimLinkedInInboxPoll: async (
+      ...args: Parameters<LinkedInInboxStore["claimLinkedInInboxPoll"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInInbox.claimLinkedInInboxPoll(...args);
+    },
+    settleLinkedInInboxDiscovery: async (
+      ...args: Parameters<LinkedInInboxStore["settleLinkedInInboxDiscovery"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInInbox.settleLinkedInInboxDiscovery(...args);
+    },
+    settleLinkedInInboxThread: async (
+      ...args: Parameters<LinkedInInboxStore["settleLinkedInInboxThread"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInInbox.settleLinkedInInboxThread(...args);
+    },
+    failLinkedInInboxPoll: async (
+      ...args: Parameters<LinkedInInboxStore["failLinkedInInboxPoll"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInInbox.failLinkedInInboxPoll(...args);
+    },
+    redactLinkedInInboxObservations: async (
+      ...args: Parameters<LinkedInInboxStore["redactLinkedInInboxObservations"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInInbox.redactLinkedInInboxObservations(...args);
+    },
+    releaseLinkedInPreContactReservation: async (
+      ...args: Parameters<
+        LinkedInAdmissionPort["releaseLinkedInPreContactReservation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInAdmission.releaseLinkedInPreContactReservation(...args);
+    },
+    loadLinkedInAdmissionStatus: async (
+      ...args: Parameters<LinkedInAdmissionPort["loadLinkedInAdmissionStatus"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInAdmission.loadLinkedInAdmissionStatus(...args);
+    },
+    activateLinkedInRole: async (
+      ...args: Parameters<LinkedInAdmissionPort["activateLinkedInRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInAdmission.activateLinkedInRole(...args);
+    },
+    admitLinkedInCandidate: async (
+      ...args: Parameters<LinkedInAdmissionPort["admitLinkedInCandidate"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInAdmission.admitLinkedInCandidate(...args);
+    },
+    listPendingLinkedInAdmissions: async (
+      ...args: Parameters<
+        LinkedInAdmissionPort["listPendingLinkedInAdmissions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInAdmission.listPendingLinkedInAdmissions(...args);
+    },
+    listPendingLinkedInStageRequests: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["listPendingLinkedInStageRequests"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInStage.listPendingLinkedInStageRequests(...args);
+    },
+    loadLinkedInStagePreparations: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["loadLinkedInStagePreparations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInStage.loadLinkedInStagePreparations(...args);
+    },
+    requestLinkedInStagePreparation: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["requestLinkedInStagePreparation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInStage.requestLinkedInStagePreparation(...args);
+    },
+    requestLinkedInStageForEnrollment: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["requestLinkedInStageForEnrollment"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInStage.requestLinkedInStageForEnrollment(...args);
+    },
+    claimLinkedInStagePreparation: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["claimLinkedInStagePreparation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInStage.claimLinkedInStagePreparation(...args);
+    },
+    authorizeLinkedInStageEffect: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["authorizeLinkedInStageEffect"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInStage.authorizeLinkedInStageEffect(...args);
+    },
+    recordLinkedInStageEffect: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["recordLinkedInStageEffect"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInStage.recordLinkedInStageEffect(...args);
+    },
+    settleLinkedInStagePreparation: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["settleLinkedInStagePreparation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInStage.settleLinkedInStagePreparation(...args);
+    },
+    recoverLinkedInStagePreparations: async (
+      ...args: Parameters<
+        LinkedInStagePreparationPort["recoverLinkedInStagePreparations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInStage.recoverLinkedInStagePreparations(...args);
+    },
+    commandClientLinkedInInvitation: async (
+      ...args: Parameters<ClientLinkedInPort["commandClientLinkedInInvitation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientLinkedIn.commandClientLinkedInInvitation(...args);
+    },
+    loadClientLinkedInInvitation: async (
+      ...args: Parameters<ClientLinkedInPort["loadClientLinkedInInvitation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientLinkedIn.loadClientLinkedInInvitation(...args);
+    },
+    loadClientLinkedInSetup: async (
+      ...args: Parameters<ClientLinkedInPort["loadClientLinkedInSetup"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientLinkedIn.loadClientLinkedInSetup(...args);
+    },
+    attachClientLinkedInSender: async (
+      ...args: Parameters<ClientLinkedInPort["attachClientLinkedInSender"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientLinkedIn.attachClientLinkedInSender(...args);
+    },
+    claimLinkedInAccountHealth: async (
+      ...args: Parameters<
+        LinkedInAccountHealthPort["claimLinkedInAccountHealth"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInAccountHealth.claimLinkedInAccountHealth(...args);
+    },
+    settleLinkedInAccountHealth: async (
+      ...args: Parameters<
+        LinkedInAccountHealthPort["settleLinkedInAccountHealth"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInAccountHealth.settleLinkedInAccountHealth(...args);
+    },
+    claimClientLinkedInAttempt: async (
+      ...args: Parameters<ClientLinkedInPort["claimClientLinkedInAttempt"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientLinkedIn.claimClientLinkedInAttempt(...args);
+    },
+    settleClientLinkedInAttempt: async (
+      ...args: Parameters<ClientLinkedInPort["settleClientLinkedInAttempt"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientLinkedIn.settleClientLinkedInAttempt(...args);
+    },
+    loadLinkedInSequence: async (
+      ...args: Parameters<LinkedInSequencePort["loadLinkedInSequence"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSequence.loadLinkedInSequence(...args);
+    },
+    saveLinkedInSequence: async (
+      ...args: Parameters<LinkedInSequencePort["saveLinkedInSequence"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSequence.saveLinkedInSequence(...args);
+    },
+    reviewLinkedInSequence: async (
+      ...args: Parameters<LinkedInSequencePort["reviewLinkedInSequence"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInSequence.reviewLinkedInSequence(...args);
     },
     loadCampaignSequence: async (
       ...arguments_: Parameters<CampaignSequencePort["loadCampaignSequence"]>

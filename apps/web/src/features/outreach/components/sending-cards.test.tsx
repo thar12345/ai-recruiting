@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { createTranslator } from "next-intl";
 
 const emptyMemberCounts = Object.freeze({
   pending: 0,
@@ -77,6 +78,11 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import englishMessages from "../../../../messages/en.json";
 
 const sendingCopy = englishMessages.Product.Outreach.sending;
+const launchGateCopy = createTranslator({
+  locale: "en",
+  messages: englishMessages,
+  namespace: "Product.Outreach.sending.launch.gates",
+});
 
 import { LaunchCard } from "./launch-card";
 import {
@@ -1244,11 +1250,17 @@ describe("LaunchCard", () => {
     ],
     [
       { ...emptyMemberCounts, linkedinOnly: 2, blocked: 1 },
-      "3 published, none eligible for email — export 2 LinkedIn-only candidates to HeyReach",
+      launchGateCopy("noneEligibleWithLinkedIn", {
+        count: 3,
+        linkedinCount: 2,
+      }),
     ],
     [
       { ...emptyMemberCounts, linkedinOnly: 1, blocked: 2 },
-      "3 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
+      launchGateCopy("noneEligibleWithLinkedIn", {
+        count: 3,
+        linkedinCount: 1,
+      }),
     ],
   ] as const)(
     "explains an unmet email gate without treating publication as eligibility %#",
@@ -1271,7 +1283,7 @@ describe("LaunchCard", () => {
   );
 
   it.each(["blocked", "enrolled", "completed"] as const)(
-    "does not imply %s members lack verified email or can all be exported",
+    "does not imply %s members lack verified email or offer CSV outreach",
     (status) => {
       renderWithIntl(
         <LaunchCard

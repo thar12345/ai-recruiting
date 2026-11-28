@@ -546,7 +546,7 @@ describe("Sentry transaction scrubbing", () => {
   });
 });
 
-describe("mailbox capability URL redaction", () => {
+describe("connection capability URL redaction", () => {
   it.each([
     "x",
     "lowercase",
@@ -575,10 +575,17 @@ describe("mailbox capability URL redaction", () => {
     },
   );
 
-  it.each(["connect/email", "connect/email/admin", "connect/calcom"])(
-    "removes every token form from %s error and trace URLs",
-    (route) => {
-      const token = `${"Ab-".repeat(14)}A`;
+  it.each([
+    "connect/email",
+    "connect/email/admin",
+    "connect/calcom",
+    "connect/linkedin",
+  ])("removes every token form from %s error and trace URLs", (route) => {
+    for (const token of [
+      `${"Ab-".repeat(14)}A`,
+      `${"ab-".repeat(14)}a`,
+      "_".repeat(43),
+    ]) {
       const path = `/${route}/${token}`;
       const url = `https://provena.example${path}`;
       const expected = `/${route}/[id]`;
@@ -604,6 +611,6 @@ describe("mailbox capability URL redaction", () => {
       expect(span.description).toBe(`GET https://provena.example${expected}`);
       expect(span.data["http.target"]).toBe(expected);
       expect(JSON.stringify({ event, span })).not.toContain(token);
-    },
-  );
+    }
+  });
 });

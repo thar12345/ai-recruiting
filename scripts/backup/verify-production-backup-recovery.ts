@@ -55,6 +55,10 @@ import {
 } from "./enrichment-recovery-fixture.js";
 import { withRecoverySnapshotData } from "./recovery-snapshot-triggers.js";
 import {
+  verifyLinkedInRecoveryFixture,
+  type LinkedInRecoveryExpectation,
+} from "./linkedin-recovery-fixture.js";
+import {
   verifyAutonomousSourcingPolicyRecoveryFixture,
   type AutonomousSourcingPolicyRecoveryExpectation,
 } from "./autonomous-sourcing-policy-recovery-fixture.js";
@@ -69,6 +73,7 @@ export interface ProductionBackupRecoverySummary {
 
 export interface ProductionBackupRecoveryFixtureExpectation {
   readonly enrichment?: EnrichmentRecoveryExpectation;
+  readonly linkedin?: LinkedInRecoveryExpectation;
   readonly policy?: AutonomousSourcingPolicyRecoveryExpectation;
 }
 
@@ -746,6 +751,11 @@ export async function restoreProductionBackupLocally(
         await verifyEnrichmentRecoveryFixture(
           verification,
           fixtureExpectation.enrichment,
+        );
+      if (fixtureExpectation?.linkedin !== undefined)
+        await verifyLinkedInRecoveryFixture(
+          verification,
+          fixtureExpectation.linkedin,
         );
       if (fixtureExpectation?.policy !== undefined)
         await verifyAutonomousSourcingPolicyRecoveryFixture(

@@ -193,7 +193,13 @@ describe("runOrderedLeadsAdd", () => {
     },
   );
 
-  it.each(["authorization_expired", "authorization_revoked"] as const)(
+  it.each([
+    "authorization_expired",
+    "authorization_revoked",
+    "prior_role_contact",
+    "concurrent_outreach",
+    "outcome_uncertain",
+  ] as const)(
     "does not add leads when release authority is %s",
     async (reason) => {
       const store = createFakeReleaseStore({
@@ -262,6 +268,9 @@ describe("runOrderedLeadsAdd", () => {
 
   it.each([
     "suppression_found",
+    "prior_role_contact",
+    "concurrent_outreach",
+    "outcome_uncertain",
     "campaign_not_live",
     "outside_window",
   ] as const)(
