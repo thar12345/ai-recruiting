@@ -13,6 +13,7 @@ and `OPENAI_API_KEY`.
 | `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx`  | Google sign-in form and denial copy.                                                                                                                                                                                     |
 | `/auth/callback`                                     | `auth/callback/route.ts`                                   | OAuth code exchange, Member binding, redirect.                                                                                                                                                                           |
 | `/dashboard`                                         | `dashboard/page.tsx`                                       | Requires a Member. Opens `/chat` for every active Member.                                                                                                                                                                |
+| `/v2`, `/v2/*`                                       | `v2/`                                                      | Sample-data UI preview of the redesign. Behind the proxy session gate only, with no database read, server action or Route Handler.                                                                                       |
 | `/roles`                                             | `(workspace)/roles/page.tsx`                               | Roles dashboard.                                                                                                                                                                                                         |
 | `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`          | Overview with Role Brain.                                                                                                                                                                                                |
 | `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                               | Role tabs. The Sourcing tab is the chat landing with Calibration, and the Candidates tab names the chat that found a candidate as text.                                                                                  |
@@ -115,6 +116,9 @@ Layouts:
 
 - `layout.tsx` is the root: intl provider, theme provider, tooltip provider, font
   and metadata from the `App` catalog.
+- `v2/layout.tsx` is the shell of the UI preview. It loads the Figtree and Fraunces
+  fonts for `/v2` only and renders the sidebar and the sample held-reply count. It
+  imports no auth, database or workflow code.
 - `(workspace)/layout.tsx` checks the active Member and loads their recent chats.
   `ChatShell` stays mounted across chat, companies, roles, settings, tasks and
   triage. The sidebar keeps its search and More state across workspace
@@ -188,8 +192,9 @@ check. The authoritative Member check runs on the server.
   user without touching the Member stays valid until the access token expires,
   because local verification does not ask Auth.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
-  page except the two auth pages calls `requireMember`, the `route.ts` inventory is
-  exact, `requireActiveMember` runs before params, query and database in the
+  page except the two auth pages and those under `v2/` calls `requireMember`, the
+  pages under `v2/` must not contain `requireMember` or a backend import (see
+  below), the `route.ts` inventory is exact, `requireActiveMember` runs before params, query and database in the
   status, candidate detail, badges and Company logo routes, the domain
   suggestions route calls `requireActiveMember` before it reads the body or calls
   workflows, the Slack handler checks gate, bounded body, signature, parse and
@@ -197,6 +202,14 @@ check. The authoritative Member check runs on the server.
   body, model key and database in that order, and the `"use server"` module
   inventory is exact with a `requireActiveMember` call in each listed exported
   action.
+- The `/v2` preview is behind the proxy's verified session check like every other
+  non-public path, but its pages do not call `requireMember`: they read no data,
+  so they never query the Member allowlist. A Member revoked while their session
+  is still valid can therefore still open the preview's synthetic screens, and
+  nothing else. Its code may not import the auth, Supabase, `@provena/*` or
+  database modules, declare a server action or Route Handler, or call `fetch`;
+  `apps/web/src/features/v2/boundary.test.ts` and the authorization inventory test
+  enforce this.
 - Test users are synthetic. No Google account is involved.
 - `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
   active Member and a password, then turns a password grant into session
@@ -312,6 +325,11 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
   uses orange, production uses purple, and local and test use blue. Type roles
   are `type-*` utilities such as `type-page-title`, `type-body` and
   `type-label`. Explicit `text-sm` and `text-xs` compatibility sizes exist.
+- The `/v2` preview adds `--v2-*` colour tokens, `type-v2-*` type roles and the
+  `font-v2-sans` and `font-v2-serif` families. They have the same value in every
+  environment, so the preview keeps one green accent, and the environment shows as
+  a badge instead. The fonts come from `next/font/local` over Fontsource files and
+  load only under `/v2`. Every other route keeps Instrument Sans.
 - `apps/web/src/design-system/colour-registry.ts` groups specimens, with label keys
   typed against `apps/web/messages/en.json`. `/dev/design-system` renders it.
 - Policy tests: `apps/web/src/test/policies/colour-policy.test.ts` audits CSS, TSX
