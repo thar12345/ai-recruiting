@@ -7349,8 +7349,59 @@
           }
         },
         "candidateProfile": {
+          "approve": "Approve",
+          "approveLabel": "Approve {name}",
+          "contact": {
+            "channel": {
+              "email": "Email",
+              "linkedin": "LinkedIn",
+              "phone": "Phone",
+              "x": "X"
+            },
+            "chip": "{channel} · {status}",
+            "label": "Contact details",
+            "status": {
+              "found": "Found",
+              "notFound": "Not found",
+              "pending": "Pending",
+              "risky": "Risky",
+              "verified": "Verified"
+            }
+          },
           "label": "Candidate profile",
+          "linkedin": "LinkedIn",
+          "linkedinLabel": "Open {name} on LinkedIn (opens in a new tab)",
+          "meta": "{location} · found by the {persona} persona",
           "mustHaves": "Must-haves",
+          "reasons": {
+            "cancel": "Cancel",
+            "company_too_strong": "Company too strong",
+            "job_hopper": "Changes jobs too often",
+            "label": "Why reject {name}?",
+            "location": "Location",
+            "wrong_background": "Wrong background",
+            "wrong_company_type": "Wrong type of company",
+            "wrong_level": "Wrong level"
+          },
+          "reject": "Reject",
+          "rejectChange": "{name} leaves the review queue",
+          "rejectLabel": "Reject {name}",
+          "rejectReasonChange": "Reason: {reason}",
+          "requested": {
+            "approve": "Approval for {name} is waiting for your confirmation below.",
+            "reject": "Rejection of {name} is waiting for your confirmation below."
+          },
+          "stage": {
+            "contacted": "Contacted",
+            "declined": "Declined",
+            "interviewing": "Interviewing",
+            "label": "Stage:",
+            "optedOut": "Opted out",
+            "ready": "Ready for outreach",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "stageDetail": "{stage} · {detail}",
           "status": {
             "met": "Met",
             "notMet": "Not met",
@@ -7360,7 +7411,8 @@
             "maybe": "Maybe",
             "secondLook": "Second look",
             "strong": "Strong"
-          }
+          },
+          "verdictLabel": "Judge verdict:"
         },
         "clarifyingQuestion": {
           "label": "Choose one"
