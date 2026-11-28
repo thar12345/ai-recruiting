@@ -92,11 +92,30 @@ function member(value: unknown): LinkedInMemberFacts {
       "message",
       "conversationId",
       "repliedAt",
+      "replyActivity",
     ]);
     const sender = keys(e.senderContext, ["id", "firstName", "title"]);
     const versionNumber = count(e.versionNumber);
     if (versionNumber < 1 || !text(sender.firstName).trim())
       throw new TypeError("Invalid LinkedIn sender snapshot.");
+    const repliedAt = nullable(e.repliedAt, date);
+    const replyActivity = nullable(e.replyActivity, (value) => {
+      const activity = keys(value, ["lastRepliedAt", "count"]);
+      return {
+        lastRepliedAt: date(activity.lastRepliedAt),
+        count: count(activity.count),
+      };
+    });
+    // The earliest attributed reply and the activity over every reply are
+    // read from one set, so they exist together and agree in order.
+    if (
+      (replyActivity === null) !== (repliedAt === null) ||
+      (replyActivity !== null &&
+        repliedAt !== null &&
+        (replyActivity.count < 1 ||
+          replyActivity.lastRepliedAt.getTime() < repliedAt.getTime()))
+    )
+      throw new TypeError("Incoherent LinkedIn reply activity.");
     return {
       id: uuid(e.id),
       status: enumeration(e.status, [
@@ -127,7 +146,8 @@ function member(value: unknown): LinkedInMemberFacts {
       acceptance: nullable(e.acceptance, action),
       message: nullable(e.message, action),
       conversationId: nullable(e.conversationId, uuid),
-      repliedAt: nullable(e.repliedAt, date),
+      repliedAt,
+      replyActivity,
     };
   });
   return {

@@ -13,7 +13,7 @@ const baseURL = "http://127.0.0.1:3100";
 export default createBrowserSuite({
   baseURL,
   command: "pnpm exec next start --hostname 127.0.0.1 --port 3100",
-  environment: { TRIAGE_INBOX_ENABLED: "" },
+  environment: { HEYREACH_MANUAL_REPLY_ENABLED: "", TRIAGE_INBOX_ENABLED: "" },
   readinessPath: "/api/health",
   reportName: "production",
   testIgnore: [
@@ -28,6 +28,7 @@ export default createBrowserSuite({
     "**/slack-phase3-journey.spec.ts",
     "**/slack-tasks.spec.ts",
     "**/calcom-tasks.spec.ts",
+    "**/linkedin-sender-tasks.spec.ts",
     "**/publish-candidates.spec.ts",
     "**/triage-*.spec.ts",
   ],

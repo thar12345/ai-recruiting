@@ -7,6 +7,10 @@ and inactive campaign resources through typed adapters. Scoped managed-thread
 capture is described in [linkedin-inbox.md](linkedin-inbox.md). Original stage participation and
 restrictive effect history are described in [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md). Local cessation and requested
 negative targets are described in [linkedin-controls.md](linkedin-controls.md).
+HeyReach Pause and Stop execution and the reviewed Resume are described in
+[linkedin-remote-controls.md](linkedin-remote-controls.md). Disconnect incidents,
+their owners and reconnect recovery are described in
+[linkedin-sender-incidents.md](linkedin-sender-incidents.md).
 
 Publication and enrichment are described in
 [outreach-and-sending.md](outreach-and-sending.md). Provider-effect leases and
@@ -27,7 +31,7 @@ outbox delivery are described in [background-jobs.md](background-jobs.md).
 | Account adapter                     | `packages/integrations/src/heyreach/connection.ts`        |
 | Campaign adapter                    | `packages/integrations/src/heyreach/campaigns.ts`         |
 | Delivery contract                   | `packages/application/src/heyreach-delivery-port.ts`      |
-| Uncomposed delivery adapter         | `packages/integrations/src/heyreach/delivery.ts`          |
+| Delivery adapter                    | `packages/integrations/src/heyreach/delivery.ts`          |
 | Admission and stage-request workers | `apps/workflows/src/inngest/admit-linkedin-candidates.ts` |
 | Preparation worker                  | `apps/workflows/src/inngest/prepare-linkedin-stage.ts`    |
 
@@ -188,6 +192,9 @@ Acceptance requires an observed timestamp; queued follow-up also needs eligibili
 Original version and sender context remain visible after sender replacement.
 Pending stop is distinct from confirmed stop. Reply detection alone proves no
 channel or managed conversation, so the reader supplies no fabricated thread link.
+`conversationId` and `repliedAt` come only from the earliest captured LinkedIn
+reply on the enrollment, whether attributed or Member-linked. `replyActivity`
+holds the latest reply time and count, and is null when there is no reply.
 Missing action facts and contradictory terminal facts remain unavailable.
 
 The existing Members refresh owner uses canonical full-role `pendingCount`.
@@ -211,17 +218,21 @@ alive. No per-candidate request or second refresh timer is introduced.
 
 ## Gates and authority
 
-| Gate or rule                                | Scope                                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------------------- |
-| `HEYREACH_API_KEY`, `HEYREACH_WORKSPACE_ID` | Server-only credential and trusted matching workspace.                          |
-| `HEYREACH_CONNECTION_ENABLED`               | Exact-`1` permission for login, PIN and reconnect mutations.                    |
-| `HEYREACH_PREPARATION_ENABLED`              | Separate workflows-only exact-`1` permission for inactive resource preparation. |
-| Member identity and Role scope              | Required for authoring, review, invitation management and activation.           |
-| SQL admission and effect fences             | Rechecked after every asynchronous boundary.                                    |
+| Gate or rule                                | Scope                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `HEYREACH_API_KEY`, `HEYREACH_WORKSPACE_ID` | Server-only credential and trusted matching workspace.                                  |
+| `HEYREACH_CONNECTION_ENABLED`               | Exact-`1` permission for login, PIN and reconnect mutations.                            |
+| `HEYREACH_PREPARATION_ENABLED`              | Separate workflows-only exact-`1` permission for inactive resource preparation.         |
+| `HEYREACH_CONTROLS_ENABLED`                 | Separate workflows-only exact-`1` permission for remote Pause, Stop and their readback. |
+| `HEYREACH_MANUAL_REPLY_ENABLED`             | Web and workflows exact-`1` permission for manual LinkedIn replies from Triage.         |
+| `HEYREACH_DELIVERY_ENABLED`                 | Separate workflows-only exact-`1` permission for positive import, Start and readback.   |
+| Member identity and Role scope              | Required for authoring, review, invitation management and activation.                   |
+| SQL admission and effect fences             | Rechecked after every asynchronous boundary.                                            |
 
 Provider-free environments blank credentials, workspace and gates. Disabling
 login mutations still permits scoped health readback. Disabling preparation
-leaves durable stage work queued. The configured key is resolved only for its
+leaves durable stage work queued. Disabling controls leaves retained pause and
+Stop intents unexecuted. The configured key is resolved only for its
 trusted workspace and never follows a browser-supplied workspace selection.
 
 ## Web surface
@@ -232,6 +243,34 @@ an exclusion reason or managed enrollment identity independently of enrichment.
 The public route under `apps/web/src/app/connect/linkedin/` requires its token
 capability and applies no-store, no-referrer and noindex protections. GET loads
 status. Server actions admit each synchronous provider operation.
+
+## Manual replies from Triage
+
+A CPL's LinkedIn reply is persisted in `app.linkedin_triage_replies` before any
+provider call and is sent by `send-linkedin-reply-v1` through
+`createHeyReachReplySender` (`packages/integrations/src/heyreach/inbox.ts`), the
+only HeyReach mutation the reply worker can reach. It posts
+`inbox/SendMessage` into the existing provider conversation from the original
+sender account frozen on the reply, never a replacement account. The worker
+claims the reply, reruns admission while durably marking possible dispatch,
+calls HeyReach once as the `heyreach_linkedin_reply` provider effect, then
+records the outcome and makes the inbox poll due. An empty 2xx is only
+`accepted`; the inbox echo confirms it. A definite 4xx settles `failed`, and a
+5xx, 408, 425, timeout, network failure or malformed 2xx settles `unknown`. No
+outcome is retried as a second send: a lapsed claim after the mark settles
+`unknown`. `sweep-linkedin-replies-v1` runs the provider-free settlement every
+five minutes and redelivers due queued replies only while the gate is on. The
+dispatch mark requires a current `manual_reply` grant naming the Member, the
+key's credential binding and spare message budget; a spent budget defers the
+reply to the next budget day. See
+[linkedin-delivery-authority.md](linkedin-delivery-authority.md).
+
+## Positive delivery
+
+Operator authority, per-sender capacity, fair scheduling and the import and
+Start workers are described in
+[linkedin-delivery-authority.md](linkedin-delivery-authority.md) and
+[linkedin-delivery.md](linkedin-delivery.md).
 
 ## Background functions
 

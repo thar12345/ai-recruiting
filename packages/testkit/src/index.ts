@@ -244,6 +244,7 @@ export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";
 
 export { FakeHeyReachCampaigns } from "./heyreach-campaign-fake.ts";
 export { FakeHeyReachInbox } from "./heyreach-inbox-fake.ts";
+export { FakeHeyReachReplySender } from "./heyreach-reply-fake.ts";
 export { FakeHeyReachDelivery } from "./heyreach-delivery-fake.ts";
 export {
   FakeAutonomousSourcingLearningAgent,
@@ -266,3 +267,6 @@ export {
   type MarketNewsResearchFakeScenario,
 } from "./market-signals-fakes.ts";
 export { FakeCalcomApi, fakeCalcomSecretCipher } from "./calcom-fakes.ts";
+export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
+export { FakeLinkedInDeliveryStore } from "./linkedin-delivery-store-fake.ts";
+export { FakeLinkedInInboundReducer } from "./linkedin-inbound-reducer-fake.ts";

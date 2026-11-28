@@ -38,6 +38,7 @@ describe("Playwright server isolation", () => {
     expect(webServer.reuseExistingServer).toBe(false);
     expect(webServer.env).toMatchObject({
       APP_ORIGIN: "http://127.0.0.1:3100",
+      HEYREACH_MANUAL_REPLY_ENABLED: "",
       INSTANTLY_API_KEY: "",
       OPENAI_API_KEY: "",
     });

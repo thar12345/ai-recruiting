@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   workspace: vi.fn(),
   create: vi.fn(),
   load: vi.fn(),
+  executions: vi.fn(),
   close: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -29,6 +30,7 @@ beforeEach(() => {
   });
   mocks.create.mockReturnValue({
     loadLinkedInControlState: mocks.load,
+    loadLinkedInControlExecutions: mocks.executions,
     close: mocks.close,
   });
   mocks.close.mockResolvedValue(undefined);
@@ -40,21 +42,101 @@ beforeEach(() => {
     pausedAt: null,
     enrollments: [{ enrollmentId: "not serialized", status: "active" }],
   });
+  mocks.executions.mockResolvedValue({
+    outcome: "loaded",
+    reviewFingerprint: "sha256:review",
+    pendingPauseIntentCount: 1,
+    summarizedStops: {
+      observedPaused: 2,
+      observedInactive: 1,
+      noRemoteResource: 0,
+    },
+    executions: [
+      {
+        executionId: "00000000-0000-4000-8000-000000000301",
+        operation: "stop_lead",
+        stageId: "00000000-0000-4000-8000-000000000201",
+        enrollmentId: "00000000-0000-4000-8000-000000000202",
+        state: "claimed",
+        unknownReason: null,
+        operatorReason: null,
+        possibleDispatchAt: "2026-11-22T10:00:00.000Z",
+        acknowledgedAt: "2026-11-22T10:00:01.000Z",
+        observedAt: null,
+        quiescence: "unproven",
+        revision: 3,
+      },
+    ],
+  });
 });
 it("loads trusted role scope and serializes only control-state facts", async () => {
   expect(await loadLinkedInControlData(roleId)).toEqual({
     status: "ready",
-    view: { generation: 3, enabled: true, pauseKind: null, pausedAt: null },
+    view: {
+      generation: 3,
+      enabled: true,
+      pauseKind: null,
+      pausedAt: null,
+      executions: {
+        status: "ready",
+        reviewFingerprint: "sha256:review",
+        pendingPauseIntentCount: 1,
+        summarizedStops: {
+          observedPaused: 2,
+          observedInactive: 1,
+          noRemoteResource: 0,
+        },
+        items: [
+          {
+            executionId: "00000000-0000-4000-8000-000000000301",
+            operation: "stop_lead",
+            stageId: "00000000-0000-4000-8000-000000000201",
+            enrollmentId: "00000000-0000-4000-8000-000000000202",
+            progress: "retrying",
+            unknownReason: null,
+            operatorReason: null,
+          },
+        ],
+      },
+    },
   });
-  expect(mocks.load).toHaveBeenCalledWith(
-    { actorMemberId: "member", actorAuthUserId: "auth" },
-    { companyId: "company", roleId },
-  );
+  for (const read of [mocks.load, mocks.executions])
+    expect(read).toHaveBeenCalledWith(
+      { actorMemberId: "member", actorAuthUserId: "auth" },
+      { companyId: "company", roleId },
+    );
 });
+it.each([
+  [
+    "refused",
+    () => mocks.executions.mockResolvedValue({ outcome: "incomplete" }),
+  ],
+  [
+    "failed",
+    () => mocks.executions.mockRejectedValue(new Error("private detail")),
+  ],
+])(
+  "keeps local control state when the HeyReach read is %s",
+  async (_label, arrange) => {
+    arrange();
+    expect(await loadLinkedInControlData(roleId)).toMatchObject({
+      status: "ready",
+      view: { generation: 3, executions: { status: "unavailable" } },
+    });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  },
+);
 it("rejects malformed role before scoped reads", async () => {
   expect(await loadLinkedInControlData("bad")).toEqual({ status: "not_found" });
   expect(mocks.workspace).not.toHaveBeenCalled();
   expect(mocks.create).not.toHaveBeenCalled();
+});
+it("does not read HeyReach state when local state is refused", async () => {
+  mocks.load.mockResolvedValue({ outcome: "not_found" });
+  expect(await loadLinkedInControlData(roleId)).toEqual({
+    status: "not_found",
+  });
+  expect(mocks.executions).not.toHaveBeenCalled();
 });
 it.each(["incomplete", "actor_forbidden", "future_outcome"])(
   "keeps %s state unavailable",

@@ -1,6 +1,16 @@
-import type { TriageInboxRow, TriageThreadView } from "@provena/application";
+import type {
+  TriageThreadView,
+  TriageEmailThreadView,
+  TriageEmailInboxRow,
+  TriageThreadActionRow,
+} from "@provena/application";
 import type { TriageThreadFacts } from "@provena/domain";
 import { describe, expect, it } from "vitest";
+
+import type {
+  LinkedInReplyBlockReason,
+  LinkedInReplyPanel,
+} from "./linkedin-reply-view-model";
 
 import {
   groupTriageInboxRows,
@@ -9,6 +19,7 @@ import {
   resolveTriageInboxScope,
   toTriageBadgeCount,
   toTriageClassificationFailureReason,
+  toTriageInboxRowView,
   toTriageInboxView,
   toTriageStatePill,
   toTriageTabs,
@@ -57,9 +68,9 @@ const replyReady = Object.freeze({
 
 function send(
   overrides: Partial<
-    NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
+    NonNullable<TriageThreadActionRow["latestReplySend"]>
   > = {},
-): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+): NonNullable<TriageThreadActionRow["latestReplySend"]> {
   return {
     ambiguous: false,
     bodyText: null,
@@ -97,8 +108,8 @@ function facts(overrides: Partial<TriageThreadFacts> = {}): TriageThreadFacts {
 
 function thread(
   factOverrides: Partial<TriageThreadFacts> = {},
-  overrides: Partial<TriageThreadView> = {},
-): TriageThreadView {
+  overrides: Partial<TriageEmailThreadView> = {},
+): TriageEmailThreadView {
   const threadFacts = facts(factOverrides);
   return {
     acknowledgement: {
@@ -178,6 +189,7 @@ function thread(
       unattributedInboundOpen: false,
     },
     personId: "c0000000-0000-4000-8000-000000000005",
+    channel: "email",
     receivingMailboxAddress: "sender@example.test",
     roleId: "c0000000-0000-4000-8000-000000000006",
     roleTitle: "Sr SDR",
@@ -191,9 +203,9 @@ function thread(
 }
 
 function row(
-  overrides: Partial<TriageInboxRow> = {},
+  overrides: Partial<TriageEmailInboxRow> = {},
   factOverrides: Partial<TriageThreadFacts> = {},
-): TriageInboxRow {
+): TriageEmailInboxRow {
   return {
     candidateName: "Synthetic Candidate",
     companyId: "c0000000-0000-4000-8000-000000000002",
@@ -202,6 +214,7 @@ function row(
     facts: facts(factOverrides),
     lastActivityAt: generatedAt,
     latestMessageDirection: "inbound",
+    channel: "email",
     receivingMailboxAddress: "sender@example.test",
     roleId: "c0000000-0000-4000-8000-000000000006",
     roleTitle: "Sr SDR",
@@ -951,7 +964,7 @@ describe("§F action row, §C label control and §K footer", () => {
 
   it("T24 offers Reply by the read's send facts, each block with its reason", () => {
     const reply = (
-      actionRow: Partial<TriageThreadView["actionRow"]>,
+      actionRow: Partial<TriageThreadActionRow>,
       options: Readonly<{
         replySendEnabled?: boolean;
         suppressed?: boolean;
@@ -1348,9 +1361,16 @@ describe("list, counts, badge and scope", () => {
   const readyCounts = (
     counts: TriageCountsView["counts"],
     scope: TriageCountsView["scope"] = "all_roles",
+    linkedinReviewCount = 0,
   ): TriageRegionData<TriageCountsView> => ({
     status: "ready",
-    view: { actorHasAssignedRoles: true, counts, generatedAt, scope },
+    view: {
+      actorHasAssignedRoles: true,
+      counts,
+      generatedAt,
+      linkedinReviewCount,
+      scope,
+    },
   });
   const zero = { interested: 0, not_interested: 0, other: 0, unmatched: 0 };
   const unfiltered = {
@@ -1361,7 +1381,7 @@ describe("list, counts, badge and scope", () => {
   };
 
   it("TS55 unavailable and TS51 loading counts are never a zero; zero draws no number", () => {
-    const names = { count: null };
+    const names = { count: null, linkedinReviewCount: null };
     expect(
       toTriageTabs({ correlationId: "id", status: "unavailable" }),
     ).toEqual([
@@ -1381,6 +1401,43 @@ describe("list, counts, badge and scope", () => {
         }),
       ).map((tab) => tab.count),
     ).toEqual([2, null, 5, null]);
+  });
+
+  it("draws pending LinkedIn reviews beside Unmatched and never inside its count", () => {
+    const tabs = toTriageTabs(
+      readyCounts(
+        { interested: 2, not_interested: 0, other: 0, unmatched: 3 },
+        "all_roles",
+        2,
+      ),
+    );
+    expect(tabs).toEqual([
+      { count: 2, linkedinReviewCount: null, tab: "interested" },
+      { count: null, linkedinReviewCount: null, tab: "not_interested" },
+      { count: null, linkedinReviewCount: null, tab: "other" },
+      { count: 3, linkedinReviewCount: 2, tab: "unmatched" },
+    ]);
+    expect(
+      isTriageInboxEmpty(readyCounts(zero, "all_roles", 1), unfiltered),
+    ).toBe(false);
+  });
+
+  it("keeps email-only tab counts exactly as before when no review is pending", () => {
+    expect(
+      toTriageTabs(
+        readyCounts({
+          interested: 1,
+          not_interested: 4,
+          other: 0,
+          unmatched: 2,
+        }),
+      ),
+    ).toEqual([
+      { count: 1, linkedinReviewCount: null, tab: "interested" },
+      { count: 4, linkedinReviewCount: null, tab: "not_interested" },
+      { count: null, linkedinReviewCount: null, tab: "other" },
+      { count: 2, linkedinReviewCount: null, tab: "unmatched" },
+    ]);
   });
 
   it("TS50 only when every count is known to be zero with nothing narrowing it", () => {
@@ -1434,5 +1491,222 @@ describe("list, counts, badge and scope", () => {
       toTriageBadgeCount({ correlationId: "id", status: "unavailable" }),
     ).toBeNull();
     expect(toTriageBadgeCount(null)).toBeNull();
+  });
+});
+
+describe("the LinkedIn channel (PRO-618)", () => {
+  function linkedIn(
+    overrides: Partial<TriageEmailThreadView> = {},
+    ownerActive = true,
+  ): TriageThreadView {
+    return {
+      ...thread(
+        {},
+        {
+          ...overrides,
+          availability: {
+            closingDetails: true,
+            replySend: false,
+            submission: true,
+            unmatchedLinking: false,
+          },
+        },
+      ),
+      actionRow: null,
+      channel: "linkedin",
+      ownerActive,
+      receivingMailboxAddress: null,
+      subject: null,
+      submissionInFlight: false,
+    };
+  }
+
+  const panel = (
+    block: LinkedInReplyBlockReason | null,
+  ): LinkedInReplyPanel => ({
+    block,
+    latestMessageId: null,
+    lockVersion: 1,
+    originalSenderDisplayName: "Hana Manager",
+    sends: [],
+    status: "ready",
+  });
+
+  it("keeps Reply off with state_unavailable when the reply state was not read", () => {
+    for (const replySendEnabled of [true, false]) {
+      for (const options of [
+        {},
+        { linkedInReply: null },
+        { linkedInReply: { status: "unavailable" } as const },
+      ]) {
+        const view = toTriageThreadView(linkedIn(), generatedAt, {
+          ...options,
+          replySendEnabled,
+        });
+        expect(view.footer).toMatchObject({
+          buttons: {
+            reply: {
+              enabled: false,
+              reason: {
+                kind: "linkedin_reply_blocked",
+                reason: "state_unavailable",
+              },
+            },
+            submit: { enabled: true },
+          },
+          kind: "action_row",
+        });
+        expect(view.keptReply).toBeNull();
+        expect(
+          view.banners.some((banner) => banner.kind.startsWith("reply_")),
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("offers Submit on a LinkedIn thread and holds it while a submission is with the client", () => {
+    const open = toTriageThreadView(linkedIn(), generatedAt, {
+      replySendEnabled: false,
+    });
+    expect(open.footer).toMatchObject({
+      buttons: { submit: { enabled: true } },
+    });
+    const inFlight = linkedIn();
+    if (inFlight.channel !== "linkedin") throw new Error("Expected LinkedIn");
+    const held = toTriageThreadView(
+      { ...inFlight, submissionInFlight: true },
+      generatedAt,
+      { replySendEnabled: false },
+    );
+    expect(held.footer).toMatchObject({
+      buttons: {
+        submit: { enabled: false, reason: { kind: "submission_in_flight" } },
+      },
+    });
+  });
+
+  it("offers Reply from the LinkedIn reply state alone, never the email gate", () => {
+    for (const replySendEnabled of [true, false]) {
+      const view = toTriageThreadView(linkedIn(), generatedAt, {
+        linkedInReply: panel(null),
+        replySendEnabled,
+      });
+      expect(view.footer).toMatchObject({
+        buttons: { reply: { enabled: true } },
+      });
+      expect(view.linkedInReply).toEqual(panel(null));
+    }
+  });
+
+  it.each([
+    "reply_disabled",
+    "authority_unavailable",
+    "original_sender_unavailable",
+    "sender_incident_open",
+    "person_suppressed",
+    "inbound_unreviewed",
+    "thread_contested",
+    "send_in_flight",
+    "send_outcome_unknown",
+  ] as const)("turns Reply off with the %s line", (block) => {
+    const view = toTriageThreadView(linkedIn(), generatedAt, {
+      linkedInReply: panel(block),
+    });
+    expect(view.footer).toMatchObject({
+      buttons: {
+        reply: {
+          enabled: false,
+          reason: {
+            kind: "linkedin_reply_blocked",
+            reason: block,
+            senderName: "Hana Manager",
+          },
+        },
+      },
+    });
+  });
+
+  it("puts an inactive owner ahead of the LinkedIn reply state", () => {
+    const view = toTriageThreadView(linkedIn({}, false), generatedAt, {
+      linkedInReply: panel(null),
+    });
+    expect(view.footer).toMatchObject({
+      buttons: {
+        reply: { enabled: false, reason: { kind: "owner_inactive" } },
+      },
+    });
+  });
+
+  it("turns every decision and the label off for an inactive owner", () => {
+    const view = toTriageThreadView(linkedIn({}, false), generatedAt);
+    const off = { enabled: false, reason: { kind: "owner_inactive" } };
+    expect(view.footer).toEqual({
+      buttons: {
+        decline: off,
+        not_interested: off,
+        reply: off,
+        submit: off,
+      },
+      kind: "action_row",
+    });
+    expect(view.labelControl).toMatchObject({
+      kind: "disabled",
+      reason: { kind: "owner_inactive" },
+    });
+  });
+
+  it("never carries a LinkedIn reply state on an email thread (Email Triage unchanged)", () => {
+    const email = thread({}, { availability: phaseTwo });
+    const plain = toTriageThreadView(email, generatedAt, {
+      replySendEnabled: true,
+    });
+    const withPanel = toTriageThreadView(email, generatedAt, {
+      linkedInReply: panel("authority_unavailable"),
+      replySendEnabled: true,
+    });
+    expect(withPanel).toEqual(plain);
+    expect(withPanel.linkedInReply).toBeNull();
+  });
+
+  it("keeps Decline and Not interested as they are on email", () => {
+    const linked = toTriageThreadView(linkedIn(), generatedAt);
+    const email = toTriageThreadView(
+      thread({}, { availability: phaseTwo }),
+      generatedAt,
+    );
+    if (
+      linked.footer.kind !== "action_row" ||
+      email.footer.kind !== "action_row"
+    )
+      throw new Error("expected action rows");
+    expect(linked.footer.buttons.decline).toEqual(email.footer.buttons.decline);
+    expect(linked.footer.buttons.not_interested).toEqual(
+      email.footer.buttons.not_interested,
+    );
+  });
+
+  it("carries the row's channel and leaves an email row's view unchanged", () => {
+    const email = row();
+    expect(toTriageInboxRowView(email, { showClosed: false })).toMatchObject({
+      channel: "email",
+      receivingMailboxAddress: email.receivingMailboxAddress,
+      senderAddress: email.senderAddress,
+    });
+    expect(
+      toTriageInboxRowView(
+        {
+          ...email,
+          channel: "linkedin",
+          receivingMailboxAddress: null,
+          senderAddress: null,
+          subject: null,
+        },
+        { showClosed: false },
+      ),
+    ).toMatchObject({
+      channel: "linkedin",
+      receivingMailboxAddress: null,
+      senderAddress: null,
+    });
   });
 });

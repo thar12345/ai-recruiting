@@ -71,6 +71,7 @@ function facts(overrides: Record<string, unknown> = {}) {
 function inboxRow(overrides: Record<string, unknown> = {}) {
   return {
     candidateName: "Priya Shah",
+    channel: "email",
     companyId: ids.company,
     companyName: "Warp",
     conversationId: ids.conversation,
@@ -381,6 +382,7 @@ describe("loadTriageCounts", () => {
     actorHasAssignedRoles: false,
     counts: { interested: 2, not_interested: 0, other: 5, unmatched: 1 },
     generatedAt: at,
+    linkedinReviewCount: 0,
     outcome: "loaded",
     schemaVersion: 1,
   };
@@ -400,6 +402,7 @@ describe("loadTriageCounts", () => {
       actorHasAssignedRoles: false,
       counts: { interested: 2, not_interested: 0, other: 5, unmatched: 1 },
       generatedAt: at,
+      linkedinReviewCount: 0,
       outcome: "loaded",
     });
     expect(sql(execute)).toContain("select private.load_triage_counts(");
@@ -462,6 +465,7 @@ describe("loadTriageBadge", () => {
     const { execute, port } = repository({
       count: 3,
       generatedAt: at,
+      linkedinReviewCount: 2,
       outcome: "loaded",
       schemaVersion: 1,
     });
@@ -469,6 +473,7 @@ describe("loadTriageBadge", () => {
     await expect(port.loadTriageBadge(actor)).resolves.toStrictEqual({
       count: 3,
       generatedAt: at,
+      linkedinReviewCount: 2,
       outcome: "loaded",
     });
     expect(sql(execute)).toContain("select private.load_triage_badge(");
@@ -494,13 +499,24 @@ describe("loadTriageBadge", () => {
     ["invalid_request", refusal("invalid_request")],
     [
       "a fractional count",
-      { count: 1.5, generatedAt: at, outcome: "loaded", schemaVersion: 1 },
+      {
+        count: 1.5,
+        generatedAt: at,
+        linkedinReviewCount: 0,
+        outcome: "loaded",
+        schemaVersion: 1,
+      },
+    ],
+    [
+      "a missing LinkedIn review count",
+      { count: 1, generatedAt: at, outcome: "loaded", schemaVersion: 1 },
     ],
     [
       "messages",
       {
         count: 1,
         generatedAt: at,
+        linkedinReviewCount: 0,
         messages: [],
         outcome: "loaded",
         schemaVersion: 1,
@@ -552,6 +568,7 @@ const outboundMessage = threadMessage({
 
 function thread(overrides: Record<string, unknown> = {}) {
   return {
+    channel: "email",
     acknowledgement: {
       handoffState: "accepted",
       outcome: "accepted",
@@ -1462,4 +1479,433 @@ describe("additive Triage client-state wrapper", () => {
       }),
     ).rejects.toThrow(safeDatabaseError);
   });
+});
+
+describe("LinkedIn channel", () => {
+  const linkedInFacts = facts();
+  const linkedInRow = inboxRow({
+    channel: "linkedin",
+    facts: linkedInFacts,
+    receivingMailboxAddress: null,
+    senderAddress: null,
+    subject: null,
+  });
+
+  it("keeps an email row's address facts exactly as the read sent them", async () => {
+    const row = inboxRow({
+      receivingMailboxAddress: "sam@mail.warp.example",
+      senderAddress: "priya@example.com",
+    });
+    const { port } = repository(inboxDocument({ rows: [row] }));
+    const result = await port.loadTriageInbox(inboxQuery);
+    expect(result).toStrictEqual({
+      actorHasAssignedRoles: true,
+      generatedAt: "2026-09-17T10:00:00+00:00",
+      nextCursor: null,
+      outcome: "loaded",
+      rows: [row],
+    });
+  });
+
+  it("maps a LinkedIn row with no email facts", async () => {
+    const { port } = repository(inboxDocument({ rows: [linkedInRow] }));
+    await expect(port.loadTriageInbox(inboxQuery)).resolves.toMatchObject({
+      outcome: "loaded",
+      rows: [
+        {
+          channel: "linkedin",
+          receivingMailboxAddress: null,
+          senderAddress: null,
+          subject: null,
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ["a missing channel", { channel: undefined }],
+    ["an unknown channel", { channel: "sms" }],
+    ["a sender address", { channel: "linkedin", senderAddress: "a@b.example" }],
+    ["a subject", { channel: "linkedin", subject: "Hello" }],
+    [
+      "a mailbox",
+      { channel: "linkedin", receivingMailboxAddress: "sam@mail.warp.example" },
+    ],
+    [
+      "an unmatched status",
+      {
+        channel: "linkedin",
+        companyId: null,
+        roleId: null,
+        facts: facts({
+          classificationState: "not_requested",
+          currentLabel: null,
+          currentLabelSource: null,
+          status: "unmatched",
+        }),
+      },
+    ],
+    [
+      "a provider stop",
+      { channel: "linkedin", facts: facts({ providerStopPending: true }) },
+    ],
+  ])("fails closed on a LinkedIn row with %s", async (_name, overrides) => {
+    const row = { ...linkedInRow, ...overrides };
+    if (overrides.channel === undefined)
+      delete (row as { channel?: unknown }).channel;
+    const { port } = repository(inboxDocument({ rows: [row] }));
+    await expect(port.loadTriageInbox(inboxQuery)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  const linkedInMessage = (overrides: Record<string, unknown> = {}) =>
+    threadMessage({
+      recipientAddress: null,
+      senderAddress: null,
+      ...overrides,
+    });
+  const linkedInThread = (overrides: Record<string, unknown> = {}) =>
+    thread({
+      ownerActive: true,
+      submissionInFlight: false,
+      actionRow: null,
+      availability: {
+        closingDetails: true,
+        replySend: false,
+        submission: true,
+        unmatchedLinking: false,
+      },
+      channel: "linkedin",
+      messages: [
+        linkedInMessage({
+          direction: "outbound",
+          isReply: false,
+          messageId: ids.outbound,
+          senderDisplayName: "Sam Lee",
+          senderKind: "mailbox",
+        }),
+        linkedInMessage(),
+      ],
+      receivingMailboxAddress: null,
+      subject: null,
+      ...overrides,
+    });
+
+  it("maps a LinkedIn thread with Submit facts and no Email reply-send facts", async () => {
+    const { port } = repository(threadDocument(linkedInThread()));
+    const result = await port.loadTriageThread({
+      actor,
+      conversationId: ids.conversation,
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      thread: {
+        actionRow: null,
+        channel: "linkedin",
+        ownerActive: true,
+        receivingMailboxAddress: null,
+        subject: null,
+        submissionInFlight: false,
+      },
+    });
+  });
+
+  it("reads an inactive owner on a LinkedIn thread", async () => {
+    const { port } = repository(
+      threadDocument(linkedInThread({ ownerActive: false })),
+    );
+    await expect(
+      port.loadTriageThread({ actor, conversationId: ids.conversation }),
+    ).resolves.toMatchObject({ thread: { ownerActive: false } });
+  });
+
+  it.each([
+    [
+      "a LinkedIn thread without its owner fact",
+      () => {
+        const value: Record<string, unknown> = linkedInThread();
+        delete value.ownerActive;
+        return value;
+      },
+    ],
+    ["a null owner fact", () => linkedInThread({ ownerActive: null })],
+    [
+      "a LinkedIn thread without its submission fact",
+      () => {
+        const value: Record<string, unknown> = linkedInThread();
+        delete value.submissionInFlight;
+        return value;
+      },
+    ],
+    ["an email thread with an owner fact", () => thread({ ownerActive: true })],
+  ])("fails closed on %s", async (_name, build) => {
+    const { port } = repository(threadDocument(build()));
+    await expect(
+      port.loadTriageThread({ actor, conversationId: ids.conversation }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it.each([
+    [
+      "an action row",
+      {
+        actionRow: {
+          latestReplySend: null,
+          introSendEligible: false,
+          mailboxUsable: null,
+          providerConnected: null,
+          recipientSuppressed: null,
+          recipientUnverified: null,
+          replyComposer: null,
+          replySendBlockedBySiblingThread: null,
+          submissionInFlight: false,
+        },
+      },
+    ],
+    ["a subject", { subject: "Hello" }],
+    ["a mailbox", { receivingMailboxAddress: "sam@mail.warp.example" }],
+    [
+      "Reply sending available",
+      {
+        availability: {
+          closingDetails: true,
+          replySend: true,
+          submission: false,
+          unmatchedLinking: false,
+        },
+      },
+    ],
+    [
+      "a message address",
+      {
+        messages: [linkedInMessage({ senderAddress: "priya@example.com" })],
+      },
+    ],
+  ])("fails closed on a LinkedIn thread with %s", async (_name, overrides) => {
+    const { port } = repository(threadDocument(linkedInThread(overrides)));
+    await expect(
+      port.loadTriageThread({ actor, conversationId: ids.conversation }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("fails closed on an email thread whose action row is missing", async () => {
+    const { port } = repository(threadDocument(thread({ actionRow: null })));
+    await expect(
+      port.loadTriageThread({ actor, conversationId: ids.conversation }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("LinkedIn reply quarantines", () => {
+  const observation = "55555555-5555-4555-8555-555555555555";
+  const enrollment = "88888888-8888-4888-8888-888888888888";
+  const choice = {
+    candidacyId: ids.candidacy,
+    candidateName: "Priya Shah",
+    companyId: ids.company,
+    companyName: "Warp",
+    enrollmentId: enrollment,
+    enrollmentStatus: "replied",
+    roleId: ids.role,
+    roleTitle: "Staff Platform Engineer",
+  };
+  const quarantine = {
+    candidateName: "Priya Shah",
+    candidates: [choice],
+    companyId: ids.company,
+    companyName: "Warp",
+    contentAvailable: true,
+    observationId: observation,
+    occurredAt: at,
+    reasonCode: "direction_unproven",
+    reducedAt: at,
+    roleId: ids.role,
+    roleTitle: "Staff Platform Engineer",
+    version: 1,
+  };
+  const list = { outcome: "loaded", rows: [quarantine], truncated: false };
+  const listQuery = {
+    actor,
+    companyId: null,
+    limit: 50,
+    roleId: null,
+    scope: "all_roles",
+  } as const;
+
+  it("maps the pending list without a body", async () => {
+    const { execute, port } = repository(list);
+    await expect(
+      port.loadLinkedInReplyQuarantines(listQuery),
+    ).resolves.toStrictEqual({
+      outcome: "loaded",
+      rows: [
+        {
+          candidateName: "Priya Shah",
+          choices: [choice],
+          companyId: ids.company,
+          companyName: "Warp",
+          contentAvailable: true,
+          observationId: observation,
+          occurredAt: at,
+          reasonCode: "direction_unproven",
+          reducedAt: at,
+          roleId: ids.role,
+          roleTitle: "Staff Platform Engineer",
+          version: 1,
+        },
+      ],
+      truncated: false,
+    });
+    expect(sql(execute)).toContain(
+      "select private.load_linkedin_reply_quarantines(",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([
+      ids.member,
+      ids.authUser,
+      "all_roles",
+      null,
+      null,
+      50,
+    ]);
+  });
+
+  it.each(["actor_forbidden", "invalid_request"])(
+    "maps the list refusal %s",
+    async (outcome) => {
+      const { port } = repository({ outcome });
+      await expect(
+        port.loadLinkedInReplyQuarantines(listQuery),
+      ).resolves.toStrictEqual({ outcome });
+    },
+  );
+
+  it("refuses a bad page size or filter before querying", async () => {
+    const { execute, port } = repository(list);
+    for (const query of [
+      { ...listQuery, limit: 0 },
+      { ...listQuery, limit: 51 },
+      { ...listQuery, companyId: "warp" },
+      { ...listQuery, scope: "mine" as "my_roles" },
+    ]) {
+      await expect(
+        port.loadLinkedInReplyQuarantines(query),
+      ).resolves.toStrictEqual({ outcome: "invalid_request" });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a body", { ...quarantine, body: "Hello" }],
+    ["a schema version", { ...quarantine, schemaVersion: 1 }],
+    ["an unknown reason", { ...quarantine, reasonCode: "guessed" }],
+    ["a zero version", { ...quarantine, version: 0 }],
+    ["a repeated choice", { ...quarantine, candidates: [choice, choice] }],
+    [
+      "a choice with an address",
+      { ...quarantine, candidates: [{ ...choice, address: "p@example.com" }] },
+    ],
+  ])("fails closed on a row with %s", async (_name, row) => {
+    const { port } = repository({ ...list, rows: [row] });
+    await expect(port.loadLinkedInReplyQuarantines(listQuery)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("fails closed on a row outside the requested Role", async () => {
+    const { port } = repository(list);
+    await expect(
+      port.loadLinkedInReplyQuarantines({ ...listQuery, roleId: ids.second }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  const detail = {
+    body: "Thanks, I'm interested.",
+    candidates: [choice],
+    companyId: ids.company,
+    companyName: "Warp",
+    contentAvailable: true,
+    observationId: observation,
+    occurredAt: at,
+    outcome: "loaded",
+    reasonCode: "reduction_failed",
+    roleId: ids.role,
+    roleTitle: "Staff Platform Engineer",
+    version: 1,
+  };
+
+  it("maps the detail read, the only one with a body", async () => {
+    const { execute, port } = repository(detail);
+    await expect(
+      port.loadLinkedInReplyQuarantineDetail({
+        actor,
+        observationId: observation.toUpperCase(),
+      }),
+    ).resolves.toStrictEqual({
+      body: "Thanks, I'm interested.",
+      choices: [choice],
+      companyId: ids.company,
+      companyName: "Warp",
+      contentAvailable: true,
+      observationId: observation,
+      occurredAt: at,
+      outcome: "loaded",
+      reasonCode: "reduction_failed",
+      roleId: ids.role,
+      roleTitle: "Staff Platform Engineer",
+      version: 1,
+    });
+    expect(sql(execute)).toContain(
+      "select private.load_linkedin_reply_quarantine_detail(",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([
+      ids.member,
+      ids.authUser,
+      observation,
+    ]);
+  });
+
+  it("answers a malformed id as not found without querying", async () => {
+    const { execute, port } = repository(detail);
+    await expect(
+      port.loadLinkedInReplyQuarantineDetail({ actor, observationId: "x" }),
+    ).resolves.toStrictEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another observation", { ...detail, observationId: ids.second }],
+    ["a body marked unavailable", { ...detail, contentAvailable: false }],
+    ["an empty body", { ...detail, body: "  " }],
+    ["missing candidates", { ...detail, candidates: undefined }],
+    ["a repeated candidate", { ...detail, candidates: [choice, choice] }],
+    [
+      "a candidate with an address",
+      { ...detail, candidates: [{ ...choice, address: "p@example.com" }] },
+    ],
+    ["a candidate name", { ...detail, candidateName: "Priya Shah" }],
+    ["an unknown reason", { ...detail, reasonCode: "guessed" }],
+    ["a missing Role", { ...detail, roleId: undefined }],
+  ])("fails closed on a detail with %s", async (_name, document) => {
+    const { port } = repository(document);
+    await expect(
+      port.loadLinkedInReplyQuarantineDetail({
+        actor,
+        observationId: observation,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"])(
+    "maps the detail refusal %s",
+    async (outcome) => {
+      const { port } = repository({ outcome });
+      await expect(
+        port.loadLinkedInReplyQuarantineDetail({
+          actor,
+          observationId: observation,
+        }),
+      ).resolves.toStrictEqual({ outcome });
+    },
+  );
 });

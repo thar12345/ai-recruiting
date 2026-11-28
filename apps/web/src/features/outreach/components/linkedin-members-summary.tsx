@@ -1,13 +1,41 @@
 "use client";
+import { createContext, useContext, type ReactNode } from "react";
+import type { Route } from "next";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { linkedInMemberStages, linkedInMemberHolds } from "@provena/domain";
 import type { LinkedInMembersSummaryView } from "../linkedin-member-view";
+
+/** The open sender incident behind this Role's `sender_unavailable` hold, if one is known. */
+export type LinkedInSenderIncidentLink = Readonly<{
+  roleId: string;
+  senderAccountId: string;
+  senderFullName: string;
+}>;
+const SenderIncidentLink = createContext<LinkedInSenderIncidentLink | null>(
+  null,
+);
+/** Shares the Role's sender incident with the Members summary. */
+export function LinkedInSenderIncidentProvider({
+  incident,
+  children,
+}: {
+  incident: LinkedInSenderIncidentLink | null;
+  children: ReactNode;
+}) {
+  return (
+    <SenderIncidentLink.Provider value={incident}>
+      {children}
+    </SenderIncidentLink.Provider>
+  );
+}
 export function LinkedInMembersSummary({
   data,
 }: {
   data: LinkedInMembersSummaryView | undefined;
 }) {
   const t = useTranslations("Product.Outreach.members.linkedin");
+  const incident = useContext(SenderIncidentLink);
   if (!data) return null;
   if (data.status === "unavailable")
     return (
@@ -50,6 +78,18 @@ export function LinkedInMembersSummary({
                 </li>
               ))}
           </ul>
+          {incident !== null &&
+          data.summary.holdCounts.sender_unavailable > 0 ? (
+            <Link
+              className="text-sm underline underline-offset-4"
+              data-linkedin-sender-incident-link
+              href={
+                `/roles/${incident.roleId}/outreach?linkedinReconnect=${incident.senderAccountId}#linkedin-setup` as Route
+              }
+            >
+              {t("senderIncidentLink", { name: incident.senderFullName })}
+            </Link>
+          ) : null}
         </>
       ) : null}
     </section>

@@ -494,3 +494,173 @@ describe("tagTriageThread", () => {
     await expect(port.tagTriageThread(tag)).rejects.toThrow(safeDatabaseError);
   });
 });
+
+describe("resolveLinkedInReplyQuarantine", () => {
+  const observation = "44444444-4444-4444-8444-444444444444";
+  const enrollment = "33333333-3333-4333-8333-333333333333";
+  const link = Object.freeze({
+    actor,
+    correlationId: ids.correlation,
+    decision: { enrollmentId: enrollment, kind: "link" as const },
+    expectedVersion: 1,
+    idempotencyKey: ids.idempotency,
+    observationId: observation,
+  });
+  const dismiss = Object.freeze({
+    ...link,
+    decision: { kind: "dismiss" as const, note: "Recruiter spam" },
+  });
+  const result = (document: unknown) => [{ result: document }];
+
+  it("links and sends the door's exact arguments", async () => {
+    const { execute, port } = repository(
+      result({
+        conversationId: ids.conversation,
+        decision: "link",
+        outcome: "resolved",
+        replayed: false,
+        version: 2,
+      }),
+    );
+    await expect(
+      port.resolveLinkedInReplyQuarantine(link),
+    ).resolves.toStrictEqual({
+      conversationId: ids.conversation,
+      decision: "link",
+      outcome: "resolved",
+      replayed: false,
+      version: 2,
+    });
+    expect(sql(execute)).toContain(
+      "select private.resolve_linkedin_reply_quarantine(",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([
+      ids.member,
+      ids.authUser,
+      observation,
+      "link",
+      enrollment,
+      null,
+      1,
+      ids.idempotency,
+      ids.correlation,
+    ]);
+  });
+
+  it("dismisses with its note and names no conversation", async () => {
+    const { execute, port } = repository(
+      result({
+        conversationId: null,
+        decision: "dismiss",
+        outcome: "resolved",
+        replayed: true,
+        version: 2,
+      }),
+    );
+    await expect(
+      port.resolveLinkedInReplyQuarantine(dismiss),
+    ).resolves.toStrictEqual({
+      conversationId: null,
+      decision: "dismiss",
+      outcome: "resolved",
+      replayed: true,
+      version: 2,
+    });
+    expect(execute.mock.calls[0]?.slice(1, 7)).toStrictEqual([
+      ids.member,
+      ids.authUser,
+      observation,
+      "dismiss",
+      null,
+      "Recruiter spam",
+    ]);
+  });
+
+  it("maps a version conflict with the current version", async () => {
+    const { port } = repository(
+      result({ outcome: "quarantine_conflict", version: 2 }),
+    );
+    await expect(
+      port.resolveLinkedInReplyQuarantine(link),
+    ).resolves.toStrictEqual({ outcome: "quarantine_conflict", version: 2 });
+  });
+
+  it.each([
+    "already_resolved",
+    "enrollment_not_offered",
+    "idempotency_conflict",
+    "incomplete",
+    "invalid_request",
+    "not_found",
+    "actor_forbidden",
+  ])("maps the refusal %s", async (outcome) => {
+    const { port } = repository(result({ outcome }));
+    await expect(
+      port.resolveLinkedInReplyQuarantine(link),
+    ).resolves.toStrictEqual({ outcome });
+  });
+
+  it.each([
+    [
+      "a link without its conversation",
+      link,
+      {
+        conversationId: null,
+        decision: "link",
+        outcome: "resolved",
+        replayed: false,
+        version: 2,
+      },
+    ],
+    [
+      "a dismissal naming a conversation",
+      dismiss,
+      {
+        conversationId: ids.conversation,
+        decision: "dismiss",
+        outcome: "resolved",
+        replayed: false,
+        version: 2,
+      },
+    ],
+    [
+      "another decision",
+      link,
+      {
+        conversationId: null,
+        decision: "dismiss",
+        outcome: "resolved",
+        replayed: false,
+        version: 2,
+      },
+    ],
+    ["an incomplete dismissal", dismiss, { outcome: "incomplete" }],
+    ["an unknown outcome", link, { outcome: "resumed" }],
+    ["a schema version", link, { outcome: "not_found", schemaVersion: 1 }],
+  ])("fails closed on %s", async (_name, command, document) => {
+    const { port } = repository(result(document));
+    await expect(port.resolveLinkedInReplyQuarantine(command)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("refuses malformed input before querying", async () => {
+    const { execute, port } = repository(result({ outcome: "not_found" }));
+    for (const command of [
+      { ...link, observationId: "x" },
+      { ...link, expectedVersion: 0 },
+      { ...link, expectedVersion: 1.5 },
+      { ...link, idempotencyKey: "x" },
+      { ...link, decision: { enrollmentId: "x", kind: "link" as const } },
+      {
+        ...dismiss,
+        decision: { kind: "dismiss" as const, note: "x".repeat(2001) },
+      },
+    ]) {
+      await expect(
+        port.resolveLinkedInReplyQuarantine(command),
+      ).resolves.toStrictEqual({ outcome: "invalid_request" });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+});

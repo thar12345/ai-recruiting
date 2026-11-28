@@ -2,22 +2,49 @@ import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 import {
   pollLinkedInInboxOnce,
+  reduceLinkedInInboundObservations,
   type HeyReachInboxPort,
+  type LinkedInInboundReducerStore,
   type LinkedInInboxStore,
 } from "@provena/application";
 
-/** One private step contains scoped claims and protected observations. Durable
- * read admission and page fences make the next cron safe after a crash; zero
- * automatic retries keep provider outages bounded. */
+const reductionLimit = 25;
+const reductionBudgetMilliseconds = 30_000;
+
+/** Reduction, polling and redaction run in private steps. A failed step
+ * returns an opaque `failed` outcome so the other steps still run; the run
+ * fails only after every step has had its turn. Reduction ignores the
+ * provider gate, like redaction: an observation persisted before the gate
+ * closed must still be captured, held or quarantined. Durable read
+ * admission, page fences and one transaction per reduced observation make
+ * the next cron safe after a crash; zero automatic retries keep provider
+ * outages bounded. */
 export function createPollLinkedInInbox(
   inngest: Inngest,
   ports: Readonly<{
-    store: LinkedInInboxStore;
+    store: LinkedInInboxStore & LinkedInInboundReducerStore;
     provider: HeyReachInboxPort | null;
     workspaceId: string | null;
   }>,
   dependencies: Readonly<{ now: () => Date }> = { now: () => new Date() },
 ) {
+  const reduce = async () => {
+    try {
+      const counts = await reduceLinkedInInboundObservations(
+        ports.store,
+        { correlationId: randomUUID(), limit: reductionLimit },
+        {
+          now: dependencies.now,
+          deadline: new Date(
+            dependencies.now().getTime() + reductionBudgetMilliseconds,
+          ),
+        },
+      );
+      return { outcome: "reduced" as const, ...counts };
+    } catch {
+      return { outcome: "failed" as const };
+    }
+  };
   return inngest.createFunction(
     {
       id: "poll-linkedin-inbox-v1",
@@ -27,8 +54,12 @@ export function createPollLinkedInInbox(
       throttle: { limit: 5, period: "1m" },
       triggers: [cron("* * * * *")],
     },
-    async ({ step }) =>
-      step.run("poll-scoped-linkedin-inbox", async () => {
+    async ({ step }) => {
+      const before = await step.run(
+        "reduce-linkedin-inbound-before-poll",
+        reduce,
+      );
+      const poll = await step.run("poll-scoped-linkedin-inbox", async () => {
         try {
           const deadline = new Date(dependencies.now().getTime() + 180_000);
           const redacted = await ports.store.redactLinkedInInboxObservations({
@@ -63,8 +94,23 @@ export function createPollLinkedInInbox(
           }
           return { outcome: "processed" as const, ...counts };
         } catch {
-          throw new Error("linkedin_inbox_poll_failed");
+          return { outcome: "failed" as const };
         }
-      }),
+      });
+      const after = await step.run(
+        "reduce-linkedin-inbound-after-poll",
+        reduce,
+      );
+      if (poll.outcome === "failed")
+        throw new Error("linkedin_inbox_poll_failed");
+      if (
+        before.outcome === "failed" ||
+        after.outcome === "failed" ||
+        before.invalidRequests > 0 ||
+        after.invalidRequests > 0
+      )
+        throw new Error("linkedin_inbound_reduction_failed");
+      return { ...poll, reduction: { before, after } };
+    },
   );
 }

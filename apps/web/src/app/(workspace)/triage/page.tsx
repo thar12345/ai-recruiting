@@ -5,6 +5,10 @@ import { TriageUnavailableScreen } from "@/features/triage/components/triage-una
 import { loadTriageCountsData } from "@/features/triage/counts-data";
 import { loadTriageInboxData } from "@/features/triage/inbox-data";
 import {
+  loadLinkedInReviewDetailData,
+  loadLinkedInReviewListData,
+} from "@/features/triage/linkedin-review-data";
+import {
   loadTriageThreadData,
   type TriageThreadData,
 } from "@/features/triage/thread-data";
@@ -38,16 +42,40 @@ export default async function TriageRoute(props: PageProps<"/triage">) {
     (leadingThread?.status === "ready" ? leadingThread.view.tab : null) ??
     defaultTab;
 
-  const [inbox, counts, filterOptions, thread] = await Promise.all([
-    loadTriageInboxData({
-      companyId: query.companyId,
-      cursor: null,
-      includeClosed: query.showClosed,
-      roleId: query.roleId,
-      scope: query.scope,
-      search: query.search,
-      tab,
-    }),
+  const inboxRead = loadTriageInboxData({
+    companyId: query.companyId,
+    cursor: null,
+    includeClosed: query.showClosed,
+    roleId: query.roleId,
+    scope: query.scope,
+    search: query.search,
+    tab,
+  });
+  // Unmatched's LinkedIn group follows the list's resolved scope, so it waits
+  // for the list; the other regions do not wait for either.
+  const linkedInReviewsRead =
+    tab === "unmatched"
+      ? inboxRead.then((inbox) =>
+          loadLinkedInReviewListData({
+            companyId: query.companyId,
+            roleId: query.roleId,
+            scope:
+              inbox.status === "ready"
+                ? inbox.view.scope
+                : (query.scope ?? "my_roles"),
+          }),
+        )
+      : Promise.resolve(null);
+
+  const [
+    inbox,
+    counts,
+    filterOptions,
+    thread,
+    linkedInReviews,
+    linkedInReview,
+  ] = await Promise.all([
+    inboxRead,
     loadTriageCountsData({
       companyId: query.companyId,
       roleId: query.roleId,
@@ -58,6 +86,10 @@ export default async function TriageRoute(props: PageProps<"/triage">) {
     query.threadId === null || leadingThread !== null
       ? leadingThread
       : loadTriageThreadData(query.threadId),
+    linkedInReviewsRead,
+    query.reviewId === null
+      ? null
+      : loadLinkedInReviewDetailData(query.reviewId),
   ]);
 
   return (
@@ -66,6 +98,8 @@ export default async function TriageRoute(props: PageProps<"/triage">) {
       filterOptions={filterOptions}
       generatedAt={new Date().toISOString()}
       inbox={inbox}
+      linkedInReview={linkedInReview}
+      linkedInReviews={linkedInReviews}
       query={query}
       tab={tab}
       thread={thread}

@@ -3294,6 +3294,48 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 499"]),
     version: "20261127081000",
   }),
+  Object.freeze({
+    filename: "20261127081100_linkedin_remote_control_execution.sql",
+    name: "linkedin_remote_control_execution",
+    statements: Object.freeze(["select 500"]),
+    version: "20261127081100",
+  }),
+  Object.freeze({
+    filename: "20261127081200_linkedin_sender_incident_tasks.sql",
+    name: "linkedin_sender_incident_tasks",
+    statements: Object.freeze(["select 501"]),
+    version: "20261127081200",
+  }),
+  Object.freeze({
+    filename: "20261127081300_linkedin_reply_capture.sql",
+    name: "linkedin_reply_capture",
+    statements: Object.freeze(["select 502"]),
+    version: "20261127081300",
+  }),
+  Object.freeze({
+    filename: "20261127081400_linkedin_triage_reply.sql",
+    name: "linkedin_triage_reply",
+    statements: Object.freeze(["select 503"]),
+    version: "20261127081400",
+  }),
+  Object.freeze({
+    filename: "20261127081500_linkedin_delivery_authority_and_capacity.sql",
+    name: "linkedin_delivery_authority_and_capacity",
+    statements: Object.freeze(["select 504"]),
+    version: "20261127081500",
+  }),
+  Object.freeze({
+    filename: "20261127081600_linkedin_delivery_dispatch.sql",
+    name: "linkedin_delivery_dispatch",
+    statements: Object.freeze(["select 505"]),
+    version: "20261127081600",
+  }),
+  Object.freeze({
+    filename: "20261127081700_linkedin_company_workspace_link.sql",
+    name: "linkedin_company_workspace_link",
+    statements: Object.freeze(["select 506"]),
+    version: "20261127081700",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5139,8 +5181,8 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261127081000");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117030958");
+    assert.equal(MAX_SCHEMA_REVISION, "20261127081700");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081500");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),

@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   listAgentWaitingJobs: vi.fn(),
+  linkedInTasksEnabled: vi.fn(),
   loadWebServerConfig: vi.fn(),
+  readLinkedInTasksOpen: vi.fn(),
   readTasksOpen: vi.fn(),
   readTriageUnread: vi.fn(),
   redirect: vi.fn(),
@@ -27,9 +29,19 @@ vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
-vi.mock("@/components/product/shell-badge-reads.server", () => ({
-  readTasksOpen: mocks.readTasksOpen,
-  readTriageUnread: mocks.readTriageUnread,
+vi.mock("@/components/product/shell-badge-reads.server", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/components/product/shell-badge-reads.server")
+  >("@/components/product/shell-badge-reads.server");
+  return {
+    combineTaskReads: actual.combineTaskReads,
+    readLinkedInTasksOpen: mocks.readLinkedInTasksOpen,
+    readTasksOpen: mocks.readTasksOpen,
+    readTriageUnread: mocks.readTriageUnread,
+  };
+});
+vi.mock("@/features/tasks/linkedin-tasks-runtime.server", () => ({
+  linkedInTasksEnabled: mocks.linkedInTasksEnabled,
 }));
 vi.mock("@/features/triage/triage-runtime-availability.server", () => ({
   triageInboxEnabled: mocks.triageInboxEnabled,
@@ -70,6 +82,7 @@ describe("loadChatWaitingData", () => {
     });
     mocks.triageInboxEnabled.mockReturnValue(true);
     mocks.slackClientApprovalEnabled.mockReturnValue(true);
+    mocks.linkedInTasksEnabled.mockReturnValue(false);
     mocks.listAgentWaitingJobs.mockResolvedValue({
       outcome: "loaded",
       packs: [pack],
@@ -160,6 +173,78 @@ describe("loadChatWaitingData", () => {
       triage: { status: "closed" },
     });
     expect(mocks.listAgentWaitingJobs).not.toHaveBeenCalled();
+  });
+
+  it("never reads LinkedIn tasks in a Slack-only configuration", async () => {
+    await expect(loadChatWaitingData()).resolves.toEqual({
+      packs: { items: [pack], status: "ready" },
+      tasks: { count: 2, status: "ready" },
+      triage: { count: 4, status: "ready" },
+    });
+    mocks.readTasksOpen.mockResolvedValueOnce({ status: "unavailable" });
+    await expect(loadChatWaitingData()).resolves.toMatchObject({
+      tasks: { status: "unavailable" },
+    });
+    expect(mocks.readLinkedInTasksOpen).not.toHaveBeenCalled();
+  });
+
+  it("adds open LinkedIn sender tasks to the tasks group on the same handle", async () => {
+    mocks.linkedInTasksEnabled.mockReturnValue(true);
+    mocks.readLinkedInTasksOpen.mockResolvedValue({
+      count: 1,
+      status: "ready",
+    });
+    await expect(loadChatWaitingData()).resolves.toMatchObject({
+      tasks: { count: 3, status: "ready" },
+    });
+    expect(mocks.readLinkedInTasksOpen).toHaveBeenCalledWith(
+      expect.anything(),
+      pair,
+    );
+    expect(mocks.createDatabase).toHaveBeenCalledOnce();
+  });
+
+  it("opens the tasks group for LinkedIn alone and reads no Slack count", async () => {
+    mocks.slackClientApprovalEnabled.mockReturnValue(false);
+    mocks.linkedInTasksEnabled.mockReturnValue(true);
+    mocks.readLinkedInTasksOpen.mockResolvedValue({
+      count: 0,
+      status: "ready",
+    });
+    await expect(loadChatWaitingData()).resolves.toMatchObject({
+      tasks: { count: 0, status: "ready" },
+    });
+    expect(mocks.readTasksOpen).not.toHaveBeenCalled();
+  });
+
+  it("makes the tasks group unavailable, never partial, when either task read fails", async () => {
+    mocks.linkedInTasksEnabled.mockReturnValue(true);
+    mocks.readLinkedInTasksOpen.mockResolvedValueOnce({
+      status: "unavailable",
+    });
+    await expect(loadChatWaitingData()).resolves.toMatchObject({
+      tasks: { status: "unavailable" },
+      triage: { count: 4, status: "ready" },
+    });
+    mocks.readLinkedInTasksOpen.mockResolvedValueOnce({
+      count: 5,
+      status: "ready",
+    });
+    mocks.readTasksOpen.mockResolvedValueOnce({ status: "unavailable" });
+    await expect(loadChatWaitingData()).resolves.toMatchObject({
+      tasks: { status: "unavailable" },
+    });
+  });
+
+  it("reports the tasks group unavailable when only LinkedIn is open and the database cannot be opened", async () => {
+    mocks.slackClientApprovalEnabled.mockReturnValue(false);
+    mocks.linkedInTasksEnabled.mockReturnValue(true);
+    mocks.loadWebServerConfig.mockImplementationOnce(() => {
+      throw new Error("missing");
+    });
+    await expect(loadChatWaitingData()).resolves.toMatchObject({
+      tasks: { status: "unavailable" },
+    });
   });
 
   it("closes the handle after a failure too", async () => {

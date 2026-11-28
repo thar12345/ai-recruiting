@@ -3,7 +3,9 @@
 LinkedIn controls cease local positive work and retain original negative-control
 requests. PostgreSQL owns the activation generation, terminal local intent and
 complete target inventory. Original participation and provider identities come
-from [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md).
+from [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md). Remote
+execution of pause and Stop intents and the reviewed Resume are described in
+[linkedin-remote-controls.md](linkedin-remote-controls.md).
 
 ## Components
 
@@ -40,7 +42,9 @@ from [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md).
    affected Person across the Company's Roles.
 6. The read-only worker inventory retains independent causes and immutable
    original targets. It does not claim processing work or return provider
-   permission, completion or Resume authority.
+   permission, completion or Resume authority. Remote work converges intents
+   separately, as described in
+   [linkedin-remote-controls.md](linkedin-remote-controls.md).
 
 ## Data
 
@@ -52,7 +56,8 @@ from [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md).
 Intent kinds are `pause`, `stop` and `local_stop`. Causes are `manual_pause`,
 `manual_stop`, `role_archived`, `suppression` and `reply`. Repeated evidence for
 the same cause/source/target converges; a different cause remains independent.
-There is no mutable remote-processing status on an intent.
+There is no mutable remote-processing status on an intent. Remote progress
+lives on the execution each intent links to.
 
 ## Gates and authority
 
@@ -70,8 +75,8 @@ their already authorized transaction.
 LinkedIn activation is independent of an Email campaign pause. Disabled
 activation prevents new LinkedIn admission, stage requests, stage effects and
 delivery-subject registration. Activate cannot reset a disabled generation and
-does not serve as Resume. Historical subject replay supplies no execution
-permission.
+does not serve as Resume. Only the separate reviewed Resume door re-enables a
+manual pause. Historical subject replay supplies no execution permission.
 
 ## Locking and atomic failure
 
@@ -109,12 +114,15 @@ condition.
 - Original copy, sender, participation and contact history survive all local
   controls. Independent later causes cannot erase an earlier stop request.
 - Reply hooks reuse established matched or manually linked reply attribution.
-  They infer no incoming LinkedIn sender enum from transport observations.
+  They infer no incoming LinkedIn sender marker from transport observations.
+- A quarantined LinkedIn observation appends `reply`-cause controls with source
+  `quarantine:<observation>` for every enrollment it could belong to. Member
+  dismissal resumes nothing. See [linkedin-inbox.md](linkedin-inbox.md).
 
 ## Known gaps
 
-- Intents have no processor, provider HTTP path, Resume command or remote-success
-  proof. Provider acknowledgments cannot certify quiescence.
+- No remote state proves provider cancellation. Remote execution gaps are listed
+  in [linkedin-remote-controls.md](linkedin-remote-controls.md#known-gaps).
 - Prospective sender changes after enrollment require manual LinkedIn pause and
   strict no-remote-liability proof. The conservative predicate has no durable
   remote-confirmation state, so retained remote liability remains held. Existing

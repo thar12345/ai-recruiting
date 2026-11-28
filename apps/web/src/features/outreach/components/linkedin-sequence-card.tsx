@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import {
   campaignVariableNames,
   renderLinkedInSequenceCopy,
+  linkedInConnectionNoteMaximumCharacters,
 } from "@provena/domain";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -123,6 +124,11 @@ function SequenceForm({
           return t("fieldToken", { field, token: refusal.token });
         return t("fieldPlainText", { field });
       });
+  // The sample values stand in for real names and titles, so the count is an
+  // estimate; admission measures each candidate's rendered note.
+  const noteLength = rendered.ok
+    ? rendered.copy.connectionNote.length
+    : connectionNote.length;
   const previewRole = connectionNote || recruitingMessage ? "alert" : undefined;
   const previewHint =
     connectionNote || recruitingMessage ? t("validation") : t("emptyPreview");
@@ -168,8 +174,14 @@ function SequenceForm({
           }}
           disabled={pending || archived || !!restore}
           required
-          aria-describedby={`${id}-variables`}
+          aria-describedby={`${id}-note-count ${id}-variables`}
         />
+        <p id={`${id}-note-count`} className="text-xs text-muted-foreground">
+          {t("noteCount", {
+            count: String(noteLength),
+            maximum: String(linkedInConnectionNoteMaximumCharacters),
+          })}
+        </p>
         {restore && (
           <input type="hidden" name="connectionNote" value={connectionNote} />
         )}
