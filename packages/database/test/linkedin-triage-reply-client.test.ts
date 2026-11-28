@@ -65,7 +65,8 @@ const workerCases: readonly Case[] = [
   },
   {
     name: "mark",
-    invoke: (db) => db.markLinkedInTriageReplyDispatching(fence),
+    invoke: (db) =>
+      db.markLinkedInTriageReplyDispatching(fence, "a".repeat(64)),
     result: { outcome: "dispatching" },
     sql: "mark_linkedin_triage_reply_dispatching",
   },

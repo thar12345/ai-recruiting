@@ -123,8 +123,9 @@ insert into results values('import-a',private.ensure_linkedin_delivery_effect_su
 ('import-bea',private.ensure_linkedin_delivery_effect_subject('import',(select(result->>'stageId')::uuid from results where name='stage-a'),array[(select(result#>>'{participation,participationId}')::uuid from results where name='part-bea')],pg_temp.lid(901)));
 select is((select result->>'outcome' from results where name='import-a'),'created','one immutable import subject is registered without HTTP authority');
 select is(private.ensure_linkedin_delivery_effect_subject('import',(select(result->>'stageId')::uuid from results where name='stage-a'),array[(select(result#>>'{participation,participationId}')::uuid from results where name='part-a')],pg_temp.lid(901))->>'outcome','replayed','registration replay retains the same subject identity');
-select is(private.ensure_linkedin_delivery_effect_subject('start',(select(result->>'stageId')::uuid from results where name='stage-a'),array[(select(result#>>'{participation,participationId}')::uuid from results where name='part-a')],pg_temp.lid(901))->>'outcome','conflict','Start cannot omit a possibly imported recipient');
+select is(private.ensure_linkedin_delivery_effect_subject('start',(select(result->>'stageId')::uuid from results where name='stage-a'),array[(select(result#>>'{participation,participationId}')::uuid from results where name='part-a')],pg_temp.lid(901))->>'outcome','not_ready','an import that never reached its mark is not in the provider campaign, so it is not Start scope');
 select is(private.record_linkedin_delivery_effect_evidence((select(result#>>'{subject,subjectId}')::uuid from results where name='import-a'),0,pg_catalog.jsonb_build_object('kind','acknowledgment','observedAt',now(),'providerCampaignId','200'))->>'outcome','recorded','acknowledgment is recorded separately from actual membership/contact');
+select is(private.ensure_linkedin_delivery_effect_subject('start',(select(result->>'stageId')::uuid from results where name='stage-a'),array[(select(result#>>'{participation,participationId}')::uuid from results where name='part-bea')],pg_temp.lid(901))->>'outcome','conflict','Start cannot omit a possibly imported recipient');
 select is(private.record_linkedin_delivery_effect_evidence((select(result#>>'{subject,subjectId}')::uuid from results where name='import-bea'),0,pg_catalog.jsonb_build_object('kind','unknown','observedAt',now(),'reasonCode','mutation_unresolved'))->>'outcome','recorded','lost import response remains explicit uncertainty');
 -- Fixture helpers. Every global count below is scoped to the fixture companies.
 -- Helpers are created by the session owner, like pg_temp.lid, so every
@@ -165,7 +166,14 @@ end
 $isolate$;
 
 select is((select activation_generation from app.linkedin_delivery_effect_subjects where id=pg_temp.result_uuid('import-a',array['subject','subjectId'])),1::bigint,'subject registration stamps the current activation generation');
+-- Positive delivery authority and calendar-verified preparation are proven in
+-- pgTAP 327 and 329; here they are stubbed so only the control generation decides.
+savepoint current_subject_a;
+create or replace function private.linkedin_delivery_authority_is_current(p_physical_sender_id uuid,p_company_id uuid,p_role_id uuid,p_kind text) returns boolean
+language sql stable security definer set search_path='' as $stub$ select true; $stub$;
+update app.linkedin_campaign_stages set status='prepared',claim_token=null,lease_expires_at=null where id=pg_temp.result_uuid('stage-a',array['stageId']);
 select ok(private.linkedin_positive_effect_is_current(pg_temp.result_uuid('import-a',array['subject','subjectId'])),'an enabled current-generation subject with no controls is current');
+rollback to current_subject_a;
 
 -- Second stage on Role 31, claimed for preparation and never resourced.
 set local role provena_worker;
@@ -457,7 +465,14 @@ set local role provena_worker;
 insert into results values('import-d',private.ensure_linkedin_delivery_effect_subject('import',pg_temp.result_uuid('stage-d',array['stageId']),array[pg_temp.result_uuid('part-d',array['participation','participationId'])],pg_temp.lid(902)));
 set local role provena_migrator;
 select is((select activation_generation from app.linkedin_delivery_effect_subjects where id=pg_temp.result_uuid('import-d',array['subject','subjectId'])),3::bigint,'a subject registered after Resume carries the new generation');
+-- Positive delivery authority and calendar-verified preparation are proven in
+-- pgTAP 327 and 329; here they are stubbed so only the control generation decides.
+savepoint current_subject_d;
+create or replace function private.linkedin_delivery_authority_is_current(p_physical_sender_id uuid,p_company_id uuid,p_role_id uuid,p_kind text) returns boolean
+language sql stable security definer set search_path='' as $stub$ select true; $stub$;
+update app.linkedin_campaign_stages set status='prepared',claim_token=null,lease_expires_at=null where id=pg_temp.result_uuid('stage-d',array['stageId']);
 select ok(private.linkedin_positive_effect_is_current(pg_temp.result_uuid('import-d',array['subject','subjectId'])),'a current subject after Resume is current');
+rollback to current_subject_d;
 
 -- Terminal closure is never resumable.
 savepoint archived_kind;

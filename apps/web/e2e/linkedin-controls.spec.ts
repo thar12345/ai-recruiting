@@ -10,6 +10,7 @@ import {
   recordLinkedInControlStep,
   stopSyntheticLinkedInMember,
 } from "./linkedin-controls-fixture";
+import { createLinkedInMembersFixture } from "./linkedin-members-fixture";
 import { readCampaignExecutionState } from "./outreach-fixture";
 const copy = messages.Product.Outreach.linkedinControls;
 const members = messages.Product.Outreach.members;
@@ -427,4 +428,52 @@ test("shows HeyReach control results truthfully and resumes only after explicit 
       contentType: "image/png",
     });
   }
+});
+
+test("starts LinkedIn outreach for a client-reviewed role after confirmation", async ({
+  page,
+  syntheticSession,
+}, testInfo) => {
+  const fixture = await createLinkedInMembersFixture(
+    syntheticSession.ids.memberId,
+    { activate: false },
+  );
+  expect(
+    (await readLinkedInControlFootprint(fixture.roleId)).activation,
+  ).toBeUndefined();
+  await page.goto(`/roles/${fixture.roleId}/outreach`);
+  await waitForLandmark(page.getByRole("main"));
+  await page.getByRole("tab", { name: linkedin.tab, exact: true }).click();
+  const panel = page.getByLabel(linkedin.tab, { exact: true });
+  await expect(
+    panel.getByText(copy.notActivated, { exact: true }),
+  ).toBeVisible();
+  await panel
+    .getByRole("button", { name: copy.activate.trigger, exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: copy.activate.title });
+  await expect(dialog).toBeVisible();
+  await expectNoAccessibilityViolations({
+    page,
+    testInfo,
+    attachmentName: "linkedin-activation-dialog-axe",
+  });
+  await dialog.getByRole("button", { name: copy.cancel, exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(
+    (await readLinkedInControlFootprint(fixture.roleId)).activation,
+  ).toBeUndefined();
+  await panel
+    .getByRole("button", { name: copy.activate.trigger, exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: copy.activate.title })
+    .getByRole("button", { name: copy.activate.confirm, exact: true })
+    .click();
+  await expect(
+    panel.getByRole("button", { name: copy.pauseTrigger, exact: true }),
+  ).toBeVisible();
+  expect(
+    (await readLinkedInControlFootprint(fixture.roleId)).activation,
+  ).toEqual({ enabled: true, generation: "1", pause_kind: null });
 });

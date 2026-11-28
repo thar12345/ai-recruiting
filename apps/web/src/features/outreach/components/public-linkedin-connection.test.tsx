@@ -38,7 +38,44 @@ describe("private LinkedIn connection page", () => {
     const help = screen.getByRole("link", { name: copy.openLinkedIn });
     expect(help).toHaveAttribute("target", "_blank");
     expect(help).toHaveAttribute("rel", "noopener noreferrer");
-    expect(help).toHaveAttribute("href", "https://www.linkedin.com/uas/login");
+    expect(help).toHaveAttribute(
+      "href",
+      "https://www.linkedin.com/checkpoint/rp/request-password-reset",
+    );
+  });
+  it("shows Provena branding and the profile to sign in as, without a pending status line", () => {
+    renderWithIntl(
+      <PublicLinkedInConnection
+        data={{ status: "ready", view: base }}
+        token={"a".repeat(43)}
+      />,
+    );
+    expect(screen.getByText(copy.brand)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: copy.title }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("linkedin.com/in/synthetic-sender"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(copy.status.pending)).not.toBeInTheDocument();
+    expect(screen.getByText(copy.footer)).toBeInTheDocument();
+  });
+  it("confirms a connected account without asking for credentials", () => {
+    renderWithIntl(
+      <PublicLinkedInConnection
+        data={{
+          status: "ready",
+          view: { ...base, status: "connected", canConnect: false },
+        }}
+        token={"a".repeat(43)}
+      />,
+    );
+    expect(screen.getByText(copy.status.connected)).toBeInTheDocument();
+    expect(screen.getByText(copy.connectedHint)).toBeInTheDocument();
+    expect(screen.queryByLabelText(copy.password)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: copy.refresh }),
+    ).not.toBeInTheDocument();
   });
   it("reloads a definite rejection as an explicit same-capability credential retry", async () => {
     const rejected = {
@@ -155,7 +192,9 @@ describe("private LinkedIn connection page", () => {
         token={"a".repeat(43)}
       />,
     );
+    expect(screen.getByText(copy.unavailableTitle)).toBeInTheDocument();
     expect(screen.getByText(copy.unavailable)).toBeInTheDocument();
+    expect(screen.getByText(copy.brand)).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 });

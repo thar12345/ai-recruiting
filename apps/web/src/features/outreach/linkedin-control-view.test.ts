@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { LinkedInControlExecutionView } from "@provena/application";
 import messages from "../../../messages/en.json";
 import {
+  linkedInActivationContext,
   linkedInControlExecutionsView,
   linkedInEnrollmentControlItems,
   linkedInResumeAvailability,
@@ -304,5 +305,48 @@ describe("HeyReach control copy", () => {
       /does not restart HeyReach campaigns or send anything/u,
     );
     expect(copy.resume.resumed).toMatch(/were not restarted/u);
+  });
+});
+
+describe("linkedInActivationContext", () => {
+  const ready = {
+    status: "ready" as const,
+    view: {
+      currentVersionId: "00000000-0000-4000-8000-000000000301",
+      reviewedVersionId: "00000000-0000-4000-8000-000000000301",
+      lockVersion: "2",
+      reviewedVersion: null,
+      versions: [],
+      hasMore: false,
+      sender: {
+        id: "00000000-0000-4000-8000-000000000302",
+        firstName: "Sam",
+        title: null,
+      },
+    },
+  };
+  it("echoes the reviewed version, sender and lock", () => {
+    expect(linkedInActivationContext(ready)).toEqual({
+      versionId: "00000000-0000-4000-8000-000000000301",
+      senderContextId: "00000000-0000-4000-8000-000000000302",
+      lockVersion: "2",
+    });
+  });
+  it.each([
+    ["an unavailable sequence", { status: "unavailable" as const }],
+    [
+      "an unreviewed edit",
+      {
+        ...ready,
+        view: {
+          ...ready.view,
+          reviewedVersionId: "00000000-0000-4000-8000-000000000303",
+        },
+      },
+    ],
+    ["no sender", { ...ready, view: { ...ready.view, sender: null } }],
+    ["no lock", { ...ready, view: { ...ready.view, lockVersion: null } }],
+  ])("offers nothing for %s", (_label, sequence) => {
+    expect(linkedInActivationContext(sequence)).toBeNull();
   });
 });

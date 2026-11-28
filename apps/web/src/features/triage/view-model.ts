@@ -940,9 +940,7 @@ export type TriageActionDisabledReason =
       kind: "linkedin_reply_blocked";
       reason: LinkedInReplyBlockReason;
       senderName: string | null;
-    }>
-  /** Submit: not offered from a LinkedIn conversation yet. */
-  | Readonly<{ kind: "submit_channel_unsupported" }>;
+    }>;
 
 export type TriageActionButton =
   | Readonly<{ enabled: true }>
@@ -1296,17 +1294,17 @@ function toFooter(
           })
         : enabled,
     reply: replyButton(thread, replySendEnabled, linkedInReply),
-    // A LinkedIn thread carries no submission facts, so nothing is inferred.
-    submit:
-      thread.channel === "linkedin"
-        ? disabled({ kind: "submit_channel_unsupported" })
-        : !availability.submission
-          ? notAvailableYet
-          : thread.introSentAt !== null
-            ? disabled({ kind: "intro_already_sent" })
-            : thread.actionRow.submissionInFlight === true
-              ? disabled({ kind: "submission_in_flight" })
-              : enabled,
+    submit: !availability.submission
+      ? notAvailableYet
+      : thread.introSentAt !== null
+        ? disabled({ kind: "intro_already_sent" })
+        : (
+              thread.channel === "linkedin"
+                ? thread.submissionInFlight
+                : thread.actionRow.submissionInFlight === true
+            )
+          ? disabled({ kind: "submission_in_flight" })
+          : enabled,
   });
 }
 

@@ -20,6 +20,7 @@ function ports() {
   const store: LinkedInRemoteControlProcessorPorts["store"] = {
     claimLinkedInControlExecutions: vi.fn(),
     markLinkedInControlDispatching: vi.fn(),
+    recordLinkedInControlDraftInactive: vi.fn(),
     recordLinkedInControlResult: vi.fn(),
     loadLinkedInControlSpecification: vi.fn(),
   };

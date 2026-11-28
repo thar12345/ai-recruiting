@@ -1162,9 +1162,18 @@ describe("schema compatibility", () => {
     // dispatch, record, sweep and poll doors; both runtimes call them, so both
     // minimums move, while the additive table and the same-signature inbox
     // settlement keep the ledger floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127081400");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081300");
+    // LinkedIn delivery authority retires the three-argument Triage reply mark:
+    // it now always answers stale because only the credential-bound overload
+    // can spend the message budget. An older worker would leave every reply
+    // unsent, so the ledger floor rises to it and a pre-450 build fails
+    // readiness instead; the web minimum follows the floor.
+    // LinkedIn delivery dispatch adds worker-only claim, admit, mark, record
+    // and observation doors, so only the worker minimum moves while the ledger
+    // floor stays at the authority migration.
+    // The company workspace link adds one operator-only door that no runtime
+    // role calls, so every runtime minimum stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261127081700");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1337,8 +1346,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081400");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081400");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081600");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

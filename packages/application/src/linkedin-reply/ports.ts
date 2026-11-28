@@ -107,6 +107,10 @@ export type LinkedInTriageReplyDispatchMark =
       outcome: "refused";
       code: LinkedInTriageReplyRefusalCode | "thread_changed";
     }>
+  /** The sender's message budget for the Toronto day is spent, manual
+   * reserve included: settled back to `queued`, provably unsent, and due
+   * again at `retryAt`, the next budget day. Never sent over the cap. */
+  | Readonly<{ outcome: "deferred_budget"; retryAt: string }>
   | Readonly<{ outcome: "stale" | "not_found" | "invalid_request" }>;
 
 /** One provider outcome, recorded under the claim fence. */
@@ -154,6 +158,9 @@ export interface LinkedInTriageReplyStorePort {
    * request may start only after this commits. */
   markLinkedInTriageReplyDispatching(
     fence: LinkedInTriageReplyFence,
+    /** 64-char lowercase hex sha256 of the HeyReach key, no prefix; checked
+     * against the delivery authority's credential binding. */
+    credentialSha256: string,
   ): Promise<LinkedInTriageReplyDispatchMark>;
   recordLinkedInTriageReplyResult(
     fence: LinkedInTriageReplyFence,

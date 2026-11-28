@@ -491,3 +491,8 @@ export {
   createLinkedInRemoteControlsRepository,
   type LinkedInRemoteControlsRepository,
 } from "./linkedin-remote-controls-repository.ts";
+export {
+  createLinkedInDeliveryRepository,
+  type LinkedInDeliveryDispatchClaimRow,
+  type LinkedInDeliveryRepository,
+} from "./linkedin-delivery-repository.ts";

@@ -131,6 +131,7 @@ function thread(messages = [message()]): TriageThreadView {
       unattributedInboundOpen: false,
     },
     ownerActive: true,
+    submissionInFlight: false,
     personId: "c0000000-0000-4000-8000-000000000005",
     receivingMailboxAddress: null,
     roleId: "c0000000-0000-4000-8000-000000000006",

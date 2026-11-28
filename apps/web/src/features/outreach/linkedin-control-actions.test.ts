@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   pause: vi.fn(),
   stop: vi.fn(),
   resume: vi.fn(),
+  activate: vi.fn(),
   revalidate: vi.fn(),
   config: vi.fn(),
 }));
@@ -24,11 +25,13 @@ vi.mock("@provena/config/web-server", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 import {
+  activateLinkedInRoleAction,
   pauseLinkedInRoleAction,
   resumeLinkedInRoleAction,
   stopLinkedInEnrollmentAction,
 } from "./linkedin-control-actions";
 import {
+  idleLinkedInActivateState,
   idleLinkedInControlState,
   idleLinkedInResumeState,
 } from "./linkedin-control-action-state";
@@ -56,6 +59,7 @@ beforeEach(() => {
     pauseLinkedInRole: mocks.pause,
     stopLinkedInEnrollment: mocks.stop,
     resumeLinkedInRole: mocks.resume,
+    activateLinkedInRole: mocks.activate,
     close: mocks.close,
   });
   mocks.close.mockResolvedValue(undefined);
@@ -74,6 +78,10 @@ beforeEach(() => {
     intentsCreated: 1,
   });
   mocks.resume.mockResolvedValue({ outcome: "resumed", generation: 4 });
+  mocks.activate.mockResolvedValue({
+    outcome: "activated",
+    activationId: "00000000-0000-4000-8000-000000000105",
+  });
 });
 for (const kind of ["pause", "stop"] as const)
   describe(`${kind} LinkedIn control boundary`, () => {
@@ -330,5 +338,98 @@ describe("resume LinkedIn control boundary", () => {
     await expect(
       resumeLinkedInRoleAction(idleLinkedInResumeState, resumeForm()),
     ).rejects.toBe(redirect);
+  });
+});
+describe("activate LinkedIn role boundary", () => {
+  const versionId = "00000000-0000-4000-8000-000000000106";
+  const senderContextId = "00000000-0000-4000-8000-000000000107";
+  function activateForm(extra: Record<string, string> = {}) {
+    const data = new FormData();
+    for (const [key, value] of Object.entries({
+      roleId,
+      versionId,
+      senderContextId,
+      lockVersion: "7",
+      idempotencyKey,
+      ...extra,
+    }))
+      data.set(key, value);
+    return data;
+  }
+  it("binds the reviewed version, sender and lock with the signed-in Member", async () => {
+    await expect(
+      activateLinkedInRoleAction(idleLinkedInActivateState, activateForm()),
+    ).resolves.toEqual({ status: "success" });
+    expect(mocks.activate).toHaveBeenCalledWith(
+      { actorMemberId: "member", actorAuthUserId: "auth" },
+      {
+        roleId,
+        expectedVersionId: versionId,
+        expectedSenderContextId: senderContextId,
+        expectedLockVersion: BigInt(7),
+        idempotencyKey,
+        correlationId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+      },
+    );
+    expect(mocks.revalidate).toHaveBeenCalledWith(`/roles/${roleId}/outreach`);
+    expect(mocks.close).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["actorMemberId", "member"],
+    ["companyId", companyId],
+    ["lockVersion", "-1"],
+    ["versionId", "not-a-uuid"],
+  ])("rejects %s tampering before the database", async (key, value) => {
+    const data = activateForm();
+    if (key === "lockVersion" || key === "versionId") data.set(key, value);
+    else data.append(key, value);
+    await expect(
+      activateLinkedInRoleAction(idleLinkedInActivateState, data),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("rejects a duplicated field", async () => {
+    const data = activateForm();
+    data.append("roleId", roleId);
+    await expect(
+      activateLinkedInRoleAction(idleLinkedInActivateState, data),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["replayed", { status: "success" }],
+    ["actor_forbidden", { status: "error", code: "forbidden" }],
+    ["invalid_request", { status: "error", code: "invalid" }],
+    ["conflict", { status: "error", code: "conflict" }],
+    ["not_found", { status: "error", code: "not_found" }],
+    ["review_required", { status: "error", code: "review_required" }],
+    ["sender_unavailable", { status: "error", code: "sender_unavailable" }],
+    ["role_unavailable", { status: "error", code: "role_unavailable" }],
+    ["surprise", { status: "error", code: "unavailable" }],
+  ])("maps %s", async (outcome, expected) => {
+    mocks.activate.mockResolvedValue({ outcome, activationId: "x" });
+    await expect(
+      activateLinkedInRoleAction(idleLinkedInActivateState, activateForm()),
+    ).resolves.toEqual(expected);
+  });
+  it("fails closed when the database throws and keeps a committed activation when refresh fails", async () => {
+    mocks.activate.mockRejectedValueOnce(new Error("synthetic"));
+    await expect(
+      activateLinkedInRoleAction(idleLinkedInActivateState, activateForm()),
+    ).resolves.toEqual({ status: "error", code: "unavailable" });
+    mocks.revalidate.mockImplementation(() => {
+      throw new Error("synthetic refresh");
+    });
+    mocks.close.mockRejectedValue(new Error("synthetic close"));
+    await expect(
+      activateLinkedInRoleAction(idleLinkedInActivateState, activateForm()),
+    ).resolves.toEqual({ status: "success" });
+  });
+  it("propagates authentication redirects", async () => {
+    mocks.actor.mockRejectedValue(new Error("NEXT_REDIRECT"));
+    await expect(
+      activateLinkedInRoleAction(idleLinkedInActivateState, activateForm()),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 });

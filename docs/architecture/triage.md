@@ -31,9 +31,14 @@ are in [slack-client-approval.md](slack-client-approval.md).
    LinkedIn replies arrive through the inbox reducer or a Member link of a
    quarantined observation. See [linkedin-inbox.md](linkedin-inbox.md). Inbox
    rows and threads carry `channel`. A LinkedIn thread has no Email addresses,
-   subject, Email reply composer, Submit or unmatched linking. The Email reply
-   send and Submit refuse it as `channel_unsupported`. It has its own LinkedIn
-   composer instead; see [triage-replies.md](triage-replies.md#linkedin-reply).
+   subject, Email reply composer or unmatched linking, and the Email reply send
+   refuses it as `channel_unsupported`. It has its own LinkedIn composer
+   instead; see [triage-replies.md](triage-replies.md#linkedin-reply). Submit
+   works as for Email: the thread carries `submissionInFlight`, and the client
+   card names outbound LinkedIn messages after the conversation's LinkedIn
+   sender, as the thread does. After the client approves, the introduction is
+   a LinkedIn reply from the thread, since a LinkedIn-only candidate has no
+   email for the intro.
    Counts and the badge add `linkedinReviewCount` for pending LinkedIn
    quarantines, which the Unmatched tab lists.
 4. **Accept.** `accept-reply-v1` (`apps/workflows/src/inngest/accept-reply.ts`)

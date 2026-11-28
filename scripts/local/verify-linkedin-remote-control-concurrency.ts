@@ -422,6 +422,34 @@ async function execute(connectionString: string): Promise<void> {
     console.log(`LinkedIn remote control: check=${currentCheck} passed.`);
 
     currentCheck = "resume-before-positive-registration";
+    // Both imports may have reached HeyReach, so both are Start scope and the
+    // registration below is refused by the control fences, not by scope.
+    const imports = await owner.query<{ id: string }>(
+      "select subject.id from app.linkedin_delivery_effect_subjects subject join app.linkedin_delivery_effect_members member on member.subject_id=subject.id where subject.operation='import' and member.participation_id=any($1::uuid[]) order by subject.id",
+      [[firstParticipation, secondParticipation]],
+    );
+    assert.equal(imports.rows.length, 2);
+    for (const row of imports.rows) {
+      const clock = await observer.query<{ now: string }>(
+        "select pg_catalog.to_jsonb(pg_catalog.clock_timestamp())#>>'{}' as now",
+      );
+      assert.equal(
+        (
+          await invoke(
+            worker,
+            "select private.record_linkedin_delivery_effect_evidence($1::uuid,0,$2::jsonb) as value",
+            [
+              row.id,
+              JSON.stringify({
+                kind: "dispatch_risk",
+                observedAt: clock.rows[0]?.now,
+              }),
+            ],
+          )
+        ).outcome,
+        "recorded",
+      );
+    }
     const reviewed = await invoke(
       member,
       "select private.load_linkedin_control_executions($1::uuid,$2::uuid,$3::uuid,$4::uuid) as value",

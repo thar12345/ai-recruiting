@@ -43,6 +43,8 @@ export type InboxListProps = Readonly<{
   query: TriageSearchQuery;
   /** The tab drawn, for a refused read's empty state. */
   tab: TriageInboxTab;
+  /** Rows drawn above this list, such as LinkedIn reviews, make it non-empty. */
+  hideEmptyState?: boolean;
 }>;
 
 type LaterPages = Readonly<{
@@ -222,7 +224,13 @@ function useSelectFirstUnread(
  * The Reply list region's content: TS52 when the read failed, TS50, TS3 or
  * TS49 when there is nothing to draw, and otherwise the grouped rows.
  */
-export function InboxList({ counts, inbox, query, tab }: InboxListProps) {
+export function InboxList({
+  counts,
+  inbox,
+  query,
+  tab,
+  hideEmptyState = false,
+}: InboxListProps) {
   const { refreshNow } = useTriageRefresher();
   if (inbox.status === "unavailable") {
     return <InboxListUnavailable onTryAgain={refreshNow} />;
@@ -241,6 +249,9 @@ export function InboxList({ counts, inbox, query, tab }: InboxListProps) {
         />
       );
     case "tab_empty":
+      // LinkedIn messages to review are listed above; "nothing to match"
+      // beneath them would contradict the list.
+      if (hideEmptyState) return null;
       return isTriageInboxEmpty(counts, {
         companyId: query.companyId,
         includeClosed: query.showClosed,

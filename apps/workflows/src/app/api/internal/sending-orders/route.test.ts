@@ -34,6 +34,7 @@ const baseConfig = Object.freeze({
   heyReachPreparationEnabled: false,
   heyReachInboxEnabled: false,
   heyReachControlsEnabled: false,
+  heyReachDeliveryEnabled: false,
   contactEnrichmentEnabled: false,
   marketRefreshEnabled: false,
   instantlyProviderExecutionEnabled: true,

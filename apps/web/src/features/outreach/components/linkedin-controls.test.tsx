@@ -4,12 +4,14 @@ const mocks = vi.hoisted(() => ({
   pause: vi.fn(),
   stop: vi.fn(),
   resume: vi.fn(),
+  activate: vi.fn(),
   refresh: vi.fn(),
 }));
 vi.mock("@/features/outreach/linkedin-control-actions", () => ({
   pauseLinkedInRoleAction: mocks.pause,
   stopLinkedInEnrollmentAction: mocks.stop,
   resumeLinkedInRoleAction: mocks.resume,
+  activateLinkedInRoleAction: mocks.activate,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
@@ -49,6 +51,7 @@ beforeEach(() => {
   mocks.pause.mockResolvedValue({ status: "success", outcome: "paused" });
   mocks.stop.mockResolvedValue({ status: "success", outcome: "stopping" });
   mocks.resume.mockResolvedValue({ status: "success", generation: 5 });
+  mocks.activate.mockResolvedValue({ status: "success" });
 });
 function row(
   status: "pending" | "active" | "paused" | "stopping" | "stopped" = "active",
@@ -149,9 +152,43 @@ describe("LinkedIn local negative controls", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
   });
+  it("offers Pause again after another Member resumes the role", async () => {
+    const running = (generation: number): LinkedInControlData => ({
+      status: "ready",
+      view: {
+        generation,
+        enabled: true,
+        pauseKind: null,
+        pausedAt: null,
+        executions: noExecutions,
+      },
+    });
+    const rendered = renderWithIntl(
+      <LinkedInRoleControls
+        activation={null}
+        roleId={roleId}
+        data={running(4)}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: copy.pauseTrigger }));
+    submit(copy.pauseConfirm);
+    expect(await screen.findByText(copy.pauseRequested)).toBeVisible();
+    rendered.rerender(
+      <LinkedInRoleControls
+        activation={null}
+        roleId={roleId}
+        data={running(5)}
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: copy.pauseTrigger }),
+    ).toBeVisible();
+    expect(screen.queryByText(copy.pauseRequested)).not.toBeInTheDocument();
+  });
   it("pauses only LinkedIn using its activation generation", async () => {
     renderWithIntl(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={{
           status: "ready",
@@ -180,9 +217,91 @@ describe("LinkedIn local negative controls", () => {
     );
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
+  const notActivated: LinkedInControlData = {
+    status: "ready",
+    view: {
+      generation: null,
+      enabled: false,
+      pauseKind: null,
+      pausedAt: null,
+      executions: noExecutions,
+    },
+  };
+  const activation = {
+    versionId: "00000000-0000-4000-8000-000000000201",
+    senderContextId: "00000000-0000-4000-8000-000000000202",
+    lockVersion: "3",
+  };
+  it("asks for a client review before a role can start LinkedIn outreach", () => {
+    renderWithIntl(
+      <LinkedInRoleControls
+        roleId={roleId}
+        data={notActivated}
+        activation={null}
+      />,
+    );
+    expect(screen.getByText(copy.activate.needsReview)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: copy.activate.trigger }),
+    ).not.toBeInTheDocument();
+  });
+  it("starts LinkedIn outreach with the reviewed version and sender after confirmation", async () => {
+    renderWithIntl(
+      <LinkedInRoleControls
+        roleId={roleId}
+        data={notActivated}
+        activation={activation}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: copy.activate.trigger }),
+    );
+    expect(
+      screen.getByRole("heading", { name: copy.activate.title }),
+    ).toBeVisible();
+    expect(mocks.activate).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: copy.activate.confirm }),
+    );
+    await waitFor(() => expect(mocks.activate).toHaveBeenCalledTimes(1));
+    const form = mocks.activate.mock.calls[0]?.[1] as FormData;
+    expect(form.get("roleId")).toBe(roleId);
+    expect(form.get("versionId")).toBe(activation.versionId);
+    expect(form.get("senderContextId")).toBe(activation.senderContextId);
+    expect(form.get("lockVersion")).toBe("3");
+    expect(form.get("idempotencyKey")).toMatch(/^[0-9a-f-]{36}$/u);
+    const status = await screen.findByText(copy.activate.activated);
+    await waitFor(() => expect(status).toHaveFocus());
+  });
+  it("explains a refused activation and keeps the dialog open", async () => {
+    mocks.activate.mockResolvedValue({
+      status: "error",
+      code: "sender_unavailable",
+    });
+    renderWithIntl(
+      <LinkedInRoleControls
+        roleId={roleId}
+        data={notActivated}
+        activation={activation}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: copy.activate.trigger }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: copy.activate.confirm }),
+    );
+    expect(
+      await screen.findByText(copy.activate.errors.senderUnavailable),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: copy.activate.confirm }),
+    ).toBeEnabled();
+  });
   it("keeps not activated, unavailable and archived role states read-only", () => {
     const rendered = renderWithIntl(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={{
           status: "ready",
@@ -199,11 +318,16 @@ describe("LinkedIn local negative controls", () => {
     expect(screen.getByText(copy.notActivated)).toBeVisible();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     rendered.rerender(
-      <LinkedInRoleControls roleId={roleId} data={{ status: "unavailable" }} />,
+      <LinkedInRoleControls
+        activation={null}
+        roleId={roleId}
+        data={{ status: "unavailable" }}
+      />,
     );
     expect(screen.getByText(copy.unavailable)).toBeVisible();
     rendered.rerender(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={{
           status: "ready",
@@ -282,6 +406,7 @@ describe("HeyReach control state", () => {
   it("labels every stage and candidate state in text", () => {
     renderWithIntl(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={paused([
           item({}),
@@ -320,6 +445,7 @@ describe("HeyReach control state", () => {
   it("labels retries, inactive readbacks, scope mismatches and summarized stops truthfully", () => {
     renderWithIntl(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={paused(
           [
@@ -377,6 +503,7 @@ describe("HeyReach control state", () => {
   it("disables Resume while pause intents are still being prepared", () => {
     renderWithIntl(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={paused([], "sha256:first", 4, { pendingPauseIntentCount: 2 })}
       />,
@@ -393,6 +520,7 @@ describe("HeyReach control state", () => {
   it("keeps local controls when the HeyReach read is unavailable and blocks Resume", () => {
     renderWithIntl(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={{
           status: "ready",
@@ -422,6 +550,7 @@ describe("HeyReach control state", () => {
     (progress) => {
       renderWithIntl(
         <LinkedInRoleControls
+          activation={null}
           roleId={roleId}
           data={paused([item({ progress })])}
         />,
@@ -459,6 +588,7 @@ describe("Reviewed Resume", () => {
     );
     renderWithIntl(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={paused([item({}), unknownStop])}
       />,
@@ -508,7 +638,11 @@ describe("Reviewed Resume", () => {
 
   it("offers Resume with no review items and states nothing needs review", () => {
     renderWithIntl(
-      <LinkedInRoleControls roleId={roleId} data={paused([item({})])} />,
+      <LinkedInRoleControls
+        activation={null}
+        roleId={roleId}
+        data={paused([item({})])}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: copy.resume.trigger }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
@@ -519,6 +653,7 @@ describe("Reviewed Resume", () => {
   it("lists inactive results without claiming they were not confirmed paused", () => {
     renderWithIntl(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={paused(
           [item({ progress: "observed_inactive" })],
@@ -548,7 +683,11 @@ describe("Reviewed Resume", () => {
   it("prompts a refresh on a stale review and starts a new reviewed command", async () => {
     mocks.resume.mockResolvedValue({ status: "error", code: "review_stale" });
     const rendered = renderWithIntl(
-      <LinkedInRoleControls roleId={roleId} data={paused([unknownStop])} />,
+      <LinkedInRoleControls
+        activation={null}
+        roleId={roleId}
+        data={paused([unknownStop])}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: copy.resume.trigger }));
     fireEvent.click(
@@ -574,6 +713,7 @@ describe("Reviewed Resume", () => {
     expect(mocks.refresh).toHaveBeenCalledOnce();
     rendered.rerender(
       <LinkedInRoleControls
+        activation={null}
         roleId={roleId}
         data={paused(
           [
@@ -615,7 +755,13 @@ describe("Reviewed Resume", () => {
     ["unavailable", copy.resume.errors.unavailable, false],
   ] as const)("keeps the role paused on %s", async (code, text, refresh) => {
     mocks.resume.mockResolvedValue({ status: "error", code });
-    renderWithIntl(<LinkedInRoleControls roleId={roleId} data={paused([])} />);
+    renderWithIntl(
+      <LinkedInRoleControls
+        activation={null}
+        roleId={roleId}
+        data={paused([])}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: copy.resume.trigger }));
     fireEvent.click(
       screen.getByRole("checkbox", { name: copy.resume.confirmLabel }),

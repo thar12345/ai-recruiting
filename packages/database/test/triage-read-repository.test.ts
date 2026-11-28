@@ -1568,11 +1568,12 @@ describe("LinkedIn channel", () => {
   const linkedInThread = (overrides: Record<string, unknown> = {}) =>
     thread({
       ownerActive: true,
+      submissionInFlight: false,
       actionRow: null,
       availability: {
         closingDetails: true,
         replySend: false,
-        submission: false,
+        submission: true,
         unmatchedLinking: false,
       },
       channel: "linkedin",
@@ -1591,7 +1592,7 @@ describe("LinkedIn channel", () => {
       ...overrides,
     });
 
-  it("maps a LinkedIn thread with no reply-send or submission facts", async () => {
+  it("maps a LinkedIn thread with Submit facts and no Email reply-send facts", async () => {
     const { port } = repository(threadDocument(linkedInThread()));
     const result = await port.loadTriageThread({
       actor,
@@ -1605,6 +1606,7 @@ describe("LinkedIn channel", () => {
         ownerActive: true,
         receivingMailboxAddress: null,
         subject: null,
+        submissionInFlight: false,
       },
     });
   });
@@ -1628,6 +1630,14 @@ describe("LinkedIn channel", () => {
       },
     ],
     ["a null owner fact", () => linkedInThread({ ownerActive: null })],
+    [
+      "a LinkedIn thread without its submission fact",
+      () => {
+        const value: Record<string, unknown> = linkedInThread();
+        delete value.submissionInFlight;
+        return value;
+      },
+    ],
     ["an email thread with an owner fact", () => thread({ ownerActive: true })],
   ])("fails closed on %s", async (_name, build) => {
     const { port } = repository(threadDocument(build()));
@@ -1655,17 +1665,6 @@ describe("LinkedIn channel", () => {
     ],
     ["a subject", { subject: "Hello" }],
     ["a mailbox", { receivingMailboxAddress: "sam@mail.warp.example" }],
-    [
-      "Submit available",
-      {
-        availability: {
-          closingDetails: true,
-          replySend: false,
-          submission: true,
-          unmatchedLinking: false,
-        },
-      },
-    ],
     [
       "Reply sending available",
       {

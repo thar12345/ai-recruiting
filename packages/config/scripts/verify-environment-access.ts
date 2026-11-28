@@ -391,6 +391,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-linkedin-delivery-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-linkedin-delivery-ledger-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -513,6 +517,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   [
     "scripts/operators/sending-release-authority.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/operators/linkedin-delivery-authority.ts",
     new Set(["argv", "exitCode"]),
   ],
   [

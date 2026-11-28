@@ -24,6 +24,7 @@ const ids = {
   correlation: "44444444-4444-4444-8444-444444444444",
 } as const;
 const now = new Date("2026-11-23T12:00:00.000Z");
+const credentialDigest = "a".repeat(64);
 const claim: LinkedInTriageReplyClaim = Object.freeze({
   sendId: ids.send,
   claimToken: ids.token,
@@ -103,6 +104,7 @@ function harness(
   const enabled = options.enabled ?? true;
   const ports: SendLinkedInTriageReplyPorts = {
     canDispatch: typeof enabled === "function" ? enabled : () => enabled,
+    credentialSha256: credentialDigest,
     idempotency,
     now: () => now,
     provider: {
@@ -134,6 +136,7 @@ describe("sendLinkedInTriageReply", () => {
     });
     expect(h.store.markLinkedInTriageReplyDispatching).toHaveBeenCalledWith(
       fence,
+      credentialDigest,
     );
     expect(
       h.store.markLinkedInTriageReplyDispatching.mock.invocationCallOrder[0],
@@ -206,8 +209,9 @@ describe("sendLinkedInTriageReply", () => {
     [{ outcome: "refused", code: "sender_incident_open" }],
     [{ outcome: "refused", code: "thread_changed" }],
     [{ outcome: "stale" }],
+    [{ outcome: "deferred_budget", retryAt: "2026-11-24T05:00:00.000Z" }],
   ] as const)(
-    "sends nothing when the dispatch mark refuses: %o",
+    "sends nothing when the dispatch mark refuses or defers: %o",
     async (mark) => {
       const h = harness({ mark });
       await expect(sendLinkedInTriageReply(h.ports, command)).resolves.toEqual(

@@ -219,6 +219,53 @@ describe("HeyReach remote negative-control gate", () => {
   });
 });
 
+describe("HeyReach positive LinkedIn delivery gate", () => {
+  it.each([undefined, ""])(
+    "defaults %s off independently of every other HeyReach gate",
+    (value) => {
+      expect(
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          HEYREACH_CONNECTION_ENABLED: "1",
+          HEYREACH_PREPARATION_ENABLED: "1",
+          HEYREACH_INBOX_ENABLED: "1",
+          HEYREACH_CONTROLS_ENABLED: "1",
+          HEYREACH_MANUAL_REPLY_ENABLED: "1",
+          HEYREACH_DELIVERY_ENABLED: value,
+        }).heyReachDeliveryEnabled,
+      ).toBe(false);
+    },
+  );
+  it("enables only the exact literal without enabling any other gate", () => {
+    const parsed = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      HEYREACH_DELIVERY_ENABLED: "1",
+    });
+    expect(parsed.heyReachDeliveryEnabled).toBe(true);
+    expect(parsed.heyReachControlsEnabled).toBe(false);
+    expect(parsed.heyReachPreparationEnabled).toBe(false);
+    expect(parsed.heyReachManualReplyEnabled).toBe(false);
+  });
+  it.each(["true", "0", " 1", "1 ", "yes"])("rejects %s", (value) => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        HEYREACH_DELIVERY_ENABLED: value,
+      }),
+    ).toThrow(/HEYREACH_DELIVERY_ENABLED/u);
+  });
+  it("belongs only to the workflows deployment", () => {
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "HEYREACH_DELIVERY_ENABLED",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["HEYREACH_DELIVERY_ENABLED"]),
+    ).toThrow(/HEYREACH_DELIVERY_ENABLED/u);
+  });
+});
+
 describe("HeyReach manual LinkedIn reply gate", () => {
   for (const [name, parse, hosted] of [
     ["web", parseWebServerEnv, hostedWebEnv],

@@ -173,6 +173,7 @@ function renderList(
     inbox: Parameters<typeof InboxList>[0]["inbox"];
     query?: Partial<TriageSearchQuery>;
     tab?: TriageInboxTab;
+    hideEmptyState?: boolean;
   }>,
 ) {
   return renderWithIntl(
@@ -180,6 +181,7 @@ function renderList(
       <InboxList
         counts={props.counts ?? counts({ interested: 2 })}
         inbox={props.inbox}
+        hideEmptyState={props.hideEmptyState ?? false}
         query={{ ...emptyTriageSearchQuery, ...props.query }}
         tab={props.tab ?? "interested"}
       />
@@ -387,6 +389,15 @@ describe("InboxList", () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
+  it("draws no empty Unmatched state beneath listed LinkedIn reviews", () => {
+    renderList({
+      counts: counts({ other: 1 }),
+      inbox: inbox([], { tab: "unmatched" }),
+      tab: "unmatched",
+      hideEmptyState: true,
+    });
+    expect(screen.queryByText("Nothing to match.")).not.toBeInTheDocument();
+  });
   it.each([
     [
       "interested",
@@ -401,7 +412,7 @@ describe("InboxList", () => {
     [
       "unmatched",
       "Nothing to match.",
-      "Email replies Instantly could not tie to a candidate land here.",
+      "Email and LinkedIn replies Provena could not tie to a candidate land here.",
     ],
   ] as const)("TS49: an empty %s tab", (tab, title, description) => {
     renderList({

@@ -13,6 +13,8 @@ export type HeyReachDeliveryLead = HeyReachDeliveryTarget &
     profileUrl: string;
     /** Frozen enrollment value. Empty is allowed only when copy does not use it. */
     firstName: string;
+    /** Required: HeyReach answers 0/0/0 and skips a lead without one. */
+    lastName: string;
   }>;
 export type HeyReachDeliveryFailure =
   | "configuration_unavailable"

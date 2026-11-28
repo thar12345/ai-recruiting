@@ -450,6 +450,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.linkedin_action_admissions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_action_refunds",
+      "disposition": "exported"
+    },
+    {
       "name": "app.linkedin_admission_observations",
       "disposition": "exported"
     },
@@ -482,12 +490,40 @@
       "disposition": "exported"
     },
     {
+      "name": "app.linkedin_delivery_authorization_revocations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_capability_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_dispatches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_effect_admissions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.linkedin_delivery_effect_members",
       "disposition": "exported"
     },
     {
       "name": "app.linkedin_delivery_effect_subjects",
       "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_observations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_policy",
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.linkedin_enrollment_actions",
@@ -510,11 +546,19 @@
       "disposition": "exported"
     },
     {
+      "name": "app.linkedin_provider_gates",
+      "disposition": "exported"
+    },
+    {
       "name": "app.linkedin_reply_quarantine_resolutions",
       "disposition": "exported"
     },
     {
       "name": "app.linkedin_role_activations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_role_delivery_cursors",
       "disposition": "exported"
     },
     {
@@ -527,6 +571,10 @@
     },
     {
       "name": "app.linkedin_sender_accounts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sender_action_budgets",
       "disposition": "exported"
     },
     {

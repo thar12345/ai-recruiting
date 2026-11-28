@@ -130,7 +130,9 @@ function AttachSender({
       )}
       {state.status === "error" && (
         <p role="alert" className="text-sm text-destructive">
-          {t(`errors.${state.code}`)}
+          {state.code === "conflict"
+            ? t("senderConflict")
+            : t(`errors.${state.code}`)}
         </p>
       )}
     </form>
@@ -455,7 +457,7 @@ function SetupCardBody({
                 </p>
               )}
               <p className="text-sm break-all">{sender.profileUrl}</p>
-              <p className="text-sm">{t(`status.${sender.status}`)}</p>
+              <p className="text-sm">{t(`senderStatus.${sender.status}`)}</p>
               <p className="text-xs text-muted-foreground">
                 {t("owner", { name: sender.ownerName ?? t("unknownOwner") })}
               </p>

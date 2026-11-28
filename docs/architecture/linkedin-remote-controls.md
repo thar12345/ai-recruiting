@@ -43,9 +43,16 @@ lead readback is a provider fact, not a recall.
    Role's current copy pointer.
 6. A Stop without an observed member identity first scans bounded campaign-lead
    pages. A lead missing from that scan stays `unknown` as `member_unresolved`.
-7. The processor durably marks possible dispatch, then makes one Pause or Stop
+7. A Pause first reads the campaign. HeyReach refuses Pause on a `DRAFT`
+   campaign, and a draft sends nothing, so while no Start for the stage was
+   ever possibly sent `private.record_linkedin_control_draft_inactive` records
+   the execution `observed_inactive` with no Pause request and no possible
+   dispatch. The local pause keeps refusing Start until Resume. After a
+   possibly sent Start, an unreadable campaign or any other status, the
+   processor goes on to step 8.
+8. The processor durably marks possible dispatch, then makes one Pause or Stop
    request. The result is recorded under the claim fence.
-8. After an acknowledgement or an unresolved mutation, the same claim reads the
+9. After an acknowledgement or an unresolved mutation, the same claim reads the
    campaign or lead back. No store call spans an HTTP request.
 
 Step results and logs carry execution ids and outcome codes only. Claims,
@@ -85,14 +92,15 @@ Stop executions are never closed.
 
 ## Gates and authority
 
-| Door                                          | Runtime | Contract                                                                                     |
-| --------------------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
-| `private.claim_linkedin_control_executions`   | Worker  | Materialize intents under the Role fence, then lease due work.                               |
-| `private.load_linkedin_control_specification` | Worker  | Original stage version and fixed inputs, readable only by the live claim.                    |
-| `private.mark_linkedin_control_dispatching`   | Worker  | Records possible dispatch before the provider request.                                       |
-| `private.record_linkedin_control_result`      | Worker  | Fenced transition with one evidence row. A stale, expired or closed claim cannot write.      |
-| `private.load_linkedin_control_executions`    | Web     | Active Member, exact Company and Role scope, listed open executions, counts and fingerprint. |
-| `private.resume_linkedin_role`                | Web     | Reviewed Resume with receipt idempotency, generation compare-and-set and fingerprint echo.   |
+| Door                                             | Runtime | Contract                                                                                        |
+| ------------------------------------------------ | ------- | ----------------------------------------------------------------------------------------------- |
+| `private.claim_linkedin_control_executions`      | Worker  | Materialize intents under the Role fence, then lease due work.                                  |
+| `private.load_linkedin_control_specification`    | Worker  | Original stage version and fixed inputs, readable only by the live claim.                       |
+| `private.mark_linkedin_control_dispatching`      | Worker  | Records possible dispatch before the provider request.                                          |
+| `private.record_linkedin_control_result`         | Worker  | Fenced transition with one evidence row. A stale, expired or closed claim cannot write.         |
+| `private.record_linkedin_control_draft_inactive` | Worker  | Fenced, before any provider call: a pause of a `DRAFT` no Start reached is `observed_inactive`. |
+| `private.load_linkedin_control_executions`       | Web     | Active Member, exact Company and Role scope, listed open executions, counts and fingerprint.    |
+| `private.resume_linkedin_role`                   | Web     | Reviewed Resume with receipt idempotency, generation compare-and-set and fingerprint echo.      |
 
 `HEYREACH_CONTROLS_ENABLED` must equal `1`, with `HEYREACH_API_KEY` and
 `HEYREACH_WORKSPACE_ID`, before the worker composes a provider. The gate is
@@ -114,7 +122,9 @@ only Stop, Pause, campaign read and campaign-lead page read.
    and closes the Role's open pause executions.
 
 Resume makes no provider call and restarts no HeyReach campaign. A closed pause
-execution may never have been confirmed paused in HeyReach. Stopped enrollments
+execution may never have been confirmed paused in HeyReach. One that never
+possibly dispatched a Pause, such as a pause of a draft, left nothing paused
+there, so its stage takes imports and Start again after Resume. Stopped enrollments
 gain no work. No worker or account-recovery path can execute Resume.
 
 ## Invariants
@@ -132,8 +142,9 @@ gain no work. No worker or account-recovery path can execute Resume.
 - The provider point of no return is unmeasured, so `quiescence` is fixed to
   `unproven` by a check constraint.
 - The delivery adapter does not distinguish a 404 from other definite mutation
-  rejections. A rejected Pause on a `DRAFT` or `FINISHED` campaign or a rejected
-  repeat Stop becomes `operator_required` with `provider_rejected`.
+  rejections. A rejected Pause on a `FINISHED` campaign, or on a `DRAFT` after a
+  possibly sent Start, or a rejected repeat Stop becomes `operator_required`
+  with `provider_rejected`.
 - Readback is polling only. No HeyReach webhook route exists.
 - Positive LinkedIn dispatch has no runtime composition.
   `private.linkedin_positive_effect_is_current` has no runtime grant and no

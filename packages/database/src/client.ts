@@ -1,6 +1,7 @@
 import { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";
 import { createLinkedInRemoteControlsRepository } from "./linkedin-remote-controls-repository.ts";
 import { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
+import { createLinkedInDeliveryRepository } from "./linkedin-delivery-repository.ts";
 import { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
 import { createLinkedInInboundRepository } from "./linkedin-inbound-repository.ts";
 import {
@@ -11,9 +12,12 @@ import { createLinkedInMembersRepository } from "./linkedin-members-repository.t
 import type {
   LinkedInControlsPort,
   LinkedInControlSpecificationPort,
+  LinkedInControlDraftPort,
   LinkedInRemoteControlReadPort,
   LinkedInRemoteControlStorePort,
   LinkedInDeliveryLedgerPort,
+  LinkedInDeliveryObservationStorePort,
+  LinkedInDeliveryStorePort,
   LinkedInInboxStore,
   LinkedInInboundReducerStore,
   LinkedInReplyQuarantineReadPort,
@@ -593,7 +597,10 @@ export interface Database
     LinkedInControlsPort,
     LinkedInRemoteControlStorePort,
     LinkedInControlSpecificationPort,
+    LinkedInControlDraftPort,
     LinkedInRemoteControlReadPort,
+    LinkedInDeliveryStorePort,
+    LinkedInDeliveryObservationStorePort,
     SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleActivationPort,
@@ -1167,6 +1174,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const linkedInDeliveryLedger = createLinkedInDeliveryLedgerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInDelivery = createLinkedInDeliveryRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4700,6 +4711,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return linkedInRemoteControls.recordLinkedInControlResult(...args);
     },
+    recordLinkedInControlDraftInactive: async (
+      ...args: Parameters<
+        LinkedInControlDraftPort["recordLinkedInControlDraftInactive"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.recordLinkedInControlDraftInactive(...args);
+    },
     loadLinkedInControlSpecification: async (
       ...args: Parameters<
         LinkedInControlSpecificationPort["loadLinkedInControlSpecification"]
@@ -4708,6 +4728,60 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return linkedInRemoteControls.loadLinkedInControlSpecification(...args);
+    },
+    claimLinkedInDeliverySlots: async (
+      ...args: Parameters<
+        LinkedInDeliveryStorePort["claimLinkedInDeliverySlots"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.claimLinkedInDeliverySlots(...args);
+    },
+    admitLinkedInDeliveryEffect: async (
+      ...args: Parameters<
+        LinkedInDeliveryStorePort["admitLinkedInDeliveryEffect"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.admitLinkedInDeliveryEffect(...args);
+    },
+    markLinkedInDeliveryDispatching: async (
+      ...args: Parameters<
+        LinkedInDeliveryStorePort["markLinkedInDeliveryDispatching"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.markLinkedInDeliveryDispatching(...args);
+    },
+    recordLinkedInDeliveryResult: async (
+      ...args: Parameters<
+        LinkedInDeliveryStorePort["recordLinkedInDeliveryResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.recordLinkedInDeliveryResult(...args);
+    },
+    claimLinkedInDeliveryObservations: async (
+      ...args: Parameters<
+        LinkedInDeliveryObservationStorePort["claimLinkedInDeliveryObservations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.claimLinkedInDeliveryObservations(...args);
+    },
+    settleLinkedInDeliveryObservation: async (
+      ...args: Parameters<
+        LinkedInDeliveryObservationStorePort["settleLinkedInDeliveryObservation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInDelivery.settleLinkedInDeliveryObservation(...args);
     },
     loadLinkedInControlExecutions: async (
       ...args: Parameters<

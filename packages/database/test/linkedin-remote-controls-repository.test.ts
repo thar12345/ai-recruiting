@@ -147,6 +147,29 @@ describe("LinkedIn remote control worker doors", () => {
     ).rejects.toThrow("opaque remote controls unavailable");
   });
 
+  it("records a draft pause inactive under the fence and parses start_possible", async () => {
+    const s = setup({ outcome: "recorded", state: "observed_inactive" });
+    await expect(
+      s.port.recordLinkedInControlDraftInactive(fence),
+    ).resolves.toEqual({ outcome: "recorded", state: "observed_inactive" });
+    expect(s.execute.mock.calls[0]?.slice(1)).toEqual([id(5), id(6), 2]);
+    expect(s.execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.record_linkedin_control_draft_inactive(",
+    );
+    const started = setup({ outcome: "start_possible" });
+    await expect(
+      started.port.recordLinkedInControlDraftInactive(fence),
+    ).resolves.toEqual({ outcome: "start_possible" });
+    const stale = setup({ outcome: "stale" });
+    await expect(
+      stale.port.recordLinkedInControlDraftInactive(fence),
+    ).resolves.toEqual({ outcome: "stale" });
+    const invented = setup({ outcome: "paused" });
+    await expect(
+      invented.port.recordLinkedInControlDraftInactive(fence),
+    ).rejects.toThrow("opaque remote controls unavailable");
+  });
+
   it("sends only the closed result payload", async () => {
     const s = setup({ outcome: "recorded", state: "observed_paused" });
     await s.port.recordLinkedInControlResult(fence, {

@@ -1507,7 +1507,7 @@ describe("the LinkedIn channel (PRO-618)", () => {
           availability: {
             closingDetails: true,
             replySend: false,
-            submission: false,
+            submission: true,
             unmatchedLinking: false,
           },
         },
@@ -1517,6 +1517,7 @@ describe("the LinkedIn channel (PRO-618)", () => {
       ownerActive,
       receivingMailboxAddress: null,
       subject: null,
+      submissionInFlight: false,
     };
   }
 
@@ -1551,10 +1552,7 @@ describe("the LinkedIn channel (PRO-618)", () => {
                 reason: "state_unavailable",
               },
             },
-            submit: {
-              enabled: false,
-              reason: { kind: "submit_channel_unsupported" },
-            },
+            submit: { enabled: true },
           },
           kind: "action_row",
         });
@@ -1564,6 +1562,27 @@ describe("the LinkedIn channel (PRO-618)", () => {
         ).toBe(false);
       }
     }
+  });
+
+  it("offers Submit on a LinkedIn thread and holds it while a submission is with the client", () => {
+    const open = toTriageThreadView(linkedIn(), generatedAt, {
+      replySendEnabled: false,
+    });
+    expect(open.footer).toMatchObject({
+      buttons: { submit: { enabled: true } },
+    });
+    const inFlight = linkedIn();
+    if (inFlight.channel !== "linkedin") throw new Error("Expected LinkedIn");
+    const held = toTriageThreadView(
+      { ...inFlight, submissionInFlight: true },
+      generatedAt,
+      { replySendEnabled: false },
+    );
+    expect(held.footer).toMatchObject({
+      buttons: {
+        submit: { enabled: false, reason: { kind: "submission_in_flight" } },
+      },
+    });
   });
 
   it("offers Reply from the LinkedIn reply state alone, never the email gate", () => {

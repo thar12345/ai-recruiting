@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 97 and
+      .data.functionCount == 99 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=97" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=99" && \
     jq --exit-status '
-      (.data | length) == 97 and
+      (.data | length) == 99 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -101,6 +101,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "confirm-autonomous-sourcing-target-company-v1",
     "confirm-autonomous-sourcing-target-company-v1-failure",
     "connect-client-mailboxes-v1",
+    "deliver-linkedin-actions-v1",
     "dispatch-a2-outbox-v1",
     "dispatch-a3-company-brain-outbox-v1",
     "dispatch-outbox-v1",
@@ -140,6 +141,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "notify-calcom-booking-v1",
     "notify-interested-reply-v1",
     "notify-interested-reply-v1-failure",
+    "observe-linkedin-delivery-v1",
     "poll-linkedin-inbox-v1",
     "post-submission-card-v1",
     "prepare-linkedin-stage-v1",
@@ -200,6 +202,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["confirm-autonomous-sourcing-target-company-v1", 1],
     ["confirm-autonomous-sourcing-target-company-v1-failure", 1],
     ["connect-client-mailboxes-v1", 1],
+    ["deliver-linkedin-actions-v1", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
@@ -239,6 +242,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
+    ["observe-linkedin-delivery-v1", 1],
     ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
     ["prepare-linkedin-stage-v1", 2],

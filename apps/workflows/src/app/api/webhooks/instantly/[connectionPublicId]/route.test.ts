@@ -41,6 +41,7 @@ const config = Object.freeze({
   heyReachPreparationEnabled: false,
   heyReachInboxEnabled: false,
   heyReachControlsEnabled: false,
+  heyReachDeliveryEnabled: false,
   workerDatabaseUrl:
     "postgresql://provena_worker_login:fake-local-only@localhost:54322/postgres?sslmode=disable",
 }) satisfies WorkflowsConfig;

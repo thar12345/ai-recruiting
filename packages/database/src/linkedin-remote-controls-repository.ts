@@ -8,6 +8,7 @@ import type {
   LinkedInControlOperatorReason,
   LinkedInControlSpecificationInputs,
   LinkedInControlSpecificationPort,
+  LinkedInControlDraftPort,
   LinkedInControlUnknownReason,
   LinkedInRemoteControlReadPort,
   LinkedInRemoteControlStorePort,
@@ -35,6 +36,7 @@ type Fence = Readonly<{
 
 export type LinkedInRemoteControlsRepository = LinkedInRemoteControlStorePort &
   LinkedInControlSpecificationPort &
+  LinkedInControlDraftPort &
   LinkedInRemoteControlReadPort;
 
 const operations: readonly LinkedInControlOperation[] = [
@@ -456,6 +458,18 @@ export function createLinkedInRemoteControlsRepository(
         const payload = resultPayload(result);
         return execute`select private.record_linkedin_control_result(${f.executionId}::uuid,${f.claimToken}::uuid,${f.claimGeneration}::bigint,${payload}::jsonb) as result`;
       }, fenced);
+    },
+    recordLinkedInControlDraftInactive(value) {
+      return strict(
+        () => {
+          const f = fence(value);
+          return execute`select private.record_linkedin_control_draft_inactive(${f.executionId}::uuid,${f.claimToken}::uuid,${f.claimGeneration}::bigint) as result`;
+        },
+        (result) =>
+          record(result).outcome === "start_possible"
+            ? refusal(result, ["start_possible"])
+            : fenced(result),
+      );
     },
     loadLinkedInControlSpecification(value) {
       return strict(

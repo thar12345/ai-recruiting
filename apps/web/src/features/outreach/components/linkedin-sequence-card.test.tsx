@@ -48,6 +48,26 @@ describe("LinkedIn sequence authoring", () => {
     expect(screen.getByRole("button", { name: copy.save })).toBeEnabled();
     expect(screen.getByText(copy.noteAllowance)).toBeInTheDocument();
   });
+  it("estimates the rendered connection note length against the limit", () => {
+    renderWithIntl(
+      <LinkedInSequenceCard
+        data={data}
+        roleId={roleId}
+        roleTitle="Engineer"
+        companyName="Example"
+      />,
+    );
+    const note = screen.getByRole("textbox", { name: copy.note });
+    fireEvent.change(note, { target: { value: "Hi, about {role_title}" } });
+    fireEvent.change(screen.getByRole("textbox", { name: copy.message }), {
+      target: { value: "We are hiring." },
+    });
+    const count = copy.noteCount
+      .replace("{count}", String("Hi, about Engineer".length))
+      .replace("{maximum}", "300");
+    expect(screen.getByText(count)).toBeInTheDocument();
+    expect(note).toHaveAccessibleDescription(expect.stringContaining(count));
+  });
   it("requires explicit client attestation after showing saved-copy changes", () => {
     const oldVersion = {
       id: "old",

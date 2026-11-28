@@ -180,6 +180,9 @@ jobs:
       - name: Verify LinkedIn Triage reply concurrency
         run: pnpm test:linkedin-triage-reply-concurrency-foundation
 
+      - name: Verify LinkedIn delivery concurrency
+        run: pnpm test:linkedin-delivery-concurrency-foundation
+
       - name: Verify LinkedIn admission concurrency
         run: pnpm test:linkedin-admission-concurrency-foundation
 

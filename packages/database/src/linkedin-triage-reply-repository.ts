@@ -24,15 +24,15 @@ type Execute = (
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const unknownCodes: readonly LinkedInTriageReplyUnknownCode[] = [
+  ...heyReachReplyAmbiguousCodes,
+  "lease_lapsed",
+];
 /** Admission codes plus the fence-only refusal when the candidate wrote again. */
 const dispatchRefusalCodes = [
   ...linkedInTriageReplyRefusalCodes,
   "thread_changed",
 ] as const;
-const unknownCodes: readonly LinkedInTriageReplyUnknownCode[] = [
-  ...heyReachReplyAmbiguousCodes,
-  "lease_lapsed",
-];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -337,6 +337,18 @@ function markResult(rows: unknown): LinkedInTriageReplyDispatchMark {
     "invalid_request",
   ] as const);
   if (settled !== null) return settled;
+  if (row.outcome === "deferred_budget") {
+    exact(row, ["outcome", "retryAt"]);
+    if (
+      typeof row.retryAt !== "string" ||
+      row.retryAt.length > 64 ||
+      !/^\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}(?::\d{2}){0,2})$/u.test(
+        row.retryAt,
+      )
+    )
+      throw new Error("Invalid LinkedIn reply deferral time.");
+    return { outcome: "deferred_budget", retryAt: row.retryAt };
+  }
   if (row.outcome !== "refused")
     throw new Error("Invalid LinkedIn reply dispatch outcome.");
   exact(row, ["outcome", "code"]);
@@ -503,11 +515,16 @@ export function createLinkedInTriageReplyStoreRepository(
         throw createError();
       }
     },
-    async markLinkedInTriageReplyDispatching(fence) {
+    async markLinkedInTriageReplyDispatching(fence, credentialSha256) {
       try {
         const parsed = fenceArguments(fence);
+        if (
+          typeof credentialSha256 !== "string" ||
+          !/^[a-f0-9]{64}$/u.test(credentialSha256)
+        )
+          throw new Error("Invalid HeyReach credential digest.");
         return markResult(
-          await execute`select private.mark_linkedin_triage_reply_dispatching(${parsed.sendId}::uuid,${parsed.claimToken}::uuid,${parsed.claimGeneration}::bigint) as result`,
+          await execute`select private.mark_linkedin_triage_reply_dispatching(${parsed.sendId}::uuid,${parsed.claimToken}::uuid,${parsed.claimGeneration}::bigint,${credentialSha256}::text) as result`,
         );
       } catch {
         throw createError();

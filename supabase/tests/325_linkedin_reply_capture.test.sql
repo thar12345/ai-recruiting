@@ -519,11 +519,34 @@ select ok(pg_temp.r('facts')#>>'{members,0,enrollment,conversationId}'=pg_temp.r
   and pg_temp.r('facts')#>>'{members,0,enrollment,repliedAt}' is not null,'Members facts carry the earliest captured reply and its activity');
 select is((select outcome from private.request_triage_reply_send(pg_temp.lid(11),pg_temp.lid(1),(pg_temp.r('poll')->>'conversationId')::uuid,0,pg_temp.lid(971),pg_temp.lid(972),'Thanks',null,true,false)),
   'channel_unsupported','replying to LinkedIn from Triage is refused');
-select is((select outcome from private.submit_from_triage(pg_temp.lid(11),pg_temp.lid(1),(pg_temp.r('poll')->>'conversationId')::uuid,0,pg_temp.lid(975),pg_temp.lid(976),'Synthetic note',null,false)),
-  'channel_unsupported','Submit refuses a LinkedIn conversation in the door');
-select is((select outcome from private.submit_from_triage(pg_temp.lid(11),pg_temp.lid(1),(pg_temp.r('poll')->>'conversationId')::uuid,0,pg_temp.lid(977),pg_temp.lid(976),'Synthetic note',null)),
-  'channel_unsupported','the rolling-compatibility Submit used by older web, Slack decision and agent callers refuses too');
+reset role;
+savepoint linkedin_submit;
+set local role provena_migrator;
+insert into app.role_brains(id,role_id) values(pg_temp.lid(941),pg_temp.lid(31));
+insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+values(pg_temp.lid(942),pg_temp.lid(941),1,'human_edit',1,'linkedin-submit-checksum','{}',pg_temp.lid(11));
+update app.role_brains set current_version_id=pg_temp.lid(942),latest_approved_version_id=pg_temp.lid(942) where id=pg_temp.lid(941);
+set local role provena_web;
+select is((select outcome from private.submit_from_triage(pg_temp.lid(11),pg_temp.lid(1),(pg_temp.r('poll')->>'conversationId')::uuid,
+  (pg_temp.r('thread')#>>'{thread,triageLockVersion}')::bigint,pg_temp.lid(975),pg_temp.lid(976),'Synthetic note',null,false)),
+  'submitted','Submit accepts a LinkedIn conversation');
+set local role provena_migrator;
+select ok((select pg_catalog.count(*)>0 from app.submission_transcript_messages transcript join app.submissions submission on submission.id=transcript.submission_id
+    where submission.candidacy_id=(select candidacy_id from app.conversations where id=(pg_temp.r('poll')->>'conversationId')::uuid))
+  and not exists(select 1 from app.submission_transcript_messages transcript join app.submissions submission on submission.id=transcript.submission_id
+    join app.messages message on message.id=transcript.message_id
+    where submission.candidacy_id=(select candidacy_id from app.conversations where id=(pg_temp.r('poll')->>'conversationId')::uuid)
+      and message.direction='outbound' and private.slack_transcript_line(message.id)->>'author' is distinct from 'Taylor Example'),
+  'a LinkedIn submission freezes the conversation, and the client card names outbound messages after the LinkedIn sender');
+reset role;
+rollback to linkedin_submit;
+set local role provena_web;
+select isnt((select outcome from private.submit_from_triage(pg_temp.lid(11),pg_temp.lid(1),(pg_temp.r('poll')->>'conversationId')::uuid,0,pg_temp.lid(977),pg_temp.lid(976),'Synthetic note',null)),
+  'channel_unsupported','the rolling-compatibility Submit no longer refuses a LinkedIn conversation');
 select is(pg_temp.r('thread')#>'{thread,ownerActive}','true'::jsonb,'a LinkedIn thread on an active Role and Company reports its owner active');
+select ok(exists(select 1 from pg_catalog.jsonb_array_elements(pg_temp.r('thread')#>'{thread,messages}') message where message->>'direction'='outbound')
+  and not exists(select 1 from pg_catalog.jsonb_array_elements(pg_temp.r('thread')#>'{thread,messages}') message
+    where message->>'direction'='outbound' and (message->>'senderDisplayName') is distinct from 'Taylor Example'),'outbound LinkedIn messages carry the LinkedIn sender''s name, not an unknown sender');
 reset role;
 savepoint archived_owner;
 set local role provena_migrator;
@@ -533,8 +556,9 @@ insert into results values('thread-archived',private.load_triage_thread(pg_temp.
 select ok(pg_temp.r('thread-archived')->>'outcome'='loaded' and pg_temp.r('thread-archived')#>'{thread,ownerActive}'='false'::jsonb,'an archived Role makes the LinkedIn thread owner inactive');
 rollback to archived_owner;
 set local role provena_web;
-select ok(pg_temp.r('thread')#>'{thread,availability,submission}'='false'::jsonb and pg_temp.r('thread')#>'{thread,availability,replySend}'='false'::jsonb
-  and pg_temp.r('thread')#>'{thread,availability,unmatchedLinking}'='false'::jsonb,'the LinkedIn thread offers no Submit, reply send or unmatched linking');
+select ok(pg_catalog.jsonb_typeof(pg_temp.r('thread')#>'{thread,availability,submission}')='boolean' and pg_temp.r('thread')#>'{thread,submissionInFlight}'='false'::jsonb
+  and pg_temp.r('thread')#>'{thread,availability,replySend}'='false'::jsonb
+  and pg_temp.r('thread')#>'{thread,availability,unmatchedLinking}'='false'::jsonb,'the LinkedIn thread carries Submit facts but no Email reply send or unmatched linking');
 
 reset role;
 select * from finish();

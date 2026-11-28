@@ -3197,7 +3197,7 @@ describe("a LinkedIn thread (PRO-618)", () => {
         availability: {
           closingDetails: true,
           replySend: false,
-          submission: false,
+          submission: true,
           unmatchedLinking: false,
         },
         messages: [linkedInMessage(message()), linkedInMessage(reply)],
@@ -3210,6 +3210,7 @@ describe("a LinkedIn thread (PRO-618)", () => {
       ownerActive,
       receivingMailboxAddress: null,
       subject: null,
+      submissionInFlight: false,
     };
   }
 
@@ -3262,7 +3263,7 @@ describe("a LinkedIn thread (PRO-618)", () => {
     expect(within(region).queryByText("No subject")).toBeNull();
   });
 
-  it("keeps Reply off and opens nothing while the reply state is unknown, and Submit is not offered yet", () => {
+  it("keeps Reply off and opens nothing while the reply state is unknown, and offers Submit", () => {
     renderPane(linkedInReady());
     const reply = within(decisions()).getByRole("button", { name: "Reply" });
     expect(reply).toHaveAttribute("aria-disabled", "true");
@@ -3273,10 +3274,7 @@ describe("a LinkedIn thread (PRO-618)", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(replyActions.loadReplyDraftStateAction).not.toHaveBeenCalled();
     const submit = within(decisions()).getByRole("button", { name: "Submit" });
-    expect(submit).toHaveAttribute("aria-disabled", "true");
-    expect(submit).toHaveAccessibleDescription(
-      englishMessages.Product.Triage.actions.reason.submit_channel_unsupported,
-    );
+    expect(submit).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("shows the inactive-owner reason on every decision when the owner is not live", () => {
