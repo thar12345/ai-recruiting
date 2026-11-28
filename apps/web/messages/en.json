@@ -7381,15 +7381,25 @@
           "tryAgain": "Try again"
         },
         "contactDetails": {
+          "byline": "{name} · {headline}",
           "channel": {
             "email": "Email",
             "linkedin": "LinkedIn",
             "phone": "Phone",
             "x": "X"
           },
-          "doNotContact": "Do not contact",
+          "checked": "{date, date, dayMonth}",
+          "checkedPrefix": "Checked",
+          "doNotContact": {
+            "clear": "Not on the list",
+            "label": "Do-not-contact:",
+            "listed": "On the list since {date, date, dayMonth}. Contact details are hidden and enrichment is off."
+          },
+          "enrichNow": "Enrich now",
+          "enrichRequested": "Confirm the enrichment below. Nothing runs until you do.",
           "label": "Contact details",
-          "none": "Not found",
+          "notYet": "Not yet",
+          "rowsLabel": "Contact details for {name}",
           "status": {
             "found": "Found",
             "notFound": "Not found",
@@ -7397,7 +7407,11 @@
             "risky": "Risky",
             "verified": "Verified"
           },
-          "suppressed": "This person asked not to be contacted. Their details are hidden."
+          "value": {
+            "hidden": "Hidden",
+            "noResult": "No result",
+            "notLookedUp": "Not looked up yet"
+          }
         },
         "emailThread": {
           "label": "Email thread",
