@@ -6,6 +6,7 @@ import {
   HouseIcon,
   InboxIcon,
   MailIcon,
+  MessageCircleIcon,
   SettingsIcon,
   TargetIcon,
   UsersIcon,
@@ -15,6 +16,12 @@ import { v2Routes } from "./routes";
 
 export const v2NavItems = [
   { key: "home", href: v2Routes.home, labelKey: "nav.home", icon: HouseIcon },
+  {
+    key: "chat",
+    href: v2Routes.chat,
+    labelKey: "nav.chat",
+    icon: MessageCircleIcon,
+  },
   {
     key: "roles",
     href: v2Routes.roles,

@@ -7246,6 +7246,7 @@
       "triageCount": "Triage, {count, plural, one {# held reply} other {# held replies}}",
       "nav": {
         "home": "Home",
+        "chat": "Chat",
         "roles": "Roles",
         "companies": "Companies",
         "sourcing": "Sourcing",
@@ -7284,6 +7285,49 @@
       }
     },
     "Chat": {
+      "screen": {
+        "documentTitle": "Chat – Provena OS",
+        "title": "Chat",
+        "newChat": "New chat",
+        "history": {
+          "trigger": "Chat history",
+          "heading": "Past 30 days",
+          "search": "Search chats",
+          "searchLabel": "Search chats",
+          "clear": "Clear search",
+          "noMatch": "No chats match.",
+          "justNow": "Just now",
+          "time": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {Earlier, {time}}}"
+        },
+        "empty": {
+          "heading": "Who are we hiring for today?",
+          "suggestionsLabel": "Try asking",
+          "suggestions": {
+            "attention": "What needs my attention today?",
+            "review": "Who's waiting for review?",
+            "heldReply": "Reply to the held message",
+            "roleHealth": "How is this role doing?",
+            "signals": "Which tracked companies picked up new signals?",
+            "createRole": "Create a role called Founding Designer at Harbor"
+          }
+        },
+        "composer": {
+          "label": "Message",
+          "placeholder": "Ask anything about your roles, candidates or outreach",
+          "send": "Send",
+          "company": "Company",
+          "role": "Role",
+          "noRoles": "No roles",
+          "companyOptions": "Choose a company",
+          "roleOptions": "Choose a role"
+        },
+        "log": {
+          "label": "Conversation",
+          "you": "You",
+          "assistant": "Provena",
+          "working": "Working…"
+        }
+      },
       "message": {
         "checked": "Checked",
         "loading": "Getting the answer…",
