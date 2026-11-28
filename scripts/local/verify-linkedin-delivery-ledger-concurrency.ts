@@ -40,6 +40,15 @@ async function pid(target: Client): Promise<number> {
   if (typeof value !== "number") throw new Error(failureMessage);
   return value;
 }
+/** Evidence doors refuse a future observedAt against the database clock, which
+ * can trail the host clock by about a millisecond. Read the database's own
+ * clock, truncated to milliseconds, so fixture evidence is never "future". */
+async function databaseNow(observer: Client): Promise<string> {
+  const result = await observer.query<{ ms: string }>(
+    "select floor(extract(epoch from pg_catalog.clock_timestamp())*1000)::bigint::text as ms",
+  );
+  return new Date(Number(result.rows[0]?.ms)).toISOString();
+}
 async function blocked(observer: Client, backend: number) {
   for (let attempt = 0; attempt < 200; attempt++) {
     const result = await observer.query<{ blocked: boolean }>(
@@ -238,7 +247,7 @@ async function execute(connectionString: string): Promise<void> {
     );
     const evidence = {
       kind: "membership",
-      observedAt: new Date().toISOString(),
+      observedAt: await databaseNow(observer),
       participationId: participationA,
       providerCampaignId: "200",
       providerAccountId: "501",
@@ -304,7 +313,7 @@ async function execute(connectionString: string): Promise<void> {
         subjectB,
         JSON.stringify({
           kind: "unknown",
-          observedAt: new Date().toISOString(),
+          observedAt: await databaseNow(observer),
           reasonCode: "mutation_unresolved",
         }),
       ],

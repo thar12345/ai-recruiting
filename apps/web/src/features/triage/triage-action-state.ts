@@ -180,6 +180,7 @@ export type CloseTriageThreadNotInterestedActionState =
   | TriageConflictActionState
   | TriageStaleActionState
   | Refusal<
+      | "linkedin_control_incomplete"
       | ClosingDecisionRefusalCode
       /** The Person has no email or profile to suppress; nothing was written. */
       | "no_suppression_identifier"
@@ -509,6 +510,7 @@ export type LinkUnmatchedReplyActionState =
   /** Already matched elsewhere, closed, or gone: the refresh draws it. */
   | TriageStaleActionState
   | Refusal<
+      | "linkedin_control_incomplete"
       | CommonRefusalCode
       /** The candidacy belongs to another Role than the reply's mailbox. */
       | "candidate_not_on_role"
@@ -534,6 +536,7 @@ export type DismissUnmatchedReplyActionState =
   /** Already dismissed, or no longer unmatched. */
   | TriageStaleActionState
   | Refusal<
+      | "linkedin_control_incomplete"
       | CommonRefusalCode
       | "idempotency_conflict"
       | "invalid"
@@ -594,6 +597,7 @@ export type ReviewHistoricalReplyActionState =
   | TriageConflictActionState
   | TriageStaleActionState
   | Refusal<
+      | "linkedin_control_incomplete"
       | CommonRefusalCode
       | "invalid"
       | "candidate_not_eligible"

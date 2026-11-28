@@ -5,7 +5,8 @@ candidate admission and inactive provider preparation. PostgreSQL stores the
 operational authority and immutable history. HeyReach supplies account observations
 and inactive campaign resources through typed adapters. Scoped managed-thread
 capture is described in [linkedin-inbox.md](linkedin-inbox.md). Original stage participation and
-restrictive effect history are described in [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md).
+restrictive effect history are described in [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md). Local cessation and requested
+negative targets are described in [linkedin-controls.md](linkedin-controls.md).
 
 Publication and enrichment are described in
 [outreach-and-sending.md](outreach-and-sending.md). Provider-effect leases and
@@ -51,8 +52,9 @@ outbox delivery are described in [background-jobs.md](background-jobs.md).
 5. A verified connection creates the first Role association when none exists.
    A Member can attach an existing same-Company account under the expected
    revision. Sender and title corrections are allowed before LinkedIn enrollment.
-   After enrollment, either change requires campaign pause. Account ownership
-   stays with the originating CPL.
+   After enrollment, prospective changes require manual LinkedIn pause and
+   strict no-remote-liability proof. Existing work retains its original sender.
+   Account ownership stays with the originating CPL.
 6. An expired mutation lease becomes unknown. A missing provider account identity
    cannot authorize another Connect request. Readback reconciles known accounts.
    Revoked and expired capabilities cannot admit new operations.

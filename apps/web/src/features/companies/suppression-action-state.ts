@@ -12,6 +12,7 @@ import type { SuppressionIdentifierKind } from "@provena/domain";
  */
 
 export type SuppressionErrorCode =
+  | "linkedin-control-incomplete"
   | "company-not-found"
   | "forbidden"
   | "identifier-required"

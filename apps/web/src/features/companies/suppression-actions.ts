@@ -4,7 +4,10 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { addManualCompanySuppression } from "@provena/application";
+import {
+  addManualCompanySuppression,
+  LinkedInControlInventoryIncompleteError,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { revalidatePath } from "next/cache";
@@ -74,8 +77,6 @@ export async function addCompanySuppressionAction(
         reasonNote: input.data.reasonNote === "" ? null : input.data.reasonNote,
       },
     );
-    await database.close();
-
     if (!result.ok) {
       switch (result.error.code) {
         case "invalid_suppression_email":
@@ -99,7 +100,11 @@ export async function addCompanySuppressionAction(
 
     // The card is server-rendered from the stored list, so the new entry has to
     // come from a re-read rather than from client state that could disagree.
-    revalidatePath(`/companies/${input.data.companySlug}`);
+    try {
+      revalidatePath(`/companies/${input.data.companySlug}`);
+    } catch {
+      /* A refresh failure cannot erase the committed suppression. */
+    }
 
     return Object.freeze({
       identifierKinds: result.suppression.identifierKinds,
@@ -107,8 +112,11 @@ export async function addCompanySuppressionAction(
       status: "success",
       stoppedSequenceMemberCount: result.suppression.stoppedSequenceMemberCount,
     });
-  } catch {
-    await database?.close().catch(() => undefined);
+  } catch (error) {
+    if (error instanceof LinkedInControlInventoryIncompleteError)
+      return failed("linkedin-control-incomplete");
     return failed("unavailable");
+  } finally {
+    await database?.close().catch(() => undefined);
   }
 }

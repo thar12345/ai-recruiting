@@ -479,3 +479,5 @@ export { createLinkedInMembersRepository } from "./linkedin-members-repository.t
 export { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
 
 export { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
+
+export { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";

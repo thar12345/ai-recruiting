@@ -5,7 +5,7 @@ import type {
   CompanySendingDomainSnapshot,
   CompanySuppressionListEntry,
 } from "@provena/application";
-import { useActionState, useTransition } from "react";
+import { useState, useTransition } from "react";
 
 import { CompanyOperationsPanel } from "@/features/companies/components/company-operations-panel";
 import {
@@ -34,11 +34,10 @@ export function CompanyOperationsIsland({
   domains,
   suppressions,
 }: CompanyOperationsIslandProps) {
-  const [, submit] = useActionState<SuppressionMutationState, FormData>(
-    addCompanySuppressionAction,
+  const [mutationState, setMutationState] = useState<SuppressionMutationState>(
     idleSuppressionMutationState,
   );
-  const [, startSubmit] = useTransition();
+  const [pending, startSubmit] = useTransition();
 
   return (
     <CompanyOperationsPanel
@@ -46,6 +45,8 @@ export function CompanyOperationsIsland({
       {...(mailboxRoles === undefined ? {} : { mailboxRoles })}
       companyId={companyId}
       companyName={companyName}
+      mutationState={mutationState}
+      pending={pending}
       domains={domains}
       persist={(form) => {
         const data = new FormData();
@@ -55,7 +56,22 @@ export function CompanyOperationsIsland({
         data.set("email", form.email);
         data.set("linkedInUrl", form.linkedInUrl);
         data.set("reasonNote", form.reasonNote);
-        startSubmit(() => submit(data));
+        setMutationState(idleSuppressionMutationState);
+        return new Promise<SuppressionMutationState>((resolve) => {
+          startSubmit(async () => {
+            let result: SuppressionMutationState;
+            try {
+              result = await addCompanySuppressionAction(
+                idleSuppressionMutationState,
+                data,
+              );
+            } catch {
+              result = { status: "error", code: "unavailable" };
+            }
+            setMutationState(result);
+            resolve(result);
+          });
+        });
       }}
       suppressions={toSuppressionEntries(suppressions)}
     />

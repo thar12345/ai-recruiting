@@ -74,6 +74,7 @@ export type OutreachScreenProps = {
   clientMailboxes?: ClientMailboxesData;
   linkedin?: LinkedInSequenceData;
   linkedinSetup?: ReactNode;
+  linkedinControls?: ReactNode;
   roleId?: string;
 };
 
@@ -218,6 +219,7 @@ export function OutreachScreen({
   clientMailboxes,
   linkedin,
   linkedinSetup,
+  linkedinControls,
   roleId,
   roleStatus,
   roleTitle,
@@ -314,6 +316,7 @@ export function OutreachScreen({
             className="flex flex-col gap-4"
           >
             {linkedinSetup}
+            {linkedinControls}
             <LinkedInSequenceCard
               data={linkedin ?? { status: "unavailable" }}
               roleId={roleId ?? ""}

@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import messages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 const mocks = vi.hoisted(() => ({ archive: vi.fn() }));
@@ -123,6 +124,10 @@ describe("ArchiveRoleCard", () => {
   });
 
   it.each([
+    [
+      "linkedin_control_incomplete",
+      messages.Product.Role.overview.archive.errors.linkedinControlIncomplete,
+    ],
     [
       "outreach_in_flight",
       "Candidates are still being prepared or contacted for this role. Archive it once their outreach has finished.",

@@ -1,3 +1,4 @@
+import { rethrowLinkedInControlInventoryIncomplete } from "./linkedin-control-errors.ts";
 import type {
   ConversationThreadBindingOutcome,
   InboundObservationStorePort,
@@ -91,7 +92,8 @@ export function createSendingReplyRepository(
   const query: SendingReplyQueryExecutor = async (strings, ...values) => {
     try {
       return await execute(strings, ...values);
-    } catch {
+    } catch (error) {
+      rethrowLinkedInControlInventoryIncomplete(error);
       throw new Error("sending_reply_query_failed");
     }
   };

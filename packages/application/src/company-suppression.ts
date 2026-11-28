@@ -18,6 +18,8 @@ import {
   type SuppressionSubjectError,
 } from "@provena/domain";
 
+import { LinkedInControlInventoryIncompleteError } from "./linkedin-controls.ts";
+
 /**
  * Suppression use cases. Two things about this module are contractual rather
  * than incidental:
@@ -500,7 +502,8 @@ async function applyCompanySuppression(
   let result: ApplyCompanySuppressionPortResult;
   try {
     result = await suppressions.applyCompanySuppression(command);
-  } catch {
+  } catch (error) {
+    if (error instanceof LinkedInControlInventoryIncompleteError) throw error;
     return Object.freeze({ error: companySuppressionUnavailable, ok: false });
   }
 

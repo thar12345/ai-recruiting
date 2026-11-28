@@ -3267,6 +3267,15 @@ export type {
   UnbookedCandidateSweepStore,
 } from "./calcom-booking-review.ts";
 export {
+  linkedInControlInventoryIncompleteCode,
+  LinkedInControlInventoryIncompleteError,
+  type LinkedInControlCause,
+  type LinkedInControlTarget,
+  type LinkedInControlIntent,
+  type LinkedInLocalControlResult,
+  type LinkedInControlsPort,
+} from "./linkedin-controls.ts";
+export {
   advanceAutonomousSourcing,
   autonomousSourcingAdvanceSweepLimit,
   loadAutonomousSourcingAdvance,

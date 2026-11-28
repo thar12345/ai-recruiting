@@ -1813,7 +1813,8 @@
             "introSendInFlight": "An introduction email for this role is being sent. Try again once it has finished.",
             "notFound": "This role could not be found. Refresh the page and try again.",
             "invalid": "The archive request was not valid. Refresh the page and try again.",
-            "unavailable": "Archiving could not be confirmed. Refresh the page to see whether the role is archived, then try again if it is not."
+            "unavailable": "Archiving could not be confirmed. Refresh the page to see whether the role is archived, then try again if it is not.",
+            "linkedinControlIncomplete": "LinkedIn outreach could not be safely stopped. The role was not archived. Ask Provena to check it before continuing."
           }
         },
         "submissions": {
@@ -2858,7 +2859,8 @@
           "description": "{company} — applies to every role, instantly.",
           "close": "Close add to suppression list",
           "confirm": "Suppress",
-          "consequence": "Suppression is immediate and company-wide: in-flight sequences stop, future sourcing runs skip this person, and the send-time check blocks them even if they are surfaced elsewhere."
+          "consequence": "Suppression is immediate and company-wide: in-flight sequences stop, future sourcing runs skip this person, and the send-time check blocks them even if they are surfaced elsewhere.",
+          "saving": "Saving…"
         },
         "form": {
           "name": "Name",
@@ -2875,7 +2877,9 @@
           "email": "That is not an email address we can match on. Check it and try again.",
           "linkedInUrl": "That is not a LinkedIn profile URL. Use the linkedin.com/in/ address.",
           "identifierRequired": "Enter an email address, a LinkedIn URL, or both.",
-          "reason": "That reason is too long to store. Shorten it and try again."
+          "reason": "That reason is too long to store. Shorten it and try again.",
+          "linkedinControlIncomplete": "LinkedIn outreach could not be safely stopped. The do-not-contact entry was not saved. Ask Provena to check it before continuing.",
+          "saveUnavailable": "The entry could not be confirmed. Refresh to check the saved list before trying again."
         },
         "feedback": {
           "added": "{name} is now suppressed across every role at this company.",
@@ -4823,6 +4827,37 @@
         "recoverLink": "If a link was created but its result was lost, revoke that pending link below and create a new one.",
         "revokedNotice": "Link revoked.",
         "refreshSetup": "Refresh connection setup"
+      },
+      "linkedinControls": {
+        "title": "LinkedIn outreach controls",
+        "description": "Pause LinkedIn outreach for this role, or stop individual candidates in Members.",
+        "unavailable": "LinkedIn controls could not be loaded. Refresh the page to try again.",
+        "notActivated": "This role has not been activated for LinkedIn outreach.",
+        "roleInactive": "This role is inactive for LinkedIn outreach.",
+        "pauseTrigger": "Pause LinkedIn",
+        "stopTrigger": "Stop LinkedIn",
+        "pauseTitle": "Pause LinkedIn outreach for this role?",
+        "stopTitle": "Stop LinkedIn outreach to {name}?",
+        "pauseDescription": "Pause new LinkedIn outreach and request a pause for activity already in progress. Sent invitations can still be accepted.",
+        "stopDescription": "Stop future LinkedIn outreach to this candidate for this role. Activity already in progress may still finish.",
+        "pauseConfirm": "Pause LinkedIn outreach",
+        "stopConfirm": "Stop LinkedIn outreach",
+        "cancel": "Cancel",
+        "close": "Close",
+        "pending": "Saving…",
+        "pauseRequested": "LinkedIn pause requested. New outreach is paused; activity already in progress may still finish.",
+        "stopRequested": "Stop requested. Activity already in progress may still finish.",
+        "stopped": "LinkedIn outreach stopped before contact was attempted.",
+        "noAction": "—",
+        "errors": {
+          "invalid": "This request could not be read. Refresh and try again.",
+          "forbidden": "You do not have access to change this outreach.",
+          "notFound": "This LinkedIn outreach could not be found.",
+          "notActivated": "This role has not been activated for LinkedIn outreach.",
+          "conflict": "This outreach changed while you were reviewing it. Refresh before trying again.",
+          "incomplete": "LinkedIn outreach could not be safely paused or stopped. Nothing was changed. Ask Provena to check it before continuing.",
+          "unavailable": "This request could not be confirmed. Refresh to check its saved state before trying again."
+        }
       }
     },
     "Triage": {
@@ -5394,7 +5429,8 @@
         "notEnabled": "Triage is not available in this environment.",
         "retryLimit": "Classify again was already tried three times. Set the label yourself.",
         "alreadyAnnotated": "A note is already saved for this change.",
-        "noteNotYours": "A newer label change replaced this one, so the note was not saved."
+        "noteNotYours": "A newer label change replaced this one, so the note was not saved.",
+        "linkedinControlIncomplete": "LinkedIn outreach could not be safely stopped. This change was not saved. Ask Provena to check it before continuing."
       },
       "client": {
         "unavailable": "Client delivery status could not be loaded.",

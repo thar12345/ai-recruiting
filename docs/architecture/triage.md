@@ -25,7 +25,9 @@ are in [slack-client-approval.md](slack-client-approval.md).
    `triage_state = 'unread'`, bumps `triage_lock_version` and, for a handled
    thread, stamps `reopened_at` and `reopened_from_outcome`.
 3. **Outreach stops at capture.** The stop cascade belongs to `record_reply`, so a
-   hand-linked reply stops the same work.
+   hand-linked reply stops the same work. Managed LinkedIn original targets receive
+   separate negative intents in that same transaction. Incomplete scope aborts
+   capture or linkage. See [linkedin-controls.md](linkedin-controls.md).
 4. **Accept.** `accept-reply-v1` (`apps/workflows/src/inngest/accept-reply.ts`)
    runs `private.accept_reply_handoff` in one step. It marks the reply accepted,
    transitions a matched Candidacy to `replied`, requests classification,

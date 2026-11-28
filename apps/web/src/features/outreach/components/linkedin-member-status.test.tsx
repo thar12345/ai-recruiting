@@ -1,3 +1,7 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import { describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import type { LinkedInMemberFacts } from "@provena/domain";
@@ -158,7 +162,7 @@ describe("canonical LinkedIn member states", () => {
       screen.queryByText(copy.stages.message_sent),
     ).not.toBeInTheDocument();
   });
-  it("offers no new stop, resume, activation or reply actions in this read-only slice", () => {
+  it("offers only a LinkedIn-specific stop for proven managed work", () => {
     const view = toMembersView(
       linkedInSnapshot(),
       { outcome: "unavailable" },
@@ -166,7 +170,14 @@ describe("canonical LinkedIn member states", () => {
       null,
     );
     renderWithIntl(<MembersTable view={view} />);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Outreach.linkedinControls.stopTrigger,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /resume|activate|reply/iu }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: /reply|stop|resume|activate/iu }),
     ).not.toBeInTheDocument();

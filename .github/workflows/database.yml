@@ -194,6 +194,9 @@ jobs:
       - name: Verify LinkedIn delivery ledger concurrency
         run: pnpm test:linkedin-delivery-ledger-concurrency-foundation
 
+      - name: Verify LinkedIn control concurrency
+        run: pnpm test:linkedin-control-concurrency-foundation
+
       - name: Verify repository stayed clean
         run: |
           status_file="${RUNNER_TEMP}/provena-git-status"

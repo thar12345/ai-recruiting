@@ -37,6 +37,7 @@ export const linkedInRecoveryRowIncrements: Readonly<Record<string, bigint>> =
   Object.freeze({
     "app.audit_events": 3n,
     "app.outbox_events": 0n,
+    "app.linkedin_control_intents": 1n,
     "app.linkedin_stage_participations": 1n,
     "app.linkedin_delivery_effect_subjects": 2n,
     "app.linkedin_delivery_effect_members": 2n,
@@ -162,6 +163,7 @@ const scopes = (f: LinkedInRecoveryFixture) =>
     ["linkedin_delivery_effect_members", "subject_id", f.stageId, 2],
     ["audit_events", "correlation_id", f.stageId, 3],
     ["outbox_events", "correlation_id", f.stageId, 0],
+    ["linkedin_control_intents", "role_id", f.roleId, 1],
   ] as const;
 async function fingerprint(
   client: Client,
@@ -201,6 +203,11 @@ async function fingerprint(
       and stage.version_id=enrollment.linkedin_version_id and stage.sender_context_id=enrollment.linkedin_sender_context_id
       and stage.review_id=enrollment.linkedin_review_id and stage.sender_account_id=enrollment.linkedin_sender_account_id
       and stage.status='unknown' and message.state='unknown' and message.provider_attempted_at is not null
+      and not activation.enabled and activation.generation=2 and activation.pause_kind='manual_pause' and activation.paused_at is not null
+      and control.kind='pause' and control.cause='manual_pause' and control.company_id=enrollment.company_id
+      and control.target_json->>'type'='stage' and control.target_json->>'stageId'=stage.id::text
+      and control.target_json->>'providerCampaignId'=stage.provider_campaign_id
+      and control.target_json->>'senderAccountId'=enrollment.linkedin_sender_account_id::text
       and participant.version_id=enrollment.linkedin_version_id and participant.review_id=enrollment.linkedin_review_id
       and participant.sender_context_id=enrollment.linkedin_sender_context_id and participant.sender_account_id=enrollment.linkedin_sender_account_id
       and participant.enrollment_id=enrollment.id and participant.provider_connection_id=enrollment.provider_connection_id
@@ -241,6 +248,8 @@ async function fingerprint(
      join app.linkedin_stage_participations participant on participant.stage_id=stage.id and participant.enrollment_id=enrollment.id
      join app.linkedin_delivery_effect_subjects imported on imported.stage_id=stage.id and imported.operation='import'
      join app.linkedin_delivery_effect_subjects started on started.stage_id=stage.id and started.operation='start' 
+     join app.linkedin_role_activations activation on activation.role_id=stage.role_id
+     join app.linkedin_control_intents control on control.role_id=stage.role_id
      where state.campaign_id=$1::uuid`,
     [
       f.campaignId,
@@ -522,6 +531,22 @@ export async function seedLinkedInRecoveryFixture(
   );
   const ledger = await seedDeliveryRecoveryEvidence(client, f);
   const pollId = await seedInboxRecoveryEvidence(client, f);
+  await client.query(
+    "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('campaign-role:'||$1::uuid::text,0))",
+    [f.roleId],
+  );
+  await client.query("select id from app.roles where id=$1::uuid for update", [
+    f.roleId,
+  ]);
+  await client.query(
+    "select id from app.campaigns where id=$1::uuid for update",
+    [f.campaignId],
+  );
+  const controls = await client.query<{ created: number }>(
+    "select private.append_linkedin_role_control($1,'manual_pause',$2,$3) as created",
+    [f.roleId, `recovery:${f.roleId}`, f.stageId],
+  );
+  requireProof(controls.rows[0]?.created === 1);
   return {
     fixture: f,
     fingerprint: await fingerprint(client, f),
@@ -870,6 +895,12 @@ export async function verifyLinkedInRecoveryFixture(
       expected.startSubjectId,
       "55000",
     );
+    await requireImmutable(
+      client,
+      "delete from app.linkedin_control_intents where role_id=$1",
+      f.roleId,
+      "55000",
+    );
     await client.query("set local role provena_worker");
     const release = await client.query<{ result: { outcome: string } }>(
       "select private.release_linkedin_pre_contact_reservation($1) as result",
@@ -918,6 +949,40 @@ export async function verifyLinkedInRecoveryFixture(
         target.state === "membership_observed" &&
         target.subjects.length === 2 &&
         target.subjects.every((subject) => subject.unknownAt !== null),
+    );
+    const controls = await client.query<{
+      result: {
+        outcome: string;
+        intents: readonly {
+          companyId: string;
+          roleId: string;
+          kind: string;
+          cause: string;
+          target: {
+            type: string;
+            stageId: string;
+            providerCampaignId: string;
+            providerAccountId: string;
+          };
+        }[];
+      };
+    }>("select private.load_linkedin_control_intents($1,$2,$3) as result", [
+      f.companyId,
+      f.roleId,
+      f.enrollmentId,
+    ]);
+    const control = controls.rows[0]?.result.intents?.[0];
+    requireProof(
+      controls.rows[0]?.result.outcome === "loaded" &&
+        controls.rows[0].result.intents.length === 1 &&
+        control?.companyId === f.companyId &&
+        control.roleId === f.roleId &&
+        control.kind === "pause" &&
+        control.cause === "manual_pause" &&
+        control.target.type === "stage" &&
+        control.target.stageId === f.stageId &&
+        control.target.providerCampaignId === "200" &&
+        control.target.providerAccountId === "501",
     );
     const replay = await client.query<{
       result: { outcome: string; revision: number };

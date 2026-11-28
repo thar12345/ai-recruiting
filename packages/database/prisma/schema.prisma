@@ -4670,6 +4670,7 @@ model sequence_enrollments {
   enrollment_conversations                                                                                                          enrollment_conversations?
   enrollment_holds                                                                                                                  enrollment_holds[]
   linkedin_admission_observations                                                                                                   linkedin_admission_observations[]
+  linkedin_control_intents                                                                                                          linkedin_control_intents[]
   linkedin_enrollment_actions                                                                                                       linkedin_enrollment_actions[]
   linkedin_inbox_polls                                                                                                              linkedin_inbox_polls?
   linkedin_sender_profile_owners                                                                                                    linkedin_sender_profile_owners[]
@@ -7780,6 +7781,8 @@ model linkedin_role_activations {
   activated_at           DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   enabled                Boolean   @default(true)
   generation             BigInt    @default(1)
+  pause_kind             String?
+  paused_at              DateTime? @db.Timestamptz(6)
   campaigns              campaigns @relation(fields: [campaign_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "linkedin_role_activations_campaign_fkey")
   members                members   @relation(fields: [activated_by_member_id], references: [id], onUpdate: NoAction, map: "linkedin_role_activations_member_fkey")
 
@@ -7947,6 +7950,7 @@ model linkedin_stage_participations {
   member_id                         String?
   membership_observed_at            DateTime?                          @db.Timestamptz(6)
   created_at                        DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_control_intents          linkedin_control_intents[]
   linkedin_delivery_effect_members  linkedin_delivery_effect_members[]
   linkedin_sender_accounts          linkedin_sender_accounts           @relation(fields: [sender_account_id], references: [id], onUpdate: NoAction, map: "linkedin_stage_participations_account_fkey")
   provider_connections              provider_connections               @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_stage_participations_connection_fkey")
@@ -7994,5 +7998,26 @@ model linkedin_delivery_effect_members {
 
   @@id([subject_id, participation_id])
   @@index([participation_id, subject_id], map: "linkedin_delivery_effect_members_participation_idx")
+  @@schema("app")
+}
+
+model linkedin_control_intents {
+  id                            String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                    String                         @db.Uuid
+  role_id                       String                         @db.Uuid
+  sequence_enrollment_id        String?                        @db.Uuid
+  participation_id              String?                        @db.Uuid
+  kind                          String
+  cause                         String
+  source_key                    String
+  target_key                    String
+  target_json                   Json
+  correlation_id                String                         @db.Uuid
+  requested_at                  DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sequence_enrollments          sequence_enrollments?          @relation(fields: [sequence_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_intents_enrollment_fkey")
+  linkedin_stage_participations linkedin_stage_participations? @relation(fields: [participation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_control_intents_participation_fkey")
+
+  @@unique([cause, source_key, target_key], map: "linkedin_control_intents_causation_key")
+  @@index([company_id, role_id, sequence_enrollment_id, id], map: "linkedin_control_intents_role_idx")
   @@schema("app")
 }
