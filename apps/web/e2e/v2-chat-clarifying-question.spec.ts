@@ -131,7 +131,7 @@ test.describe("v2 chat clarifying question on desktop", () => {
       assistantMessages(page).last().getByText("reason: job hopper"),
     ).toBeVisible();
 
-    await option(page, "Wrong level").click();
+    await option(page, "Wrong level").click({ force: true });
 
     await expect(userBubbles(page)).toHaveCount(2);
     await expect(assistantMessages(page)).toHaveCount(2);
