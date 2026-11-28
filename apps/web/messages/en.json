@@ -7377,6 +7377,7 @@
           "done": "Done.",
           "failed": "That didn't go through. Nothing was changed.",
           "label": "Confirm this change",
+          "quote": "Quote",
           "running": "Working…",
           "tryAgain": "Try again"
         },
@@ -7505,7 +7506,9 @@
         },
         "resultList": {
           "ask": "Ask this",
-          "label": "Results"
+          "label": "Results",
+          "open": "Open",
+          "suggestedLabel": "Suggested prompts"
         },
         "reviewBatch": {
           "approveSelected": "Approve selected",
