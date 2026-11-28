@@ -7418,7 +7418,23 @@
           "next": "Next"
         },
         "inlineForm": {
-          "label": "Form"
+          "cancelled": "Cancelled. Nothing was created.",
+          "errors": {
+            "invalid": "Enter a valid {field}.",
+            "required": "Enter {field}."
+          },
+          "failed": "That did not go through.",
+          "label": "A few details",
+          "requiredMark": "*",
+          "running": "Working…",
+          "submitted": {
+            "company": "{name} was added.",
+            "draftRole": "{title} at {company} was created as a Draft."
+          },
+          "toast": {
+            "company": "{name} was added.",
+            "draftRole": "{title} at {company} was created as a Draft."
+          }
         },
         "interview": {
           "description": {
