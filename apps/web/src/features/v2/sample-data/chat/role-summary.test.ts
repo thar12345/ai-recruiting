@@ -169,7 +169,7 @@ describe("the role summary turns", () => {
     expect(matchV2ChatTurn("How is this role doing?")?.id).toBe(
       "metric-tiles.role-health",
     );
-    expect(matchV2ChatTurn("Summarise the role brain")?.id).not.toMatch(
+    expect(matchV2ChatTurn("Summarise the role brain")?.id ?? "").not.toMatch(
       /^role-summary\./u,
     );
   });
