@@ -7421,15 +7421,19 @@
           "label": "Form"
         },
         "interview": {
-          "description": {
-            "booked": "An interview is booked.",
-            "waiting": "Waiting for the candidate to pick a time."
-          },
+          "bookingLink": "Booking link",
+          "bookingLinkLabel": "Booking link for {name}, opens in a new tab",
+          "datePlaceholder": "Date",
           "label": "Interview",
+          "linkSent": "Booking link sent {date}",
+          "noDate": "–",
+          "reminderRequested": "Confirm the reminder below. Nothing is sent until you do.",
+          "sendReminder": "Send a reminder",
           "status": {
             "booked": "Booked",
-            "waiting": "Waiting"
-          }
+            "waiting": "Not booked yet"
+          },
+          "withInterviewer": "With {name} ({title}) · booked through cal.com"
         },
         "jobProgress": {
           "label": "Progress",
