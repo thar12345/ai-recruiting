@@ -10,9 +10,9 @@ import { recordingV2ChatPartActions } from "./recording-actions";
 
 const { actions } = recordingV2ChatPartActions();
 
-/** React generates form ids per render; the markup is otherwise identical. */
+/** React generates base-36 ids (`_r_1k_`) per render; the markup is otherwise identical. */
 function stable(html: string): string {
-  return html.replace(/_r_\d+_/gu, "id");
+  return html.replace(/_r_[0-9a-z]+_/gu, "id");
 }
 
 describe("every chat part kind", () => {
