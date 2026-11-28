@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useReducer, useRef } from "react";
+import { useLayoutEffect, useReducer, useRef } from "react";
 import { useTranslations } from "next-intl";
 
 import { cn } from "@/lib/utils";
@@ -53,7 +53,9 @@ export function V2OutreachScreen({
   const focusTarget = useRef<FocusTarget | null>(null);
   const latestSelectedId = useRef(state.selectedId);
 
-  useEffect(() => {
+  // Focus moves in the same commit as the content it lands on, so the next paint, and anything
+  // that observes the update, already finds it there.
+  useLayoutEffect(() => {
     latestSelectedId.current = state.selectedId;
 
     const target = focusTarget.current;
