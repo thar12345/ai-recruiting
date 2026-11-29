@@ -423,6 +423,25 @@ describe("runMarketCompanyEnrichmentStep", () => {
     expect(doors.beginMarketCompanyEnrichment).toHaveBeenCalledTimes(1);
   });
 
+  it("ends the run when the account's pacing is held for more than an hour", async () => {
+    const doors = makeDoors({
+      begin: () => refusedBegin("waiting", "2026-11-29T11:00:00.001Z"),
+      claims: [claimed([known(1)])],
+    });
+    expect(await step(doors, provider())).toMatchObject({
+      outcome: "stopped",
+      stopReason: "provider_rate_limited",
+    });
+    const shorter = makeDoors({
+      begin: () => refusedBegin("waiting", "2026-11-29T11:00:00.000Z"),
+      claims: [claimed([known(1)])],
+    });
+    expect(await step(shorter, provider())).toMatchObject({
+      outcome: "sleep",
+      sleepUntil: "2026-11-29T11:00:00.000Z",
+    });
+  });
+
   it("throws on a waiting admission with no time, and on an answer the doors never give", async () => {
     await expect(
       step(

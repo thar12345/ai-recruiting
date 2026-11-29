@@ -15,7 +15,10 @@ import { createDatabase } from "@provena/database";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { unavailableSourcingCompanyLookup } from "@provena/application";
-import { unavailableMarketHeadcountHistory } from "@provena/integrations/crust";
+import {
+  unavailableMarketCompanyEnrichment,
+  unavailableMarketHeadcountHistory,
+} from "@provena/integrations/crust";
 import { unavailableMarketNewsResearch } from "@provena/integrations/market-news/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
@@ -429,6 +432,22 @@ vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
 });
 
 vi.mock(
+  "../../../inngest/refresh-market-company-enrichment",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/refresh-market-company-enrichment")
+      >();
+    return {
+      ...actual,
+      createRefreshMarketCompanyEnrichment: vi.fn(
+        actual.createRefreshMarketCompanyEnrichment,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/run-market-refresh-request",
   async (importOriginal) => {
     const actual =
@@ -550,6 +569,7 @@ import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-
 import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
 import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
 import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
@@ -582,7 +602,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 103,
+      function_count: 104,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1199,6 +1219,66 @@ describe("Inngest serve route", () => {
     expect(selected().lookup).toBe(lookup);
   });
 
+  it("selects the monthly company enrichment only with the talent intelligence gate and the Crustdata key together", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{
+        crustDataApiKey: string;
+        exaApiKey: string;
+        marketRefreshEnabled: boolean;
+        talentIntelligenceEnabled: boolean;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      available: vi.mocked(createRefreshMarketCompanyEnrichment).mock
+        .lastCall![3],
+      provider: vi.mocked(createRefreshMarketCompanyEnrichment).mock
+        .lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableMarketCompanyEnrichment);
+
+    // Neither the market refresh gate nor another provider's key stands in for this module's.
+    configured({
+      exaApiKey: "synthetic-exa-key",
+      marketRefreshEnabled: true,
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableMarketCompanyEnrichment);
+
+    configured({ talentIntelligenceEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableMarketCompanyEnrichment);
+
+    configured({ crustDataApiKey: "synthetic-crust-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableMarketCompanyEnrichment);
+
+    configured({
+      crustDataApiKey: "synthetic-crust-key",
+      talentIntelligenceEnabled: true,
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(true);
+    expect(selected().provider).not.toBe(unavailableMarketCompanyEnrichment);
+  });
+
   it("selects company tracking only with the talent intelligence gate and the Exa key together", async () => {
     const lookup = { lookup: vi.fn(), provider: "exa" as const };
     const get = () =>
@@ -1729,6 +1809,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-redact-agent-transcripts-v1", 1],
         ["provena-workflows-redact-filtered-profile-snapshots-v1", 1],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
+        ["provena-workflows-refresh-market-company-enrichment-v1", 1],
         ["provena-workflows-refresh-market-company-v1", 1],
         ["provena-workflows-refresh-market-company-v1-failure", 1],
         ["provena-workflows-release-sends-v1", 1],
@@ -1818,6 +1899,10 @@ describe("Inngest serve route", () => {
         [
           "provena-workflows-enrich-publication-v1",
           [{ event: "provena/publication.enrich.requested.v1" }],
+        ],
+        [
+          "provena-workflows-refresh-market-company-enrichment-v1",
+          [{ cron: "CRON_TZ=UTC 47 1 * * *" }],
         ],
       ]);
       for (const name of [

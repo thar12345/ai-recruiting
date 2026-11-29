@@ -348,6 +348,10 @@ export interface WorkflowsConfig
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
   readonly instantlyWebhookSecret?: string;
+  /**
+   * Selects the Crustdata adapters. With `TALENT_INTELLIGENCE_ENABLED` it also lets
+   * `refresh-market-company-enrichment-v1` make its monthly paid call for each tracked company.
+   */
   readonly crustDataApiKey?: string;
   /**
    * `EXA_API_KEY` alone selects the Exa people and company search adapters;
@@ -366,6 +370,8 @@ export interface WorkflowsConfig
    * Exact-`1` `TALENT_INTELLIGENCE_ENABLED`. Without it
    * `reserveTalentIntelligenceSpend` answers `gate_closed`, so no talent
    * intelligence job makes a paid call; jobs that compute from stored data run.
+   * With `CRUSTDATA_API_KEY` it also lets `refresh-market-company-enrichment-v1`
+   * enrich tracked companies, which otherwise answers `configuration_unavailable`.
    */
   readonly talentIntelligenceEnabled: boolean;
   /**

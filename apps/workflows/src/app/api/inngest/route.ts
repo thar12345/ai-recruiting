@@ -104,6 +104,7 @@ import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
 import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
 import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
@@ -183,6 +184,7 @@ import {
 } from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
+import { createMarketCompanyEnrichment } from "../../../lib/market-company-enrichment";
 import { createMarketHeadcountHistory } from "../../../lib/market-headcount-history";
 import { isTalentIntelligenceProviderAvailable } from "../../../lib/talent-intelligence";
 import {
@@ -333,6 +335,11 @@ function createHandlers(config: WorkflowsConfig) {
     },
   };
   const marketHeadcountHistory = createMarketHeadcountHistory(config);
+  // The monthly company enrichment pays Crustdata unattended: it needs that module's gate and the Crustdata
+  // key, and without both the function claims no company and every call fails closed.
+  const talentIntelligenceCrustdataAvailable =
+    isTalentIntelligenceProviderAvailable(config, "crustdata");
+  const marketCompanyEnrichment = createMarketCompanyEnrichment(config);
   // The daily market refresh spends money unattended, so it needs its own gate on top
   // of the shared Exa key; without both, every job it queues ends unavailable.
   const marketRefreshAvailable = isMarketRefreshAvailable(config);
@@ -690,6 +697,12 @@ function createHandlers(config: WorkflowsConfig) {
           exaSourcing.companyLookup,
         ),
         createBackfillMarketHeadcount(client, database, marketHeadcountHistory),
+        createRefreshMarketCompanyEnrichment(
+          client,
+          database,
+          marketCompanyEnrichment,
+          talentIntelligenceCrustdataAvailable,
+        ),
         createEnqueueMarketDataRefresh(
           client,
           database,

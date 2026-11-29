@@ -441,10 +441,14 @@ export async function runMarketCompanyEnrichmentStep(
         if (admission.nextEligibleAt === null) {
           throw new Error("market_company_enrichment_admission_invalid");
         }
-        return Object.freeze({
-          kind: "wait",
-          until: new Date(admission.nextEligibleAt),
-        });
+        {
+          const until = new Date(admission.nextEligibleAt);
+          // The account's pacing is held by another caller for longer than a run should sleep, so the
+          // run ends for today and tomorrow's picks up.
+          return until.getTime() - now().getTime() > maximumSleepMilliseconds
+            ? Object.freeze({ kind: "stop", reason: "provider_rate_limited" })
+            : Object.freeze({ kind: "wait", until });
+        }
       case "cap_reached":
       case "daily_limit_reached":
         return Object.freeze({ kind: "stop", reason: admission.outcome });

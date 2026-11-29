@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 103 and
+      .data.functionCount == 104 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=103" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=104" && \
     jq --exit-status '
-      (.data | length) == 103 and
+      (.data | length) == 104 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -161,6 +161,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "redact-agent-transcripts-v1",
     "redact-filtered-profile-snapshots-v1",
     "redact-webhook-payloads-v1",
+    "refresh-market-company-enrichment-v1",
     "refresh-market-company-v1",
     "refresh-market-company-v1-failure",
     "release-sends-v1",
@@ -266,6 +267,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["redact-agent-transcripts-v1", 1],
     ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
+    ["refresh-market-company-enrichment-v1", 1],
     ["refresh-market-company-v1", 1],
     ["refresh-market-company-v1-failure", 1],
     ["release-sends-v1", 1],
