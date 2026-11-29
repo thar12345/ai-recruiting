@@ -116,6 +116,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "SLACK_CORE_MEMBER_USER_IDS",
   "SLACK_INTERESTED_REPLY_CHANNEL_ID",
   "SLACK_BOOKING_ALERT_CHANNEL_ID",
+  "SLACK_SEARCH_REQUEST_CHANNEL_ID",
   "SLACK_SIGNING_SECRET",
   "CALCOM_TOKEN_ENCRYPTION_KEY",
   "CALCOM_OAUTH_CLIENT_ID",
@@ -219,6 +220,7 @@ const workflowsSchema = z.object({
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
   SLACK_INTERESTED_REPLY_CHANNEL_ID: optionalStringSchema,
   SLACK_BOOKING_ALERT_CHANNEL_ID: optionalStringSchema,
+  SLACK_SEARCH_REQUEST_CHANNEL_ID: optionalStringSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   CALCOM_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
   CALCOM_OAUTH_CLIENT_ID: optionalStringSchema,
@@ -419,6 +421,8 @@ export interface WorkflowsConfig
    * skipped and nothing is sent; it needs `SLACK_BOT_TOKEN`.
    */
   readonly slackBookingAlertChannelId?: string;
+  /** Private internal Slack channel for public landing-page requests. */
+  readonly slackSearchRequestChannelId?: string;
   readonly slackSigningSecret?: string;
   /**
    * `CALCOM_TOKEN_ENCRYPTION_KEY`: 32 bytes in base64, the AES-256-GCM key
@@ -880,6 +884,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     SLACK_INTERESTED_REPLY_CHANNEL_ID:
       environment.SLACK_INTERESTED_REPLY_CHANNEL_ID,
     SLACK_BOOKING_ALERT_CHANNEL_ID: environment.SLACK_BOOKING_ALERT_CHANNEL_ID,
+    SLACK_SEARCH_REQUEST_CHANNEL_ID:
+      environment.SLACK_SEARCH_REQUEST_CHANNEL_ID,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     CALCOM_TOKEN_ENCRYPTION_KEY: environment.CALCOM_TOKEN_ENCRYPTION_KEY,
     CALCOM_OAUTH_CLIENT_ID: environment.CALCOM_OAUTH_CLIENT_ID,
@@ -933,6 +939,16 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (
+    parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID !== undefined &&
+    !/^[CG][A-Z0-9]{1,31}$/u.test(parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID)
+  )
+    issues.push(
+      configIssue(
+        "SLACK_SEARCH_REQUEST_CHANNEL_ID",
+        "must be a Slack channel ID",
+      ),
+    );
 
   validateCommonRuntime(
     parsed.APP_ENV,
@@ -1154,6 +1170,11 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.SLACK_BOOKING_ALERT_CHANNEL_ID === undefined
       ? {}
       : { slackBookingAlertChannelId: parsed.SLACK_BOOKING_ALERT_CHANNEL_ID }),
+    ...(parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID === undefined
+      ? {}
+      : {
+          slackSearchRequestChannelId: parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID,
+        }),
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
       : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),
