@@ -62,6 +62,12 @@
   from the chat both reach it through `createCompany`
   (`packages/application/src/company-creation.ts`); the chat path is described in
   [agent-chat.md](agent-chat.md#approvals).
+- A client's consent is a second caller. `private.accept_client_connection`
+  calls `private.create_company` as owner with the inviting Member as the actor
+  and the invite id as the idempotency key, so a Company created at consent is
+  attributed to that Member and carries the invite's data-use choice. A name
+  that matches another Company stops the connection for review instead of
+  attaching to it. See [client-connect.md](client-connect.md#consent).
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.

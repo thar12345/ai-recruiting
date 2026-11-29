@@ -1,6 +1,6 @@
 # Client connect
 
-A Member invites one client contact to connect Provena to Claude through a seven-day private link. The invite names an existing Company or a proposed new company. This page covers the invite table, its three doors and its states, and the OAuth authorization server that signs an assistant in. The consent page and the Company creation that follows are not part of it.
+A Member invites one client contact to connect Provena to Claude through a seven-day private link. The invite names an existing Company or a proposed new company. This page covers the invite table, its three doors and its states, the OAuth authorization server that signs an assistant in, and the consent page where the client allows the connection and the Company is created.
 
 ## Flow
 
@@ -9,6 +9,7 @@ A Member invites one client contact to connect Provena to Claude through a seven
 3. The Member copies the link and sends it. Provena never emails it.
 4. The client opens the link with no Member session. `private.open_client_connect_invitation` is keyed by the token hash alone. The first open of a live link records `opened_at` and moves the row from `pending` to `opened`. A later open changes nothing.
 5. A Member can revoke a live invite with `private.revoke_client_connect_invitation`. Creating a new invite for the same contact and company key revokes the earlier one.
+6. The client adds the connector in Claude. Claude sends the browser through the OAuth authorize route to the consent page, where the client allows or denies the connection. See [Consent](#consent).
 
 The Member actions are `apps/web/src/features/client-connect/client-connect-actions.ts`. They take the actor from the session and refuse to create a link while `MCP_PUBLIC_ORIGIN` is unset. No Member screen calls them.
 
@@ -38,7 +39,7 @@ The Member actions are `apps/web/src/features/client-connect/client-connect-acti
 | -------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `app.client_connect_invitations` | One private link for one contact. Holds the contact email and name, which are personal data. | `pending`, `opened`, `accepted`, `needs_review`, `revoked`, `expired` |
 
-The migration is `supabase/migrations/20261129040557_client_connect_invitations.sql`. The table is classified `exported` in `infrastructure/backups/production-classification.json`. No runtime role holds a table privilege. `provena_backup` reads it through the `backup_select` policy.
+The migration is `supabase/migrations/20261129040557_client_connect_invitations.sql`. The table is classified `exported` in `infrastructure/backups/production-classification.json`. No runtime role holds a table privilege. `provena_backup` reads it through the `backup_select` policy. The consent step adds the connection tables and review columns described under [Consent](#consent).
 
 ## Doors
 
@@ -55,7 +56,7 @@ Only `provena_web` can execute them. The Member doors check the active `(member 
 - `pending` becomes `opened` on the first open.
 - `pending` and `opened` become `revoked` through the revoke door or when a new invite supersedes them.
 - `pending` and `opened` become `expired` when the create or revoke door touches a row past `expires_at`. The open door writes nothing for an expired row.
-- `accepted` and `needs_review` are allowed by `client_connect_invitations_status_check` and written by no door.
+- `pending` and `opened` become `accepted` or `needs_review` through `private.accept_client_connection`. Both are final. `needs_review` is written with a `review_reason`.
 
 ## Invariants
 
@@ -64,7 +65,7 @@ Only `provena_web` can execute them. The Member doors check the active `(member 
 - `token_hash` is a unique 64-character lowercase hex string. `expires_at` is `created_at` plus seven days.
 - An unknown, malformed, expired or revoked link, or one whose Company is not active, returns exactly `{"outcome":"unavailable"}` and writes nothing.
 - The open door returns no token hash, contact email or Company id.
-- Audit rows `client_connect.invitation_created`, `client_connect.invitation_revoked` and `client_connect.invitation_opened` hold identifiers only. No door writes an outbox event.
+- Audit rows `client_connect.invitation_created`, `client_connect.invitation_revoked` and `client_connect.invitation_opened` hold identifiers only. No invite door writes an outbox event.
 
 ## OAuth sign-in for assistants
 
@@ -144,14 +145,70 @@ Only `provena_worker` can execute the seven doors. The repository is `packages/d
 - A grant starts live and ends once with one of `client_revocation`, `authorization_code_reuse`, `refresh_token_reuse` or `member_disconnect`. The audit action `mcp_oauth.grant_revoked` is a system row holding the reason and the Company id.
 - The code exchange, the refresh and the revoke lock the grant before the token, so none of them deadlocks with another. `scripts/local/verify-mcp-oauth-concurrency.ts` races each pair on two real sessions.
 - No response or log line says whether a Company or invite exists.
-- `mcp_oauth_grants.connection_id` has no foreign key because the connections table does not exist yet.
+
+## Consent
+
+The consent page is where the client reads what Provena receives, enters a name and job title, confirms the company and chooses which sources Provena may ask about. Allow connects. Deny refuses.
+
+### Page and capabilities
+
+- The page is `apps/web/src/app/connect/mcp/authorize/[handle]/page.tsx`. It reads no Member session. Two capabilities open it: the handle in the path and the `provena_client_connect` cookie the invite link set. `apps/web/src/features/client-connect/client-connect-consent-data.ts` hashes both and calls `private.load_client_connect_consent`.
+- `apps/web/src/proxy.ts` lets the exact leaf `/connect/mcp/authorize/<43 base64url characters>` through without a Member session, with the same three headers as the invite leaf and on every method, so the form actions pass. It sets no cookie. A path of another shape takes the Member redirect.
+- The page renders the form only for an unconsumed, unexpired handle and a cookie that names a `pending` or `opened` invite that has not expired and whose Company, when it names one, is active. A dead handle shows `unavailable`. A missing or dead invite shows `invite_required`, which asks the client to open the invite link in this browser first. A live handle in a browser with no cookie gets that second message, and a dead handle still shows `unavailable`. Neither state shows a form or a button.
+- The page names the assistant by what it can verify: the redirect host, or an app on this device for a loopback redirect, plus the host that serves a metadata document client's identity. It never shows the client's self-reported name. `consentRequesterHosts` is in `packages/domain/src/client-connect-consent.ts`.
+- The email is the invite's and read-only. A new company shows its name and a domain prefilled from the email unless that is a consumer mailbox domain. An existing Company shows its name as text. The six source groups in `packages/domain/src/client-context-source.ts` start unticked, and at least one must be ticked. The copy is under `Product.ClientConnect.consent` in `apps/web/messages/en.json`.
+- The view holds the handle for the form's hidden field. It never holds the redirect URI, the state, a hash or an id.
+- The path is the same one `packages/observability/src/url-scrub.ts` already scrubs, and the server actions post to it.
+
+### Allow
+
+`apps/web/src/features/client-connect/client-connect-consent-actions.ts` checks the posted keys exactly, makes a fresh 43-character code, and calls `private.accept_client_connection` through `acceptClientConnection` in `packages/application/src/client-connect-consent.ts`. The command normalizes the name, title, company and sources and refuses bad input before the database is called. The repository is `packages/database/src/client-connect-consent-repository.ts`. On `connected` the action schedules the outbox wake when a Company was created, deletes the cookie and redirects to the client's redirect URI with `code`, `state` and `iss`. The builder is `mcpAuthorizationResponseUrl` in `packages/contracts/src/mcp-oauth.ts`. `iss` is the issuer for `MCP_PUBLIC_ORIGIN`, so the page fails closed without it.
+
+The door runs one transaction and locks the authorization request, then the invitation, then the inviting Member and the Company.
+
+1. A bad handle is `unavailable` and a bad invite hash is `invite_required`. A missing, consumed or expired request is `unavailable`. An invite that is not `pending` or `opened`, or is expired, is `invite_required`. Nothing is written for these.
+2. A bad field, a company field on an existing-Company invite, or a missing company name on a new-company invite is `invalid_request`.
+3. An inviting Member who is no longer active stops the connection for review with `inviter_inactive`.
+4. For an existing Company the door requires it to be active. For a proposed company it calls `private.create_company` as owner with the inviting Member as actor, the invite id as idempotency key and the invite's data-use choice. That door records the policy and queues the Company Brain job. `company_already_exists` and `company_inactive` stop the connection for review with `company_name_collision`, and the door finds the matched Company by the same name identity and order.
+5. Otherwise the door inserts the connection and six source grant rows, marks the invite `accepted`, calls `private.issue_mcp_authorization_code` and writes the audit row. Any failure after the Company is created rolls the whole transaction back.
+
+A review consumes the handle and sets `review_reason`, `review_company_id` and `confirmed_company_name` on the invite. It attaches no connection and issues no code. The action deletes the cookie and the page says the client will receive a new link.
+
+### Deny
+
+`private.decline_client_connect_consent` takes only the handle. It consumes a live request and returns the redirect URI and state. The action redirects with `error=access_denied`, `state` and `iss`. It writes no audit row and changes no other state.
+
+### Consent data and doors
+
+| Table                                 | Holds                                                                                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `app.client_connections`              | One consent: Company, invitation, assistant client, contact email, name and title, `assistant`, `status`, `company_domain_mismatch`, end fields. |
+| `app.client_connection_source_grants` | Six rows per connection, one per source group, each granted or not, with who set it: `client` or a Member.                                       |
+
+| Door                                     | Caller        | Outcomes                                                                         |
+| ---------------------------------------- | ------------- | -------------------------------------------------------------------------------- |
+| `private.load_client_connect_consent`    | Token holder  | `ready`, `unavailable`, `invite_required`                                        |
+| `private.accept_client_connection`       | Token holder  | `connected`, `needs_review`, `unavailable`, `invite_required`, `invalid_request` |
+| `private.decline_client_connect_consent` | Handle holder | `declined`, `unavailable`                                                        |
+
+The migration is `supabase/migrations/20261129074021_client_connect_consent.sql`. Only `provena_web` can execute the doors. Both tables are `exported` and have no runtime table privilege.
+
+### Consent invariants
+
+- `client_connections_id_company_key` and the composite foreign key `mcp_oauth_grants_connection_fkey` mean a grant can never pair one Company with another Company's connection.
+- One invite yields at most one connection. `app.client_connections.invitation_id` is unique.
+- `assistant` is `claude` or `chatgpt` for those hosts and `other` otherwise. A metadata document client is judged by the host of its client id, and any other client by its redirect host.
+- `company_domain_mismatch` is true when the Company has a primary domain and the contact's email domain is neither that domain nor a subdomain of it. The connection is allowed.
+- The audit rows `client_connect.connection_created` and `client_connect.invitation_needs_review` use the `system` actor with identifiers only. An `external_user` actor needs a provider connection row, which this flow has none of.
+- The outbox event for a new Company comes from `private.create_company`. The wake carries identifiers only.
+- `scripts/local/verify-client-connect-consent-concurrency.ts` races two allows of one handle, two handles on one invite, and two invites that propose one name.
 
 ## Known gaps
 
-- No Member screen calls the create and revoke doors.
-- Nothing writes `accepted` or `needs_review`. A proposed company is created by no code yet.
-- No code calls `private.issue_mcp_authorization_code`, so no production path issues an authorization code. No consent page exists at `/connect/mcp/authorize/<handle>`, and `proxy.ts` does not admit that path.
-- No code serves `/mcp`. Nothing calls `private.authenticate_mcp_token`, and no Member action calls `private.mcp_revoke_grant`.
+- No Member screen calls the create and revoke doors, and none shows `needs_review`, the matched Company or `company_domain_mismatch`. Nothing sends a new link after `inviter_inactive`.
+- Allow does not queue a first context request, because no request table exists.
+- No code serves `/mcp`. Nothing calls `private.authenticate_mcp_token`, and no Member action calls `private.mcp_revoke_grant`. Nothing ends a connection, narrows a source grant or writes `last_seen_at`.
+- A browser that holds the invite cookie and opens an authorize link someone else forwarded can allow that person's assistant. The ten-minute handle, the shown redirect host and a warning above Allow reduce it, and no OAuth binding prevents it across origins.
 - Nothing deletes expired authorize requests, used grants or old dynamic clients, and every distinct dynamic registration adds a client row.
 - Registration and authorize have no rate limit. A route answers 405 for a method it does not define, even with the gate off.
 - Workflows spans are not query-redacted. The authorize query holds a state, a challenge and a client id, which are not Provena secrets.
