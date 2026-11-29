@@ -19,6 +19,7 @@ values
   ('ai_run_sources'),
   ('ai_runs'),
   ('audit_events'),
+  ('autonomous_sourcing_briefs'),
   ('autonomous_sourcing_company_lookups'),
   ('autonomous_sourcing_company_stages'),
   ('autonomous_sourcing_cycle_personas'),
@@ -1767,6 +1768,7 @@ insert into expected_v1_immutable_tables (table_name)
 values
   ('ai_run_sources'),
   ('audit_events'),
+  ('autonomous_sourcing_briefs'),
   ('autonomous_sourcing_learning_dismissals'),
   ('autonomous_sourcing_learning_examples'),
   ('autonomous_sourcing_learning_line_decisions'),
