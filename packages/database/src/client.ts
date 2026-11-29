@@ -173,6 +173,7 @@ import type {
   AutonomousSourcingTargetConfirmationWorkerPort,
   AutonomousSourcingStageWorkerPort,
   ClientCompanyStagePort,
+  MarketCompanyEnrichmentWorkerPort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
   MarketCompanyTrackingWebPort,
@@ -364,6 +365,7 @@ import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import {
+  createMarketCompanyEnrichmentRepository,
   createMarketCompanyTrackingRepository,
   createMarketRefreshRepository,
   createTalentIntelligencePolicyRepository,
@@ -637,6 +639,7 @@ export interface Database
     AutonomousSourcingStageWorkerPort,
     ClientCompanyStagePort,
     MarketHeadcountBackfillWorkerPort,
+    MarketCompanyEnrichmentWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketCompanyTrackingWebPort,
     MarketCompanyTrackingWorkerPort,
@@ -1355,6 +1358,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const talentRoleBrief = createTalentRoleBriefRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketCompanyEnrichment = createMarketCompanyEnrichmentRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6324,6 +6331,59 @@ export function createDatabase(
       return marketCompanyTracking.deadLetterMarketTrackingRequest(
         ...arguments_,
       );
+    },
+    claimMarketCompanyEnrichments: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["claimMarketCompanyEnrichments"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.claimMarketCompanyEnrichments(
+        ...arguments_,
+      );
+    },
+    beginMarketCompanyEnrichment: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["beginMarketCompanyEnrichment"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.beginMarketCompanyEnrichment(
+        ...arguments_,
+      );
+    },
+    recordMarketCompanyEnrichmentIdentity: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["recordMarketCompanyEnrichmentIdentity"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.recordMarketCompanyEnrichmentIdentity(
+        ...arguments_,
+      );
+    },
+    recordMarketCompanyEnrichment: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["recordMarketCompanyEnrichment"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.recordMarketCompanyEnrichment(
+        ...arguments_,
+      );
+    },
+    readMarketCompanyEnrichment: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["readMarketCompanyEnrichment"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.readMarketCompanyEnrichment(...arguments_);
     },
     estimateMarketRefresh: async (
       ...arguments_: Parameters<MarketRefreshWebPort["estimateMarketRefresh"]>

@@ -1,4 +1,8 @@
 export {
+  createMarketCompanyEnrichmentRepository,
+  type MarketCompanyEnrichmentQueryExecutor,
+} from "./company-enrichment-repository.ts";
+export {
   createMarketCompanyTrackingRepository,
   type MarketCompanyTrackingQueryExecutor,
 } from "./company-tracking-repository.ts";
