@@ -124,17 +124,17 @@ The route files are under `apps/workflows/src/app/.well-known` and `apps/workflo
 
 The migration is `supabase/migrations/20261129053752_mcp_oauth.sql`. All four tables are classified `exported`, hold hashes and client metadata and no personal data, and are read by `provena_backup` through `backup_select`. No runtime role holds a table privilege.
 
-| Door                                      | Caller       | Outcomes                                                                                                                     |
-| ----------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `private.register_mcp_oauth_client`       | Worker       | `registered`, `invalid_request`                                                                                              |
-| `private.load_mcp_oauth_client`           | Worker       | `loaded`, `not_found`                                                                                                        |
-| `private.begin_mcp_authorization`         | Worker       | `accepted`, `unknown_client`, `invalid_request`                                                                              |
-| `private.exchange_mcp_authorization_code` | Worker       | `issued`, `invalid_client`, `invalid_grant`, `invalid_request`                                                               |
-| `private.refresh_mcp_token`               | Worker       | `issued`, `invalid_client`, `invalid_grant`, `invalid_scope`, `invalid_request`                                              |
-| `private.revoke_mcp_grant`                | Worker       | `revoked`, `ignored`, `invalid_request`                                                                                      |
-| `private.authenticate_mcp_token`          | Worker       | `authenticated`, `unauthenticated`                                                                                           |
-| `private.issue_mcp_authorization_code`    | Consent step | `issued`, `unavailable`, `invalid_request`. No runtime role can execute it.                                                  |
-| `private.mcp_revoke_grant`                | Door callers | Locks the grant and revokes it once, with a system audit row, and ends its connection with the same reason. No runtime role. |
+| Door                                      | Caller       | Outcomes                                                                                                                                                            |
+| ----------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private.register_mcp_oauth_client`       | Worker       | `registered`, `invalid_request`                                                                                                                                     |
+| `private.load_mcp_oauth_client`           | Worker       | `loaded`, `not_found`                                                                                                                                               |
+| `private.begin_mcp_authorization`         | Worker       | `accepted`, `unknown_client`, `invalid_request`                                                                                                                     |
+| `private.exchange_mcp_authorization_code` | Worker       | `issued`, `invalid_client`, `invalid_grant`, `invalid_request`                                                                                                      |
+| `private.refresh_mcp_token`               | Worker       | `issued`, `invalid_client`, `invalid_grant`, `invalid_scope`, `invalid_request`                                                                                     |
+| `private.revoke_mcp_grant`                | Worker       | `revoked`, `ignored`, `invalid_request`                                                                                                                             |
+| `private.authenticate_mcp_token`          | Worker       | `authenticated`, `unauthenticated`                                                                                                                                  |
+| `private.issue_mcp_authorization_code`    | Consent step | `issued`, `unavailable`, `invalid_request`. No runtime role can execute it.                                                                                         |
+| `private.mcp_revoke_grant`                | Door callers | Locks the grant and revokes it once, with a system audit row. A grant that issued tokens also takes its sibling grants and its connection with it. No runtime role. |
 
 Only `provena_worker` can execute the seven doors. The repository is `packages/database/src/mcp-oauth-repository.ts`. A refusal is a closed outcome and never an exception.
 

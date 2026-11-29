@@ -48,9 +48,13 @@ The input is the full set of source groups to keep: one to six, known, no repeat
 
 ## Revocation ends the connection
 
-`private.mcp_revoke_grant` keeps its signature and has no runtime grant. After it revokes a live grant it also sets the grant's connection `inactive` with the same reason and moves `lock_version` once. This covers a client's revocation, a reused code and a reused refresh token. It raises for `member_disconnect` while the connection is still active, because the disconnect door ends the connection itself first so the Member and the reason are recorded.
+`private.mcp_revoke_grant` keeps its signature and has no runtime grant. It revokes one live grant with a system audit row, and what happens to the connection depends on whether that grant ever issued a token pair, meaning at least one `app.mcp_oauth_tokens` row.
 
-Every path that touches both rows takes the grant lock first and the connection second: the code exchange, the refresh, the revoke, the helper and the disconnect door. The narrow door takes the connection and its source grant rows and never a grant. `record_client_connection_call` moves `last_seen_at` on an active connection without changing `lock_version`, so a call never makes a pending Member edit stale.
+- A grant that issued tokens was a live session. Revoking it also revokes every other live grant of the connection with the same reason, sets the connection `inactive` with that reason, and moves `lock_version` once. This covers a client's revocation, a reused code that had been redeemed and a reused refresh token.
+- A grant that never issued tokens was a code that was refused or burnt. Revoking it, for example when the client retries a burnt code, revokes only that grant and leaves the connection `active`, so the client can resume it from a new sign-in. A replay of an old burnt code after a resume therefore cannot touch the live session of the resumed grant.
+- `member_disconnect` revokes only the grant and raises while the connection is still active, because the disconnect door ends the connection and revokes every live grant itself, so the Member and the reason are recorded.
+
+Every path that touches several rows takes the grant lock first, then the connection's other grants in id order, then the connection: the code exchange, the refresh, the revoke, the helper and the disconnect door. A connection has more than one grant only after a resume, and two writers that reach its grants from opposite ends can deadlock. Postgres detects that and aborts one of them with nothing written. The narrow door takes the connection and its source grant rows and never a grant. `record_client_connection_call` moves `last_seen_at` on an active connection without changing `lock_version`, so a call never makes a pending Member edit stale.
 
 ## Server actions
 
@@ -58,7 +62,7 @@ Every path that touches both rows takes the grant lock first and the connection 
 
 ## Invariants
 
-- A grant revocation never leaves its connection `active`.
+- Revoking a grant that issued tokens never leaves its connection `active` or a sibling grant live. Revoking a grant that never issued tokens never ends the connection.
 - A Member can remove a source group and cannot add one. Adding a group needs the client's consent.
 - Disconnect and narrow write only when the Member's version is current, and exactly one of two writers with the same version wins.
 - A reason is a closed code. No audit row holds free text or an email address.
