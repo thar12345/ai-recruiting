@@ -3,8 +3,8 @@
 A Role in the `role_personas` mode searches with a few personas, each a kind of person across companies:
 titles, current and past employers, places, years of experience, minimum tenure and an education level. A
 persona is never edited. A change is a new version, and the persona points at its newest one. This page covers
-the store and its four doors. The persona writer, the Member edit door and the search planner that fill and
-read it are not wired yet.
+the store, its four doors and the persona writer: one model call per run that writes a Role's whole set. The
+Member edit door and the search planner that read the set are not wired yet.
 
 ## Flow
 
@@ -19,19 +19,68 @@ read it are not wired yet.
    The personas stay as they were, so the previous ones stay in force.
 5. The web reads a Role's active personas through `private.load_autonomous_sourcing_role_personas`.
 
+## The persona writer
+
+`write-autonomous-sourcing-personas-v1` works a run in at most two attempts. Both attempts read the inputs the
+store's begin door built for the first, which the run keeps in `inputs_json`, so the refs of the repair turn
+are the first attempt's.
+
+1. `private.request_autonomous_sourcing_persona_writing` opens the store's run through its begin door and,
+   in the same transaction, writes a pending job run and the outbox event
+   `provena/autonomous-sourcing-role-personas.write.requested.v1`. It needs a cycle and refuses a round that
+   ended. A repeat of a request key returns the run, or says how it ended. Nothing calls it yet.
+2. The function claims the run's job run, which takes a 660-second lease. A lapsed lease charges the reserve for
+   an attempt it left open and never resends it.
+3. With `AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED` off the run ends `not_enabled` before any other step.
+4. The hints port answers title variants, feeder companies and a usual time in role. The default adapter
+   `noAutonomousSourcingPersonaSearchHints` returns none, and a port that answers `unavailable` means empty
+   hints.
+5. `private.begin_autonomous_sourcing_persona_writing_attempt` refuses, writing nothing, when the switch is off
+   or paused, the Role or Company is inactive, the round ended, no prompt is active, or the reserve would pass
+   the round's cap or the Role's monthly cap. Otherwise it writes the AI run as `processing`, with the manifest
+   key `personaRunId`, before the call.
+6. The model is called once. Its answer lists `keep` refs of unchanged agent personas and `personas`, each new
+   or replacing one. An agent persona named by neither is retired. A Member-held persona is fixed context and
+   never named.
+7. `resolveAutonomousSourcingRolePersonaWriterAnswer` checks the answer with the Role persona validators and
+   the offered companies. The first attempt refuses the whole answer on any problem and lists each refusal by
+   reason and path. The second attempt drops what fails, and the run fails `output_invalid` when no persona of
+   the model remains.
+8. `private.record_autonomous_sourcing_persona_writing_attempt` settles a refused or failed attempt, and
+   `private.complete_autonomous_sourcing_persona_writing` settles an accepted one and calls the store's
+   complete door in the same transaction. A store refusal ends the run `completion_refused` with the cost kept.
+
+The input holds refs `t1`, `p1` and `l1`, never an id or a source key. Texts outside the brief pass the age
+and gender screen first. A write equal to the persona's current version is a keep, so a run that changes
+nothing writes no version. Companies no persona covers are recorded on the run.
+
+The call's cost is charged to the run and to its cycle in one helper, so the round's cap, the Role's month
+spend and the activity read count it. The reserve is 400,000 millionths of a dollar. An attempt that is
+`processing` adds the reserve to `private.autonomous_sourcing_role_inflight_micro_usd` and one to the cycle's
+`callsInFlight`.
+
 ## Components
 
-| Layer       | File                                                                       |
-| ----------- | -------------------------------------------------------------------------- |
-| Domain      | `packages/domain/src/autonomous-sourcing/role-persona-store.ts`            |
-| Spec rules  | `packages/domain/src/autonomous-sourcing/role-persona.ts`                  |
-| Vectors     | `packages/domain/src/autonomous-sourcing/role-persona.vectors.json`        |
-| Application | `packages/application/src/autonomous-sourcing/role-personas.ts`            |
-| Adapter     | `packages/database/src/autonomous-sourcing/role-persona-repository.ts`     |
-| Client      | `packages/database/src/client.ts`, read on web, run doors on worker        |
-| Migration   | `supabase/migrations/20261129115217_autonomous_sourcing_role_personas.sql` |
-| pgTAP       | `supabase/tests/363_autonomous_sourcing_role_personas.test.sql`            |
-| Catalogue   | `scripts/database/autonomous-sourcing-role-persona-catalogue.test.ts`      |
+| Layer            | File                                                                          |
+| ---------------- | ----------------------------------------------------------------------------- |
+| Domain           | `packages/domain/src/autonomous-sourcing/role-persona-store.ts`               |
+| Spec rules       | `packages/domain/src/autonomous-sourcing/role-persona.ts`                     |
+| Vectors          | `packages/domain/src/autonomous-sourcing/role-persona.vectors.json`           |
+| Application      | `packages/application/src/autonomous-sourcing/role-personas.ts`               |
+| Adapter          | `packages/database/src/autonomous-sourcing/role-persona-repository.ts`        |
+| Client           | `packages/database/src/client.ts`, read on web, run doors on worker           |
+| Migration        | `supabase/migrations/20261129115217_autonomous_sourcing_role_personas.sql`    |
+| pgTAP            | `supabase/tests/363_autonomous_sourcing_role_personas.test.sql`               |
+| Catalogue        | `scripts/database/autonomous-sourcing-role-persona-catalogue.test.ts`         |
+| Writer           | `packages/application/src/autonomous-sourcing/persona-writer.ts`              |
+| Hints port       | `packages/application/src/autonomous-sourcing/persona-search-hints.ts`        |
+| Answer           | `packages/contracts/src/autonomous-sourcing-role-persona-writer.ts`           |
+| Model            | `packages/integrations/src/autonomous-sourcing/openai-role-persona-writer.ts` |
+| Writer doors     | `packages/database/src/autonomous-sourcing/persona-writing-repository.ts`     |
+| Function         | `apps/workflows/src/inngest/write-autonomous-sourcing-personas.ts`            |
+| Writer migration | `supabase/migrations/20261129133957_autonomous_sourcing_persona_writer.sql`   |
+| Writer pgTAP     | `supabase/tests/364_autonomous_sourcing_persona_writer.test.sql`              |
+| Writer catalogue | `scripts/database/autonomous-sourcing-persona-writer-catalogue.test.ts`       |
 
 The catalogue test fails when a list, limit or outcome in SQL differs from the domain value. The vectors test
 fails when the vector literal in the pgTAP suite differs from the domain JSON.
@@ -52,7 +101,10 @@ policy is `backup_select` for `provena_backup`. No application login holds a tab
 A run trigger is `first`, `brief_changed`, `feedback`, `lessons` or `member_request`, and only a
 `member_request` names its Member. A version `origin` is `agent` or `human_edit`. A persona retire reason is
 `writer_dropped`, `member_retired` or `low_approval`, and only `writer_dropped` is written by these doors. The
-failure reasons are the learning run's provider and attempt codes plus `cycle_cap_reached`.
+failure reasons are the learning run's provider and attempt codes plus `cycle_cap_reached`, `cycle_ended` and
+`completion_refused`. The last two are written only by the writer's finish helper, so the store's fail door
+refuses them. The writer adds the job run, the attempt count, the current AI run, the pinned prompt, the first
+attempt's inputs and the refusals of the last attempt to the run row.
 
 The spec is the schema version 2 value of `packages/domain/src/autonomous-sourcing/role-persona.ts`. The label
 and rationale are model text: one line a person reads, never searched or checked for meaning, and screened for
@@ -65,6 +117,13 @@ age and gender by the application before a door.
 | `private.begin_autonomous_sourcing_persona_run`                | `provena_worker` | Open a run for a `role_personas` Role and return the writer's inputs.                  |
 | `private.complete_autonomous_sourcing_persona_run`             | `provena_worker` | Write every version, company row, retirement and uncovered row, or nothing.            |
 | `private.fail_autonomous_sourcing_persona_run`                 | `provena_worker` | End a writing run with a closed reason.                                                |
+| `private.request_autonomous_sourcing_persona_writing`          | `provena_worker` | Queue a writer run for a round: the run, a job run and an outbox event.                |
+| `private.claim_autonomous_sourcing_persona_writing`            | `provena_worker` | Take the job run's lease and return the Role.                                          |
+| `private.begin_autonomous_sourcing_persona_writing_attempt`    | `provena_worker` | Refuse or write the AI run before the call, and return the prompt, inputs and repair.  |
+| `private.record_autonomous_sourcing_persona_writing_attempt`   | `provena_worker` | Settle a refused or failed attempt and its cost.                                       |
+| `private.complete_autonomous_sourcing_persona_writing`         | `provena_worker` | Settle the cost and hand an accepted answer to the store's complete door.              |
+| `private.fail_autonomous_sourcing_persona_writing`             | `provena_worker` | End a claimed run with a closed reason.                                                |
+| `private.dead_letter_autonomous_sourcing_persona_writing`      | `provena_worker` | End a run whose retries are exhausted, after waiting out a live lease.                 |
 | `private.load_autonomous_sourcing_role_personas`               | `provena_web`    | Read the active personas, the newest run and the uncovered companies.                  |
 | `private.autonomous_sourcing_persona_run_inputs`               | none             | Build the writer's inputs from a run's pins.                                           |
 | `private.autonomous_sourcing_role_persona_spec_is_valid`       | none             | SQL twin of the domain's structure and range checks, run by the version's table check. |
@@ -108,8 +167,9 @@ covers it.
 
 ## Known gaps
 
-- No code calls the doors outside tests. Nothing writes a persona, and no web page reads one.
+- No code calls the request door, so no run is queued and the writer never runs. The prompt is seeded inactive.
+  No web page reads a persona.
+- The writer's input carries `rejectReasons` for each persona, always empty, because no result is linked to a
+  persona yet.
 - No door writes `strong_count`, `maybe_count`, `no_count`, `approved_count` or `rejected_count`. They stay 0.
-- `app.autonomous_sourcing_persona_runs.ai_cost_micro_usd` is never written, and the Role's month spend does
-  not count it.
 - Two personas with equal specs are refused by the domain only, in `checkAutonomousSourcingRolePersonaSet`.

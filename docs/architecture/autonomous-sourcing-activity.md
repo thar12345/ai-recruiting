@@ -45,15 +45,16 @@ unknown.
 
 - Search cost is the cost on the cycle's searches and its company lookups. A row with
   `cost_reported` false is unknown. A row never sent has no flag and is neither.
-- Agent cost is the cost on its persona rows and judgement batches. The AI runs are found through
+- Agent cost is the cost on its persona rows, judgement batches and persona writer runs. The AI runs are found through
   `private.autonomous_sourcing_ai_attempt_costs`, which names attempt `n` of a row by its
   deterministic key and counts a settled run that was not calculated as unknown, a run refused
   before it was billed included. A run still processing is neither.
 - Every paid door adds the same amount to its own row and to `cycles.cost_micro_usd` in one
   transaction, so the two kinds add up to the cycle's cost. The repository fails the read when they
   do not.
-- `callsInFlight` counts the dispatching lookups, dispatched searches, drafting personas and
-  claimed batches, which are paid for and not yet recorded.
+- `callsInFlight` counts the dispatching lookups, dispatched searches, drafting personas,
+  claimed batches and persona writer attempts that are processing, which are paid for and not yet
+  recorded.
 
 ### One month
 
