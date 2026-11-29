@@ -1,25 +1,59 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import englishMessages from "../../../../../messages/en.json";
+import { followHistory } from "@/test/next-navigation-search-stub";
 import { renderWithIntl } from "@/test/render-with-intl";
 
+import englishMessages from "../../../../../messages/en.json";
+import { ClientsScreen } from "../../clients/components/clients-screen";
+import { simulateSampleRequest } from "../../sample-data/simulate";
 import { V2ShellProvider } from "../../shell/v2-shell-provider";
-import { V2RolesScreen } from "./roles-screen";
+
+vi.mock("next/navigation", () => import("@/test/next-navigation-search-stub"));
+vi.mock("next/link", () => import("@/test/next-link-stub"));
+// The real helper waits 600 ms on a wall-clock timer. The mock settles at once
+// and keeps the same resolve-or-reject contract.
+vi.mock("@/features/v2/sample-data/simulate", () => ({
+  simulateSampleRequest: vi.fn(
+    (result: unknown, options: { fail?: boolean } = {}) =>
+      options.fail === true
+        ? Promise.reject(new Error("Simulated sample request failure"))
+        : Promise.resolve(result),
+  ),
+}));
 
 const create = englishMessages.Product.Roles.create;
 const common = englishMessages.Product.Common;
 
+let stopFollowing: () => void;
+
+/** Holds the next simulated request open until the returned function is called. */
+function holdNextRequest(): () => void {
+  let release = (): void => undefined;
+  vi.mocked(simulateSampleRequest).mockImplementationOnce(
+    <T,>(result: T) =>
+      new Promise<T>((resolve) => {
+        release = () => resolve(result);
+      }),
+  );
+
+  return () => release();
+}
+
 function renderScreen() {
+  history.replaceState(null, "", "/v2/clients");
+
   return renderWithIntl(
     <V2ShellProvider initialHeldReplyCount={0}>
-      <V2RolesScreen initialView="active" sampleState="ready" />
+      <ClientsScreen />
     </V2ShellProvider>,
   );
 }
 
 function openModal() {
-  const trigger = screen.getByRole("button", { name: create.trigger });
+  const trigger = screen.getByRole("button", {
+    name: englishMessages.V2.Clients.newRole,
+  });
   trigger.focus();
   fireEvent.click(trigger);
 
@@ -34,9 +68,7 @@ function submit() {
 }
 
 async function finishRequest() {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(700);
-  });
+  await act(async () => undefined);
 }
 
 function fillValid() {
@@ -48,11 +80,12 @@ function fillValid() {
 
 describe("the New role modal", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    stopFollowing = followHistory();
   });
 
   afterEach(() => {
-    vi.useRealTimers();
+    vi.clearAllMocks();
+    stopFollowing();
   });
 
   it("opens as a named, described dialog with the form and a footer", () => {
@@ -194,6 +227,7 @@ describe("the New role modal", () => {
   });
 
   it("shows the pending label, blocks closing and then lands on the Draft tab with a toast", async () => {
+    const release = holdNextRequest();
     renderScreen();
     openModal();
     fillValid();
@@ -208,7 +242,9 @@ describe("the New role modal", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeVisible();
 
-    await finishRequest();
+    await act(async () => {
+      release();
+    });
 
     await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent(

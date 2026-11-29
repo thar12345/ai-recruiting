@@ -111,7 +111,7 @@ describe("ConfirmationPart done", () => {
     show({
       status: "done",
       summary: "Created Founding Designer at Harbor as a Draft role.",
-      openIn: { screen: "roles", view: "draft" },
+      openIn: { screen: "clients", view: "draft" },
     });
 
     const note = screen.getByRole("status");
@@ -120,10 +120,9 @@ describe("ConfirmationPart done", () => {
       `${copy.done} Created Founding Designer at Harbor as a Draft role.`,
     );
     expect(within(note).getByText(copy.done)).toHaveClass("sr-only");
-    expect(screen.getByRole("link", { name: "Open in Roles" })).toHaveAttribute(
-      "href",
-      "/v2/roles?view=draft",
-    );
+    expect(
+      screen.getByRole("link", { name: "Open in Clients" }),
+    ).toHaveAttribute("href", "/v2/clients?view=draft");
     expect(
       screen.queryByRole("button", { name: copy.confirm }),
     ).not.toBeInTheDocument();

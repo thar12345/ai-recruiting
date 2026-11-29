@@ -223,9 +223,9 @@ test.describe("v2 chat on desktop", () => {
     ).toBeVisible();
     await expect(
       latestAssistantMessage(page).getByRole("link", {
-        name: "Open in Roles",
+        name: "Open in Clients",
       }),
-    ).toHaveAttribute("href", "/v2/roles?company=harbor&view=draft");
+    ).toHaveAttribute("href", "/v2/clients?company=harbor&view=draft");
   });
 
   test("v2 chat answers a question it does not know with things to try", async ({

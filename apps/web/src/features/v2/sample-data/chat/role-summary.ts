@@ -124,7 +124,7 @@ export function roleSummaryOfDraft(id: string): RoleSummaryDraftData {
 export const roleSummarySample: V2ChatPartData<"role-summary"> =
   roleSummaryOf("fe");
 
-const checked = ["Roles", "Sourcing", "Metrics"];
+const checked = ["Clients", "Sourcing", "Metrics"];
 const attentionPrompt = "What needs my attention today?";
 const pipelinePrompt = "Show the pipeline";
 
@@ -200,7 +200,7 @@ export const roleSummaryTurns: readonly V2ScriptedTurn[] = [
     examples: ["Status of the Growth Marketer role"],
     patterns: [/\b(?:status|summary) of the growth marketer role\b/iu],
     reply: v2ChatReply({
-      checked: ["Roles"],
+      checked: ["Clients"],
       parts: [
         chatPart("role-summary", roleSummaryOfDraft("draft-growth-marketer")),
       ],

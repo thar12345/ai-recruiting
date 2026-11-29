@@ -5,17 +5,21 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ClientsScreen } from "@/features/v2/clients/components/clients-screen";
 import { simulateSampleRequest } from "@/features/v2/sample-data/simulate";
 import { V2ShellProvider } from "@/features/v2/shell/v2-shell-provider";
+import { followHistory } from "@/test/next-navigation-search-stub";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import englishMessages from "../../../../../messages/en.json";
-import { CompaniesScreen } from "./companies-screen";
 
-// The real helper waits 600 ms on a wall-clock timer, which made these tests race their timeouts on a
-// loaded machine. The mock settles at once and keeps the same resolve-or-reject contract.
+vi.mock("next/navigation", () => import("@/test/next-navigation-search-stub"));
+vi.mock("next/link", () => import("@/test/next-link-stub"));
+// The real helper waits 600 ms on a wall-clock timer, which made these tests
+// race their timeouts on a loaded machine. The mock settles at once and keeps
+// the same resolve-or-reject contract.
 vi.mock("@/features/v2/sample-data/simulate", () => ({
   simulateSampleRequest: vi.fn(
     (result: unknown, options: { fail?: boolean } = {}) =>
@@ -26,10 +30,17 @@ vi.mock("@/features/v2/sample-data/simulate", () => ({
 }));
 
 const create = englishMessages.Product.Companies.create;
-const created = englishMessages.V2.Companies.create;
+const created = englishMessages.V2.Clients.toast.companyCreated;
+
+let stopFollowing: () => void;
+
+beforeEach(() => {
+  stopFollowing = followHistory();
+});
 
 afterEach(() => {
   vi.clearAllMocks();
+  stopFollowing();
 });
 
 /** Holds the next simulated request open until the returned function is called. */
@@ -45,10 +56,16 @@ function holdNextRequest(): () => void {
   return () => release();
 }
 
-function renderScreen(state: "default" | "empty" | "unavailable" = "default") {
+function renderScreen(state: "default" | "empty" = "default") {
+  history.replaceState(
+    null,
+    "",
+    state === "default" ? "/v2/clients" : `/v2/clients?state=${state}`,
+  );
+
   return renderWithIntl(
     <V2ShellProvider initialHeldReplyCount={0}>
-      <CompaniesScreen state={state} />
+      <ClientsScreen />
     </V2ShellProvider>,
   );
 }
@@ -157,7 +174,6 @@ describe("NewCompanyModal", () => {
       "aria-disabled",
       "true",
     );
-
     await act(async () => {
       release();
     });
@@ -191,7 +207,7 @@ describe("NewCompanyModal", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("status")).toHaveTextContent(
-      created.toast.replace("{name}", "Ridgeway"),
+      created.replace("{name}", "Ridgeway"),
     );
     const articles = screen.getAllByRole("article");
     expect(articles).toHaveLength(5);
@@ -222,18 +238,6 @@ describe("NewCompanyModal", () => {
     expect(
       screen.queryByText(englishMessages.Product.Companies.empty.title),
     ).toBeNull();
-  });
-
-  it("announces the company but draws no card in the unavailable preview", async () => {
-    renderScreen("unavailable");
-    openModal();
-    fill("Ridgeway", "");
-
-    submit();
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByRole("status")).toHaveTextContent("Ridgeway");
-    expect(screen.queryByRole("article")).toBeNull();
   });
 
   it.each([

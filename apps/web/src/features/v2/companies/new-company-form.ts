@@ -157,17 +157,3 @@ export function sampleCompanyCreationOutcome(
     },
   };
 }
-
-/** Whether a card's name or domain contains what was typed, ignoring case. */
-export function matchesCompanySearch(
-  card: SampleCompanyCard,
-  query: string,
-): boolean {
-  const needle = query.replaceAll(boundaryWhitespacePattern, "").toLowerCase();
-
-  return (
-    needle === "" ||
-    card.name.toLowerCase().includes(needle) ||
-    (card.domain?.includes(needle) ?? false)
-  );
-}

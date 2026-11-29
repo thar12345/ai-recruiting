@@ -52,12 +52,12 @@ describe("reduceConfirmation", () => {
     expect(
       reduceConfirmation(running, {
         type: "settle",
-        outcome: { ...done, openIn: { screen: "roles" } },
+        outcome: { ...done, openIn: { screen: "clients" } },
       }),
     ).toEqual({
       status: "done",
       summary: "Done.",
-      openIn: { screen: "roles" },
+      openIn: { screen: "clients" },
     });
   });
 

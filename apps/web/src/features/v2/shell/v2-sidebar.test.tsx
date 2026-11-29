@@ -57,8 +57,7 @@ describe("V2Sidebar", () => {
       v2Routes.home,
       v2Routes.home,
       v2Routes.chat,
-      v2Routes.roles,
-      v2Routes.companies,
+      v2Routes.clients,
       v2Routes.sourcing,
       v2Routes.candidates,
       v2Routes.outreach,
@@ -93,11 +92,11 @@ describe("V2Sidebar", () => {
       "page",
     );
     expect(
-      screen.getByRole("link", { name: shell.nav.roles }),
+      screen.getByRole("link", { name: shell.nav.clients }),
     ).not.toHaveAttribute("aria-current");
     view.unmount();
 
-    pathname.current = "/v2/roles";
+    pathname.current = "/v2/clients";
     renderSidebar();
     expect(
       screen.getByRole("link", { name: shell.nav.home }),
@@ -105,19 +104,19 @@ describe("V2Sidebar", () => {
   });
 
   it("keeps a screen current on its sub-routes and not on a name it prefixes", () => {
-    pathname.current = "/v2/roles/anything";
+    pathname.current = "/v2/clients/anything";
     const view = renderSidebar();
 
-    const roles = screen.getByRole("link", { name: shell.nav.roles });
-    expect(roles).toHaveAttribute("aria-current", "page");
-    expect(roles).toHaveClass("bg-v2-accent-tint", "text-v2-accent");
-    expect(roles).toHaveClass("font-semibold");
+    const clients = screen.getByRole("link", { name: shell.nav.clients });
+    expect(clients).toHaveAttribute("aria-current", "page");
+    expect(clients).toHaveClass("bg-v2-accent-tint", "text-v2-accent");
+    expect(clients).toHaveClass("font-semibold");
     view.unmount();
 
-    pathname.current = "/v2/rolesish";
+    pathname.current = "/v2/clientsish";
     renderSidebar();
     expect(
-      screen.getByRole("link", { name: shell.nav.roles }),
+      screen.getByRole("link", { name: shell.nav.clients }),
     ).not.toHaveAttribute("aria-current");
   });
 

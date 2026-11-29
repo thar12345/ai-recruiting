@@ -87,7 +87,7 @@ test.describe("v2 chat role summary on desktop", () => {
       .getByRole("link", { name: copy.openRole, exact: true })
       .click();
 
-    await expect(page).toHaveURL(/\/v2\/roles\?company=string&role=fe$/u);
+    await expect(page).toHaveURL(/\/v2\/clients\?company=string&role=fe$/u);
   });
 
   test("v2 chat shows a paused role with the reason sourcing stopped", async ({
@@ -147,7 +147,7 @@ test.describe("v2 chat role summary on desktop", () => {
     await draftPart
       .getByRole("link", { name: copy.openRole, exact: true })
       .click();
-    await expect(page).toHaveURL(/\/v2\/roles\?.*view=draft/u);
+    await expect(page).toHaveURL(/\/v2\/clients\?.*view=draft/u);
   });
 });
 

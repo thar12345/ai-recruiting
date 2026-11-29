@@ -1,10 +1,10 @@
+import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
 
 import { V2Card } from "@/features/v2/kit/v2-card";
 import { V2Tag } from "@/features/v2/kit/v2-tag";
-import { v2Href, v2Routes } from "@/features/v2/shell/routes";
 
 import {
   sampleActiveRoleCount,
@@ -12,13 +12,24 @@ import {
 } from "../../sample-data/companies";
 import { CompanyLogo } from "./company-logo";
 
-/** One client company: who they are, how far setup has got and their size. */
-export function CompanyCard({ card }: Readonly<{ card: SampleCompanyCard }>) {
+/**
+ * One client company: who they are, how far setup has got and their size. The
+ * name links to `nameHref` and runs `onNameNavigate` in its place on a plain
+ * click; with no `nameHref` it is text.
+ */
+export function CompanyCard({
+  card,
+  nameHref,
+  onNameNavigate,
+}: Readonly<{
+  card: SampleCompanyCard;
+  nameHref: Route | null;
+  onNameNavigate: () => void;
+}>) {
   const t = useTranslations("V2.Companies.card");
   const rounds = useTranslations("Product.Common.fundingRounds");
   const table = useTranslations("Product.Companies.table");
   const nameId = useId();
-  const opensId = useId();
   const settingUp = card.setup === "settingUp";
 
   return (
@@ -33,25 +44,21 @@ export function CompanyCard({ card }: Readonly<{ card: SampleCompanyCard }>) {
             />
             <div className="min-w-0 grow">
               <h2 id={nameId} className="type-v2-section-title wrap-anywhere">
-                {card.companyId === null ? (
+                {nameHref === null ? (
                   card.name
                 ) : (
                   <Link
-                    href={v2Href(v2Routes.sourcing, {
-                      company: card.companyId,
-                    })}
-                    aria-describedby={opensId}
+                    href={nameHref}
+                    onNavigate={(event) => {
+                      event.preventDefault();
+                      onNameNavigate();
+                    }}
                     className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-accent"
                   >
                     {card.name}
                   </Link>
                 )}
               </h2>
-              {card.companyId === null ? null : (
-                <span id={opensId} className="sr-only">
-                  {t("opensSourcing")}
-                </span>
-              )}
               <span className="wrap-anywhere text-v2-muted-foreground">
                 {card.domain ?? table("noDomain")}
               </span>

@@ -127,7 +127,7 @@ export const candidateComparisonTurns: readonly V2ScriptedTurn[] = [
     examples: ["Compare Tom and Chris"],
     patterns: [/\bcompare\b.*\bchris\b/iu],
     reply: v2ChatReply({
-      checked: ["Roles"],
+      checked: ["Clients"],
       text: "Tom and Chris are on different roles, so there's no shared set of must-haves to compare them against.",
       parts: [chatPart("candidate-comparison", differentRoles)],
       followUps: ["Compare Tom and Rahul"],

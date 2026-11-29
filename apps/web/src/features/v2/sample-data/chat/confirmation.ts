@@ -235,7 +235,7 @@ const createDraftRole = proposal(
     {
       status: "done",
       summary: "Created Founding Designer at Harbor as a Draft role.",
-      openIn: { screen: "roles", company: "harbor", view: "draft" },
+      openIn: { screen: "clients", company: "harbor", view: "draft" },
       toast: "Draft role created",
     },
   ],
@@ -350,8 +350,8 @@ export const confirmationTurns: readonly V2ScriptedTurn[] = [
       /\b(?:create|add)\b.*\bfounding designer\b.*\brole\b/iu,
     ],
     focus: { company: "harbor" },
-    checked: ["Companies"],
+    checked: ["Clients"],
     text: "I can create it as a Draft. Nothing is sourced until you activate it.",
-    openIn: [{ screen: "roles", company: "harbor", view: "draft" }],
+    openIn: [{ screen: "clients", company: "harbor", view: "draft" }],
   }),
 ];

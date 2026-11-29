@@ -57,9 +57,9 @@ describe("CompanyCardPart", () => {
     expect(items[2]).toHaveTextContent("Process: 3 stages over 2 weeks");
 
     const link = within(card).getByRole("link", { name: copy.open });
-    expect(link).toHaveAttribute("href", "/v2/companies?company=string");
+    expect(link).toHaveAttribute("href", "/v2/clients?company=string");
     expect(link).toHaveAccessibleDescription("String");
-    expect(calls.linkTo).toEqual([{ screen: "companies", company: "string" }]);
+    expect(calls.linkTo).toEqual([{ screen: "clients", company: "string" }]);
   });
 
   it("names an undated source by its document alone", () => {
@@ -91,7 +91,7 @@ describe("CompanyCardPart", () => {
     ).not.toBeInTheDocument();
     expect(within(card).getByRole("link", { name: copy.open })).toHaveAttribute(
       "href",
-      "/v2/companies?company=harbor",
+      "/v2/clients?company=harbor",
     );
   });
 

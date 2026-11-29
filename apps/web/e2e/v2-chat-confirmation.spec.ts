@@ -166,7 +166,7 @@ test.describe("v2 chat confirmation on desktop", () => {
       page.getByRole("status").filter({ hasText: "Draft role created" }),
     ).toHaveCount(1);
     await expect(
-      card(page).getByRole("link", { name: "Open in Roles", exact: true }),
+      card(page).getByRole("link", { name: "Open in Clients", exact: true }),
     ).toHaveAttribute("href", /view=draft$/u);
   });
 

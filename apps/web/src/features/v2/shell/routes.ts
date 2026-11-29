@@ -3,7 +3,10 @@ import type { Route } from "next";
 export const v2Routes = {
   home: "/v2",
   chat: "/v2/chat",
+  clients: "/v2/clients",
+  /** Redirect-only: the page sends an old Roles address on to Clients. */
   roles: "/v2/roles",
+  /** Redirect-only: the page sends an old Companies address on to Clients. */
   companies: "/v2/companies",
   sourcing: "/v2/sourcing",
   candidates: "/v2/candidates",

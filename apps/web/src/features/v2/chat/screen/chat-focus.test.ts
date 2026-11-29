@@ -123,10 +123,25 @@ describe("chatTargetHref", () => {
   it("keeps a company the target names and drops the snapshot's role", () => {
     expect(
       chatTargetHref(
-        { screen: "roles", company: "harbor", view: "draft" },
+        { screen: "clients", company: "harbor", view: "draft" },
         snapshot,
       ),
-    ).toBe("/v2/roles?company=harbor&view=draft");
+    ).toBe("/v2/clients?company=harbor&view=draft");
+  });
+
+  it("carries no role to Clients unless the target names one", () => {
+    expect(chatTargetHref({ screen: "clients" }, snapshot)).toBe(
+      "/v2/clients?company=string",
+    );
+    expect(
+      chatTargetHref({ screen: "clients", company: "string" }, snapshot),
+    ).toBe("/v2/clients?company=string");
+    expect(chatTargetHref({ screen: "clients", view: "draft" }, snapshot)).toBe(
+      "/v2/clients?company=string&view=draft",
+    );
+    expect(chatTargetHref({ screen: "clients", role: "pe" }, snapshot)).toBe(
+      "/v2/clients?company=string&role=pe",
+    );
   });
 
   it("fills the role when the target names the snapshot's company", () => {

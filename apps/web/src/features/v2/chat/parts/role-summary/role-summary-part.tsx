@@ -155,9 +155,9 @@ export function RoleSummaryPart({
       : t("cycle", { number: data.cycle.number, state: data.cycle.state });
   const href =
     data.status === "draft"
-      ? actions.linkTo({ screen: "roles", view: "draft" })
+      ? actions.linkTo({ screen: "clients", view: "draft" })
       : actions.linkTo({
-          screen: "roles",
+          screen: "clients",
           company: data.companyId,
           role: data.roleId,
         });

@@ -75,7 +75,7 @@ export const companyCardTurns: readonly V2ScriptedTurn[] = [
     examples: ["Tell me about String", "What do we know about String?"],
     patterns: [/\b(?:tell me about|what do we know about)\s+string\b/iu],
     reply: v2ChatReply({
-      checked: ["Companies", "Company Brain"],
+      checked: ["Clients", "Company Brain"],
       parts: [chatPart("company-card", companyCardSample)],
     }),
   },
@@ -84,7 +84,7 @@ export const companyCardTurns: readonly V2ScriptedTurn[] = [
     examples: ["What do we know about Harbor?", "Tell me about Harbor"],
     patterns: [/\b(?:tell me about|what do we know about)\s+harbor\b/iu],
     reply: v2ChatReply({
-      checked: ["Companies", "Company Brain"],
+      checked: ["Clients", "Company Brain"],
       parts: [chatPart("company-card", companyCardSettingUpSample)],
       followUps: ["Create a role called Founding Designer at Harbor"],
     }),

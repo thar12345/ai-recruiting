@@ -154,7 +154,7 @@ describe("the confirmation sample data", () => {
       "Draft role created",
     );
     expect(outcome?.status === "done" ? outcome.openIn : undefined).toEqual({
-      screen: "roles",
+      screen: "clients",
       company: "harbor",
       view: "draft",
     });

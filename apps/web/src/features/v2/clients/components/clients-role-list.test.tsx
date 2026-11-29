@@ -1,29 +1,40 @@
 import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import englishMessages from "../../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { V2ShellProvider } from "../../shell/v2-shell-provider";
-import { V2RolesScreen, type RolesSampleState } from "./roles-screen";
-import type { RolesTableView } from "./roles-table";
+import englishMessages from "../../../../../messages/en.json";
+import type { RolesTableView } from "../../roles/components/roles-table";
+import {
+  sampleActiveRoles,
+  sampleArchivedRoles,
+  sampleDraftRoles,
+} from "../../sample-data/roles";
+import { ClientsRoleList } from "./clients-role-list";
 
+const clients = englishMessages.V2.Clients;
 const roles = englishMessages.V2.Roles;
 const productRoles = englishMessages.Product.Roles;
 
-function renderScreen(
+function renderList(
   options: {
-    initialView?: RolesTableView;
-    sampleState?: RolesSampleState;
+    companyName?: string | null;
+    active?: typeof sampleActiveRoles;
+    drafts?: typeof sampleDraftRoles;
+    archived?: typeof sampleArchivedRoles;
+    view?: RolesTableView;
+    onViewChange?: (view: RolesTableView) => void;
   } = {},
 ) {
   return renderWithIntl(
-    <V2ShellProvider initialHeldReplyCount={0}>
-      <V2RolesScreen
-        initialView={options.initialView ?? "active"}
-        sampleState={options.sampleState ?? "ready"}
-      />
-    </V2ShellProvider>,
+    <ClientsRoleList
+      active={options.active ?? sampleActiveRoles}
+      archived={options.archived ?? sampleArchivedRoles}
+      companyName={options.companyName ?? null}
+      drafts={options.drafts ?? sampleDraftRoles}
+      onViewChange={options.onViewChange ?? (() => undefined)}
+      view={options.view ?? "active"}
+    />,
   );
 }
 
@@ -33,27 +44,50 @@ function columnHeaders(): string[] {
     .map((header) => header.textContent ?? "");
 }
 
-describe("V2RolesScreen", () => {
-  it("shows one heading, a New role button and the three tab counts", () => {
-    renderScreen();
+describe("ClientsRoleList", () => {
+  it("titles the list for every company or for one", () => {
+    const view = renderList();
+    expect(
+      screen.getByRole("heading", { level: 2, name: clients.list.allRoles }),
+    ).toBeVisible();
+    view.unmount();
 
+    renderList({ companyName: "String" });
     expect(
-      screen.getAllByRole("heading", { level: 1, name: roles.title }),
-    ).toHaveLength(1);
-    expect(
-      screen.getByRole("button", { name: productRoles.create.trigger }),
-    ).toBeEnabled();
+      screen.getByRole("heading", { level: 2, name: "String roles" }),
+    ).toBeVisible();
+  });
+
+  it("shows the three tab counts and marks the chosen one", () => {
+    renderList({ view: "draft" });
+
     expect(screen.getByRole("group", { name: roles.tabs.label })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Active 4" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "Draft 1" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Archived 2" })).toBeVisible();
+  });
+
+  it("asks for a tab and leaves choosing it to its owner", () => {
+    const onViewChange = vi.fn();
+    renderList({ onViewChange });
+
+    fireEvent.click(screen.getByRole("button", { name: "Archived 2" }));
+
+    expect(onViewChange).toHaveBeenCalledWith("archived");
     expect(screen.getByRole("button", { name: "Active 4" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(screen.getByRole("button", { name: "Draft 1" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Archived 2" })).toBeVisible();
   });
 
   it("gives each tab its own columns", () => {
-    renderScreen();
+    const view = renderList();
     expect(columnHeaders()).toEqual([
       "Role",
       "Stage",
@@ -62,21 +96,23 @@ describe("V2RolesScreen", () => {
       "With client",
       "CPL",
     ]);
+    view.unmount();
 
-    fireEvent.click(screen.getByRole("button", { name: "Draft 1" }));
+    const draft = renderList({ view: "draft" });
     expect(columnHeaders()).toEqual([
       "Role",
       "Setup",
       "Missing before it can start",
       "CPL",
     ]);
+    draft.unmount();
 
-    fireEvent.click(screen.getByRole("button", { name: "Archived 2" }));
+    renderList({ view: "archived" });
     expect(columnHeaders()).toEqual(["Role", "Outcome", "Closed", "CPL"]);
   });
 
   it("states overdue, paused, unassigned and target reached in words", () => {
-    renderScreen();
+    renderList();
 
     expect(screen.getByText("Overdue · 4 business days")).toBeVisible();
     expect(screen.getByText("1 business day")).toBeVisible();
@@ -95,7 +131,7 @@ describe("V2RolesScreen", () => {
   });
 
   it("labels each table's scroll region and keeps it focusable", () => {
-    renderScreen();
+    renderList();
 
     expect(
       screen.getByRole("region", {
@@ -105,7 +141,7 @@ describe("V2RolesScreen", () => {
   });
 
   it("links a role to its Sourcing queue and its company to the company queue", () => {
-    renderScreen();
+    renderList();
     const row = screen
       .getByRole("link", { name: "Founding Engineer" })
       .closest("tr");
@@ -122,16 +158,15 @@ describe("V2RolesScreen", () => {
   });
 
   it("links draft and archived roles to their company only", () => {
-    renderScreen();
-
-    fireEvent.click(screen.getByRole("button", { name: "Draft 1" }));
+    const draft = renderList({ view: "draft" });
     expect(
       screen.getByRole("link", { name: "Growth Marketer" }),
     ).toHaveAttribute("href", "/v2/sourcing?company=northwind");
     expect(screen.getByText("Salary band · Hiring manager")).toBeVisible();
     expect(screen.getByText(roles.draft.setup.roleBrainBuilding)).toBeVisible();
+    draft.unmount();
 
-    fireEvent.click(screen.getByRole("button", { name: "Archived 2" }));
+    renderList({ view: "archived" });
     expect(
       screen.getByRole("link", { name: "Staff Engineer" }),
     ).toHaveAttribute("href", "/v2/sourcing?company=lumen");
@@ -140,63 +175,40 @@ describe("V2RolesScreen", () => {
     expect(screen.getByText(roles.archived.outcome.cancelled)).toBeVisible();
   });
 
-  it("opens on the tab it was given", () => {
-    renderScreen({ initialView: "archived" });
-
-    expect(screen.getByRole("button", { name: "Archived 2" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByText("Brand Designer")).toBeVisible();
-  });
-
-  it("filters the current tab by role or company and keeps the query across tabs", () => {
-    renderScreen();
-    const search = screen.getByRole("searchbox", { name: roles.search.label });
-
-    fireEvent.change(search, { target: { value: "  string " } });
-    expect(screen.getByText("Founding Engineer")).toBeVisible();
-    expect(screen.getByText("Product Engineer")).toBeVisible();
-    expect(screen.queryByText("Head of Design")).toBeNull();
-    // The counts ignore the search.
-    expect(screen.getByRole("button", { name: "Active 4" })).toBeVisible();
-
-    fireEvent.click(screen.getByRole("button", { name: "Draft 1" }));
-    expect(
-      screen.getByRole("searchbox", { name: roles.search.label }),
-    ).toHaveValue("  string ");
-    expect(screen.getByText("No roles match “string”.")).toBeVisible();
-    expect(screen.queryByRole("table")).toBeNull();
-
-    fireEvent.change(search, { target: { value: "growth" } });
-    expect(screen.getByText("Growth Marketer")).toBeVisible();
-  });
-
-  it("shows the empty copy for each tab in the empty preview state", () => {
-    renderScreen({ sampleState: "empty" });
-
+  it("shows the register's empty copy for each tab when no company is focused", () => {
+    const active = renderList({ active: [], view: "active" });
     expect(screen.getByText(productRoles.empty.active.title)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Draft 0" }));
-    expect(screen.getByText(productRoles.empty.draft.title)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Archived 0" }));
+    expect(screen.queryByRole("table")).toBeNull();
+    active.unmount();
+
+    const draft = renderList({ drafts: [], view: "draft" });
     expect(
-      screen.getByText(productRoles.empty.archived.description),
+      screen.getByText(productRoles.empty.draft.description),
     ).toBeVisible();
+    draft.unmount();
+
+    renderList({ archived: [], view: "archived" });
+    expect(screen.getByText(productRoles.empty.archived.title)).toBeVisible();
   });
 
-  it("shows an alert and disables New role in the unavailable preview state", () => {
-    renderScreen({ sampleState: "unavailable" });
+  it("names the company in the empty state of a focused company", () => {
+    const view = renderList({
+      active: [],
+      companyName: "Harbor",
+      view: "active",
+    });
+    expect(screen.getByText("No active roles at Harbor.")).toBeVisible();
+    view.unmount();
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      productRoles.unavailable.title,
-    );
-    expect(
-      screen.getByRole("button", { name: productRoles.create.trigger }),
-    ).toBeDisabled();
-    expect(screen.getByRole("link", { name: roles.retry })).toHaveAttribute(
-      "href",
-      "/v2/roles",
-    );
-    expect(screen.queryByRole("table")).toBeNull();
+    const draft = renderList({
+      companyName: "Harbor",
+      drafts: [],
+      view: "draft",
+    });
+    expect(screen.getByText("No draft roles at Harbor.")).toBeVisible();
+    draft.unmount();
+
+    renderList({ archived: [], companyName: "Harbor", view: "archived" });
+    expect(screen.getByText("No archived roles at Harbor.")).toBeVisible();
   });
 });

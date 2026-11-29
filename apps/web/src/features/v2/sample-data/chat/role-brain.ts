@@ -88,7 +88,7 @@ export const roleBrainMustHavesSample: V2ChatPartData<"role-brain"> = {
 };
 
 const roleOverview: V2ChatTarget = {
-  screen: "roles",
+  screen: "clients",
   company: "string",
   role: "fe",
 };
