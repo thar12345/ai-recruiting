@@ -266,7 +266,7 @@ test("a request's status allows exactly the result codes the domain gives it", a
     }
   }
   assert.deepEqual(
-    unique(literal.values().flatMap((codes) => codes)),
+    unique([...literal.values()].flat()),
     sorted(marketTrackingRequestResultCodes),
   );
 });

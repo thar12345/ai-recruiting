@@ -406,7 +406,6 @@ describe("outbox event registry", () => {
     });
     expect(marketCompanyRefreshRequestedEventName).toBe(
       "provena/market-company.refresh.requested.v1",
-      "provena/market-company.track.requested.v1",
     );
     expect(
       validateOutboxEvent(marketCompanyRefreshRequestedEventName, 1, payload),

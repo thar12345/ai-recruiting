@@ -194,7 +194,9 @@ const recordedCommand = (doors: ReturnType<typeof setup>["doors"]) =>
 describe("requestMarketCompanyTracking", () => {
   const port = () =>
     ({
-      requestMarketCompanyTracking: vi.fn(async () => ({
+      requestMarketCompanyTracking: vi.fn<
+        MarketCompanyTrackingWebPort["requestMarketCompanyTracking"]
+      >(async () => ({
         marketCompanyId: null,
         outcome: "queued" as const,
         requestId,
@@ -236,11 +238,15 @@ describe("requestMarketCompanyTracking", () => {
       idempotencyKey: id(21),
       name: "   ",
     });
-    expect(web.requestMarketCompanyTracking.mock.calls[0]![1]).toMatchObject({
+    expect(
+      vi.mocked(web.requestMarketCompanyTracking).mock.calls[0]![1],
+    ).toMatchObject({
       domain: null,
       name: "Acme Labs",
     });
-    expect(web.requestMarketCompanyTracking.mock.calls[1]![1]).toMatchObject({
+    expect(
+      vi.mocked(web.requestMarketCompanyTracking).mock.calls[1]![1],
+    ).toMatchObject({
       domain: "eu.acme.com",
       name: null,
     });
@@ -281,7 +287,9 @@ describe("requestMarketCompanyTracking", () => {
 describe("requestMarketCompanyPeerTracking", () => {
   const port = () =>
     ({
-      requestMarketCompanyPeerTracking: vi.fn(async () => ({
+      requestMarketCompanyPeerTracking: vi.fn<
+        MarketCompanyTrackingWorkerPort["requestMarketCompanyPeerTracking"]
+      >(async () => ({
         marketCompanyId: null,
         outcome: "queued" as const,
         requestId,
@@ -319,7 +327,7 @@ describe("requestMarketCompanyPeerTracking", () => {
       domain: null,
     });
     expect(
-      worker.requestMarketCompanyPeerTracking.mock.calls[0]![0],
+      vi.mocked(worker.requestMarketCompanyPeerTracking).mock.calls[0]![0],
     ).toMatchObject({
       crustCompanyId: null,
       domain: null,
@@ -549,7 +557,7 @@ describe("runMarketTrackingRequestStep", () => {
       lookups: [
         {
           dispatched: true,
-          errorCode: "provider_response_malformed",
+          errorCode: "provider_timeout",
           metadata: { costMicroUsd: null, requestId: null, retryAfterMs: null },
           outcome: "ambiguous",
         },
@@ -559,7 +567,7 @@ describe("runMarketTrackingRequestStep", () => {
       resultCode: "ambiguous",
     });
     expect(recordedCommand(ambiguous.doors).record).toMatchObject({
-      errorCode: "provider_response_malformed",
+      errorCode: "provider_timeout",
       outcome: "ambiguous",
     });
     const failed = setup({
