@@ -97,6 +97,17 @@ function commentedOutcomes(sql: string, signature: string): readonly string[] {
     .map((word) => word.trim());
 }
 
+/** The largest value the policy catalogue allows for an integer setting. */
+function integerMaximum(key: string): number {
+  const setting = findAutonomousSourcingPolicySetting(key);
+  if (setting?.kind !== "integer") {
+    throw new Error(
+      `${key} is not an integer setting of the policy catalogue.`,
+    );
+  }
+  return setting.maximum;
+}
+
 const migration = () =>
   newestMigrationContaining(
     "create table app.autonomous_sourcing_persona_runs",
@@ -237,10 +248,7 @@ test("a company row has exactly the domain's kinds, and a table check admits the
     ),
     [...autonomousSourcingRolePersonaCompanyKinds],
   );
-  const employers = findAutonomousSourcingPolicySetting(
-    "persona_source_companies_max",
-  )?.maximum;
-  assert.ok(employers, "the policy catalogue has the setting");
+  const employers = integerMaximum("persona_source_companies_max");
   assert.ok(
     sql.includes(`spec_is_valid(spec_json, ${String(employers)})`),
     "the version's spec check admits the policy ceiling of employers",
@@ -317,10 +325,7 @@ test("each door answers exactly the domain's outcomes, and its comment lists the
 
 test("the complete door's write ceiling is the policy maximum of personas of a Role", async () => {
   const sql = await migration();
-  const maximum = findAutonomousSourcingPolicySetting(
-    "personas_per_role_max",
-  )?.maximum;
-  assert.ok(maximum, "the policy catalogue has the setting");
+  const maximum = integerMaximum("personas_per_role_max");
   assert.ok(
     functionBody(sql, doors.complete.name).includes(
       `jsonb_array_length(p_writes) > ${String(maximum)}`,
