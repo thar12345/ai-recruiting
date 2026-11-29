@@ -165,3 +165,21 @@ export {
   type MarketCompanyAsOfQuestion,
   type MarketCompanyAsOfWorkerPort,
 } from "./company-as-of.ts";
+export {
+  loadTenureBaselines,
+  runTenureBaselineBatch,
+  tenureBaselineBatchSize,
+  type ClaimedTenureBaselineGroup,
+  type ClaimTenureBaselineGroupsPortResult,
+  type LoadTenureBaselinesPortResult,
+  type LoadTenureBaselinesResult,
+  type StoredTenureBaselineAnswer,
+  type TenureBaselineBatchCounts,
+  type TenureBaselineBatchDependencies,
+  type TenureBaselineBatchResult,
+  type TenureBaselinePair,
+  type TenureBaselineWorkerPort,
+  type WriteTenureBaselineElement,
+  type WriteTenureBaselinesCommand,
+  type WriteTenureBaselinesPortResult,
+} from "./tenure-baseline.ts";
