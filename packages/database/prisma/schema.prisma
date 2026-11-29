@@ -1851,6 +1851,34 @@ model client_connect_invitations {
   @@schema("app")
 }
 
+model client_connection_call_counters {
+  connection_id      String             @id @db.Uuid
+  minute_started_at  DateTime           @db.Timestamptz(6)
+  minute_count       Int
+  day_started_on     DateTime           @db.Date
+  day_count          Int
+  updated_at         DateTime           @db.Timestamptz(6)
+  client_connections client_connections @relation(fields: [connection_id], references: [id], onUpdate: NoAction, map: "client_connection_call_counters_connection_fkey")
+
+  @@schema("app")
+}
+
+model client_connection_calls {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  connection_id      String             @db.Uuid
+  company_id         String             @db.Uuid
+  tool               String
+  outcome            String
+  duration_ms        Int
+  correlation_id     String             @db.Uuid
+  occurred_at        DateTime           @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  client_connections client_connections @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "client_connection_calls_connection_fkey")
+
+  @@index([company_id, occurred_at(sort: Desc)], map: "client_connection_calls_company_idx")
+  @@index([connection_id, occurred_at(sort: Desc)], map: "client_connection_calls_connection_idx")
+  @@schema("app")
+}
+
 model client_connection_source_grants {
   connection_id        String             @db.Uuid
   source_group         String
@@ -1884,6 +1912,8 @@ model client_connections {
   correlation_id                  String                            @db.Uuid
   created_at                      DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                    BigInt                            @default(0)
+  client_connection_call_counters client_connection_call_counters?
+  client_connection_calls         client_connection_calls[]
   client_connection_source_grants client_connection_source_grants[]
   companies                       companies                         @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "client_connections_company_fkey")
   client_connect_invitations      client_connect_invitations        @relation(fields: [invitation_id], references: [id], onUpdate: NoAction, map: "client_connections_invitation_fkey")
