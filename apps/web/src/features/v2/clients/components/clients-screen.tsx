@@ -13,7 +13,7 @@ import { V2EmptyState } from "@/features/v2/kit/v2-empty-state";
 import { V2PageHeader } from "@/features/v2/kit/v2-page-header";
 import { V2PillButton } from "@/features/v2/kit/v2-pill-button";
 import { NewRoleModal } from "@/features/v2/roles/components/new-role-modal";
-import type { RolesTableView } from "@/features/v2/roles/components/roles-table";
+import type { RolesTableView } from "@/features/v2/roles/components/role-list";
 import {
   sampleCompanyCards,
   type SampleCompanyCard,
@@ -244,6 +244,7 @@ export function ClientsScreen() {
             archived={archived}
             companyName={companyName}
             drafts={drafts}
+            onOpenRole={(key) => go({ roleKey: key }, "push")}
             onViewChange={changeView}
             view={view}
           />

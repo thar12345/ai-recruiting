@@ -150,7 +150,13 @@ describe("ClientsScreen", () => {
       );
       expect(screen.getByRole("button", { name: "Draft 1" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Archived 2" })).toBeVisible();
-      expect(screen.getAllByRole("row")).toHaveLength(5);
+      expect(
+        within(
+          screen.getByRole("list", {
+            name: productRoles.table.views.active.title,
+          }),
+        ).getAllByRole("button"),
+      ).toHaveLength(4);
     });
 
     it("draws Harbor as a dashed card that is still being set up", () => {
@@ -188,9 +194,12 @@ describe("ClientsScreen", () => {
       expect(screen.getByRole("button", { name: "Active 2" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Draft 0" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Archived 1" })).toBeVisible();
-      const table = screen.getByRole("table");
-      expect(within(table).getByText("Founding Engineer")).toBeVisible();
-      expect(within(table).getByText("Product Engineer")).toBeVisible();
+      const roleList = screen.getByRole("list", {
+        name: productRoles.table.views.active.title,
+      });
+      expect(within(roleList).getByText("Founding Engineer")).toBeVisible();
+      expect(within(roleList).getByText("Product Engineer")).toBeVisible();
+      expect(within(roleList).getAllByRole("button")).toHaveLength(2);
       expect(screen.queryByText("Head of Design")).toBeNull();
       expect(pressed(companyChips())).toEqual(["String"]);
       expect(names(roleChips())).toEqual([
@@ -409,6 +418,42 @@ describe("ClientsScreen", () => {
       act(() => history.back());
       await waitFor(() => expect(currentAddress()).toBe("/v2/clients"));
       expect(cards()).toHaveLength(4);
+    });
+
+    it("opens a role from its row and steps back to the list", async () => {
+      renderAt();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Senior Account Executive, / }),
+      );
+
+      expect(currentAddress()).toBe("/v2/clients?role=ae");
+      expect(pushState).toHaveBeenCalledTimes(1);
+      expect(pressed(companyChips())).toEqual(["Northwind"]);
+      expect(
+        screen.getByRole("region", { name: "Senior Account Executive" }),
+      ).toBeVisible();
+
+      act(() => history.back());
+      await waitFor(() => expect(currentAddress()).toBe("/v2/clients"));
+      expect(
+        screen.getByRole("button", { name: /^Senior Account Executive, / }),
+      ).toBeVisible();
+    });
+
+    it("opens an archived role from its row", () => {
+      renderAt("?view=archived");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Staff Engineer, / }),
+      );
+
+      expect(currentAddress()).toBe(
+        "/v2/clients?role=archived-staff-engineer&view=archived",
+      );
+      expect(
+        screen.getByRole("region", { name: "Staff Engineer" }),
+      ).toBeVisible();
     });
 
     it("replaces the entry for a tab change and keeps the focus", () => {

@@ -1,3 +1,4 @@
+import { day } from "./candidates";
 import {
   sampleCompanies,
   type SampleCompanyId,
@@ -48,7 +49,9 @@ export type ArchivedRole = {
   title: string;
   companyId: SampleCompanyId;
   outcome: "hired" | "cancelled";
+  /** The detail's free-text "Closed" value; `closedAt` is the same day as an ISO date. */
   closedOn: string;
+  closedAt: string;
   cpl: "account";
 };
 
@@ -63,6 +66,17 @@ export const sampleActiveRoles: readonly ActiveRole[] = [
     outreach: { kind: "sending", contacted: 33, replied: 9 },
     withClient: { pending: 3, businessDays: 4, overdue: true },
     cpl: "account",
+  },
+  {
+    id: "active-pe",
+    title: "Product Engineer",
+    companyId: "string",
+    roleId: "pe",
+    stage: { kind: "paused" },
+    readyPool: { count: 9, target: 20 },
+    outreach: { kind: "sending", contacted: 12, replied: 3 },
+    withClient: { pending: 0, businessDays: null, overdue: false },
+    cpl: null,
   },
   {
     id: "active-ae",
@@ -86,17 +100,6 @@ export const sampleActiveRoles: readonly ActiveRole[] = [
     withClient: { pending: 1, businessDays: 1, overdue: false },
     cpl: "account",
   },
-  {
-    id: "active-pe",
-    title: "Product Engineer",
-    companyId: "string",
-    roleId: "pe",
-    stage: { kind: "paused" },
-    readyPool: { count: 9, target: 20 },
-    outreach: { kind: "sending", contacted: 12, replied: 3 },
-    withClient: { pending: 0, businessDays: null, overdue: false },
-    cpl: null,
-  },
 ];
 
 export const sampleDraftRoles: readonly DraftRole[] = [
@@ -118,6 +121,7 @@ export const sampleArchivedRoles: readonly ArchivedRole[] = [
     companyId: "lumen",
     outcome: "hired",
     closedOn: "12 Oct 2026",
+    closedAt: day(2026, 10, 12),
     cpl: "account",
   },
   {
@@ -126,6 +130,7 @@ export const sampleArchivedRoles: readonly ArchivedRole[] = [
     companyId: "string",
     outcome: "cancelled",
     closedOn: "28 Sep 2026",
+    closedAt: day(2026, 9, 28),
     cpl: "account",
   },
 ];

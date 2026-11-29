@@ -104,7 +104,11 @@ test.describe("v2 clients on desktop", () => {
     await expect(
       page.getByRole("button", { name: "Active 4" }),
     ).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("row")).toHaveCount(5);
+    await expect(
+      page
+        .getByRole("list", { name: productRoles.table.views.active.title })
+        .getByRole("button"),
+    ).toHaveCount(4);
   });
 
   test("v2 clients shows one company's card and only its roles", async ({
@@ -406,7 +410,11 @@ test.describe("v2 clients on desktop", () => {
       "aria-pressed",
       "true",
     );
-    await expect(page.getByRole("row", { name: /Growth Lead/u })).toContainText(
+    await expect(
+      page
+        .getByRole("list", { name: productRoles.table.views.draft.title })
+        .getByRole("button", { name: /^Growth Lead, / }),
+    ).toContainText(
       englishMessages.V2.Roles.draft.setup.awaitingJobDescription,
     );
     await expect(newRoleButton(page)).toBeFocused();
