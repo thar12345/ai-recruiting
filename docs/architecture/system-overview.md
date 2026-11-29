@@ -112,6 +112,13 @@ How the parts talk:
   route redirects the browser to the web consent path
   `APP_ORIGIN/connect/mcp/authorize/<handle>`. See
   [client-connect.md](client-connect.md#oauth-sign-in-for-assistants).
+- Assistants to workflows: tool calls at `MCP_PUBLIC_ORIGIN/mcp`, served by
+  `apps/workflows/src/app/mcp/route.ts` over Streamable HTTP for the 2026-07-28
+  and the 2025-era revisions with no session. Each call carries a bearer token
+  that resolves to one connection and one Company, and the route answers 404
+  unless `MCP_CONNECT_ENABLED` is exactly `1`. The route uses the
+  `@modelcontextprotocol/server` package. See
+  [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
 - Workflows to providers: OpenAI, Instantly, Crustdata and Slack, called only
   from Inngest steps through adapters wired in the Inngest route. There are two
   exceptions, both outside any Inngest step, once per request and never retried.

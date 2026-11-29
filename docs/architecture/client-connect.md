@@ -111,7 +111,7 @@ The route files are under `apps/workflows/src/app/.well-known` and `apps/workflo
 - A code exchange needs `code`, `client_id`, `redirect_uri`, `code_verifier` and `resource`. The command sends the S256 of the verifier to `private.exchange_mcp_authorization_code`, which locks the grant row. Exactly one of two concurrent exchanges issues tokens. A second use of a code revokes the grant with reason `authorization_code_reuse`. A mismatch of client, redirect URI, challenge or resource, or an inactive Company, burns the code. An expired code is refused and left alone.
 - The access token lives one hour and the refresh token 60 days from issue. Both are 43 random base64url characters. A refresh locks the grant, then the token, marks the old pair refreshed and issues a child pair, so each refresh token rotates once. The old access token stays valid to its own expiry. Presenting a rotated refresh token revokes the grant with `refresh_token_reuse`. A requested scope the grant does not hold is `invalid_scope` and changes nothing.
 - Revoking either token revokes the whole grant with `client_revocation`. An unknown token, or another client's token when `client_id` is given, changes nothing.
-- `private.authenticate_mcp_token` resolves an access hash to its grant's connection and Company only while the token is unexpired, the grant is live, the resource equals the grant's exactly and the Company is active. Every other case is the same `unauthenticated` answer.
+- `private.authenticate_mcp_token` resolves an access hash to its grant's connection and Company only while the token is unexpired, the grant is live, the connection is active, the resource equals the grant's exactly and the Company is active. Every other case is the same `unauthenticated` answer. The endpoint that calls it is in [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
 
 ### OAuth tables and doors
 
@@ -207,9 +207,8 @@ The migration is `supabase/migrations/20261129074021_client_connect_consent.sql`
 
 - No Member screen calls the create and revoke doors, and none shows `needs_review`, the matched Company or `company_domain_mismatch`. Nothing sends a new link after `inviter_inactive`.
 - Allow does not queue a first context request, because no request table exists.
-- No code serves `/mcp`. Nothing calls `private.authenticate_mcp_token`, and no Member action calls `private.mcp_revoke_grant`. Nothing ends a connection, narrows a source grant or writes `last_seen_at`.
+- No Member action calls `private.mcp_revoke_grant`. Nothing ends a connection or narrows a source grant. Only a tool call on `/mcp` writes `last_seen_at`.
 - A browser that holds the invite cookie and opens an authorize link someone else forwarded can allow that person's assistant. The ten-minute handle, the shown redirect host and a warning above Allow reduce it, and no OAuth binding prevents it across origins.
 - Nothing deletes expired authorize requests, used grants or old dynamic clients, and every distinct dynamic registration adds a client row.
 - Registration and authorize have no rate limit. A route answers 405 for a method it does not define, even with the gate off.
-- Workflows spans are not query-redacted. The authorize query holds a state, a challenge and a client id, which are not Provena secrets.
 - The ask list on the page is static copy, not read from a catalogue.
