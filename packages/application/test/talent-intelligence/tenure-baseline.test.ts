@@ -5,7 +5,6 @@ import {
   tenureBaselineGroupKey,
   type TenureBaselineRunSettings,
   type TenureBaselineSettings,
-  type TenureHistogram,
 } from "@provena/domain";
 
 import {
@@ -16,7 +15,6 @@ import {
   type ClaimTenureBaselineGroupsPortResult,
   type LoadTenureBaselinesPortResult,
   type StoredTenureBaselineAnswer,
-  type TenureBaselineWorkerPort,
   type WriteTenureBaselinesCommand,
   type WriteTenureBaselinesPortResult,
 } from "../../src/index.ts";
