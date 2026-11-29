@@ -495,6 +495,25 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
   (pg_temp.tid(13), pg_temp.au(3), 'tc-second@example.test', 'Second Member', 'active', null);
 reset role;
 
+-- The helper functions of the migration, called as the table owner: no runtime or login holds EXECUTE.
+create function pg_temp.purpose_known(p_purpose text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format(
+    'select private.talent_intelligence_spend_purpose_is_known(%L)::text', p_purpose))
+$function$;
+create function pg_temp.dkey(p_value text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format(
+    'select private.autonomous_sourcing_company_domain_key(%L)', p_value))
+$function$;
+create function pg_temp.employer(p_domain text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format('select private.is_employer_identity_domain(%L)::text', p_domain))
+$function$;
+create function pg_temp.vvalid(p_kind text, p_value text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format(
+    'select private.market_company_identifier_value_is_valid(%L, %L)::text', p_kind, p_value))
+$function$;
+grant execute on function pg_temp.purpose_known(text), pg_temp.dkey(text), pg_temp.employer(text),
+  pg_temp.vvalid(text, text) to public;
+
 -- ---------------------------------------------------------------------------
 -- Checks: each one refuses what it names
 -- ---------------------------------------------------------------------------
@@ -659,7 +678,7 @@ select is(pg_temp.policy_trap('company_lookup_reserve_micro_usd', 0) || ',' ||
   || 'talent_intelligence_policy_versions_lookup_reserve_check',
   'the lookup reserve is held to 1 through 1000000 by its column');
 select is((select pg_catalog.string_agg(key_row.purpose || ':'
-    || private.talent_intelligence_spend_purpose_is_known(key_row.purpose)::text, ',' order by key_row.purpose)
+    || pg_temp.purpose_known(key_row.purpose), ',' order by key_row.purpose)
   from (values ('company_lookup'), ('company_enrichment'), ('role_study'), ('profile_refresh'),
     ('company_lookups')) as key_row(purpose)),
   'company_enrichment:true,company_lookup:true,company_lookups:false,profile_refresh:true,role_study:true',
@@ -670,9 +689,9 @@ select is((select pg_catalog.string_agg(key_row.purpose || ':'
 -- ---------------------------------------------------------------------------
 
 select is((select pg_catalog.string_agg(vector.value || '=>' || coalesce(
-      case when private.autonomous_sourcing_company_domain_key(vector.value) is not null
-        and private.is_employer_identity_domain(private.autonomous_sourcing_company_domain_key(vector.value))
-      then private.autonomous_sourcing_company_domain_key(vector.value) end, '-'), ' ; ' order by vector.ordinal)
+      case when pg_temp.dkey(vector.value) is not null
+        and pg_temp.employer(pg_temp.dkey(vector.value)) = 'true'
+      then pg_temp.dkey(vector.value) end, '-'), ' ; ' order by vector.ordinal)
   from (values (1, 'Acme.COM'), (2, 'https://www.acme.com/careers'), (3, 'acme.com.'),
     (4, 'www.www.acme.com'), (5, 'eu.acme.com'), (6, 'acme.co.uk'), (7, 'localhost'),
     (8, '10.0.0.1'), (9, 'bit.ly'), (10, 'careers.linkedin.com'), (11, 'linkedin.com'))
@@ -682,7 +701,7 @@ select is((select pg_catalog.string_agg(vector.value || '=>' || coalesce(
   || '10.0.0.1=>- ; bit.ly=>- ; careers.linkedin.com=>- ; linkedin.com=>linkedin.com',
   'the domain key and the employer rule give the domain package''s answers: exact hosts, never reduced');
 select is((select pg_catalog.string_agg(vector.value || ':'
-    || private.market_company_identifier_value_is_valid('domain', vector.value)::text, ',' order by vector.value collate "C")
+    || pg_temp.vvalid('domain', vector.value), ',' order by vector.value collate "C")
   from (values ('acme.com'), ('eu.acme.com'), ('Acme.com'), ('www.acme.com'), ('bit.ly'), ('')) as vector(value)),
   ':false,Acme.com:false,acme.com:true,bit.ly:false,eu.acme.com:true,www.acme.com:false',
   'a stored domain is exactly the canonical host');
