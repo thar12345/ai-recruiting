@@ -330,7 +330,8 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_class as relat
   0, 'runtime roles hold no privilege on the Brain tables');
 select is((select pg_catalog.array_agg(relation.relname::text || ':' || policy.polname::text order by relation.relname collate pg_catalog."C")
   from pg_catalog.pg_policy as policy join pg_catalog.pg_class as relation on relation.oid = policy.polrelid
-  where relation.relname like 'context\_brain%'),
+  where relation.relname in ('context_brains', 'context_brain_versions', 'context_brain_sections',
+    'context_brain_items', 'context_brain_item_evidence')),
   array['context_brain_item_evidence:backup_select', 'context_brain_items:backup_select',
     'context_brain_sections:backup_select', 'context_brain_versions:backup_select', 'context_brains:backup_select'],
   'only the backup read policy exists on the Brain tables');

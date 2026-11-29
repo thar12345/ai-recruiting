@@ -374,6 +374,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.context_brain_build_inputs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_builds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_composition_daily_counters",
+      "disposition": "exported"
+    },
+    {
       "name": "app.context_brain_item_evidence",
       "disposition": "exported"
     },
