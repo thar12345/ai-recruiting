@@ -3337,22 +3337,28 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261127081700",
   }),
   Object.freeze({
-    filename: "20261129053016_autonomous_sourcing_persona_mode.sql",
-    name: "autonomous_sourcing_persona_mode",
+    filename: "20261129093717_landing_search_requests.sql",
+    name: "landing_search_requests",
     statements: Object.freeze(["select 507"]),
-    version: "20261129053016",
+    version: "20261129093717",
   }),
   Object.freeze({
-    filename: "20261129092303_autonomous_sourcing_brief_snapshot.sql",
-    name: "autonomous_sourcing_brief_snapshot",
+    filename: "20261129105209_autonomous_sourcing_persona_mode.sql",
+    name: "autonomous_sourcing_persona_mode",
     statements: Object.freeze(["select 508"]),
-    version: "20261129092303",
+    version: "20261129105209",
   }),
   Object.freeze({
-    filename: "20261129115217_autonomous_sourcing_role_personas.sql",
-    name: "autonomous_sourcing_role_personas",
+    filename: "20261129121209_autonomous_sourcing_brief_snapshot.sql",
+    name: "autonomous_sourcing_brief_snapshot",
     statements: Object.freeze(["select 509"]),
-    version: "20261129115217",
+    version: "20261129121209",
+  }),
+  Object.freeze({
+    filename: "20261129130512_autonomous_sourcing_role_personas.sql",
+    name: "autonomous_sourcing_role_personas",
+    statements: Object.freeze(["select 510"]),
+    version: "20261129130512",
   }),
 ]);
 
@@ -5199,7 +5205,7 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261129115217");
+    assert.equal(MAX_SCHEMA_REVISION, "20261129130512");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081500");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
