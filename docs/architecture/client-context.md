@@ -1,6 +1,6 @@
 # Client context items
 
-A context item is one document, job description, meeting transcript, chat thread, email thread, org chart or note that a client's assistant hands Provena for a Company and optionally a Role. One worker door accepts it, one part at a time, and stores it once with its provenance, numbered segments and an ids-only event. Nothing reads the text yet. What Provena asks for is in [Context requests](#context-requests). Connection, sign-in and the `/mcp` endpoint are in [client-connect.md](client-connect.md) and [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
+A context item is one document, job description, meeting transcript, chat thread, email thread, org chart or note that a client's assistant hands Provena for a Company and optionally a Role. One worker door accepts it, one part at a time, and stores it once with its provenance, the ask it answers, numbered segments and an ids-only event. Nothing reads the text yet. What Provena asks for is in [Context requests](#context-requests). Connection, sign-in and the `/mcp` endpoint are in [client-connect.md](client-connect.md) and [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
 
 ## Components
 
@@ -11,6 +11,8 @@ A context item is one document, job description, meeting transcript, chat thread
 | Store adapter        | `packages/database/src/client-context-item-repository.ts`    |
 | Event contract       | `packages/contracts/src/outbox-events.ts`                    |
 | Migration            | `supabase/migrations/20261129141801_context_items.sql`       |
+| Sync migration       | `supabase/migrations/20261129161622_context_sync_tools.sql`  |
+| Sync commands        | `packages/application/src/client-context-sync.ts`            |
 | Ask catalogue        | `packages/domain/src/client-context-ask.ts`                  |
 | Request rules        | `packages/domain/src/client-context-request.ts`              |
 | Request commands     | `packages/application/src/client-context-requests.ts`        |
@@ -33,7 +35,7 @@ A context item is one document, job description, meeting transcript, chat thread
 | `app.context_item_refusals`       | One row per connector call refused before anything was stored: connection, Company, reason, source group, time, correlation id. No text.  | none                                                      |
 | `app.context_item_daily_counters` | One row per connection with its UTC day, new items and stored bytes.                                                                      | none                                                      |
 
-All five are `exported`, have no runtime table privilege and are read by `provena_backup` through `backup_select`. `context_items.content`, `title`, `origin_label` and `source_url`, `context_item_parts.content` and `context_item_segments.text` are personal data, because they hold other people's names and messages. Refusals and counters hold none. Composite foreign keys tie an item to its Company's Roles and connections: `(company_id, role_id)` references `app.roles` and `(connection_id, company_id)` references `app.client_connections`, so a row can never pair a Company with another Company's Role or connection. A duplicate row references the item it repeated through `(duplicate_of_item_id, company_id)`.
+All five are `exported`, have no runtime table privilege and are read by `provena_backup` through `backup_select`. `context_items.content`, `title`, `origin_label` and `source_url`, `context_item_parts.content` and `context_item_segments.text` are personal data, because they hold other people's names and messages. Refusals and counters hold none. Composite foreign keys tie an item to its Company's Roles and connections: `(company_id, role_id)` references `app.roles` and `(connection_id, company_id)` references `app.client_connections`, so a row can never pair a Company with another Company's Role or connection. A duplicate row references the item it repeated through `(duplicate_of_item_id, company_id)`. `context_items.ask_id` and `ask_linked` hold the ask an item answered, described in [The ask link](#the-ask-link).
 
 ### States
 
@@ -55,7 +57,7 @@ All five are `exported`, have no runtime table privilege and are read by `proven
 1. Shape. Any malformed field is `invalid_request`, with nothing locked or written. The door checks every constrained shape itself, so a check constraint never fails on a row that holds submitted text. A connector cannot claim a Provena-side source group.
 2. Scope. The connection must belong to the Company and be active, and the Company must be active and not archived. Otherwise `not_found`.
 3. Idempotency. The key is hashed. A recorded request with the same hash replays its stored answer, unless the answer names an item that is gone or expired while receiving. The part is then processed again against the restarted item. A different request under the same key is `idempotency_conflict`.
-4. Role. A Role must belong to the Company and not be archived, or the answer is `not_found`.
+4. Scope. An ask id of the Company sets the item's scope: the ask's Role, or the whole Company. A Role reference, when given, must name that same scope. An unknown ask or reference, one of another Company, or the reference of an archived Role is `not_found`. A reference alone sets the scope to its Role. See [The ask link](#the-ask-link).
 5. Source. The connection's grant for the source group must be granted, or the answer is `source_not_allowed` with a refusal row.
 6. Part size. More than `contextItemPartMaximumCharacters` is `too_large` with a refusal row.
 7. Item. A multipart item is found by the hash of its item key. An expired one is deleted with its parts and starts again. Changed metadata, or a part whose digest differs from the one the item stored for that index, is `part_conflict`, whatever the item's state. Otherwise a complete item answers `accepted` with no event and a refused item repeats its reason.
@@ -97,20 +99,36 @@ The digest is the SHA-256 of the assembled text after only the byte-order mark a
 
 ## Idempotency
 
-The record scope is `context_item.submit` and the key is the connection id with the SHA-256 of the caller's key. The request hash covers every argument except the correlation id, with the text replaced by its digest. Raw keys are never stored.
+The record scope is `context_item.submit` and the key is the connection id with the SHA-256 of the caller's key. The request hash covers every argument except the correlation id, including the ask id and the Role reference, with the text replaced by its digest. Raw keys are never stored.
 
-- Recorded and replayed while the record lives: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`, `part_conflict`, and `not_found` for a Role.
+- Recorded and replayed while the record lives: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`, `part_conflict`, and `not_found` for an ask or a Role reference.
 - Not recorded: `limit_reached`, so the same key can succeed once the day rolls over. `invalid_request`, `idempotency_conflict` and a connection `not_found` write nothing.
 - A record that names an item that is gone, or that expired while receiving, is not replayed. The record is replaced and the part is processed against the restarted item.
 - An item key is a second, item-level replay: a complete key answers `accepted` and a refused key repeats its reason, only when the part's metadata and digest match what the item stored.
 
 ## Locks
 
-The order is the connection (`for share`), the connection's counter row (`for update`), the idempotency record, the item (`for update`), the content advisory lock, then the existing complete item (`for share`). A disconnect or a narrowing takes the connection `for update`, so it waits for an accept in flight and cannot start between the checks of one. The door locks no grant row. The counter row serializes one connection's submissions. `scripts/local/verify-context-item-intake-concurrency.ts` races two connections of one Company sending the same text, one connection sending it under two keys, one key sent twice, and the last two parts of an item, and proves each second session is blocked.
+The order is the connection (`for share`), the connection's counter row (`for update`), the idempotency record, the item (`for update`), the content advisory lock, the existing complete item (`for share`), then the request (`for update`, only to move a queued request to `in_progress`). A disconnect or a narrowing takes the connection `for update`, so it waits for an accept in flight and cannot start between the checks of one. The door locks no grant row. The counter row serializes one connection's submissions. `scripts/local/verify-context-item-intake-concurrency.ts` races two connections of one Company sending the same text, one connection sending it under two keys, one key sent twice, and the last two parts of an item, and proves each second session is blocked.
+
+## The ask link
+
+An assistant names the ask an item answers and, for a Role, the Role's opaque reference. The accept door stores both facts on the item and answers what became of the ask.
+
+- **Role reference.** `app.roles.public_id` is a random uuid, unique across Companies and never the row id. An assistant is shown only this reference, through the open-asks read, and the door resolves it only inside the caller's Company, so it authenticates nothing. The Role id never reaches an assistant.
+- **Scope.** With an ask, the item's Role is the ask's Role. A reference that does not resolve to that same scope is `not_found`, so a Role reference on a Company ask is `not_found`. Without an ask, a reference gives Role scope and no reference gives Company scope. Such an item is unsolicited context.
+- **`ask_id` and `ask_linked`.** `ask_id` references `app.context_request_asks (id, company_id)`, so an item can never name another Company's ask. `ask_linked` is true when the ask could still be answered when the item's first part arrived, and false when it had closed. The two are null together. The flag is fixed at the first part, so an item that started while its request was open stays linked after the request expires.
+- **`askStatus`.** Every `accepted`, `received` and `duplicate` answer carries `linked`, `closed` or `none`. An item for a closed ask is still stored, unlinked, in the ask's scope. The `provena_submit_context` tool reports it as `ask_closed`.
+- **Duplicates.** A text another ask also needs is refused as `duplicate` of the earlier item. The refused row keeps its `ask_id` and `duplicate_of_item_id`, which links the second ask to the earlier item with no link table.
+- **Item key.** A part that names a different ask than the item's first part is `part_conflict`.
+- **First activity.** The first linked `accepted` or `duplicate` item moves a `queued`, unexpired request to `in_progress` and sets `first_activity_at`, under the request row lock. A `received` part does not. The same transition is made by the first result of `private.record_context_ask_results`.
+
+### Reported sources
+
+`app.client_connections.reported_source_groups` holds the kinds of source the assistant last said it can reach, sorted, and `sources_reported_at` says when. Both are null until the first report, and an empty list is a valid report. `private.record_reported_context_sources` writes them for an active connection of an active Company and leaves `lock_version` alone, so a Member's narrowing never fails because the assistant reported. The values are self-reported and unverified, and they do not change what the client allowed. `private.load_company_client_connections` returns them as `reportedSourceGroups` and `sourcesReportedAt`.
 
 ## The event
 
-`provena/context-item.extraction.requested.v1` is registered in lane `bulk`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the Role or null, and `recordId` the item. It holds no text, title or label. The consumer reads the item inside its own step.
+`provena/context-item.extraction.requested.v1` is registered in lane `bulk`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the Role the item resolved to or null, and `recordId` the item. It holds no text, title or label. The consumer reads the item inside its own step.
 
 ## Context requests
 
@@ -190,7 +208,7 @@ The application applies the allowed sources. `listOpenContextAsks` in `packages/
 
 ### Locks
 
-Every writer of requests takes the scope's advisory lock before any request row of that scope: the Member doors and the accept door through `private.queue_context_request`, which then records the scope's past-due expiry and inserts, and the sweep, which queues before it touches rows. The sweep's expiry and cancel steps take rows with `skip locked` and never wait while holding them. The report door takes the connection `for share` and then one request `for update`, and takes no advisory lock. Nothing waits on a connection row while holding a request row, so there is no cycle with a disconnect (grant, then connection) or the item accept door (connection first), and none between a sweep and a Member's refresh or an Allow. `scripts/local/verify-context-request-concurrency.ts` races a Member's Role request against the sweep, two refreshes of one scope, two connections reporting the last asks of one request, and the sweep against a path that holds a scope's lock and then records its past-due request, and proves each second session is blocked.
+Every writer of requests takes the scope's advisory lock before any request row of that scope: the Member doors and the accept door through `private.queue_context_request`, which then records the scope's past-due expiry and inserts, and the sweep, which queues before it touches rows. The sweep's expiry and cancel steps take rows with `skip locked` and never wait while holding them. The report door takes the connection `for share` and then one request `for update`, and takes no advisory lock. The item accept door takes a request row last, after its connection, counter, item and content locks, and only to move a queued request to `in_progress`. Nothing waits on a connection row while holding a request row, so there is no cycle with a disconnect (grant, then connection) or the item accept door (connection first), and none between a sweep and a Member's refresh or an Allow. `scripts/local/verify-context-request-concurrency.ts` races a Member's Role request against the sweep, two refreshes of one scope, two connections reporting the last asks of one request, and the sweep against a path that holds a scope's lock and then records its past-due request, and proves each second session is blocked.
 
 ### The event
 
@@ -213,14 +231,14 @@ Every writer of requests takes the scope's advisory lock before any request row 
 
 ## Known gaps
 
-- Nothing calls the door. No MCP tool submits context, and no Member or import path adds items.
+- No Member or import path adds items. Only the `provena_submit_context` tool calls the door.
 - No function consumes the extraction event. The outbox dispatcher publishes it and nothing listens, and nothing re-drives a complete item that was never extracted.
 - No sweep deletes expired `receiving` items, refusal rows or expired idempotency records.
 - No door redacts an item. `segment.text` is not nullable, so redaction cannot clear it yet.
-- A duplicate is linked only to the earlier item. An item is not linked to an ask, so an item never moves a request to `in_progress` and a late item is not recorded as unsolicited.
-- No MCP tool calls `private.load_open_context_asks` or `private.record_context_ask_results`, no screen calls the Role or refresh door, and nothing consumes the request event. Until a tool calls the report door a request never leaves `queued`.
+- No screen calls the Role or refresh door, no page calls `private.load_company_client_connections` so nothing shows `reportedSourceGroups`, and nothing consumes the request event.
+- A request is fulfilled only by results. A linked item does not answer its ask, so a request whose assistant never calls `provena_finish_request` stays `in_progress` until it expires.
 - The ask wording has not been approved by Product.
 - A refresh queued before the sweep has queued a Role's `role_initial` leaves two open requests for that Role, because the initial kind ignores an open refresh.
 - Nothing deletes old requests, asks or results.
 - `added_by_member_id`, `retention_expires_at` and `redacted_at` have no writer.
-- The Role is passed as an id. Nothing maps an assistant's Role reference to it.
+- An unsolicited item can name only a Role whose reference the assistant learned from an open ask.

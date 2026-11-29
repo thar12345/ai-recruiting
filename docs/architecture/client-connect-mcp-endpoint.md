@@ -4,17 +4,18 @@
 
 ## Components
 
-| Layer                      | File                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------ |
-| Route                      | `apps/workflows/src/app/mcp/route.ts`                                                      |
-| Request handler            | `apps/workflows/src/app/mcp/handler.ts`                                                    |
-| Fixed responses            | `apps/workflows/src/mcp/http.ts`                                                           |
-| Server and tool listing    | `apps/workflows/src/mcp/server.ts`, `apps/workflows/src/mcp/instructions.ts`               |
-| Tool contract and runner   | `apps/workflows/src/mcp/contract.ts`, `apps/workflows/src/mcp/runner.ts`                   |
-| Catalogue and the one tool | `apps/workflows/src/mcp/catalogue.ts`, `apps/workflows/src/mcp/tools/connection-status.ts` |
-| Application commands       | `packages/application/src/client-connection-calls.ts`                                      |
-| Protected store adapter    | `packages/database/src/client-connection-call-repository.ts`                               |
-| Domain vocabulary          | `packages/domain/src/client-connection-calls.ts`                                           |
+| Layer                    | File                                                                                                                                                                                                                                         |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Route                    | `apps/workflows/src/app/mcp/route.ts`                                                                                                                                                                                                        |
+| Request handler          | `apps/workflows/src/app/mcp/handler.ts`                                                                                                                                                                                                      |
+| Fixed responses          | `apps/workflows/src/mcp/http.ts`                                                                                                                                                                                                             |
+| Server and listings      | `apps/workflows/src/mcp/server.ts`, `apps/workflows/src/mcp/instructions.ts`, `apps/workflows/src/mcp/prompts.ts`                                                                                                                            |
+| Tool contract and runner | `apps/workflows/src/mcp/contract.ts`, `apps/workflows/src/mcp/runner.ts`                                                                                                                                                                     |
+| Catalogue and the tools  | `apps/workflows/src/mcp/catalogue.ts`, `apps/workflows/src/mcp/tools/start-sync.ts`, `apps/workflows/src/mcp/tools/submit-context.ts`, `apps/workflows/src/mcp/tools/finish-request.ts`, `apps/workflows/src/mcp/tools/connection-status.ts` |
+| Application commands     | `packages/application/src/client-connection-calls.ts`, `packages/application/src/client-context-sync.ts`                                                                                                                                     |
+| Protected store adapter  | `packages/database/src/client-connection-call-repository.ts`                                                                                                                                                                                 |
+| Domain vocabulary        | `packages/domain/src/client-connection-calls.ts`                                                                                                                                                                                             |
+| Sync prompt text         | `packages/contracts/src/mcp-sync-prompt.ts`                                                                                                                                                                                                  |
 
 The route exports `GET`, `POST` and `DELETE`. All three call one handler, so the gate and the sign-in check cover every method. It sets `runtime = "nodejs"`, `dynamic = "force-dynamic"` and `maxDuration = 60`.
 
@@ -45,14 +46,14 @@ The whole request has a deadline of 30 seconds, `mcpRequestDeadlineMilliseconds`
 - `createMcpHandler` from `@modelcontextprotocol/server` serves the 2026-07-28 revision per request and, with `legacy: "stateless"`, the 2025-era revision through a fresh server and transport per request. There is no session id. GET and DELETE on the 2025 leg answer 405.
 - The factory is called once per HTTP request. `maxRequestBodySize` repeats the 512 KiB cap, `maxSubscriptions` is 0 so no listen stream opens, and `keepAliveMs` is 0.
 - Nothing lives between requests. Consecutive calls can land on different instances. `apps/workflows/src/app/mcp/mcp-client.test.ts` runs a client of each era against two separately built handlers.
-- The server is the SDK's low-level `Server` with a `tools` capability and no list-changed notifications. Its identity is `provena`, titled `Provena`, with the version in `apps/workflows/src/mcp/instructions.ts`. The version moves when the tool surface changes, not on every deploy.
-- The server `instructions` say what Provena is and what the tools store. They name no other connector.
+- The server is the SDK's low-level `Server` with `tools` and `prompts` capabilities and no list-changed notifications. Its identity is `provena`, titled `Provena`, with the version in `apps/workflows/src/mcp/instructions.ts`. The version moves when the tool surface changes, not on every deploy.
+- The server `instructions` say what Provena is, what each tool does and that tools store only what they are passed. They name no other connector and do not contain the sync prompt.
 
 ## Scope
 
 - The only identity tool code receives is `{connectionId, companyId}` from the token's grant, in `McpToolContext`. It travels in the server's closure. The SDK is given no `authInfo`.
 - A tool's input schema is strict and holds no Company or connection field. `apps/workflows/src/mcp/server.test.ts` checks every property name of every listed tool.
-- Tool code calls application commands through `ClientConnectionCallPort`. It has no repository, request or headers.
+- Tool code calls application commands through `McpToolPorts` in `apps/workflows/src/mcp/contract.ts`: admission, the call log and the status read, the intake of context items, and the open-asks read and result report of context requests. It has no repository, request or headers.
 
 ## Tool contract and runner
 
@@ -68,6 +69,31 @@ The whole request has a deadline of 30 seconds, `mcpRequestDeadlineMilliseconds`
 
 A success is `{content: [{type: "text", text}], structuredContent}`. A refusal is `{isError: true, content: [{type: "text", text}]}` with the text `{"error":{"code": ...}}`, plus `retryAfterSeconds` for `rate_limited`. A name the server does not register is a protocol `InvalidParams` error and writes no row, so the log never keeps a name the caller chose.
 
+A tool's output is one strict object, with nullable fields where a refusal leaves a value out, because the wire schema must be an object schema. A business refusal, such as a source the client did not allow or an ask of another Company, is a normal result with a closed `outcome` and one fixed sentence, and the call-log outcome is `ok`. Only admission, the schema checks and failures use the coded errors above. No result echoes what the assistant sent, and none holds an item id or a Role id.
+
+### The tools
+
+| Tool                        | Writes                                 | Read-only hint | Stores                                                                                     | Outcomes                                                                                                                                                                       |
+| --------------------------- | -------------------------------------- | -------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provena_start_sync`        | The reported source kinds, when passed | true           | The sorted kinds of source the assistant says it can reach, on the connection.             | A result, or the coded `not_found`.                                                                                                                                            |
+| `provena_submit_context`    | One item or one part of a long item    | false          | The text exactly as sent, with its kind, source group, origin label, title, link and date. | `accepted`, `received`, `duplicate`, `ask_closed`, `source_not_allowed`, `too_large`, `limit_reached`, `not_found`, `part_conflict`, `idempotency_conflict`, `invalid_request` |
+| `provena_finish_request`    | One result per ask for this connection | false          | `found`, `nothing_found`, `source_unavailable` or `declined`, once per ask and connection. | `recorded`, `request_closed`, `not_found`, `invalid_request`                                                                                                                   |
+| `provena_connection_status` | Nothing                                | true           | Nothing.                                                                                   | A result, or the coded `not_found`.                                                                                                                                            |
+
+Every tool is annotated not destructive and closed-world. The start tool keeps the read-only hint because its one write overwrites a self-reported label on the connection, with no content, and its description says so.
+
+`provena_start_sync` calls `startContextSync` in `packages/application/src/client-context-sync.ts`. It returns the Company name, the allowed source groups, the per-call character limit and the open asks grouped by request, each with its scope, the Role's title and opaque reference for a Role ask, the ask's words, the item kinds wanted and the usual source groups the client allowed. The reply is bounded: the read stops at 200 asks, which can end inside a request, so the last request is dropped when the read was cut. The tool then drops trailing requests until the serialized reply is 4 KiB under the 64 KiB cap, and sets `truncated` with a sentence telling the assistant to finish these requests and call again. A Role title is cut at 200 characters.
+
+`provena_submit_context` calls `acceptClientContextItemPart`. The part limit, the part count and the text rules are the domain's, so a part over the limit is answered `too_large` without calling the database. An accepted item for an ask that had closed is answered `ask_closed`. How the item is stored and linked is in [client-context.md](client-context.md#the-ask-link).
+
+`provena_finish_request` calls `finishContextRequest`. After the report is stored it reads the connection's status and returns whether anything is still open for the connection, or null when the status cannot be read.
+
+### The sync prompt
+
+The server offers one prompt, `sync_context_with_provena`, titled "Sync context with Provena", with no arguments. Its text is the constant in `packages/contracts/src/mcp-sync-prompt.ts`. The invite page offers the same words to copy, and `apps/web/src/features/client-connect/components/public-client-connect.test.tsx` checks that the page copy equals the constant. The prompt reads no database and writes no call-log row. The text is the client's own request to their assistant, so it may name the client's sources. Tool titles, descriptions, schema descriptions and the server instructions may not.
+
+`apps/workflows/src/mcp/instructions.test.ts` holds the deny-list. It checks the instructions, the prompt's title and description, and every tool's title, description and wire-schema `title` and `description`, against connector names, steering words and phrases that send a model to another tool or connector. Enum values are not text the server writes and are skipped.
+
 ### The status tool
 
 `provena_connection_status` is titled "Provena connection status", takes no input, and is annotated read-only, idempotent, not destructive and closed-world. It returns the Company name, the connected person's name, the allowed source groups and whether a request is open. It calls `private.load_client_connection_status`, which returns `openRequest` as true when at least one ask is open for the connection (see [client-context.md](client-context.md#per-connection)).
@@ -81,12 +107,13 @@ A success is `{content: [{type: "text", text}], structuredContent}`. A refusal i
 
 The migration is `supabase/migrations/20261129094335_client_connection_calls.sql`. Both tables are `exported`, hold no personal data, have no runtime table privilege and are read by `provena_backup` through `backup_select`. The call table's composite foreign key to `app.client_connections (id, company_id)` means a row can never pair one Company with another Company's connection. The outcome is one of `ok`, `invalid_input`, `rate_limited`, `not_found`, `output_invalid` and `tool_failed`. The endpoint never writes `rate_limited`, because a refused call leaves no row. The call table keeps rows for 90 days by intent.
 
-| Door                                    | Caller | Outcomes                                                                                   |
-| --------------------------------------- | ------ | ------------------------------------------------------------------------------------------ |
-| `private.admit_client_connection_call`  | Worker | `admitted`, `rate_limited`, `not_found`, `invalid_request`                                 |
-| `private.record_client_connection_call` | Worker | `recorded`, `not_found`, `invalid_request`                                                 |
-| `private.load_client_connection_status` | Worker | `loaded`, `not_found`, `invalid_request`                                                   |
-| `private.authenticate_mcp_token`        | Worker | `authenticated`, `unauthenticated`. Requires an active connection as well as a live grant. |
+| Door                                      | Caller | Outcomes                                                                                   |
+| ----------------------------------------- | ------ | ------------------------------------------------------------------------------------------ |
+| `private.admit_client_connection_call`    | Worker | `admitted`, `rate_limited`, `not_found`, `invalid_request`                                 |
+| `private.record_client_connection_call`   | Worker | `recorded`, `not_found`, `invalid_request`                                                 |
+| `private.load_client_connection_status`   | Worker | `loaded`, `not_found`, `invalid_request`                                                   |
+| `private.record_reported_context_sources` | Worker | `recorded`, `not_found`, `invalid_request`                                                 |
+| `private.authenticate_mcp_token`          | Worker | `authenticated`, `unauthenticated`. Requires an active connection as well as a live grant. |
 
 Only `provena_worker` can execute them. The repository is `packages/database/src/client-connection-call-repository.ts`, with exact-key readers.
 

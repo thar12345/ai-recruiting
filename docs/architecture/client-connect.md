@@ -18,6 +18,7 @@ The Member actions are `apps/web/src/features/client-connect/client-connect-acti
 - The page is `apps/web/src/app/connect/mcp/[token]/page.tsx`. It reads no Member session. `apps/web/src/features/client-connect/client-connect-data.ts` parses the token with `clientConnectTokenSchema`, hashes it with `hashClientConnectToken`, and calls the open door once per request.
 - The page shows the inviter, the client company, a static list of what Provena asks for, the connector address `MCP_PUBLIC_ORIGIN/mcp` in a read-only field, an Add to Claude button, numbered manual steps, and the statements that Provena never emails the client and needs no account. The inviter is the Member's display name, or the work email when there is none.
 - The Add to Claude button copies the connector address. If the browser blocks copying, it selects the address. No documented link prefills Claude's add-connector dialog, so the manual steps stay on the page.
+- A sync section offers the sync prompt in a labelled read-only field with a Copy prompt button and its own status line. The words are `Product.ClientConnect.syncPrompt` in `apps/web/messages/en.json`, and a component test checks they equal `mcpSyncPromptText` in `packages/contracts/src/mcp-sync-prompt.ts`, the text the server offers as a prompt.
 - An unavailable link shows a single message that names no Company or Member. The page receives no token, invitation id or Company id.
 - `apps/web/src/proxy.ts` lets the exact leaf `/connect/mcp/<43 base64url characters>` through without a Member session and sets `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex, nofollow`. Every other path under `/connect/mcp` goes through the normal Member redirect.
 - On GET and HEAD the proxy sets the `provena_client_connect` cookie (`apps/web/src/features/client-connect/client-connect-cookie.ts`). It is httpOnly, `SameSite=Lax`, scoped to `/connect/mcp`, `Secure` over https, and lasts seven days. Server Components cannot set cookies, so the proxy does. Lax lets the cookie travel on a cross-site redirect. It holds the raw token, so the consent step must re-validate it against the database. A cookie for a dead link grants nothing.
@@ -204,6 +205,14 @@ The migration is `supabase/migrations/20261129074021_client_connect_consent.sql`
 - The audit rows `client_connect.connection_created`, `client_connect.connection_resumed` and `client_connect.invitation_needs_review` use the `system` actor with identifiers only. An `external_user` actor needs a provider connection row, which this flow has none of.
 - The outbox event for a new Company comes from `private.create_company`. The wake carries identifiers only.
 - `scripts/local/verify-client-connect-consent-concurrency.ts` races two allows of one handle, two handles on one invite, and two invites that propose one name.
+
+## Sync
+
+After the connector is added, the client sends their assistant the sync prompt, from the invite page or from the server's prompt list. The assistant then calls `provena_start_sync`, sends each item with `provena_submit_context` and reports with `provena_finish_request`. The tools, their annotations and refusals are in [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md#the-tools). How an item is stored and linked to its ask is in [client-context.md](client-context.md#the-ask-link).
+
+- The prompt is the client's request to their assistant, so it asks for material only from the sources the client allowed and only for the open asks. It may name the client's connectors.
+- No tool title, description, schema description or server instruction names another connector or tells a model to use one. `apps/workflows/src/mcp/instructions.test.ts` fails when one does.
+- A sync happens only when the client sends the prompt. Nothing on Provena's side starts one.
 
 ## Known gaps
 
