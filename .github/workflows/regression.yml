@@ -87,6 +87,9 @@ jobs:
       - name: Verify standalone Company creation concurrency
         run: pnpm test:company-creation-concurrency
 
+      - name: Verify MCP OAuth code and refresh concurrency
+        run: pnpm test:mcp-oauth-concurrency
+
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 
