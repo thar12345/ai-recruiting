@@ -28,3 +28,8 @@ export {
   createAutonomousSourcingRolePersonaRepository,
   type AutonomousSourcingRolePersonaQueryExecutor,
 } from "./role-persona-repository.ts";
+export {
+  createAutonomousSourcingRolePersonaStatsRepository,
+  createAutonomousSourcingRolePersonaUpkeepRepository,
+  type AutonomousSourcingRolePersonaUpkeepQueryExecutor,
+} from "./role-persona-upkeep-repository.ts";

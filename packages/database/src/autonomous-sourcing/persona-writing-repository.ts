@@ -545,7 +545,10 @@ function readDeadLetter(
 export function createAutonomousSourcingPersonaWritingRepository(
   execute: AutonomousSourcingPersonaWritingQueryExecutor,
   createError: TriageErrorFactory,
-): AutonomousSourcingPersonaWritingWorkerPort {
+): Omit<
+  AutonomousSourcingPersonaWritingWorkerPort,
+  "loadAutonomousSourcingPersonaRunFeedback"
+> {
   const run = async <T>(operation: () => Promise<T>): Promise<T> => {
     try {
       return await operation();

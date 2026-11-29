@@ -190,6 +190,8 @@ import type {
   AutonomousSourcingPersonaSearchPlanPort,
   AutonomousSourcingPersonaSearchWorkerPort,
   AutonomousSourcingPersonaWritingWorkerPort,
+  AutonomousSourcingRolePersonaStatsReadPort,
+  AutonomousSourcingRolePersonaUpkeepPort,
   AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
   AutonomousSourcingRolePersonaEditPort,
@@ -374,6 +376,8 @@ import {
   createAutonomousSourcingPersonaWritingRepository,
   createAutonomousSourcingRolePersonaEditRepository,
   createAutonomousSourcingRolePersonaRepository,
+  createAutonomousSourcingRolePersonaStatsRepository,
+  createAutonomousSourcingRolePersonaUpkeepRepository,
 } from "./autonomous-sourcing/index.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
@@ -634,6 +638,8 @@ export interface Database
     AutonomousSourcingPersonaSearchPlanPort,
     AutonomousSourcingPersonaSearchWorkerPort,
     AutonomousSourcingPersonaWritingWorkerPort,
+    AutonomousSourcingRolePersonaStatsReadPort,
+    AutonomousSourcingRolePersonaUpkeepPort,
     AutonomousSourcingPolicyPort,
     AutonomousSourcingActivityPort,
     AutonomousSourcingReviewMetricsPort,
@@ -1290,6 +1296,16 @@ export function createDatabase(
     );
   const autonomousSourcingPersonaWriting =
     createAutonomousSourcingPersonaWritingRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRolePersonaUpkeep =
+    createAutonomousSourcingRolePersonaUpkeepRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRolePersonaStats =
+    createAutonomousSourcingRolePersonaStatsRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -5528,6 +5544,42 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingPersonaWriting.deadLetterAutonomousSourcingPersonaWriting(
+        ...arguments_,
+      );
+    },
+    applyAutonomousSourcingRolePersonaUpkeep: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaUpkeepPort["applyAutonomousSourcingRolePersonaUpkeep"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingRolePersonaUpkeep.applyAutonomousSourcingRolePersonaUpkeep(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingPersonaRunFeedback: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaUpkeepPort["loadAutonomousSourcingPersonaRunFeedback"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingRolePersonaUpkeep.loadAutonomousSourcingPersonaRunFeedback(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingRolePersonaStats: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaStatsReadPort["loadAutonomousSourcingRolePersonaStats"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingRolePersonaStats.loadAutonomousSourcingRolePersonaStats(
         ...arguments_,
       );
     },
