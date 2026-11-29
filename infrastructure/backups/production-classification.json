@@ -258,6 +258,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.client_connect_invitations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.client_linkedin_attempts",
       "disposition": "exported"
     },

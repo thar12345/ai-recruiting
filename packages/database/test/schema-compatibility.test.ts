@@ -1173,7 +1173,11 @@ describe("schema compatibility", () => {
     // floor stays at the authority migration.
     // The company workspace link adds one operator-only door that no runtime
     // role calls, so every runtime minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127081700");
+    // Client connect invitations add a table and three web-only doors. The
+    // ledger floor stays where it was because the migration is additive, and
+    // only the web minimum moves, so an older database fails readiness
+    // instead of at the Member's click or the client's link.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129040557");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1346,7 +1350,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129040557");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081600");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });

@@ -1820,6 +1820,31 @@ model client_company_stages {
   @@schema("app")
 }
 
+model client_connect_invitations {
+  id                    String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id            String?    @db.Uuid
+  proposed_company_name String?
+  proposed_training_use String?
+  contact_email         String     @db.Citext
+  contact_name          String?
+  token_hash            String     @unique(map: "client_connect_invitations_token_key")
+  status                String     @default("pending")
+  created_at            DateTime   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  expires_at            DateTime   @default(dbgenerated("(transaction_timestamp() + '7 days'::interval)")) @db.Timestamptz(6)
+  opened_at             DateTime?  @db.Timestamptz(6)
+  accepted_at           DateTime?  @db.Timestamptz(6)
+  revoked_at            DateTime?  @db.Timestamptz(6)
+  created_by_member_id  String     @db.Uuid
+  correlation_id        String     @db.Uuid
+  lock_version          BigInt     @default(0)
+  companies             companies? @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "client_connect_invitations_company_fkey")
+  members               members    @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "client_connect_invitations_member_fkey")
+
+  @@index([company_id, created_at(sort: Desc)], map: "client_connect_invitations_company_idx")
+  @@index([created_by_member_id], map: "client_connect_invitations_member_idx")
+  @@schema("app")
+}
+
 model companies {
   id                                                                                        String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                                                                                      String
@@ -1842,6 +1867,7 @@ model companies {
   calcom_bookings                                                                           calcom_bookings[]
   calcom_connect_invitations                                                                calcom_connect_invitations[]
   client_company_stages                                                                     client_company_stages?
+  client_connect_invitations                                                                client_connect_invitations[]
   client_mailbox_invitations                                                                client_mailbox_invitations[]
   members                                                                                   members                             @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?          @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
@@ -3420,6 +3446,7 @@ model members {
   candidate_state_events                                                                                  candidate_state_events[]
   chat_pilot_members                                                                                      chat_pilot_members?
   client_company_stages                                                                                   client_company_stages[]
+  client_connect_invitations                                                                              client_connect_invitations[]
   client_linkedin_invitations                                                                             client_linkedin_invitations[]
   client_mailbox_assignments                                                                              client_mailbox_assignments[]
   client_mailbox_invitations                                                                              client_mailbox_invitations[]

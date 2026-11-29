@@ -72,6 +72,7 @@ values
   ('chat_pilot_members'),
   ('chat_rollout_policy'),
   ('client_company_stages'),
+  ('client_connect_invitations'),
   ('client_linkedin_attempts'),
   ('client_linkedin_invitations'),
   ('client_mailbox_assignments'),
