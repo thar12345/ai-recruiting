@@ -422,7 +422,7 @@ select is((select pg_catalog.jsonb_build_object('title', e->>'contactTitle', 'na
 select is(pg_temp.el('acme', pg_temp.c(35))->'lastSeenAt', 'null'::jsonb, 'a connection never heard from has no last seen time');
 select is((select pg_catalog.bool_and((e->'openRequest') = 'false'::jsonb)
   from load_run, pg_catalog.jsonb_array_elements(v->'connections') e where name = 'acme'), true,
-  'no request is open until a later ticket asks for context');
+  'no request is open for a connection when no context request was queued for its Company');
 select is((select pg_catalog.jsonb_agg(grant_row->'sourceGroup' order by ordinality)
   from (select pg_temp.el('acme', pg_temp.c(40)) e) x,
     pg_catalog.jsonb_array_elements(e->'sourceGroups') with ordinality grant_row(grant_row, ordinality)),

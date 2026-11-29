@@ -444,7 +444,7 @@ select is((select v->>'companyName' from status_run where name = 'beta'), 'Beta 
   'another connection sees its own Company');
 select is((select v->'sourceGroups' from status_run where name = 'ending'), '[]'::jsonb,
   'a connection that allowed nothing lists no groups');
-select is((select v->'openRequest' from status_run where name = 'acme'), 'false'::jsonb, 'no request is open yet');
+select is((select v->'openRequest' from status_run where name = 'acme'), 'false'::jsonb, 'no request is open for a connection when no context request was queued for its Company');
 select is((select pg_catalog.array_agg(name order by name collate pg_catalog."C")
   from status_run where v->>'outcome' = 'not_found'),
   array['archived', 'crossed', 'inactive', 'unknown'],

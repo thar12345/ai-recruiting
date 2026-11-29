@@ -370,6 +370,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.context_ask_results",
+      "disposition": "exported"
+    },
+    {
       "name": "app.context_item_daily_counters",
       "disposition": "exported"
     },
@@ -387,6 +391,14 @@
     },
     {
       "name": "app.context_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_request_asks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_requests",
       "disposition": "exported"
     },
     {

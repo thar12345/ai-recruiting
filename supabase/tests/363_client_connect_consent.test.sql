@@ -466,9 +466,15 @@ set local role provena_web;
 insert into r select 'ex-second', pg_temp.accept('ex-second', 20);
 set local role provena_migrator;
 
-select is((select v - 'state' from r where name = 'ex'),
-  pg_catalog.jsonb_build_object('outcome', 'connected', 'redirectUri', 'https://claude.ai/api/mcp/auth_callback',
-    'outboxEventId', null), 'allowing for an existing Company connects and creates no research event');
+select is((select v - 'state' - 'outboxEventId' from r where name = 'ex'),
+  pg_catalog.jsonb_build_object('outcome', 'connected', 'redirectUri', 'https://claude.ai/api/mcp/auth_callback'),
+  'allowing for an existing Company connects');
+select is((select (v->>'outboxEventId')::uuid from r where name = 'ex'),
+  (select outbox_row.id from app.outbox_events as outbox_row
+    join app.context_requests as request_row on request_row.id = outbox_row.aggregate_id
+    where request_row.company_id = pg_temp.c(21) and request_row.kind = 'company_initial'
+      and outbox_row.event_type = 'provena/context-request.queued.v1'),
+  'allowing for an existing Company returns the context request event as the first event it wrote, and creates no research event');
 select is((select v->>'state' from r where name = 'ex'), 'state-ex', 'the client''s state comes back to echo');
 select is((select pg_catalog.jsonb_build_object('company', company_id, 'email', contact_email::text,
     'name', contact_name, 'title', contact_title, 'assistant', assistant, 'status', status,
@@ -524,6 +530,13 @@ select is((select pg_catalog.count(*)::integer from app.client_connections where
 select ok((select consumed_at is null from app.mcp_oauth_authorization_requests
   where handle_hash = pg_temp.hash('handle-ex-second')), 'a refused invite leaves the second handle unconsumed');
 
+select is((select pg_catalog.jsonb_build_object('kind', request_row.kind, 'status', request_row.status,
+    'queuedBy', request_row.queued_by, 'asks', (select pg_catalog.count(*) from app.context_request_asks as ask_row
+      where ask_row.request_id = request_row.id))
+  from app.context_requests as request_row where request_row.company_id = pg_temp.c(21)),
+  pg_catalog.jsonb_build_object('kind', 'company_initial', 'status', 'queued', 'queuedBy', 'client_connect', 'asks', 9),
+  'allowing queues the Company''s one first context request with its nine asks');
+
 -- Allow, new company.
 select pg_temp.mkreq('new', pg_temp.c(102), 'http://localhost:5000/callback');
 select pg_temp.mkinv(21, null, 'Nova Labs', p_email => 'sam@nova-mail.example');
@@ -553,6 +566,13 @@ select is((select pg_catalog.count(*)::integer from app.outbox_events
     and aggregate_id = (select id from app.company_brains
       where company_id = (select id from app.companies where name = 'Nova Labs'))), 1,
   'the returned outbox event hands research off');
+select is((select pg_catalog.jsonb_build_object('kind', request_row.kind, 'queuedBy', request_row.queued_by,
+    'events', (select pg_catalog.count(*) from app.outbox_events as outbox_row
+      where outbox_row.aggregate_id = request_row.id and outbox_row.event_type = 'provena/context-request.queued.v1'))
+  from app.context_requests as request_row
+  where request_row.company_id = (select id from app.companies where name = 'Nova Labs')),
+  pg_catalog.jsonb_build_object('kind', 'company_initial', 'queuedBy', 'client_connect', 'events', 1),
+  'a new company gets its first context request with one event, and the research event stays the one returned');
 select is((select member_id from app.audit_events where action = 'company.created'
   and resource_id = (select id from app.companies where name = 'Nova Labs')), pg_temp.c(11),
   'the company.created audit row is attributed to the inviting Member');
@@ -580,6 +600,8 @@ select pg_temp.mkinv(32, pg_temp.c(21), p_member => pg_temp.c(12), p_email => 'l
 select pg_temp.mkinv(33, null, 'Epsilon Works', p_member => pg_temp.c(12), p_email => 'lee2@epsilon.example');
 update app.members set status = 'revoked', revoked_at = pg_catalog.now() where id = pg_temp.c(12);
 select is((select pg_catalog.count(*)::integer from app.companies), 4, 'four Companies exist before the stops');
+select (select pg_catalog.count(*)::integer from app.context_requests) as requests_mid
+\gset
 select (select pg_catalog.count(*)::integer from app.client_connections) as connections_mid
 \gset
 set local role provena_web;
@@ -606,6 +628,8 @@ select is((select pg_catalog.jsonb_build_object('reason', review_reason, 'matche
     'typed', 'ARCHIVED client'), 'the archived match is recorded');
 select is((select pg_catalog.count(*)::integer from app.client_connections), :connections_mid,
   'a review attaches no connection');
+select is((select pg_catalog.count(*)::integer from app.context_requests), :requests_mid,
+  'a review queues no context request');
 select ok((select pg_catalog.count(*) = 0 from app.mcp_oauth_grants grant_row
   join app.mcp_oauth_authorization_requests request on request.id = grant_row.authorization_request_id
   where request.handle_hash = any(array[pg_temp.hash('handle-coll'), pg_temp.hash('handle-coll-archived'),
@@ -827,6 +851,8 @@ select is((select v - 'state' from r where name = 'rs2'),
     'outboxEventId', null), 'allowing again from a new handle connects');
 select is((select pg_catalog.count(*)::integer from app.client_connections where invitation_id = pg_temp.c(270)), 1,
   'a resume reuses the connection and adds no second one');
+select is((select pg_catalog.count(*)::integer from app.context_requests where company_id = pg_temp.c(21)), 1,
+  'a resume queues no second context request for an existing Company');
 select is((select pg_catalog.jsonb_build_object('name', contact_name, 'title', contact_title,
     'version', lock_version, 'company', company_id)
   from app.client_connections where invitation_id = pg_temp.c(270)),
@@ -860,6 +886,9 @@ select is((select v->'outboxEventId' from r where name = 'rn2'), 'null'::jsonb,
   'a resume queues no second research event');
 select is((select pg_catalog.count(*)::integer from app.companies where name = 'Resume Works'), 1,
   'a resume creates no second Company');
+select is((select pg_catalog.count(*)::integer from app.context_requests
+  where company_id = (select id from app.companies where name = 'Resume Works')), 1,
+  'a resume of a new Company queues no second context request');
 select is((select pg_catalog.count(*)::integer from app.client_connections where invitation_id = pg_temp.c(271)), 1,
   'a resumed new company has one connection');
 

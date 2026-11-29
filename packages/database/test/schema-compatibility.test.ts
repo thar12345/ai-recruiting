@@ -1200,7 +1200,12 @@ describe("schema compatibility", () => {
     // floor stay, and only the worker minimum moves, so an older database
     // fails the connector worker's readiness instead of an assistant's
     // submission.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129141801");
+    // Context requests add three tables, a worker sweep door, and doors the
+    // MCP tools and Role screen will call. The replaced accept, status and
+    // connection read doors keep their signature and shape, so only the worker
+    // minimum moves, and an older database fails the worker's readiness
+    // instead of its first sweep.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129150645");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1374,7 +1379,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129120139");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129141801");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129150645");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
