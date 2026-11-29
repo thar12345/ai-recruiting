@@ -235,5 +235,9 @@ dispatch and provider reconcile. See
   and listed in `genericOutboxEventNames`. `private.accept_context_item_part`
   writes it. No Inngest function consumes it, so the dispatcher publishes it and
   nothing listens. See [client-context.md](client-context.md).
+- `provena/context-request.queued.v1` is registered in lane `interactive` and
+  listed in `genericOutboxEventNames`. `private.queue_context_request` writes it
+  for every queued request. No Inngest function consumes it, so the dispatcher
+  publishes it and nothing listens. See [client-context.md](client-context.md).
 - Code comments cite "ADR 0005" for the retry schedule. No ADR file exists in
   the repository.

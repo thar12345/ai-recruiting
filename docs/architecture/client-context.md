@@ -1,19 +1,27 @@
 # Client context items
 
-A context item is one document, job description, meeting transcript, chat thread, email thread, org chart or note that a client's assistant hands Provena for a Company and optionally a Role. One worker door accepts it, one part at a time, and stores it once with its provenance, numbered segments and an ids-only event. Nothing reads the text yet. Connection, sign-in and the `/mcp` endpoint are in [client-connect.md](client-connect.md) and [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
+A context item is one document, job description, meeting transcript, chat thread, email thread, org chart or note that a client's assistant hands Provena for a Company and optionally a Role. One worker door accepts it, one part at a time, and stores it once with its provenance, numbered segments and an ids-only event. Nothing reads the text yet. What Provena asks for is in [Context requests](#context-requests). Connection, sign-in and the `/mcp` endpoint are in [client-connect.md](client-connect.md) and [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
 
 ## Components
 
-| Layer                | File                                                      |
-| -------------------- | --------------------------------------------------------- |
-| Domain vocabulary    | `packages/domain/src/client-context-item.ts`              |
-| Application command  | `packages/application/src/client-context-intake.ts`       |
-| Store adapter        | `packages/database/src/client-context-item-repository.ts` |
-| Event contract       | `packages/contracts/src/outbox-events.ts`                 |
-| Migration            | `supabase/migrations/20261129141801_context_items.sql`    |
-| SQL and TS parity    | `scripts/database/context-item-catalogue.test.ts`         |
-| Concurrency lane     | `scripts/local/verify-context-item-intake-concurrency.ts` |
-| Personal-data canary | `packages/testkit/test/client-context-intake.test.ts`     |
+| Layer                | File                                                         |
+| -------------------- | ------------------------------------------------------------ |
+| Domain vocabulary    | `packages/domain/src/client-context-item.ts`                 |
+| Application command  | `packages/application/src/client-context-intake.ts`          |
+| Store adapter        | `packages/database/src/client-context-item-repository.ts`    |
+| Event contract       | `packages/contracts/src/outbox-events.ts`                    |
+| Migration            | `supabase/migrations/20261129141801_context_items.sql`       |
+| Ask catalogue        | `packages/domain/src/client-context-ask.ts`                  |
+| Request rules        | `packages/domain/src/client-context-request.ts`              |
+| Request commands     | `packages/application/src/client-context-requests.ts`        |
+| Request adapter      | `packages/database/src/client-context-request-repository.ts` |
+| Request migration    | `supabase/migrations/20261129150645_context_requests.sql`    |
+| Sweep                | `apps/workflows/src/inngest/sweep-context-requests.ts`       |
+| Request parity       | `scripts/database/context-request-vocabulary.test.ts`        |
+| Request concurrency  | `scripts/local/verify-context-request-concurrency.ts`        |
+| SQL and TS parity    | `scripts/database/context-item-catalogue.test.ts`            |
+| Concurrency lane     | `scripts/local/verify-context-item-intake-concurrency.ts`    |
+| Personal-data canary | `packages/testkit/test/client-context-intake.test.ts`        |
 
 ## Data
 
@@ -104,6 +112,90 @@ The order is the connection (`for share`), the connection's counter row (`for up
 
 `provena/context-item.extraction.requested.v1` is registered in lane `bulk`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the Role or null, and `recordId` the item. It holds no text, title or label. The consumer reads the item inside its own step.
 
+## Context requests
+
+A context request is Provena saying what it needs from a connected Company, as a list of asks from a fixed catalogue. Requests are queued automatically when a client connects and when a Role needs context, and by a Member who wants fresh context. Each active connection then answers the asks separately.
+
+### The catalogue
+
+`packages/domain/src/client-context-ask.ts` holds 18 asks in `contextAskCatalogue`, nine with scope `company` and nine with scope `role`. Each has a stable code, a scope, a sentence saying what Provena wants, the item kinds that answer it and the source groups where it is usually found, most likely first. The catalogue is closed (D7): a code is never reused for another meaning, and a change needs a migration and Product's approval of the wording.
+
+- The sentences describe what is needed ("The job description for this role."). None tells the assistant to use a tool or connector, and none names a product or ends in a question. A domain test pins this.
+- Only the codes are stored. `private.context_ask_codes` lists the nine codes of each scope in catalogue order, the `ask_code` check constraint lists all 18, and `scripts/database/context-request-vocabulary.test.ts` fails when SQL and the domain differ. The wording, item kinds and source groups never reach the database.
+- `contextAskSourceHints` keeps the ask's usual source groups that a connection allows. When none is allowed the ask is still shown, with no hint.
+
+### Tables
+
+| Table                      | Holds                                                                                                                                                                         | Status                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `app.context_requests`     | One request: Company, optional Role, kind, who queued it (`client_connect`, `member` or `sweep`) and which Member, queue time, expiry, activity, fulfilment and cancel facts. | **status** queued, in_progress, fulfilled, expired, cancelled |
+| `app.context_request_asks` | One row per catalogue ask of the request's scope, with its position: nine for a Company request and nine for a Role request. Only the code is stored.                         | none                                                          |
+| `app.context_ask_results`  | One row per ask per connection: `found`, `nothing_found`, `source_unavailable` or `declined`. The first report wins.                                                          | none                                                          |
+
+All three are `exported`, hold no personal data, have no runtime table privilege and are read by `provena_backup` through `backup_select`. `(company_id, role_id)` references `app.roles`, `(request_id, company_id)` and `(ask_id, company_id)` reference their parents and `(connection_id, company_id)` references `app.client_connections`, so a request, ask or result can never pair a Company with another Company's Role, request or connection.
+
+### Kinds
+
+| Kind              | Queued                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| `company_initial` | Once per Company, ever, when a connection becomes active or the sweep finds a connected Company without one. |
+| `role_initial`    | Once per draft or active Role, ever, by the Role door, the accept door or the sweep.                         |
+| `refresh`         | By a Member, for a Company or a Role, while no request of that scope is open.                                |
+| `follow_up`       | Reserved. The table allows it and nothing writes it. A later change adds question text.                      |
+
+Unique indexes make the initial kinds once per scope, and a partial unique index makes a refresh one while open (`nulls not distinct`, so a Company scope counts as one scope). A paused or archived Role is `not_found` in the doors and skipped by the sweep.
+
+### The one writer
+
+`private.queue_context_request` has no runtime grant and is the only writer of requests. Its steps are fixed.
+
+1. It takes a transaction advisory lock named for the scope, `context_request:<company>:<role or company>`, so racing callers queue one request.
+2. A Company that is not active and unarchived, or a Role that is not a draft or active Role of that Company, is `not_found`.
+3. A Company with no active connection is `no_active_connection`, and nothing is written, so the screen can offer the manual path.
+4. An open request of the scope past its window is first recorded as `expired`.
+5. An initial kind with an existing request of that kind, in any state, answers `already_queued` with it. A refresh with an open `company_initial`, `role_initial` or `refresh` of the scope answers `already_open` with it, so asks are never duplicated.
+6. Otherwise it inserts the request, its asks in catalogue order and one `provena/context-request.queued.v1` outbox row in the same transaction. The unique indexes are the backstop behind the lock.
+
+`private.queue_initial_context_requests` queues a `company_initial` and then a `role_initial` for each draft or active Role without one, oldest Role first, and stops at a limit. It is idempotent.
+
+### Triggers
+
+- **A client connects.** `private.accept_client_connection` calls the initial queue for the Company inside the consent transaction, at most 200 requests, after the connection and its source grants exist and before the code is issued. A resumed sign-in calls it too, so a Role made since the first Allow gets its request, and it queues nothing already queued. The door's return shape is unchanged and `outboxEventId` is the first event the transaction wrote: the Company Brain event for a new Company, otherwise the first request event, otherwise null. The web action wakes the dispatchers whenever it is set.
+- **A Role is created.** `private.request_role_context` is the web door a Role screen calls. The current Role creation code is not touched and nothing triggers on `app.roles`, so the current flow cannot stall. The sweep catches Roles made by the current screens or by chat.
+- **A Member asks again.** `private.request_context_refresh` queues a refresh for a Company, or a Role when `p_role_id` is set. A Member door writes one `context_request.queued` audit row with the Company, Role and kind. Automatic queues write none: the request and its `queued_by` are the record.
+
+### States and answerability
+
+| State         | Meaning                                                                                                           |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `queued`      | Waiting for the first result.                                                                                     |
+| `in_progress` | The first result arrived. `first_activity_at` is set.                                                             |
+| `fulfilled`   | Every ask has a result from at least one connection. `fulfilled_at` is set.                                       |
+| `expired`     | The window passed. `expired_at` records when something noticed.                                                   |
+| `cancelled`   | The Role (`role_archived`) or Company (`company_archived`) was archived. Ending every connection does not cancel. |
+
+Time is authoritative. An open request can be answered until `expires_at`, 14 days after it was queued. A fulfilled request stays answerable by connections that have not reported on it for 7 days after `fulfilled_at`. Both ends are exclusive, and an expired or cancelled request is never answerable. `private.context_request_answerable` decides this in every read and write, so a request past its window is closed whether or not the sweep has recorded it.
+
+### Per connection
+
+An ask is open for a connection until that connection reports on it (D11). `private.open_context_asks_for_connection` is the one definition: the asks of requests that can still be answered, whose Role is not archived, with no result from that connection. The worker read `private.load_open_context_asks` returns at most 200 of them, oldest request first, with `truncated` and the source groups the connection allows, sorted. `private.record_context_ask_results` takes 1 to 50 results, each exactly an ask id and an outcome with no ask twice, and refuses the report whole otherwise. It locks the connection (share), then the request (update), and every ask must belong to the request. The first report for an ask and connection is stored and a repeat is counted as already reported. The first result moves a request to `in_progress`, and the result that completes the asks makes it `fulfilled`. A report on a request that can no longer be answered is `request_closed` and writes nothing.
+
+The application applies the allowed sources. `listOpenContextAsks` in `packages/application/src/client-context-requests.ts` says each ask in the catalogue's words with the hints for the groups the connection allows. An ask code the catalogue does not know throws `ContextAskCatalogueDriftError`, so the read fails closed.
+
+`openRequest` in `private.load_client_connection_status` and `private.load_company_client_connections` is true when at least one ask is open for that connection, and always false for an inactive connection.
+
+### The sweep
+
+`sweep-context-requests-v1` runs every five minutes, one at a time, and only while MCP Connect is configured. It calls `private.sweep_context_requests` with a limit of 200: it records the expiry of open requests past their window, cancels requests of archived Roles and Companies, then queues the missing `company_initial` and `role_initial` requests of connected Companies, lowest Company id first. Rows another transaction holds are skipped and found by the next sweep. Its answer holds counts and `hasMore`, no identifier.
+
+### Locks
+
+Queueing takes the scope advisory lock and then request rows. The sweep takes request rows with `skip locked`. The report door takes the connection `for share` and then the request `for update`. None waits on a connection row while holding a request row, so there is no cycle with a disconnect (grant, then connection) or the item accept door (connection first). `scripts/local/verify-context-request-concurrency.ts` races a Member's Role request against the sweep, two refreshes of one scope, and two connections reporting the last asks of one request, and proves each second session is blocked.
+
+### The event
+
+`provena/context-request.queued.v1` is registered in lane `interactive`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the Role or null, and `recordId` the request. It holds no ask, Role title or text. Nothing consumes it yet.
+
 ## Content stays out of plumbing
 
 - The door answers a closed outcome and ids. Refusal rows, counters, idempotency records and the event hold no submitted text.
@@ -125,6 +217,10 @@ The order is the connection (`for share`), the connection's counter row (`for up
 - No function consumes the extraction event. The outbox dispatcher publishes it and nothing listens, and nothing re-drives a complete item that was never extracted.
 - No sweep deletes expired `receiving` items, refusal rows or expired idempotency records.
 - No door redacts an item. `segment.text` is not nullable, so redaction cannot clear it yet.
-- A duplicate is linked only to the earlier item. It is not linked to a request, because no context request table exists.
+- A duplicate is linked only to the earlier item. An item is not linked to an ask, so an item never moves a request to `in_progress` and a late item is not recorded as unsolicited.
+- No MCP tool calls `private.load_open_context_asks` or `private.record_context_ask_results`, no screen calls the Role or refresh door, and nothing consumes the request event. Until a tool calls the report door a request never leaves `queued`.
+- The ask wording has not been approved by Product.
+- A refresh queued before the sweep has queued a Role's `role_initial` leaves two open requests for that Role, because the initial kind ignores an open refresh.
+- Nothing deletes old requests, asks or results.
 - `added_by_member_id`, `retention_expires_at` and `redacted_at` have no writer.
 - The Role is passed as an id. Nothing maps an assistant's Role reference to it.

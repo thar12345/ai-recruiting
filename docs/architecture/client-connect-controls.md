@@ -34,7 +34,7 @@ Only `provena_web` can execute them. Each checks the active `(member id, auth us
 
 ### Read
 
-The read returns each connection's person, title, email, assistant, stored status, end facts, last call, domain warning, lock version, six source grant rows, expiry facts and rolling seven-day call count, newest connection first and at most 200. The expiry facts are the newest unrevoked refresh token's expiry and an unexchanged live code's expiry. The call count holds every recorded call in the last 7 × 24 hours, whatever its outcome. It also returns the Company's pending and opened unexpired links, newest first and at most 200, with who sent each. `openRequest` is a constant `false`, and the reported sources an assistant last listed are not returned. It never returns a hash, a grant id or a token row.
+The read returns each connection's person, title, email, assistant, stored status, end facts, last call, domain warning, lock version, six source grant rows, expiry facts and rolling seven-day call count, newest connection first and at most 200. The expiry facts are the newest unrevoked refresh token's expiry and an unexchanged live code's expiry. The call count holds every recorded call in the last 7 × 24 hours, whatever its outcome. It also returns the Company's pending and opened unexpired links, newest first and at most 200, with who sent each. `openRequest` is true for an active connection with at least one ask open for it, and false for an inactive one, and the reported sources an assistant last listed are not returned. It never returns a hash, a grant id or a token row.
 
 ### Disconnect
 
@@ -73,6 +73,6 @@ Every path that touches several rows takes the grant lock first, then the connec
 
 - No Member screen or loader calls the doors. Only the two actions exist.
 - `refresh_token_expired` is derived at read time and never stored, so the stored status stays `active` until something ends the connection.
-- `openRequest` is `false`, so only the 14-day rule makes a connection quiet.
+- Until a tool reports on asks, a connection with an open ask has not answered it, so the 48-hour rule can make it quiet.
 - A client who removes the connector without revoking it is not detected. The calls stop and the connection becomes quiet.
 - Nothing adds a source group back after a Member removes it.

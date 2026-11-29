@@ -107,6 +107,14 @@ See [booking-sync.md](booking-sync.md).
 | `notify-calcom-booking-v1`          | `calcom.booking.alert.requested.v1`, cron    | Post a booked or cancelled alert to the internal channel.              |
 | `raise-unbooked-candidate-tasks-v1` | cron, hourly                                 | Open or close the task for introduced candidates who have not booked.  |
 
+## Client context
+
+See [client-context.md](client-context.md#the-sweep).
+
+| Id                          | Trigger               | Purpose                                                                                                                                 |
+| --------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `sweep-context-requests-v1` | cron, every 5 minutes | Expire and cancel context requests and queue the missing initial requests of connected Companies. Runs only with `MCP_CONNECT_ENABLED`. |
+
 ## Agent chat
 
 | Id                            | Trigger | Purpose                                                                                      |

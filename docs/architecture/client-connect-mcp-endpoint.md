@@ -70,7 +70,7 @@ A success is `{content: [{type: "text", text}], structuredContent}`. A refusal i
 
 ### The status tool
 
-`provena_connection_status` is titled "Provena connection status", takes no input, and is annotated read-only, idempotent, not destructive and closed-world. It returns the Company name, the connected person's name, the allowed source groups and whether a request is open. It calls `private.load_client_connection_status`, which returns `openRequest` as constant `false`.
+`provena_connection_status` is titled "Provena connection status", takes no input, and is annotated read-only, idempotent, not destructive and closed-world. It returns the Company name, the connected person's name, the allowed source groups and whether a request is open. It calls `private.load_client_connection_status`, which returns `openRequest` as true when at least one ask is open for the connection (see [client-context.md](client-context.md#per-connection)).
 
 ## Data
 
@@ -128,7 +128,6 @@ No argument, token, header, name or identifier of a Company or connection reache
 
 ## Known gaps
 
-- `openRequest` is always `false`, because no request table exists.
 - Nothing deletes call-log rows after 90 days.
 - The route defines no `OPTIONS` handler, so Next answers a preflight itself, whatever the gate says.
 - The per-minute and per-day limits are constants in the admission door, not settings.
