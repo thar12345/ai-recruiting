@@ -361,17 +361,17 @@ select is((select current_policy.id::text from private.current_talent_intelligen
   'the current policy is the seeded version');
 select is((select private.talent_intelligence_policy_settings(policy_row)::text
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
-  '{"daily_cap_micro_usd": 50000000, "reservation_timeout_minutes": 30}',
-  'a version''s settings are its two columns by name');
+  '{"daily_cap_micro_usd": 50000000, "peer_tracking_daily_limit": 25, "reservation_timeout_minutes": 30, "company_lookup_reserve_micro_usd": 7000}',
+  'a version''s settings are its four columns by name');
 select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.kind || ':' || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
   from private.talent_intelligence_policy_limits() as limit_row),
-  '1:daily_cap_micro_usd:integer:1000000:500000000,2:reservation_timeout_minutes:integer:5:1440',
+  '1:daily_cap_micro_usd:integer:1000000:500000000,2:reservation_timeout_minutes:integer:5:1440,3:company_lookup_reserve_micro_usd:integer:1000:100000,4:peer_tracking_daily_limit:integer:0:200',
   'the limits are the domain''s catalogue');
 select is((select pg_catalog.string_agg(purpose || ':' || private.talent_intelligence_spend_purpose_is_known(purpose)::text,
     ',' order by purpose collate "C")
-  from (values ('company_enrichment'), ('role_study'), ('profile_refresh'), ('market_news'), ('')) as purpose_row(purpose)),
-  ':false,company_enrichment:true,market_news:false,profile_refresh:true,role_study:true',
+  from (values ('company_enrichment'), ('role_study'), ('profile_refresh'), ('company_lookup'), ('market_news'), ('')) as purpose_row(purpose)),
+  ':false,company_enrichment:true,company_lookup:true,market_news:false,profile_refresh:true,role_study:true',
   'the purpose list is closed');
 select is(private.talent_intelligence_spend_purpose_is_known(null), false,
   'and refuses a null');
@@ -380,12 +380,12 @@ select is((select pg_catalog.string_agg(problem.setting_key || ':' || problem.pr
   from private.talent_intelligence_policy_setting_problems(
     '{"daily_cap_micro_usd": 999999, "reservation_timeout_minutes": 5.5, "zeta": 1, "alpha": 1}', true)
     as problem),
-  'daily_cap_micro_usd:below_minimum:1000000:500000000,reservation_timeout_minutes:not_an_integer:5:1440,alpha:unknown_setting:-:-,zeta:unknown_setting:-:-',
+  'daily_cap_micro_usd:below_minimum:1000000:500000000,reservation_timeout_minutes:not_an_integer:5:1440,company_lookup_reserve_micro_usd:missing_setting:-:-,peer_tracking_daily_limit:missing_setting:-:-,alpha:unknown_setting:-:-,zeta:unknown_setting:-:-',
   'the checker names a low value, a fraction and unknown keys in the domain''s order');
 select is((select pg_catalog.string_agg(problem.setting_key || ':' || problem.problem, ',')
   from private.talent_intelligence_policy_setting_problems('{"daily_cap_micro_usd": 500000001}', true)
     as problem),
-  'daily_cap_micro_usd:above_maximum,reservation_timeout_minutes:missing_setting',
+  'daily_cap_micro_usd:above_maximum,reservation_timeout_minutes:missing_setting,company_lookup_reserve_micro_usd:missing_setting,peer_tracking_daily_limit:missing_setting',
   'it names a high value, and a missing setting when the document must be complete');
 select is(private.talent_intelligence_policy_settings_are_valid('{"daily_cap_micro_usd": 1000000}'), true,
   'a snapshot that lacks a setting is still valid');
@@ -458,7 +458,7 @@ select is(pg_temp.q($q$select change_row.version_number || ':' || change_row.bas
     || ':' || change_row.actor_member_id::text || ':' || change_row.change_reason
   from app.talent_intelligence_policy_changes as change_row
   where change_row.version_number = 3$q$),
-  '3:2:{daily_cap_micro_usd}:{"daily_cap_micro_usd": 50000000, "reservation_timeout_minutes": 30}:'
+  '3:2:{daily_cap_micro_usd}:{"daily_cap_micro_usd": 50000000, "peer_tracking_daily_limit": 25, "reservation_timeout_minutes": 30, "company_lookup_reserve_micro_usd": 7000}:'
   || '00000000-0000-4000-8000-000000036111:back to the seeded cap',
   'the change row holds the whole snapshot, the changed keys, the Member and the reason');
 select is(pg_temp.q($q$select (version_row.id = change_row.id)::text || ':' || version_row.origin
@@ -546,7 +546,7 @@ select is(pg_temp.r('provena_web', $q$select (door.policy_json -> 'versionNumber
     || (door.policy_json -> 'settings')::text
   from private.load_talent_intelligence_policy(
     '00000000-0000-4000-8000-000000036111', '00000000-0000-4000-8000-000000036101') as door$q$),
-  '3:member:back to the seeded cap:{"daily_cap_micro_usd": 50000000, "reservation_timeout_minutes": 30}',
+  '3:member:back to the seeded cap:{"daily_cap_micro_usd": 50000000, "peer_tracking_daily_limit": 25, "reservation_timeout_minutes": 30, "company_lookup_reserve_micro_usd": 7000}',
   'it is version 3 with its reason and settings');
 select is(pg_temp.r('provena_web', $q$select door.outcome || '|' || coalesce(door.policy_json::text, '-')
   from private.load_talent_intelligence_policy(

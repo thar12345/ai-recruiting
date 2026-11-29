@@ -1176,7 +1176,9 @@ describe("schema compatibility", () => {
     // The talent intelligence foundation raises the head alone: new tables and doors no deployed
     // runtime calls.
     // The talent role brief adds a table and doors no deployed runtime calls, so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129055939");
+    // Direct and peer company tracking adds tables, columns and doors that no deployed runtime calls,
+    // and two replaced bodies keep their signatures, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129071357");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
