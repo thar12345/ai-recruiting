@@ -175,6 +175,8 @@ import type {
   ClientCompanyStagePort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
+  MarketCompanyTrackingWebPort,
+  MarketCompanyTrackingWorkerPort,
   MarketDataRefreshPort,
   MarketNewsEnqueuePort,
   MarketNewsWorkerPort,
@@ -360,6 +362,7 @@ import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import {
+  createMarketCompanyTrackingRepository,
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
   createTalentRoleBriefRepository,
@@ -632,6 +635,8 @@ export interface Database
     ClientCompanyStagePort,
     MarketHeadcountBackfillWorkerPort,
     MarketCompanyRefreshWorkerPort,
+    MarketCompanyTrackingWebPort,
+    MarketCompanyTrackingWorkerPort,
     MarketDataRefreshPort,
     MarketNewsEnqueuePort,
     MarketNewsWorkerPort,
@@ -1345,6 +1350,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const talentRoleBrief = createTalentRoleBriefRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketCompanyTracking = createMarketCompanyTrackingRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6195,6 +6204,117 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return talentRoleBrief.setTalentRoleFunction(...arguments_);
+    },
+    requestMarketCompanyTracking: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["requestMarketCompanyTracking"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.requestMarketCompanyTracking(...arguments_);
+    },
+    untrackMarketCompany: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["untrackMarketCompany"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.untrackMarketCompany(...arguments_);
+    },
+    loadMarketTrackingRequest: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["loadMarketTrackingRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.loadMarketTrackingRequest(...arguments_);
+    },
+    loadMarketCompanyIdentifierConflicts: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["loadMarketCompanyIdentifierConflicts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.loadMarketCompanyIdentifierConflicts(
+        ...arguments_,
+      );
+    },
+    resolveMarketCompanyIdentifierConflict: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["resolveMarketCompanyIdentifierConflict"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.resolveMarketCompanyIdentifierConflict(
+        ...arguments_,
+      );
+    },
+    requestMarketCompanyPeerTracking: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["requestMarketCompanyPeerTracking"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.requestMarketCompanyPeerTracking(
+        ...arguments_,
+      );
+    },
+    findMarketCompanyByIdentifier: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["findMarketCompanyByIdentifier"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.findMarketCompanyByIdentifier(...arguments_);
+    },
+    claimMarketTrackingRequest: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["claimMarketTrackingRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.claimMarketTrackingRequest(...arguments_);
+    },
+    beginMarketTrackingLookup: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["beginMarketTrackingLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.beginMarketTrackingLookup(...arguments_);
+    },
+    recordMarketTrackingLookup: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["recordMarketTrackingLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.recordMarketTrackingLookup(...arguments_);
+    },
+    failMarketTrackingRequest: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["failMarketTrackingRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.failMarketTrackingRequest(...arguments_);
+    },
+    deadLetterMarketTrackingRequest: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["deadLetterMarketTrackingRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.deadLetterMarketTrackingRequest(
+        ...arguments_,
+      );
     },
     enqueueDueAutonomousSourcingLearningRuns: async (
       ...arguments_: Parameters<

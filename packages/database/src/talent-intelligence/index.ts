@@ -1,4 +1,8 @@
 export {
+  createMarketCompanyTrackingRepository,
+  type MarketCompanyTrackingQueryExecutor,
+} from "./company-tracking-repository.ts";
+export {
   createTalentIntelligencePolicyRepository,
   type TalentIntelligencePolicyQueryExecutor,
 } from "./policy-repository.ts";
