@@ -79,6 +79,11 @@ export {
   isSendingForwardingDomainSelfReference,
 } from "./sending-forwarding-domain.ts";
 export {
+  isPromotionTransition,
+  titleSeniorityBaseRank,
+  titleSeniorityRank,
+} from "./title-seniority-ladder.ts";
+export {
   calendarDayMonthsBefore,
   partialDateDayBounds,
   partialDateMonthSpan,
