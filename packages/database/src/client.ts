@@ -183,8 +183,10 @@ import type {
   MarketSignalPort,
   MarketSignalScreensPort,
   AutonomousSourcingPersonaModePort,
+  AutonomousSourcingPersonaRunWorkerPort,
   AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
+  AutonomousSourcingRolePersonaReadPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
   SourcingChatTurnEnvelopeStore,
@@ -359,6 +361,8 @@ import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sou
 import {
   createAutonomousSourcingBriefRepository,
   createAutonomousSourcingPersonaModeRepository,
+  createAutonomousSourcingPersonaRunWorkerRepository,
+  createAutonomousSourcingRolePersonaRepository,
 } from "./autonomous-sourcing/index.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
@@ -613,6 +617,8 @@ export interface Database
     RoleActivationPort,
     AutonomousSourcingPort,
     AutonomousSourcingPersonaModePort,
+    AutonomousSourcingRolePersonaReadPort,
+    AutonomousSourcingPersonaRunWorkerPort,
     AutonomousSourcingPolicyPort,
     AutonomousSourcingActivityPort,
     AutonomousSourcingReviewMetricsPort,
@@ -1237,6 +1243,16 @@ export function createDatabase(
   );
   const autonomousSourcingPersonaMode =
     createAutonomousSourcingPersonaModeRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRolePersonas =
+    createAutonomousSourcingRolePersonaRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingPersonaRuns =
+    createAutonomousSourcingPersonaRunWorkerRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -5255,6 +5271,52 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingPersonaMode.moveAutonomousSourcingToRolePersonas(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingRolePersonas: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaReadPort["loadAutonomousSourcingRolePersonas"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRolePersonas.loadAutonomousSourcingRolePersonas(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingPersonaRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaRunWorkerPort["beginAutonomousSourcingPersonaRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaRuns.beginAutonomousSourcingPersonaRun(
+        ...arguments_,
+      );
+    },
+    completeAutonomousSourcingPersonaRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaRunWorkerPort["completeAutonomousSourcingPersonaRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaRuns.completeAutonomousSourcingPersonaRun(
+        ...arguments_,
+      );
+    },
+    failAutonomousSourcingPersonaRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaRunWorkerPort["failAutonomousSourcingPersonaRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaRuns.failAutonomousSourcingPersonaRun(
         ...arguments_,
       );
     },
