@@ -1890,6 +1890,7 @@ model companies {
   linkedin_inbox_polls                                                                      linkedin_inbox_polls[]
   linkedin_triage_replies                                                                   linkedin_triage_replies[]
   local_outreach_acceptance_runs                                                            local_outreach_acceptance_runs[]
+  mcp_oauth_grants                                                                          mcp_oauth_grants[]
   message_drafts                                                                            message_drafts[]
   messages                                                                                  messages[]
   operator_tasks                                                                            operator_tasks[]
@@ -3391,6 +3392,87 @@ model market_signals {
   @@unique([market_company_id, dedupe_key], map: "market_signals_dedupe_key")
   @@unique([market_company_id, kind], map: "market_signals_one_open_rule_key", where: raw("((origin = 'data_rule'::text) AND (ended_on IS NULL))"))
   @@index([market_company_id], map: "market_signals_live_idx", where: raw("is_live"))
+  @@schema("app")
+}
+
+model mcp_oauth_authorization_requests {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  handle_hash       String            @unique(map: "mcp_oauth_authorization_requests_handle_key")
+  oauth_client_id   String            @db.Uuid
+  redirect_uri      String
+  code_challenge    String
+  resource          String
+  scopes            String[]
+  state             String
+  created_at        DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  expires_at        DateTime          @default(dbgenerated("(transaction_timestamp() + '00:10:00'::interval)")) @db.Timestamptz(6)
+  consumed_at       DateTime?         @db.Timestamptz(6)
+  mcp_oauth_clients mcp_oauth_clients @relation(fields: [oauth_client_id], references: [id], onUpdate: NoAction, map: "mcp_oauth_authorization_requests_client_fkey")
+  mcp_oauth_grants  mcp_oauth_grants?
+
+  @@index([oauth_client_id], map: "mcp_oauth_authorization_requests_client_idx")
+  @@schema("app")
+}
+
+model mcp_oauth_clients {
+  id                               String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  client_id                        String                             @unique(map: "mcp_oauth_clients_client_id_key")
+  kind                             String
+  client_name                      String?
+  redirect_uris_json               Json
+  metadata_checksum                String
+  metadata_fetched_at              DateTime?                          @db.Timestamptz(6)
+  created_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  mcp_oauth_authorization_requests mcp_oauth_authorization_requests[]
+  mcp_oauth_grants                 mcp_oauth_grants[]
+
+  @@unique([metadata_checksum], map: "mcp_oauth_clients_dynamic_checksum_key", where: raw("(kind = 'dynamic'::text)"))
+  @@schema("app")
+}
+
+model mcp_oauth_grants {
+  id                               String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  oauth_client_id                  String                           @db.Uuid
+  authorization_request_id         String                           @unique(map: "mcp_oauth_grants_request_key") @db.Uuid
+  company_id                       String                           @db.Uuid
+  connection_id                    String                           @db.Uuid
+  redirect_uri                     String
+  code_challenge                   String
+  resource                         String
+  scopes                           String[]
+  code_hash                        String                           @unique(map: "mcp_oauth_grants_code_key")
+  created_at                       DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  code_expires_at                  DateTime                         @default(dbgenerated("(transaction_timestamp() + '00:05:00'::interval)")) @db.Timestamptz(6)
+  code_consumed_at                 DateTime?                        @db.Timestamptz(6)
+  revoked_at                       DateTime?                        @db.Timestamptz(6)
+  revoke_reason                    String?
+  mcp_oauth_clients                mcp_oauth_clients                @relation(fields: [oauth_client_id], references: [id], onUpdate: NoAction, map: "mcp_oauth_grants_client_fkey")
+  companies                        companies                        @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "mcp_oauth_grants_company_fkey")
+  mcp_oauth_authorization_requests mcp_oauth_authorization_requests @relation(fields: [authorization_request_id], references: [id], onUpdate: NoAction, map: "mcp_oauth_grants_request_fkey")
+  mcp_oauth_tokens                 mcp_oauth_tokens[]
+
+  @@index([oauth_client_id], map: "mcp_oauth_grants_client_idx")
+  @@index([company_id], map: "mcp_oauth_grants_company_idx")
+  @@index([connection_id], map: "mcp_oauth_grants_connection_idx")
+  @@schema("app")
+}
+
+model mcp_oauth_tokens {
+  id                     String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  grant_id               String            @db.Uuid
+  access_hash            String            @unique(map: "mcp_oauth_tokens_access_key")
+  refresh_hash           String            @unique(map: "mcp_oauth_tokens_refresh_key")
+  issued_at              DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  access_expires_at      DateTime          @default(dbgenerated("(transaction_timestamp() + '01:00:00'::interval)")) @db.Timestamptz(6)
+  refresh_expires_at     DateTime          @default(dbgenerated("(transaction_timestamp() + '60 days'::interval)")) @db.Timestamptz(6)
+  rotated_from_id        String?           @unique(map: "mcp_oauth_tokens_rotated_from_key") @db.Uuid
+  refreshed_at           DateTime?         @db.Timestamptz(6)
+  mcp_oauth_grants       mcp_oauth_grants  @relation(fields: [grant_id], references: [id], onUpdate: NoAction, map: "mcp_oauth_tokens_grant_fkey")
+  mcp_oauth_tokens       mcp_oauth_tokens? @relation("mcp_oauth_tokensTomcp_oauth_tokens", fields: [rotated_from_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "mcp_oauth_tokens_rotated_from_fkey")
+  other_mcp_oauth_tokens mcp_oauth_tokens? @relation("mcp_oauth_tokensTomcp_oauth_tokens")
+
+  @@index([grant_id], map: "mcp_oauth_tokens_grant_idx")
   @@schema("app")
 }
 
