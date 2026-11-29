@@ -884,7 +884,7 @@ select is((select pg_catalog.count(*)::integer from app.mcp_oauth_grants where c
   'a finished invite issued no further grant');
 
 -- An ended connection, an expired invite or a stale Company cannot resume.
-update app.client_connections set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'member_disconnect'
+update app.client_connections set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'client_revocation'
 where invitation_id = pg_temp.c(271);
 update app.client_connect_invitations
 set created_at = created_at - interval '8 days', expires_at = expires_at - interval '8 days'
