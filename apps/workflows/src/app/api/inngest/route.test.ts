@@ -428,6 +428,22 @@ vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
   };
 });
 
+vi.mock(
+  "../../../inngest/run-market-refresh-request",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/run-market-refresh-request")
+      >();
+    return {
+      ...actual,
+      createRunMarketRefreshRequest: vi.fn(
+        actual.createRunMarketRefreshRequest,
+      ),
+    };
+  },
+);
+
 vi.mock("../../../inngest/track-market-company", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -534,6 +550,7 @@ import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-
 import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
 import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
@@ -565,7 +582,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 101,
+      function_count: 103,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1243,6 +1260,58 @@ describe("Inngest serve route", () => {
     expect(selected().lookup).toBe(lookup);
   });
 
+  it("hands the market refresh run each gate separately: the refresh gate with the Exa key, and the news gate with the OpenAI key", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{
+        exaApiKey: string;
+        marketRefreshEnabled: boolean;
+        openAiApiKey: string;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () =>
+      vi.mocked(createRunMarketRefreshRequest).mock.lastCall![2];
+
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({
+      newsAvailable: false,
+      refreshAvailable: false,
+    });
+
+    configured({ marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({
+      newsAvailable: false,
+      refreshAvailable: false,
+    });
+
+    configured({ exaApiKey: "synthetic-exa-key", marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({
+      newsAvailable: false,
+      refreshAvailable: true,
+    });
+
+    configured({
+      exaApiKey: "synthetic-exa-key",
+      marketRefreshEnabled: true,
+      openAiApiKey: "synthetic-openai-key",
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({ newsAvailable: true, refreshAvailable: true });
+  });
+
   it("selects the market news research only with the exact gate and the OpenAI key together", async () => {
     const get = () =>
       GET(
@@ -1678,6 +1747,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1-failure", 1],
+        ["provena-workflows-run-market-refresh-request-v1", 1],
+        ["provena-workflows-run-market-refresh-request-v1-failure", 1],
         ["provena-workflows-send-linkedin-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],

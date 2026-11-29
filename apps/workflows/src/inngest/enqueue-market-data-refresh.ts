@@ -4,12 +4,13 @@ import { cron, type Inngest } from "inngest";
 
 import {
   enqueueMarketDataRefresh,
-  recomputeMarketSignalBatch,
   type MarketDataRefreshPort,
+  type MarketRefreshWorkerPort,
   type MarketSignalPort,
 } from "@provena/application";
 
 import { workflowsLogger } from "../observability";
+import { runMarketSignalRecomputePass } from "./market-signal-recompute-pass";
 
 export interface EnqueueMarketDataRefreshDependencies {
   readonly correlationId: () => string;
@@ -34,12 +35,11 @@ const batchSize = 250;
 const maximumBatches = 30;
 
 /**
- * The signals of at most 5,000 companies are evaluated in one run: 200 steps of 25. A
- * company the run did not reach is picked up by the next one, because a company is due until
- * it is scored for the day, and the run says how many are left.
+ * A manual refresh that is running keeps the cron waiting: it sleeps a minute at a time, at most 160
+ * times, which is longer than the 135 minutes a manual run can hold the day.
  */
-const recomputePageSize = 25;
-const maximumRecomputePages = 200;
+const maximumOpenAttempts = 160;
+const openWait = "60s";
 
 /**
  * PRO-654, PRO-655. The daily producer of the market company lookups, and the daily
@@ -51,12 +51,13 @@ const maximumRecomputePages = 200;
  * nothing to Exa. Without `MARKET_REFRESH_ENABLED` and the Exa key the queue part answers
  * `configuration_unavailable` without calling its door: no dormancy pass, no job, no spend.
  *
- * The evaluation runs after the queue and whether or not the queue ran. It calls no provider
- * and spends nothing: it reads the stored headcount points, funding and signals, works out
- * which signals are live and the score in the domain, and writes them through the apply door,
- * one company at a time in pages of 25. A signal a rule says has ended, or that has faded
- * under the policy's current fade months, is lost here, so a fade is applied by this daily
- * pass and no SQL evaluates it.
+ * The evaluation runs after the queue and whether or not the queue ran, as the shared
+ * `runMarketSignalRecomputePass` a manual refresh runs too. It calls no provider and spends nothing.
+ *
+ * PRO-753. When the refresh is available the cron first opens the day's scheduled run, which records
+ * what it did and changed. A manual refresh that is still running keeps the cron waiting, a minute at
+ * a time, until it ends or its deadline closes it; the cron's own timing, order and spend rules are
+ * otherwise unchanged. The run's own function watches the day's work and settles the row.
  *
  * Retries are 3 and one run at a time. The queue door locks the day's run row, so a retry or
  * a second run the same day queues only what is missing and answers `already_enqueued` once
@@ -65,7 +66,9 @@ const maximumRecomputePages = 200;
  */
 export function createEnqueueMarketDataRefresh(
   inngest: Inngest,
-  database: MarketDataRefreshPort & MarketSignalPort,
+  database: MarketDataRefreshPort &
+    Pick<MarketRefreshWorkerPort, "openScheduledMarketRefresh"> &
+    MarketSignalPort,
   available: boolean,
   dependencies: EnqueueMarketDataRefreshDependencies = productionDependencies,
 ) {
@@ -95,6 +98,32 @@ export function createEnqueueMarketDataRefresh(
         const correlationId = await step.run("create-correlation-id", () =>
           dependencies.correlationId(),
         );
+
+        for (let attempt = 0; ; attempt += 1) {
+          const opened = await step.run(
+            `open-scheduled-market-refresh-${attempt}`,
+            async () => {
+              const result =
+                await database.openScheduledMarketRefresh(correlationId);
+              workflowsLogger.info(
+                { attempt, outcome: result.outcome },
+                "market_refresh_opened",
+              );
+              if (result.outcome === "invalid_request") {
+                throw new Error("market_refresh_open_invalid");
+              }
+              return { outcome: result.outcome };
+            },
+          );
+          if (opened.outcome !== "manual_running") break;
+          if (attempt + 1 >= maximumOpenAttempts) {
+            throw new Error("market_refresh_manual_still_running");
+          }
+          await step.sleep(
+            `wait-for-manual-market-refresh-${attempt}`,
+            openWait,
+          );
+        }
 
         for (let call = 0; call < maximumBatches; call += 1) {
           const batch = await step.run(
@@ -158,82 +187,24 @@ export function createEnqueueMarketDataRefresh(
         });
       }
 
-      let scored = 0;
-      let gained = 0;
-      let lost = 0;
-      let stale = 0;
-      let expired = 0;
-      let refused = 0;
-      let vestingNoDepth = 0;
-      let after: string | null = null;
-      for (let page = 0; page < maximumRecomputePages; page += 1) {
-        const cursor: string | null = after;
-        const result = await step.run(
-          `recompute-market-signals-${page}`,
-          async () => {
-            const batch = await recomputeMarketSignalBatch(database, {
-              after: cursor,
-              limit: recomputePageSize,
-            });
-            workflowsLogger.info(
-              {
-                expired: batch.expired,
-                gained: batch.gained,
-                has_more: batch.hasMore,
-                lost: batch.lost,
-                page,
-                refused: batch.refused,
-                remaining_count: batch.remainingCount,
-                scored: batch.scored,
-                stale: batch.stale,
-                vesting_no_depth: batch.vestingNoDepth,
-              },
-              "market_signals_recomputed",
-            );
-            return batch;
-          },
-        );
-        scored += result.scored;
-        gained += result.gained;
-        lost += result.lost;
-        stale += result.stale;
-        expired += result.expired;
-        refused += result.refused;
-        vestingNoDepth += result.vestingNoDepth;
-        after = result.nextAfter;
-        if (!result.hasMore) break;
-      }
-      const unscoredRemaining = await step.run(
-        "count-unscored-market-signals",
-        async () => {
-          const rest = await database.readMarketSignalInputs({
-            afterId: null,
-            limit: 1,
-            marketCompanyId: null,
-          });
-          if (rest.outcome !== "read") {
-            throw new Error("market_signal_recompute_read_refused");
-          }
-          return rest.remainingCount;
-        },
-      );
+      const pass = await runMarketSignalRecomputePass(step, database, "");
 
       return {
         capDeferredCount,
         dormantedCount,
-        expired,
-        gained,
+        expired: pass.expired,
+        gained: pass.gained,
         hasMore,
-        lost,
+        lost: pass.lost,
         outcome,
         queuedCount,
-        refused,
+        refused: pass.refused,
         revivedCount,
-        scored,
-        stale,
+        scored: pass.scored,
+        stale: pass.stale,
         trackingOutcome,
-        unscoredRemaining,
-        vestingNoDepth,
+        unscoredRemaining: pass.unscoredRemaining,
+        vestingNoDepth: pass.vestingNoDepth,
       };
     },
   );

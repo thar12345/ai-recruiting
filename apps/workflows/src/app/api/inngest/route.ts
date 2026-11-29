@@ -104,6 +104,7 @@ import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
 import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
@@ -710,6 +711,10 @@ function createHandlers(config: WorkflowsConfig) {
             : unavailableSourcingCompanyLookup,
           talentIntelligenceExaAvailable,
         ),
+        createRunMarketRefreshRequest(client, database, {
+          newsAvailable: marketNewsAvailable,
+          refreshAvailable: marketRefreshAvailable,
+        }),
         createEnqueueMarketNewsResearch(client, database, marketNewsAvailable),
         createResearchMarketNews(
           client,
