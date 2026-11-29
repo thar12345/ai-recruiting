@@ -14,20 +14,20 @@ An operator changes the autonomous sourcing engine's tuning numbers without a re
 
 ## Components
 
-| Layer        | File                                                                                        |
-| ------------ | ------------------------------------------------------------------------------------------- |
-| Domain       | `packages/domain/src/autonomous-sourcing/policy.ts`                                         |
-| Contract     | `packages/contracts/src/autonomous-sourcing-policy.ts`                                      |
-| Command      | `scripts/operators/autonomous-sourcing-policy.ts`                                           |
-| Port         | `packages/application/src/autonomous-sourcing-policy.ts`                                    |
-| Adapter      | `packages/database/src/autonomous-sourcing-policy-repository.ts`                            |
-| Web loader   | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-policy-data.ts`              |
-| Panel        | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-policy-panel.tsx` |
-| Workflow     | `.github/workflows/autonomous-sourcing-policy-production.yml`                               |
-| Local trial  | `scripts/local/autonomous-sourcing-trial.ts` writes its caps through the same door          |
-| Catalogue    | `scripts/database/autonomous-sourcing-policy-catalogue.test.ts`                             |
-| Literal test | `scripts/architecture/autonomous-sourcing-policy-literals.test.ts`                          |
-| Restore test | `scripts/backup/autonomous-sourcing-policy-recovery-fixture.ts`                             |
+| Layer        | File                                                                                                            |
+| ------------ | --------------------------------------------------------------------------------------------------------------- |
+| Domain       | `packages/domain/src/autonomous-sourcing/policy.ts`                                                             |
+| Contract     | `packages/contracts/src/autonomous-sourcing-policy.ts`                                                          |
+| Command      | `scripts/operators/autonomous-sourcing-policy.ts` prints a switch as `on` or `off`, a date as itself or `unset` |
+| Port         | `packages/application/src/autonomous-sourcing-policy.ts`                                                        |
+| Adapter      | `packages/database/src/autonomous-sourcing-policy-repository.ts`                                                |
+| Web loader   | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-policy-data.ts`                                  |
+| Panel        | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-policy-panel.tsx`                     |
+| Workflow     | `.github/workflows/autonomous-sourcing-policy-production.yml`                                                   |
+| Local trial  | `scripts/local/autonomous-sourcing-trial.ts` writes its caps through the same door                              |
+| Catalogue    | `scripts/database/autonomous-sourcing-policy-catalogue.test.ts`                                                 |
+| Literal test | `scripts/architecture/autonomous-sourcing-policy-literals.test.ts`                                              |
+| Restore test | `scripts/backup/autonomous-sourcing-policy-recovery-fixture.ts`                                                 |
 
 ## Data
 
@@ -59,9 +59,9 @@ The set and describe doors run only as the table owner over the direct connectio
 
 The Beta home reads the settings in force on its own, apart from the Roles, so a failure to read, decode or show either one leaves the other. Both reads rely on the current policy row, so a database that has none fails both. `loadAutonomousSourcingPolicyData` calls `private.load_autonomous_sourcing_policy` through the port as the active Member. A refused actor, a thrown read or a document the page cannot show is `unavailable` and draws an alert. The panel never shows default or empty values for a read that failed.
 
-The adapter reads the settings document by exact keys: the catalogue's keys and no others, whole numbers for every setting, and the market signal rules through `parseMarketSignalRules`, the reader the engine uses. The seeded version has no reason, and an operator's version has one of 1 to 1000 characters with no space (U+0020) at either end, counted in code points, the same checks as the table's. Any other whitespace at an end is valid. The document must also pass `checkAutonomousSourcingPolicySettings`, so every value lies inside its limits and the rules between settings hold, as the database's validator holds them. Any other shape throws the adapter's error.
+The adapter reads the settings document by exact keys: the catalogue's keys and no others, whole numbers for every integer setting, a boolean for every switch, a day or null for every date, and the market signal rules through `parseMarketSignalRules`, the reader the engine uses. The seeded version has no reason, and an operator's version has one of 1 to 1000 characters with no space (U+0020) at either end, counted in code points, the same checks as the table's. Any other whitespace at an end is valid. The document must also pass `checkAutonomousSourcingPolicySettings`, so every value lies inside its limits and the rules between settings hold, as the database's validator holds them. Any other shape throws the adapter's error.
 
-The view model groups the settings by the group the catalogue gives each, in the catalogue's order, with the catalogue's takes-effect label. Money is shown in dollars. The seeded version shows as "Default settings", and any other version shows its number, the day it was written in UTC and the reason as plain text. The rules appear as the fade of each signal kind and the weight of each strength. The thresholds of the three data rules are not listed.
+The view model groups the settings by the group the catalogue gives each, in the catalogue's order, with the catalogue's takes-effect label. Money is shown in dollars, a switch as On or Off, and a date as written, or as not set. The seeded version shows as "Default settings", and any other version shows its number, the day it was written in UTC and the reason as plain text. The rules appear as the fade of each signal kind and the weight of each strength. The thresholds of the three data rules are not listed.
 
 The panel adds no route and no action. Its only controls are the disclosure buttons of the groups. The web build that reads the document needs the revision that gave it its last key, so `WEB_MIN_SCHEMA_REVISION` is that revision and an older database fails the web readiness probe.
 
@@ -79,7 +79,19 @@ Lock order: the actor's Member row for share, the advisory lock, then the unique
 
 ## Limits
 
-Each setting has an inclusive minimum and maximum. `private.autonomous_sourcing_policy_limits` and `autonomousSourcingPolicySettings` in the domain file hold the same table, and the catalogue test fails when a limit differs or lies outside the column's own check. A number is a whole number written without a fraction or exponent. Money is in millionths of a US dollar.
+Each numeric setting has an inclusive minimum and maximum. A setting has one of four kinds: `integer`, `rules`, `switch`
+(a boolean) and `date` (a calendar day as `YYYY-MM-DD`, or null while unset). A switch and a date have no limits.
+The problem codes `not_a_boolean` and `not_a_date` name a value of the wrong kind. A date is valid when it names a
+real day, which the database checks with `pg_catalog.make_date`.
+
+Eighteen settings belong to the `role_personas` group, the numbers of the Role personas mode. Sixteen are
+integers, `autostart_roles_created_from` is the date that is unset by default, and `move_read_enabled` is the
+switch that is on by default. The integers use the unit `hours` for `review_undo_hours`. The limits of each are in
+`packages/domain/src/autonomous-sourcing/policy.ts`, and one check on the policy table,
+`autonomous_sourcing_policy_versions_role_personas_check`, holds the integers to the same range. No code reads the
+group yet.
+
+Each numeric setting has an inclusive minimum and maximum. `private.autonomous_sourcing_policy_limits` and `autonomousSourcingPolicySettings` in the domain file hold the same table, and the catalogue test fails when a limit differs or lies outside the column's own check. A number is a whole number written without a fraction or exponent. Money is in millionths of a US dollar.
 
 The change table's check reads the same limits, and a restore checks every stored row again. Widening a limit is safe. Narrowing one needs a migration that first handles the change rows already written and the version rows they mirror, or an older backup no longer restores. The migration that limited `learning_examples_max` to 10, the number of examples the active learning prompt's output schema accepts, takes the set door's advisory lock, refuses to run when a stored version or change holds more, and rewrites nothing. The column check still allows 50. `learning_lines_max` keeps 50, because it caps a Role's whole list and only the agent's share of one run is held to 15 by the schema.
 

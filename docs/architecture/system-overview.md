@@ -156,6 +156,9 @@ Gate names, all parsed as the exact string `1` in
 - `TRIAGE_INBOX_ENABLED`, `TRIAGE_CLASSIFIER_ENABLED`,
   `TRIAGE_REPLY_SEND_ENABLED`.
 - `SLACK_CLIENT_APPROVAL_ENABLED`.
+- `AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED`, web and workflows. While it is off the web refuses to move a Role to
+  the Role personas mode before the database is reached, and no worker job reads it yet. See
+  [autonomous-sourcing.md](autonomous-sourcing.md).
 - `MARKET_REFRESH_ENABLED`, workflows only. With `EXA_API_KEY` it lets the daily market refresh queue and send
   Exa company lookups, which spend money unattended. It is not in readiness. See
   [market-company-snapshots.md](market-company-snapshots.md). With `OPENAI_API_KEY` it lets the daily market news

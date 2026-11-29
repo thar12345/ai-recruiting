@@ -17,7 +17,7 @@ Member. The switch and the policy row are in
    `apps/workflows/src/inngest/advance-autonomous-sourcing.ts`.
 2. `advanceAutonomousSourcing` in `packages/application/src/autonomous-sourcing-advance.ts`
    calls `private.list_autonomous_sourcing_roles_to_advance`, which lists the switched-on
-   Roles in id order, at most 500, and then calls `private.advance_autonomous_sourcing_role`
+   Roles in the `per_company` persona mode in id order, at most 500, and then calls `private.advance_autonomous_sourcing_role`
    once per Role. Each call is its own transaction, so one Role's error is counted and
    logged by Role id and error class and the sweep goes on.
 3. The visit takes the Company for share, the Role for no key update, the Role Brain, the
@@ -67,8 +67,11 @@ learnings already in force.
 
 ## Pauses
 
-The reasons are the six codes of `autonomous_sourcing_settings_pause_reason_check`. The first
-that holds is stored. The visit rewrites a stored pause only when the reason changes, with a
+The reasons are the eight codes of `autonomous_sourcing_settings_pause_reason_check`, and the
+domain lists them in precedence order in `packages/domain/src/autonomous-sourcing/cycle-triggers.ts`.
+Six are produced by the decision below. `member_paused` and `weekly_target_met` belong to the
+`role_personas` mode, which the sweep does not visit, so nothing writes them and the table leaves them out.
+The first that holds is stored. The visit rewrites a stored pause only when the reason changes, with a
 new lock version and one `autonomous_sourcing.paused` audit row. A stored pause whose cause
 is gone is cleared with one `autonomous_sourcing.unpaused` row.
 
@@ -80,6 +83,9 @@ is gone is cleared with one `autonomous_sourcing.unpaused` row.
 | 4          | `targets_exhausted`       | No queued company, none still to look up, no market company a cycle could add and no approved Role Brain company no cycle has read. | A company is queued, pinned, or approved in. | No     |
 | 5          | `queue_full`              | More results wait for a decision than `pause_queue_undecided_max`, over every cycle of the Role.                                    | The queue is back at the limit.              | Yes    |
 | 6          | `low_approval`            | The `low_approval_cycle_count` newest counted ended cycles, two by default, are all low approval.                                   | One of them stops being low approval.        | Yes    |
+
+Neither new reason can be resumed. A cycle trigger has a fourth value, `auto_start`, which nothing writes
+either, so `start` decisions carry only `switch_on` or `threshold`.
 
 The cap door `private.set_autonomous_sourcing_monthly_cap` applies this same decision after it
 writes a Member's cap, under the switch's locks: a cap below the month's spend writes
@@ -170,7 +176,7 @@ and policy defaults equal to the domain file. The vector file is run by TypeScri
 
 | Door                                                | Runtime | Purpose                                                                                 |
 | --------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
-| `private.list_autonomous_sourcing_roles_to_advance` | worker  | The switched-on Roles, no lock.                                                         |
+| `private.list_autonomous_sourcing_roles_to_advance` | worker  | The switched-on `per_company` Roles, no lock.                                           |
 | `private.advance_autonomous_sourcing_role`          | worker  | One visit. Outcomes `started`, `paused`, `waiting`, `not_enabled`, `busy`, `not_found`. |
 | `private.load_autonomous_sourcing_advance`          | web     | The Role page's read. Outcomes `loaded`, `actor_forbidden`, `role_not_found`.           |
 | `private.request_autonomous_sourcing_cycle_v2`      | web     | Run next cycle now.                                                                     |
