@@ -1254,8 +1254,8 @@ select is((select pg_catalog.string_agg(proc_row.proname, ',' order by proc_row.
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and pg_catalog.strpos(proc_row.prosrc, 'fadeMonths') > 0
     and proc_row.proname like '%market_signal%'),
-  'market_signal_rules_are_valid',
-  'only the shape validator names the fade table');
+  'market_signal_rules_are_valid,market_signal_rules_in_force',
+  'only the shape validator and the merge of the talent intelligence fades name the fade table');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and proc_row.proname in ('apply_market_company_signals', 'read_market_signal_inputs',

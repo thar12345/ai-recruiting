@@ -129,8 +129,9 @@ select is((select pg_catalog.count(*)::integer from app.schema_revisions as revi
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the runtime floor where the previous head left it');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
-  where revision.revision > '20261129095038'), 1,
-  'and it is the only revision after the market refresh runs');
+  where revision.revision > '20261129095038'
+    and revision.revision <= '20261129125525'), 1,
+  'and it is the only revision after the market refresh runs up to its own');
 select is(pg_catalog.to_regprocedure('private.market_news_dedupe_key(text,date)') is null
     and pg_catalog.to_regprocedure(
       'private.insert_market_news_signal(uuid,text,text,date,text,jsonb,uuid,integer)') is null,
