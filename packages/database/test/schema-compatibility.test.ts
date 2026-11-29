@@ -1195,7 +1195,12 @@ describe("schema compatibility", () => {
     // signature. The ledger floor and the worker minimum stay, and only the web
     // minimum moves, so an older database fails the web build's readiness
     // instead of a Member's disconnect click.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129120139");
+    // Context items add five tables and one worker-only door that nothing
+    // calls yet, plus an internal splitter. The web minimum and the ledger
+    // floor stay, and only the worker minimum moves, so an older database
+    // fails the connector worker's readiness instead of an assistant's
+    // submission.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129141801");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1369,7 +1374,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129120139");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129094335");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129141801");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

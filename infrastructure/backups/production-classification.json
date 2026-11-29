@@ -370,6 +370,26 @@
       "disposition": "exported"
     },
     {
+      "name": "app.context_item_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_parts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_refusals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_segments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_items",
+      "disposition": "exported"
+    },
+    {
       "name": "app.conversations",
       "disposition": "exported"
     },
