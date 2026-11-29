@@ -269,6 +269,7 @@ describe("buildAutonomousSourcingPersonaSearchPlan", () => {
             ),
           })),
           createdAt: persona.t,
+          exhausted: "x" in persona && persona.x === true,
           marketVariants: persona.m.map((entry) =>
             variantOf(entry as unknown as VectorVariant),
           ),
@@ -373,6 +374,7 @@ describe("buildAutonomousSourcingPersonaSearchPlan", () => {
             ),
           })),
           createdAt: persona.t,
+          exhausted: false,
           marketVariants: [],
           personaId: persona.id,
           rejectedCount: persona.r,

@@ -13,6 +13,7 @@ import {
   requestAutonomousSourcingPersonaWriting,
   resolveAutonomousSourcingRolePersonaWriterAnswer,
   runAutonomousSourcingPersonaWritingAttemptStep,
+  type AutonomousSourcingPersonaRunFeedback,
   type AutonomousSourcingPersonaRunInputs,
   type AutonomousSourcingPersonaSearchHints,
   type AutonomousSourcingPersonaSearchHintsPort,
@@ -161,11 +162,13 @@ function inputsOf(
 function built(
   overrides: Partial<AutonomousSourcingPersonaRunInputs> = {},
   hints: AutonomousSourcingPersonaSearchHints = emptyAutonomousSourcingPersonaSearchHints,
+  feedback: AutonomousSourcingPersonaRunFeedback | null = null,
 ) {
   return buildAutonomousSourcingRolePersonaWriterInput(
     inputsOf(overrides),
     hints,
     null,
+    feedback,
   );
 }
 
@@ -256,6 +259,7 @@ describe("buildAutonomousSourcingRolePersonaWriterInput", () => {
       inputsOf(),
       emptyAutonomousSourcingPersonaSearchHints,
       { previousAnswer: { keep: [], personas: [] }, refusals: [] },
+      null,
     );
     expect(second.request.targetCompanies).toEqual(
       first.request.targetCompanies,
@@ -830,6 +834,9 @@ function harness(
     failAutonomousSourcingPersonaWriting: vi
       .fn()
       .mockResolvedValue({ outcome: "failed" }),
+    loadAutonomousSourcingPersonaRunFeedback: vi
+      .fn()
+      .mockResolvedValue({ outcome: "none" }),
     recordAutonomousSourcingPersonaWritingAttempt: vi
       .fn()
       .mockResolvedValue({ outcome: "retry" }),
@@ -1433,5 +1440,259 @@ describe("deadLetterAutonomousSourcingPersonaWriting", () => {
     expect(
       port.deadLetterAutonomousSourcingPersonaWriting,
     ).not.toHaveBeenCalled();
+  });
+});
+
+function feedbackOf(
+  overrides: Partial<AutonomousSourcingPersonaRunFeedback> = {},
+): AutonomousSourcingPersonaRunFeedback {
+  return {
+    personas: [
+      {
+        action: "kept",
+        clusters: [],
+        held: true,
+        numbers: {
+          approved: 1,
+          codePassed: 4,
+          found: 9,
+          maybe: 0,
+          no: 1,
+          rejected: 3,
+          sampleApproved: 0,
+          sampleRejected: 0,
+          strong: 3,
+        },
+        personaId: personaId(1),
+        rejectReasons: [{ code: "wrong_level", count: 3 }],
+        versionId: id(401),
+      },
+      {
+        action: "kept",
+        clusters: [{ code: "wrong_level", ofRejects: 7, rejects: 4 }],
+        held: false,
+        numbers: {
+          approved: 2,
+          codePassed: 9,
+          found: 30,
+          maybe: 1,
+          no: 2,
+          rejected: 7,
+          sampleApproved: 1,
+          sampleRejected: 3,
+          strong: 6,
+        },
+        personaId: personaId(2),
+        rejectReasons: [
+          { code: "wrong_level", count: 4 },
+          { code: "wrong_company_type", count: 2 },
+          { code: "location", count: 1 },
+          { code: "job_hopper", count: 1 },
+        ],
+        versionId: id(402),
+      },
+    ],
+    reasons: ["feedback", "uncovered_companies"],
+    upkeepId: id(900),
+    ...overrides,
+  };
+}
+
+describe("the feedback the persona upkeep froze for a run", () => {
+  it("replaces a persona's numbers with its seven frozen ones and names the rewrite reasons that cluster", () => {
+    const { request } = built({}, undefined, feedbackOf());
+    expect(request.personas[1]?.numbers).toEqual({
+      approved: 2,
+      codePassed: 9,
+      found: 30,
+      maybe: 1,
+      no: 2,
+      rejected: 7,
+      strong: 6,
+    });
+    expect(request.personas[1]?.rejectReasons).toEqual([
+      { clustered: true, code: "wrong_level", count: 4 },
+      { clustered: false, code: "job_hopper", count: 1 },
+      { clustered: false, code: "location", count: 1 },
+    ]);
+  });
+
+  it("leaves the stored counters and no reasons for a persona the feedback does not name", () => {
+    const { request } = built({}, undefined, feedbackOf());
+    expect(request.personas[2]?.numbers).toEqual(numbers);
+    expect(request.personas[2]?.rejectReasons).toEqual([]);
+  });
+
+  it("leaves them for a persona the feedback names at another version", () => {
+    const stale = feedbackOf();
+    const { request } = built(
+      {},
+      undefined,
+      feedbackOf({
+        personas: stale.personas.map((entry) => ({
+          ...entry,
+          versionId: id(499),
+        })),
+      }),
+    );
+    expect(request.personas[1]?.numbers).toMatchObject({
+      found: 12,
+      strong: 3,
+    });
+    expect(request.personas[1]?.rejectReasons).toEqual([]);
+  });
+
+  it("passes a held persona's numbers only", () => {
+    const { request } = built({}, undefined, feedbackOf());
+    expect(request.personas[0]?.held).toBe(true);
+    expect(request.personas[0]?.numbers).toMatchObject({
+      approved: 1,
+      rejected: 3,
+    });
+    expect(request.personas[0]?.rejectReasons).toEqual([]);
+  });
+
+  it("builds the same input from the same feedback", () => {
+    expect(built({}, undefined, feedbackOf()).request).toEqual(
+      built({}, undefined, feedbackOf()).request,
+    );
+  });
+
+  it("keeps the sample, the upkeep and the reasons for starting out of the model's input", () => {
+    const json = JSON.stringify(built({}, undefined, feedbackOf()).request);
+    expect(json).not.toContain("sampleRejected");
+    expect(json).not.toContain("sampleApproved");
+    expect(json).not.toContain(id(900));
+    expect(json).not.toContain("uncovered_companies");
+    expect(json).not.toContain("wrong_company_type");
+  });
+
+  it("is read before the AI run is written, on each attempt, and fills what the agent is given", async () => {
+    const { agent, dependencies, doors } = harness();
+    doors.loadAutonomousSourcingPersonaRunFeedback.mockResolvedValue({
+      feedback: feedbackOf(),
+      outcome: "loaded",
+    });
+    const first = await runAutonomousSourcingPersonaWritingAttemptStep(
+      dependencies,
+      { runId: id(20) },
+    );
+    expect(first).toMatchObject({ feedbackLoaded: true, outcome: "completed" });
+    expect(doors.loadAutonomousSourcingPersonaRunFeedback).toHaveBeenCalledWith(
+      id(20),
+    );
+    expect(
+      doors.loadAutonomousSourcingPersonaRunFeedback.mock
+        .invocationCallOrder[0],
+    ).toBeLessThan(
+      doors.beginAutonomousSourcingPersonaWritingAttempt.mock
+        .invocationCallOrder[0]!,
+    );
+    const input = agent.writeRolePersonas.mock.calls[0]![0].input;
+    expect(input.personas[1]).toMatchObject({
+      numbers: { approved: 2, found: 30, rejected: 7, strong: 6 },
+      rejectReasons: [
+        { clustered: true, code: "wrong_level", count: 4 },
+        { clustered: false, code: "job_hopper", count: 1 },
+        { clustered: false, code: "location", count: 1 },
+      ],
+      ref: "p2",
+    });
+  });
+
+  it("gives the repair turn the same numbers and reasons as the first attempt", async () => {
+    const { agent, dependencies, doors } = harness();
+    doors.loadAutonomousSourcingPersonaRunFeedback.mockResolvedValue({
+      feedback: feedbackOf(),
+      outcome: "loaded",
+    });
+    agent.writeRolePersonas.mockResolvedValueOnce(
+      succeeded(
+        answerOf([newPersona("Bad", { currentEmployers: ["t99"] })], ["p2"]),
+      ),
+    );
+    await runAutonomousSourcingPersonaWritingAttemptStep(dependencies, {
+      runId: id(20),
+    });
+    doors.beginAutonomousSourcingPersonaWritingAttempt.mockResolvedValueOnce(
+      admitted({
+        attemptNumber: 2,
+        repair: { previousAnswer: null, refusals: [] },
+      }),
+    );
+    await runAutonomousSourcingPersonaWritingAttemptStep(dependencies, {
+      runId: id(20),
+    });
+    expect(agent.writeRolePersonas).toHaveBeenCalledTimes(2);
+    expect(agent.writeRolePersonas.mock.calls[1]![0].input.personas).toEqual(
+      agent.writeRolePersonas.mock.calls[0]![0].input.personas,
+    );
+    expect(
+      doors.loadAutonomousSourcingPersonaRunFeedback,
+    ).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the reasons empty and reports no feedback for a run no upkeep asked for", async () => {
+    const { agent, dependencies } = harness();
+    const result = await runAutonomousSourcingPersonaWritingAttemptStep(
+      dependencies,
+      { runId: id(20) },
+    );
+    expect(result.feedbackLoaded).toBe(false);
+    const input = agent.writeRolePersonas.mock.calls[0]![0].input;
+    expect(
+      input.personas.map(
+        (persona: { rejectReasons: unknown }) => persona.rejectReasons,
+      ),
+    ).toEqual([[], [], []]);
+    expect(input.personas[1]?.numbers).toMatchObject({ found: 12, strong: 3 });
+  });
+
+  it("reads a feedback door that cannot find the run as none", async () => {
+    const { dependencies, doors } = harness();
+    doors.loadAutonomousSourcingPersonaRunFeedback.mockResolvedValue({
+      outcome: "not_found",
+    });
+    const result = await runAutonomousSourcingPersonaWritingAttemptStep(
+      dependencies,
+      { runId: id(20) },
+    );
+    expect(result).toMatchObject({
+      feedbackLoaded: false,
+      outcome: "completed",
+    });
+  });
+
+  it("writes no AI run when the feedback door throws", async () => {
+    const { agent, dependencies, doors } = harness();
+    doors.loadAutonomousSourcingPersonaRunFeedback.mockRejectedValue(
+      new Error("database unavailable"),
+    );
+    await expect(
+      runAutonomousSourcingPersonaWritingAttemptStep(dependencies, {
+        runId: id(20),
+      }),
+    ).rejects.toThrow("database unavailable");
+    expect(
+      doors.beginAutonomousSourcingPersonaWritingAttempt,
+    ).not.toHaveBeenCalled();
+    expect(agent.writeRolePersonas).not.toHaveBeenCalled();
+  });
+
+  it("carries no number, reason or text of the feedback in the step's result", async () => {
+    const { dependencies, doors } = harness();
+    doors.loadAutonomousSourcingPersonaRunFeedback.mockResolvedValue({
+      feedback: feedbackOf(),
+      outcome: "loaded",
+    });
+    const result = await runAutonomousSourcingPersonaWritingAttemptStep(
+      dependencies,
+      { runId: id(20) },
+    );
+    const json = JSON.stringify(result);
+    expect(json).not.toContain("wrong_level");
+    expect(json).not.toContain("rejectReasons");
+    expect(json).not.toContain(id(900));
+    expect(json).not.toContain("Platform engineers");
   });
 });

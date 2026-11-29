@@ -462,12 +462,12 @@
       "fingerprint": "0c35e87b540140e2aea0d3a44e828a3d403d04452de10c79dcb5df96115c32d9"
     },
     {
-      "text": "ﬁ  ACME",
+      "text": "\ufb01  ACME",
       "normalized": "fi acme",
       "fingerprint": "3f36cf6ed365907932366bcdd0a80eddee13795e931b5c4b2df9a276ee7edcfb"
     },
     {
-      "text": "ＡＣＭＥ",
+      "text": "\uff21\uff23\uff2d\uff25",
       "normalized": "acme",
       "fingerprint": "822b33ad87c148a0a20a5ba7cd5ebcaa68d36a18e7aad165554903f52ca82757"
     },
@@ -2157,6 +2157,69 @@
               "rank": 1,
               "status": "planned",
               "counts": [1, 1, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "plans nothing for a persona the upkeep marked exhausted and still serves the others",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "x": true,
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "f9", "sendable"]]
+            },
+            {
+              "id": "p2",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-02T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 1,
+          "sharePercent": 100,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [["p2", "c2", "all_titles", 0, "f2", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "exhausted",
+              "counts": [0, 0, 0, 0, 0, 0, 0]
+            },
+            {
+              "id": "p2",
+              "rank": 1,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 1, 0]
             }
           ]
         }

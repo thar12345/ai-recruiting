@@ -152,6 +152,7 @@ async function sentBody(
     runInputs(reason, lesson, label),
     hints,
     null,
+    null,
   );
   const sender = { create: vi.fn().mockResolvedValue(finished) };
   await createOpenAIAutonomousSourcingRolePersonaWriterFromSender(
@@ -237,6 +238,7 @@ describe("an answer that obeys a planted instruction", () => {
   const { mapping } = buildAutonomousSourcingRolePersonaWriterInput(
     runInputs(instruction, instruction),
     { feederCompanies: [], titleVariants: [], usualMonthsInRole: null },
+    null,
     null,
   );
   const persona = (overrides: Record<string, unknown> = {}) => ({

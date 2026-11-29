@@ -41,6 +41,7 @@ function inputs(
         approvedCount: 0,
         createdAt: "2026-01-01T00:00:00.000000Z",
         employment: "current",
+        exhausted: false,
         locations: ["London"],
         personaId: "00000000-0000-4000-8000-000000000011",
         rejectedCount: 0,
@@ -129,6 +130,53 @@ describe("planAutonomousSourcingPersonaSearches", () => {
       ["market", "all_titles", "Payments Engineer in London"],
     ]);
     expect(saved.plan.searches[0]!.fingerprint).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it("gives a persona the upkeep marked exhausted no search and no wording, and still serves the others", async () => {
+    const screened: string[] = [];
+    const first = inputs().personas[0]!;
+    const { fake, save } = port(
+      [
+        {
+          inputs: inputs({
+            personas: [
+              { ...first, exhausted: true },
+              {
+                ...first,
+                createdAt: "2026-01-02T00:00:00.000000Z",
+                personaId: "00000000-0000-4000-8000-000000000012",
+                versionId: "00000000-0000-4000-8000-000000000022",
+              },
+            ],
+          }),
+          outcome: "loaded",
+        },
+      ],
+      [{ outcome: "planned", summary }],
+    );
+    await planAutonomousSourcingPersonaSearches(fake, command, {
+      mentionsProtectedAttribute: (text) => {
+        screened.push(text);
+        return false;
+      },
+    });
+    const saved = save.mock.calls[0]![0].plan;
+    expect(saved.searches.map((search) => search.personaId)).toEqual([
+      "00000000-0000-4000-8000-000000000012",
+      "00000000-0000-4000-8000-000000000012",
+    ]);
+    expect(
+      saved.personas.map((persona) => [
+        persona.personaId,
+        persona.status,
+        persona.counts.companySearchesPlanned +
+          persona.counts.marketSearchesPlanned,
+      ]),
+    ).toEqual([
+      ["00000000-0000-4000-8000-000000000011", "exhausted", 0],
+      ["00000000-0000-4000-8000-000000000012", "planned", 2],
+    ]);
+    expect(screened).toHaveLength(2);
   });
 
   it("words no text for a company that gets no search", async () => {

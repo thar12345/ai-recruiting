@@ -22,6 +22,7 @@ import {
 import {
   fail,
   normalizeUuidInput,
+  readBoolean,
   readInteger,
   readMember,
   readNonEmptyString,
@@ -68,6 +69,7 @@ const personaKeys = [
   "approvedCount",
   "rejectedCount",
   "createdAt",
+  "exhausted",
   "titles",
   "employment",
   "locations",
@@ -159,6 +161,7 @@ function readPersona(
       record.employment,
       autonomousSourcingPersonaEmployments,
     ),
+    exhausted: readBoolean(record.exhausted),
     locations: Object.freeze(
       readArray(record.locations, limits.locationsMaximum).map(
         readNonEmptyString,

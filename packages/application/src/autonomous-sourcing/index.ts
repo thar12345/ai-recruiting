@@ -100,6 +100,25 @@ export {
   type SettleAutonomousSourcingPersonaSearchResult,
 } from "./persona-search-run.ts";
 export {
+  loadAutonomousSourcingRolePersonaStats,
+  runAutonomousSourcingRolePersonaUpkeep,
+  type ApplyAutonomousSourcingRolePersonaUpkeepPortCommand,
+  type ApplyAutonomousSourcingRolePersonaUpkeepPortResult,
+  type AutonomousSourcingPersonaRunFeedback,
+  type AutonomousSourcingPersonaRunFeedbackPersona,
+  type AutonomousSourcingRolePersonaCluster,
+  type AutonomousSourcingRolePersonaRejectReasonCount,
+  type AutonomousSourcingRolePersonaStats,
+  type AutonomousSourcingRolePersonaStatsReadPort,
+  type AutonomousSourcingRolePersonaUpkeepCounts,
+  type AutonomousSourcingRolePersonaUpkeepPort,
+  type AutonomousSourcingRolePersonaVersionStats,
+  type LoadAutonomousSourcingPersonaRunFeedbackResult,
+  type LoadAutonomousSourcingRolePersonaStatsResult,
+  type RunAutonomousSourcingRolePersonaUpkeepCommand,
+  type RunAutonomousSourcingRolePersonaUpkeepResult,
+} from "./role-persona-upkeep.ts";
+export {
   autonomousSourcingRolePersonaMatchCounts,
   matchAutonomousSourcingProfileToRolePersona,
   type AutonomousSourcingRolePersonaMatch,

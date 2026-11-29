@@ -326,6 +326,11 @@ export type AutonomousSourcingPersonaSearchPlanPersona =
   AutonomousSourcingPersonaSearchOrderInput &
     Readonly<{
       versionId: string;
+      /**
+       * The persona upkeep found its last round at this version had nothing new to find. It is
+       * given no search and no count, whatever its companies and variants hold.
+       */
+      exhausted: boolean;
       companies: readonly AutonomousSourcingPersonaSearchPlanCompany[];
       marketVariants: readonly AutonomousSourcingPersonaSearchVariant[];
     }>;
@@ -397,7 +402,8 @@ type MutableCounts = {
  * the policy share. The plan stops adding at the search limit or when the reserve would pass the
  * cycle or the month headroom, and from then on only works out which pairs are exhausted. A pair
  * is exhausted when every variant is exhausted or refused; a persona is exhausted when no search
- * was planned and every pair that was considered is. A fingerprint appears once in a plan.
+ * was planned and every pair that was considered is. A persona the upkeep marked exhausted is
+ * exhausted without a walk. A fingerprint appears once in a plan.
  */
 export function buildAutonomousSourcingPersonaSearchPlan(
   input: AutonomousSourcingPersonaSearchPlanInput,
@@ -527,6 +533,7 @@ export function buildAutonomousSourcingPersonaSearchPlan(
   };
 
   for (const persona of ordered) {
+    if (persona.exhausted) continue;
     const personaCounts = counts.get(persona.personaId)!;
     const states = pairStates.get(persona.personaId)!;
     const companies = [...persona.companies].sort(
@@ -556,6 +563,7 @@ export function buildAutonomousSourcingPersonaSearchPlan(
     input.limits.marketSpendShareMaxPercent > 0;
   if (marketEnabled) {
     for (const persona of ordered) {
+      if (persona.exhausted) continue;
       const state = walk(
         persona,
         "market",
@@ -578,7 +586,8 @@ export function buildAutonomousSourcingPersonaSearchPlan(
         personaCounts.marketSearchesPlanned >
       0;
     let status: AutonomousSourcingCycleRolePersonaPlanStatus = "not_reached";
-    if (planned) status = "planned";
+    if (persona.exhausted) status = "exhausted";
+    else if (planned) status = "planned";
     else if (states.every((state) => state === "exhausted")) {
       status = "exhausted";
     }

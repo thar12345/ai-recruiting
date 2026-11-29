@@ -57,6 +57,7 @@ function persona(overrides: Record<string, unknown> = {}) {
     approvedCount: 3,
     createdAt: "2026-11-29T16:00:00.123456Z",
     employment: "current",
+    exhausted: false,
     locations: ["London"],
     personaId: ids.persona,
     rejectedCount: 1,
@@ -146,6 +147,21 @@ describe("the load door", () => {
       reserveMicroUsd: 47_000,
       roleId: ids.role,
     });
+  });
+
+  it("reads a persona the upkeep marked exhausted", async () => {
+    const execute = executorReturning(
+      loadRow({
+        inputsJson: inputs({ personas: [persona({ exhausted: true })] }),
+      }),
+    );
+    const result = await repository(
+      execute,
+    ).loadAutonomousSourcingPersonaSearchPlanInputs(ids.cycle);
+    if (result.outcome !== "loaded") throw new Error("not loaded");
+    expect(result.inputs.personas.map((entry) => entry.exhausted)).toEqual([
+      true,
+    ]);
   });
 
   it("reads the summary of a planned cycle", async () => {
@@ -296,6 +312,24 @@ describe("the load door", () => {
       "a persona with an empty title",
       loadRow({
         inputsJson: inputs({ personas: [persona({ titles: [""] })] }),
+      }),
+    ],
+    [
+      "a persona whose exhausted flag is not a boolean",
+      loadRow({
+        inputsJson: inputs({ personas: [persona({ exhausted: "yes" })] }),
+      }),
+    ],
+    [
+      "a persona with no exhausted flag",
+      loadRow({
+        inputsJson: inputs({
+          personas: [
+            Object.fromEntries(
+              Object.entries(persona()).filter(([key]) => key !== "exhausted"),
+            ),
+          ],
+        }),
       }),
     ],
     [

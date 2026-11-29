@@ -37,6 +37,11 @@ export type AutonomousSourcingPersonaSearchPlanPersonaInputs = Readonly<{
   rejectedCount: number;
   /** A fixed width UTC time, so that text order is time order. */
   createdAt: string;
+  /**
+   * The persona upkeep found its last round at this version had nothing new to find, so it is
+   * given no search until a new version replaces it.
+   */
+  exhausted: boolean;
   titles: readonly string[];
   employment: AutonomousSourcingSearchTextEmployment;
   locations: readonly string[];
@@ -175,9 +180,10 @@ async function buildPlan(
             listPosition: company.listPosition,
             skipReason: company.skipReason,
             targetCompanyId: company.targetCompanyId,
-            // A company that gets no search is not worded, so no text of it is screened or kept.
+            // A company that gets no search is not worded, so no text of it is screened or kept,
+            // and neither is any company of a persona the upkeep marked exhausted.
             variants:
-              company.skipReason === null
+              company.skipReason === null && !persona.exhausted
                 ? await fingerprinted(
                     compileAutonomousSourcingPersonaSearchVariants({
                       ...wording,
@@ -192,12 +198,15 @@ async function buildPlan(
         approvedCount: persona.approvedCount,
         companies,
         createdAt: persona.createdAt,
-        marketVariants: await fingerprinted(
-          compileAutonomousSourcingPersonaSearchVariants({
-            ...wording,
-            company: null,
-          }),
-        ),
+        exhausted: persona.exhausted,
+        marketVariants: persona.exhausted
+          ? []
+          : await fingerprinted(
+              compileAutonomousSourcingPersonaSearchVariants({
+                ...wording,
+                company: null,
+              }),
+            ),
         personaId: persona.personaId,
         rejectedCount: persona.rejectedCount,
         versionId: persona.versionId,

@@ -34,7 +34,9 @@ import {
   autonomousSourcingRolePersonaSchemaVersion,
   autonomousSourcingRolePersonaSpecKey,
   listAutonomousSourcingRolePersonaUncoveredCompanies,
+  autonomousSourcingPersonaRewriteReasonCodes,
   type AiRunCost,
+  type AutonomousSourcingPersonaRewriteReasonCode,
   type AutonomousSourcingPersonaRunFailureReason,
   type AutonomousSourcingPersonaRunStatus,
   type AutonomousSourcingPersonaRunTrigger,
@@ -59,6 +61,10 @@ import type {
   AutonomousSourcingPersonaRunInputs,
   AutonomousSourcingPersonaWrite,
 } from "./role-personas.ts";
+import type {
+  AutonomousSourcingPersonaRunFeedback,
+  AutonomousSourcingRolePersonaUpkeepPort,
+} from "./role-persona-upkeep.ts";
 
 // ---------------------------------------------------------------------------
 // What the model is given
@@ -158,8 +164,16 @@ export type AutonomousSourcingRolePersonaWriterInput = Readonly<{
     /** Employers of the persona that are not among the companies offered now. */
     companiesNoLongerOffered: number;
     numbers: Readonly<Record<string, number>>;
-    /** The most common reasons Members rejected this persona's results; none are known yet. */
-    rejectReasons: readonly string[];
+    /**
+     * The rewrite reasons Members gave when they rejected this persona's results, most frequent
+     * first, each with how many rejects carry it and whether they make a cluster. Empty when the
+     * run has no upkeep feedback for this version or no reject carries a rewrite reason.
+     */
+    rejectReasons: readonly Readonly<{
+      code: AutonomousSourcingPersonaRewriteReasonCode;
+      count: number;
+      clustered: boolean;
+    }>[];
   }>[];
   previousUncovered: readonly string[];
   hints: AutonomousSourcingPersonaSearchHints;
@@ -339,6 +353,72 @@ function cleanHints(hints: AutonomousSourcingPersonaSearchHints): Readonly<{
 }
 
 /**
+ * What the model reads of a persona's results. The numbers are the stored counters unless the run has
+ * the feedback its upkeep froze for this very version, which then replaces them with its own seven
+ * (the reject sample stays out) and adds the rewrite reasons that Members gave, most frequent first,
+ * except for a held persona, which is fixed context and gets numbers only. A persona the feedback
+ * names at another version, because a Member edited it after the upkeep, keeps the counters and no
+ * reasons. Only codes and counts reach the model, never a note.
+ */
+function frozenPersonaFeedback(
+  feedback: AutonomousSourcingPersonaRunFeedback | null,
+  persona: AutonomousSourcingPersonaRunInputs["personas"][number],
+): Readonly<{
+  numbers: Readonly<Record<string, number>>;
+  rejectReasons: AutonomousSourcingRolePersonaWriterInput["personas"][number]["rejectReasons"];
+}> {
+  const entry = feedback?.personas.find(
+    (candidate) =>
+      candidate.personaId === persona.personaId &&
+      candidate.versionId === persona.versionId,
+  );
+  if (entry === undefined) {
+    return Object.freeze({
+      numbers: persona.numbers,
+      rejectReasons: Object.freeze([]),
+    });
+  }
+  const rewriteCodes: readonly string[] =
+    autonomousSourcingPersonaRewriteReasonCodes;
+  // A held persona is fixed context the writer cannot rewrite, so only its numbers are passed on.
+  const reasons = (persona.held ? [] : entry.rejectReasons)
+    .filter(
+      (
+        reason,
+      ): reason is typeof reason & {
+        code: AutonomousSourcingPersonaRewriteReasonCode;
+      } => rewriteCodes.includes(reason.code) && reason.count > 0,
+    )
+    .map((reason) =>
+      Object.freeze({
+        clustered: entry.clusters.some(
+          (cluster) => cluster.code === reason.code,
+        ),
+        code: reason.code,
+        count: reason.count,
+      }),
+    )
+    .sort(
+      (left, right) =>
+        right.count - left.count ||
+        autonomousSourcingPersonaRewriteReasonCodes.indexOf(left.code) -
+          autonomousSourcingPersonaRewriteReasonCodes.indexOf(right.code),
+    );
+  return Object.freeze({
+    numbers: Object.freeze({
+      approved: entry.numbers.approved,
+      codePassed: entry.numbers.codePassed,
+      found: entry.numbers.found,
+      maybe: entry.numbers.maybe,
+      no: entry.numbers.no,
+      rejected: entry.numbers.rejected,
+      strong: entry.numbers.strong,
+    }),
+    rejectReasons: Object.freeze(reasons),
+  });
+}
+
+/**
  * The model's view of the run: short refs instead of ids, nothing a screen refused, and the
  * mapping code resolves the answer with. The refs depend only on the stored inputs, so the repair
  * turn, which reads the same stored inputs, shows the same refs as the first attempt.
@@ -347,6 +427,7 @@ export function buildAutonomousSourcingRolePersonaWriterInput(
   inputs: AutonomousSourcingPersonaRunInputs,
   hints: AutonomousSourcingPersonaSearchHints,
   repair: AutonomousSourcingRolePersonaWriterRepair | null,
+  feedback: AutonomousSourcingPersonaRunFeedback | null,
 ): BuiltAutonomousSourcingRolePersonaWriterInput {
   let textsDropped = 0;
   const screened = (text: string, maximum: number): string | null => {
@@ -411,6 +492,7 @@ export function buildAutonomousSourcingRolePersonaWriterInput(
       rationale: persona.rationale,
       spec: persona.spec,
     });
+    const frozen = frozenPersonaFeedback(feedback, persona);
     const offeredRefs = (ids: readonly string[]): string[] =>
       ids.flatMap((id) => {
         const found = refByCompanyId.get(id);
@@ -427,10 +509,10 @@ export function buildAutonomousSourcingRolePersonaWriterInput(
       companiesNoLongerOffered: absent,
       held: persona.held,
       label: screened(persona.label, 200),
-      numbers: Object.freeze({ ...persona.numbers }),
+      numbers: Object.freeze({ ...frozen.numbers }),
       rationale: screened(persona.rationale, 1_000),
       ref,
-      rejectReasons: Object.freeze([] as string[]),
+      rejectReasons: frozen.rejectReasons,
       spec: Object.freeze({
         currentEmployers: Object.freeze(currentEmployers),
         educationLevel: persona.spec.educationLevel,
@@ -1086,6 +1168,11 @@ export interface AutonomousSourcingPersonaWritingWorkerPort {
   deadLetterAutonomousSourcingPersonaWriting: (
     runId: string,
   ) => Promise<DeadLetterAutonomousSourcingPersonaWritingResult>;
+  /**
+   * The feedback the persona upkeep froze for the run, or `none` for a run no upkeep asked for.
+   * Read before the AI run is written, so a port that throws costs nothing.
+   */
+  loadAutonomousSourcingPersonaRunFeedback: AutonomousSourcingRolePersonaUpkeepPort["loadAutonomousSourcingPersonaRunFeedback"];
 }
 
 /**
@@ -1150,6 +1237,7 @@ export type AutonomousSourcingPersonaWritingAttemptStepDependencies = Readonly<{
     | "claimAutonomousSourcingPersonaWriting"
     | "completeAutonomousSourcingPersonaWriting"
     | "failAutonomousSourcingPersonaWriting"
+    | "loadAutonomousSourcingPersonaRunFeedback"
     | "recordAutonomousSourcingPersonaWritingAttempt"
   >;
   agent: AutonomousSourcingRolePersonaWriterAgentPort;
@@ -1171,6 +1259,8 @@ export type AutonomousSourcingPersonaWritingAttemptStepResult = Readonly<{
   agentCalled: boolean;
   /** Whether the hints port could not answer and the call ran without hints. */
   hintsUnavailable: boolean;
+  /** Whether the run had upkeep feedback, so its personas' numbers and reject reasons are the frozen ones. */
+  feedbackLoaded: boolean;
   /** What was written, kept, retired, dropped and left uncovered: counts only. */
   counts: Readonly<Partial<AutonomousSourcingRolePersonaWriterCounts>> | null;
   /** When a busy lease ends. */
@@ -1187,6 +1277,7 @@ function attemptResult(
     agentCalled: false,
     counts: null,
     errorCode: null,
+    feedbackLoaded: false,
     hintsUnavailable: false,
     retryAt: null,
     ...fields,
@@ -1349,6 +1440,15 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
       ? hintsResult.hints
       : emptyAutonomousSourcingPersonaSearchHints;
 
+  // The feedback the upkeep froze for this run is read before the AI run is written too, for the
+  // same reason. It is the same on both attempts: its rows are never updated.
+  const feedbackResult = await doors.loadAutonomousSourcingPersonaRunFeedback(
+    command.runId,
+  );
+  const feedback =
+    feedbackResult.outcome === "loaded" ? feedbackResult.feedback : null;
+  const feedbackLoaded = feedback !== null;
+
   const begun = await doors.beginAutonomousSourcingPersonaWritingAttempt({
     claimToken: claim.claimToken,
     runId: command.runId,
@@ -1377,6 +1477,7 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
     begun.inputs,
     hints,
     begun.repair,
+    feedback,
   );
   let agentOutcome: AutonomousSourcingRolePersonaWriterAgentOutcome;
   try {
@@ -1413,19 +1514,29 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
     });
     switch (recorded.outcome) {
       case "retry":
-        return attemptResult("retry", { agentCalled: true, hintsUnavailable });
+        return attemptResult("retry", {
+          agentCalled: true,
+          feedbackLoaded,
+          hintsUnavailable,
+        });
       case "failed":
         return attemptResult("failed", {
           agentCalled: true,
           errorCode: recorded.errorCode,
+          feedbackLoaded,
           hintsUnavailable,
         });
       case "replayed":
       case "stale":
-        return attemptResult("stale", { agentCalled: true, hintsUnavailable });
+        return attemptResult("stale", {
+          agentCalled: true,
+          feedbackLoaded,
+          hintsUnavailable,
+        });
       case "not_found":
         return attemptResult("not_found", {
           agentCalled: true,
+          feedbackLoaded,
           hintsUnavailable,
         });
       case "invalid_request":
@@ -1452,6 +1563,7 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
           personasRetired: completed.personasRetired,
           personasWritten: completed.personasWritten,
         },
+        feedbackLoaded,
         hintsUnavailable,
       });
     case "completion_refused":
@@ -1459,13 +1571,19 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
         agentCalled: true,
         counts: settled.counts,
         errorCode: "completion_refused",
+        feedbackLoaded,
         hintsUnavailable,
       });
     case "stale":
-      return attemptResult("stale", { agentCalled: true, hintsUnavailable });
+      return attemptResult("stale", {
+        agentCalled: true,
+        feedbackLoaded,
+        hintsUnavailable,
+      });
     case "not_found":
       return attemptResult("not_found", {
         agentCalled: true,
+        feedbackLoaded,
         hintsUnavailable,
       });
     case "invalid_request":
