@@ -52,6 +52,7 @@ import type {
   ClientConnectionCallPort,
   ClientConnectionPort,
   ClientContextIntakePort,
+  ClientContextManualPort,
   ClientContextRequestPort,
   McpOAuthStore,
   CalcomBookingAlertStore,
@@ -71,6 +72,7 @@ import { createClientConnectConsentRepository } from "./client-connect-consent-r
 import { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
 import { createClientConnectionRepository } from "./client-connection-repository.ts";
 import { createClientContextItemRepository } from "./client-context-item-repository.ts";
+import { createClientContextManualRepository } from "./client-context-manual-repository.ts";
 import { createClientContextRequestRepository } from "./client-context-request-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
@@ -760,6 +762,7 @@ export interface Database
     ClientConnectionCallPort,
     ClientConnectionPort,
     ClientContextIntakePort,
+    ClientContextManualPort,
     ClientContextRequestPort,
     McpOAuthStore,
     CalcomConnectionWorkerPort,
@@ -1720,6 +1723,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientContextItems = createClientContextItemRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextManual = createClientContextManualRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3224,6 +3231,25 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return clientContextItems.acceptContextItemPart(...args);
+    },
+    addMemberContextItem: async (
+      ...args: Parameters<ClientContextManualPort["addMemberContextItem"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextManual.addMemberContextItem(...args);
+    },
+    removeMemberContextItem: async (
+      ...args: Parameters<ClientContextManualPort["removeMemberContextItem"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextManual.removeMemberContextItem(...args);
+    },
+    importRoleInputsAsContext: async (
+      ...args: Parameters<ClientContextManualPort["importRoleInputsAsContext"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextManual.importRoleInputsAsContext(...args);
     },
     requestRoleContext: async (
       ...args: Parameters<ClientContextRequestPort["requestRoleContext"]>
