@@ -28,6 +28,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md)                               | Review quality, cost per approved candidate, outcomes after approval: rates, sample, splits, privacy.       |
 | [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md)           | Target list build, agent proposals, Exa confirmation, merge, first cycle, spend.                            |
 | [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md)                             | Persona agent, shape, age and gender screen, attempt fence, reuse, Searches page.                           |
+| [autonomous-sourcing-role-personas.md](autonomous-sourcing-role-personas.md)                   | Role persona store: personas, versions, companies, writer runs, the four doors and the skip rule.           |
 | [autonomous-sourcing-brief.md](autonomous-sourcing-brief.md)                                   | Brief snapshot: Role Brain, Company Brain and stage as one screened value, not-ready parts, pin.            |
 | [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md)                             | Exa search per persona, persona check, search fence, persist, caps and wait rule.                           |
 | [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md)                         | Role exclusion list, match rule, where it is enforced, add and lift doors.                                  |
