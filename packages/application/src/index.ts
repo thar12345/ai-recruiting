@@ -1539,6 +1539,7 @@ export {
   type AiRunClock,
 } from "./ai-run-cost.ts";
 export * from "./campaign-sending-state.ts";
+export * from "./autonomous-sourcing/index.ts";
 export {
   sendingReplyAmbiguousCodes,
   sendingReplyRejectionCodes,

@@ -29,6 +29,10 @@ import type {
   RequestAutonomousSourcingCycleOutcome,
   RequestAutonomousSourcingCycleResult,
 } from "@provena/application";
+import {
+  autonomousSourcingCycleTriggers,
+  autonomousSourcingPauseReasons,
+} from "@provena/domain";
 
 import {
   normalizeUuidInput,
@@ -74,16 +78,6 @@ const startBlockers = [
   "monthly_cap_reached",
   "no_target_companies",
 ] as const satisfies readonly AutonomousSourcingStartBlocker[];
-const pauseReasons = [
-  "queue_full",
-  "targets_exhausted",
-  "low_approval",
-  "monthly_cap_reached",
-  "role_inactive",
-  "role_brain_not_approved",
-] as const satisfies readonly NonNullable<
-  AutonomousSourcingRoleSummary["pauseReason"]
->[];
 const stopReasons = [
   "not_enabled",
   "role_inactive",
@@ -110,7 +104,6 @@ const cycleStatuses = [
   "completed",
   "failed",
 ] as const satisfies readonly AutonomousSourcingCycleStatus[];
-const cycleTriggers = ["switch_on", "threshold", "manual"] as const;
 const targetStatuses = [
   "pending_lookup",
   "not_found",
@@ -227,7 +220,10 @@ const requestOutcomes = [
 function readSummary(value: unknown): AutonomousSourcingRoleSummary {
   const record = readRecord(value, roleSummaryKeys);
   const enabled = readBoolean(record.enabled);
-  const pauseReason = readNullableMember(record.pauseReason, pauseReasons);
+  const pauseReason = readNullableMember(
+    record.pauseReason,
+    autonomousSourcingPauseReasons,
+  );
   // The settings table pauses only a Role that is switched on.
   if (pauseReason !== null && !enabled) fail();
   return Object.freeze({
@@ -272,7 +268,7 @@ function readCycle(value: unknown): AutonomousSourcingCycleSummary {
     startedAt,
     status,
     stopReason,
-    trigger: readMember(record.trigger, cycleTriggers),
+    trigger: readMember(record.trigger, autonomousSourcingCycleTriggers),
   });
 }
 
