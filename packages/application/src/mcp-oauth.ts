@@ -191,6 +191,22 @@ export type McpOAuthDependencies = Readonly<{
   now: () => Date;
 }>;
 
+/**
+ * Runs `operation` against a store that exists only for the call and is closed
+ * when it returns. The authorize command uses one scope per database step, so
+ * no connection is held while the command waits on a client's metadata host.
+ */
+export type McpOAuthStoreScope = <T>(
+  operation: (store: McpOAuthStore) => Promise<T>,
+) => Promise<T>;
+
+export type McpAuthorizeDependencies = Readonly<{
+  withStore: McpOAuthStoreScope;
+  crypto: McpOAuthCrypto;
+  fetcher: McpClientMetadataFetcher;
+  now: () => Date;
+}>;
+
 const maximumClientIdLength = maximumMcpUrlLength;
 const uuidPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
@@ -343,12 +359,13 @@ function isFresh(fetchedAt: string | null, now: Date): boolean {
 
 /** Reuse a stored document until it is a day old; otherwise fetch it again. A failed fetch never falls back to the stale copy. */
 async function resolveMetadataDocumentClient(
-  dependencies: McpOAuthDependencies,
-  fetcher: McpClientMetadataFetcher,
+  dependencies: McpAuthorizeDependencies,
   context: McpOAuthContext,
   clientId: string,
 ): Promise<ResolvedClient> {
-  const stored = await dependencies.store.loadMcpOAuthClient(clientId);
+  const stored = await dependencies.withStore((store) =>
+    store.loadMcpOAuthClient(clientId),
+  );
   if (
     stored.outcome === "loaded" &&
     stored.kind === "cimd" &&
@@ -356,7 +373,8 @@ async function resolveMetadataDocumentClient(
   ) {
     return { ok: true, redirectUris: stored.redirectUris };
   }
-  const fetched = await fetcher.fetch(clientId);
+  // No store is open here: the fetch may wait on a host the caller chose.
+  const fetched = await dependencies.fetcher.fetch(clientId);
   if (!fetched.ok) return { ok: false, reason: "client_metadata_unavailable" };
   const document = mcpClientMetadataDocumentSchema.safeParse(fetched.document);
   if (!document.success || document.data.client_id !== clientId) {
@@ -368,37 +386,35 @@ async function resolveMetadataDocumentClient(
     context,
   );
   if (declared === null) return { ok: false, reason: "invalid_redirect_uri" };
-  const registered = await dependencies.store.registerMcpOAuthClient({
-    kind: "cimd",
-    clientId,
-    clientName: declared.clientName,
-    redirectUris: declared.redirectUris,
-    metadataChecksum: metadataChecksum(
-      dependencies.crypto,
-      declared.clientName,
-      declared.redirectUris,
-    ),
-  });
+  const registered = await dependencies.withStore((store) =>
+    store.registerMcpOAuthClient({
+      kind: "cimd",
+      clientId,
+      clientName: declared.clientName,
+      redirectUris: declared.redirectUris,
+      metadataChecksum: metadataChecksum(
+        dependencies.crypto,
+        declared.clientName,
+        declared.redirectUris,
+      ),
+    }),
+  );
   return registered.outcome === "registered"
     ? { ok: true, redirectUris: registered.redirectUris }
     : { ok: false, reason: "invalid_client" };
 }
 
 async function resolveClient(
-  dependencies: McpOAuthDependencies,
-  fetcher: McpClientMetadataFetcher,
+  dependencies: McpAuthorizeDependencies,
   context: McpOAuthContext,
   clientId: string,
 ): Promise<ResolvedClient> {
   if (classifyMcpClientId(clientId) === "cimd") {
-    return resolveMetadataDocumentClient(
-      dependencies,
-      fetcher,
-      context,
-      clientId,
-    );
+    return resolveMetadataDocumentClient(dependencies, context, clientId);
   }
-  const stored = await dependencies.store.loadMcpOAuthClient(clientId);
+  const stored = await dependencies.withStore((store) =>
+    store.loadMcpOAuthClient(clientId),
+  );
   return stored.outcome === "loaded" && stored.kind === "dynamic"
     ? { ok: true, redirectUris: stored.redirectUris }
     : { ok: false, reason: "invalid_client" };
@@ -441,8 +457,7 @@ function readAuthorizeQuery(query: URLSearchParams): Readonly<{
  * the hash of a fresh handle and sends the browser to the consent page.
  */
 export async function beginMcpAuthorization(
-  dependencies: McpOAuthDependencies &
-    Readonly<{ fetcher: McpClientMetadataFetcher }>,
+  dependencies: McpAuthorizeDependencies,
   context: McpOAuthContext,
   query: URLSearchParams,
 ): Promise<BeginMcpAuthorizationResult> {
@@ -463,12 +478,7 @@ export async function beginMcpAuthorization(
   const clientKind = classifyMcpClientId(clientId);
   let client: ResolvedClient;
   try {
-    client = await resolveClient(
-      dependencies,
-      dependencies.fetcher,
-      context,
-      clientId,
-    );
+    client = await resolveClient(dependencies, context, clientId);
   } catch {
     return {
       outcome: "error_page",
@@ -531,15 +541,17 @@ export async function beginMcpAuthorization(
   const handle = dependencies.crypto.newToken();
   let begun: McpBeginAuthorizationResult;
   try {
-    begun = await dependencies.store.beginMcpAuthorization({
-      clientId,
-      redirectUri,
-      codeChallenge: challenge,
-      resource,
-      scopes: scopes.scopes,
-      state,
-      handleHash: dependencies.crypto.sha256Hex(handle),
-    });
+    begun = await dependencies.withStore((store) =>
+      store.beginMcpAuthorization({
+        clientId,
+        redirectUri,
+        codeChallenge: challenge,
+        resource,
+        scopes: scopes.scopes,
+        state,
+        handleHash: dependencies.crypto.sha256Hex(handle),
+      }),
+    );
   } catch {
     return refuse("temporarily_unavailable");
   }
@@ -634,13 +646,21 @@ export async function exchangeMcpToken(
     const { code, redirect_uri, code_verifier, resource } = parameters;
     if (
       code === undefined ||
+      redirect_uri === "" ||
       redirect_uri === undefined ||
       code_verifier === undefined ||
+      resource === "" ||
       resource === undefined
     ) {
       return tokenError("invalid_request", clientKind);
     }
-    if (!isOpaqueToken(code) || !isPkceVerifier(code_verifier)) {
+    // A value this long can never equal a stored redirect URI or resource.
+    if (
+      !isOpaqueToken(code) ||
+      !isPkceVerifier(code_verifier) ||
+      redirect_uri.length > maximumMcpUrlLength ||
+      resource.length > maximumMcpUrlLength
+    ) {
       return tokenError("invalid_grant", clientKind);
     }
     let result: McpExchangeCodeResult;
@@ -673,14 +693,19 @@ export async function exchangeMcpToken(
       return tokenError("invalid_request", clientKind);
     const scopes = parseRefreshScopes(parameters.scope);
     if (scopes === "invalid") return tokenError("invalid_scope", clientKind);
-    if (!isOpaqueToken(presented))
+    const resource = parameters.resource;
+    if (resource === "") return tokenError("invalid_request", clientKind);
+    if (
+      !isOpaqueToken(presented) ||
+      (resource !== undefined && resource.length > maximumMcpUrlLength)
+    )
       return tokenError("invalid_grant", clientKind);
     let result: McpRefreshTokenResult;
     try {
       result = await store.refreshMcpToken({
         refreshHash: crypto.sha256Hex(presented),
         clientId,
-        resource: parameters.resource ?? null,
+        resource: resource ?? null,
         scopes,
         accessHash: crypto.sha256Hex(accessToken),
         newRefreshHash: crypto.sha256Hex(refreshToken),
