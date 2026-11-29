@@ -52,6 +52,7 @@ import type {
   ClientConnectionCallPort,
   ClientConnectionPort,
   ClientContextIntakePort,
+  ClientContextRequestPort,
   McpOAuthStore,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
@@ -70,6 +71,7 @@ import { createClientConnectConsentRepository } from "./client-connect-consent-r
 import { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
 import { createClientConnectionRepository } from "./client-connection-repository.ts";
 import { createClientContextItemRepository } from "./client-context-item-repository.ts";
+import { createClientContextRequestRepository } from "./client-context-request-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
@@ -758,6 +760,7 @@ export interface Database
     ClientConnectionCallPort,
     ClientConnectionPort,
     ClientContextIntakePort,
+    ClientContextRequestPort,
     McpOAuthStore,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
@@ -1717,6 +1720,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientContextItems = createClientContextItemRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextRequests = createClientContextRequestRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3208,6 +3215,39 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return clientContextItems.acceptContextItemPart(...args);
+    },
+    requestRoleContext: async (
+      ...args: Parameters<ClientContextRequestPort["requestRoleContext"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextRequests.requestRoleContext(...args);
+    },
+    requestContextRefresh: async (
+      ...args: Parameters<ClientContextRequestPort["requestContextRefresh"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextRequests.requestContextRefresh(...args);
+    },
+    sweepContextRequests: async (
+      ...args: Parameters<ClientContextRequestPort["sweepContextRequests"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRequests.sweepContextRequests(...args);
+    },
+    loadOpenContextAsks: async (
+      ...args: Parameters<ClientContextRequestPort["loadOpenContextAsks"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRequests.loadOpenContextAsks(...args);
+    },
+    recordContextAskResults: async (
+      ...args: Parameters<ClientContextRequestPort["recordContextAskResults"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRequests.recordContextAskResults(...args);
     },
     claimCalcomConnectionWork: async (
       ...args: Parameters<
