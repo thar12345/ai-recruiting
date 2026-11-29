@@ -111,6 +111,7 @@ import { createResearchMarketNews } from "../../../inngest/research-market-news"
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
+import { createRunAutonomousSourcingPersonaCycle } from "../../../inngest/run-autonomous-sourcing-persona-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
@@ -686,6 +687,14 @@ function createHandlers(config: WorkflowsConfig) {
           exaSourcing.peopleSearch,
           autonomousSourcingProfileJudge,
           autonomousSourcingCompanyGrowth,
+        ),
+        createRunAutonomousSourcingPersonaCycle(
+          client,
+          database,
+          exaSourcing.companyLookup,
+          exaSourcing.peopleSearch,
+          autonomousSourcingCompanyGrowth,
+          config.autonomousSourcingRolePersonasEnabled,
         ),
         createConfirmAutonomousSourcingTargetCompany(
           client,
