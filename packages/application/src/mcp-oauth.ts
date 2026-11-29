@@ -740,20 +740,3 @@ export async function revokeMcpToken(
     return { outcome: "server_error", clientKind };
   }
 }
-
-/**
- * Resolve an access token for the connector endpoint. The token is bound to
- * the connection, Company and resource of its grant; any other case is the
- * same answer.
- */
-export async function authenticateMcpToken(
-  dependencies: McpOAuthDependencies,
-  context: McpOAuthContext,
-  accessToken: unknown,
-): Promise<McpAuthenticateTokenResult> {
-  if (!isOpaqueToken(accessToken)) return { outcome: "unauthenticated" };
-  return dependencies.store.authenticateMcpToken({
-    accessHash: dependencies.crypto.sha256Hex(accessToken),
-    resource: mcpResourceUrl(context.publicOrigin),
-  });
-}
