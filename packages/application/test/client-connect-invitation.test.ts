@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 
 import {
   createClientConnectInvitation,
@@ -13,21 +13,27 @@ const otherId = "00000000-0000-4000-8000-000000000102";
 const tokenHash = "a".repeat(64);
 const actor = { actorAuthUserId: id, actorMemberId: otherId };
 
-function port(): {
-  [K in keyof ClientConnectInvitationPort]: ReturnType<typeof vi.fn>;
-} {
+type FakePort = {
+  [K in keyof ClientConnectInvitationPort]: Mock<
+    ClientConnectInvitationPort[K]
+  >;
+};
+
+function port(): FakePort {
   return {
-    createClientConnectInvitation: vi.fn().mockResolvedValue({
-      outcome: "accepted",
-      invitationId: id,
-      expiresAt: "2026-12-06T00:00:00.000Z",
-      lockVersion: 0,
-    }),
+    createClientConnectInvitation: vi
+      .fn<ClientConnectInvitationPort["createClientConnectInvitation"]>()
+      .mockResolvedValue({
+        outcome: "accepted",
+        invitationId: id,
+        expiresAt: "2026-12-06T00:00:00.000Z",
+        lockVersion: 0,
+      }),
     revokeClientConnectInvitation: vi
-      .fn()
+      .fn<ClientConnectInvitationPort["revokeClientConnectInvitation"]>()
       .mockResolvedValue({ outcome: "already_closed" }),
     openClientConnectInvitation: vi
-      .fn()
+      .fn<ClientConnectInvitationPort["openClientConnectInvitation"]>()
       .mockResolvedValue({ outcome: "unavailable" }),
   };
 }
