@@ -62,6 +62,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_cycle_role_personas",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_cycles",
       "disposition": "exported"
     },
@@ -130,6 +134,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_persona_searches",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_persona_versions",
       "disposition": "exported"
     },
@@ -179,6 +187,10 @@
     },
     {
       "name": "app.autonomous_sourcing_role_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_search_yields",
       "disposition": "exported"
     },
     {

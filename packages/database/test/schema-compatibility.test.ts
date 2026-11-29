@@ -1193,7 +1193,10 @@ describe("schema compatibility", () => {
     // The Member persona edits add one table, a check no row breaks, a trigger function that allows one
     // more transition and doors nothing calls yet, so only the head moves and every minimum, the
     // worker's included, stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129145229");
+    // The persona search plan adds three tables, two nullable cycle columns, helpers, one replaced
+    // helper with the same signature and shape and two worker doors nothing calls yet, so only the
+    // head moves and every minimum stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129162814");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
