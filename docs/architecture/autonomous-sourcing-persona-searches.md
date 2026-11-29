@@ -5,7 +5,8 @@ person across companies. Before any search is paid for, the cycle saves a plan:
 one Exa search for each persona and source company, then a few across the wider
 market. The domain builds the plan, and the database re-checks every safety rule
 and saves it all or nothing, once per cycle. Nothing calls the plan doors yet and
-nothing here calls a provider. The personas are in
+nothing here calls a provider. Sending the searches is in
+[autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md). The personas are in
 [autonomous-sourcing-role-personas.md](autonomous-sourcing-role-personas.md), the
 per-company engine's searches in
 [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md) and the tables
@@ -102,7 +103,7 @@ records the client's exclusion.
 | --------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `app.autonomous_sourcing_cycle_role_personas` | One immutable row for each persona a plan served: pinned version, rank, status and counts.  | `planned`, `exhausted`, `not_reached`                                   |
 | `app.autonomous_sourcing_persona_searches`    | One row for each search: scope, company, variant, fingerprint, text, result count, reserve. | `planned`, `dispatched`, `persisted`, `failed`, `ambiguous`, `not_sent` |
-| `app.autonomous_sourcing_search_yields`       | For each Role and fingerprint, what the last send found. No door writes it yet.             | none                                                                    |
+| `app.autonomous_sourcing_search_yields`       | For each Role and fingerprint, what the last send found. The persist door writes it.        | none                                                                    |
 
 `app.autonomous_sourcing_cycles` gains `persona_searches_planned_at` and
 `persona_search_plan_stop`. A check ties both to `role_personas` mode.
@@ -112,9 +113,10 @@ persona does not change a plan. Its plan columns never change, and its status on
 moves `planned` to `dispatched` or `not_sent`, and `dispatched` to `persisted`,
 `failed` or `ambiguous`. A trigger enforces both. A fingerprint is unique in a cycle
 whatever its status, and one sendable search exists for each cycle, persona version
-and company. Failure reasons are the per-company search's list and `persona_retired`.
-`private.not_send_autonomous_sourcing_persona_search` settles a planned search as
-`not_sent` at no cost.
+and company. Failure reasons are the per-company search's list, `persona_retired` and
+`company_dropped`. `private.not_send_autonomous_sourcing_persona_search` settles a
+planned search as `not_sent` at no cost. The lease columns and counts a send writes
+are in [autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md).
 
 A yield is exhausted when its `last_new_percent` is below the pinned policy's
 minimum and it was sent less than the policy's cool-down ago. It is read at plan time,
@@ -152,10 +154,9 @@ counts in `private.autonomous_sourcing_role_inflight_micro_usd`.
 
 ## Known gaps
 
-- Nothing calls the plan doors, dispatches a planned search, writes
-  `app.autonomous_sourcing_search_yields` or settles the planned search of a persona
-  a Member retired. The dispatch must re-check the company skip and the headroom.
+- Nothing calls the plan doors or the doors that send a planned search.
 - The Member removal and exclusion doors settle only the per-company engine's
-  planned searches.
+  planned searches. The dispatch settles the planned search of a removed or excluded
+  company.
 - Exa's behaviour for a search with no company is untested.
 - The market only runs when company searches leave room under the search limit.

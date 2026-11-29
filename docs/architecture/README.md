@@ -30,6 +30,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md)                             | Persona agent, shape, age and gender screen, attempt fence, reuse, Searches page.                           |
 | [autonomous-sourcing-role-personas.md](autonomous-sourcing-role-personas.md)                   | Role persona store and writer: personas, versions, runs, doors, repair turn, skip rule.                     |
 | [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md)             | Role persona search plan: variants, fingerprints, plan rules and caps, yields, skipped companies, doors.    |
+| [autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md)         | Running the persona searches: dispatch fence and lease, code check, persist filters, yields, spend.         |
 | [autonomous-sourcing-brief.md](autonomous-sourcing-brief.md)                                   | Brief snapshot: Role Brain, Company Brain and stage as one screened value, not-ready parts, pin.            |
 | [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md)                             | Exa search per persona, persona check, search fence, persist, caps and wait rule.                           |
 | [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md)                         | Role exclusion list, match rule, where it is enforced, add and lift doors.                                  |

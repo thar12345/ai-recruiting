@@ -229,9 +229,14 @@ covers it.
 - No code calls the request door, so no run is queued and the writer never runs. The prompt is seeded inactive.
   No web page reads a persona and no server action calls a Member command.
 - The search plan reads only active personas at their current version and pins that version for the cycle, see
-  [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md). Nothing calls the plan doors,
-  and nothing dispatches a planned search, so no door yet settles the planned search of a retired persona.
-- The writer's input carries `rejectReasons` for each persona, always empty, because no result is linked to a
-  persona yet.
-- No door writes `strong_count`, `maybe_count`, `no_count`, `approved_count` or `rejected_count`. They stay 0.
+  [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md). Nothing calls the plan doors
+  or the doors that send a planned search. Those doors settle the planned search of a retired persona as
+  `persona_retired`, see
+  [autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md).
+- The writer's input carries `rejectReasons` for each persona, always empty, because no review
+  decision is read for a persona yet. A result links the persona version that found it, but nothing reads a
+  decision through that link.
+- The persist door of a persona search raises `found_count` by the people the search returned and
+  `code_passed_count` by the people it stored as results, on any persona and without a new lock version. No
+  door writes `strong_count`, `maybe_count`, `no_count`, `approved_count` or `rejected_count`. They stay 0.
 - Two personas with equal specs are refused by the domain only, in `checkAutonomousSourcingRolePersonaSet`.
