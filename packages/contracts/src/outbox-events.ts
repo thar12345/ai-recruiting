@@ -580,6 +580,30 @@ export type AutonomousSourcingLearningsUpdateRequestedEnvelope = z.infer<
   typeof autonomousSourcingLearningsUpdateRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingPersonaCycleRequestedEventName =
+  "provena/autonomous-sourcing-persona-cycle.requested.v1" as const;
+
+/**
+ * `private.open_autonomous_sourcing_persona_cycle` is the producer for this event, for a round of a
+ * Role in the role_personas persona mode. `recordId` is the `app.autonomous_sourcing_cycles.id`; the
+ * brief, the policy, the lessons version, every persona and every company stay off this envelope and
+ * are reloaded from the pinned cycle row in each claim.
+ */
+export const autonomousSourcingPersonaCycleRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingPersonaCycleRequestedEnvelope = z.infer<
+  typeof autonomousSourcingPersonaCycleRequestedEnvelopeSchema
+>;
+
 export const autonomousSourcingRolePersonasWriteRequestedEventName =
   "provena/autonomous-sourcing-role-personas.write.requested.v1" as const;
 
@@ -973,6 +997,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingLearningsUpdateRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingPersonaCycleRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingPersonaCycleRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [autonomousSourcingRolePersonasWriteRequestedEventName]: Object.freeze({
