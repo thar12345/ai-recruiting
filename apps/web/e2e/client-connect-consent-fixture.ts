@@ -98,20 +98,30 @@ export async function createConsentInvitationFixture(
 /**
  * A sign-in the authorize route would have stored: a dynamic client whose only
  * redirect is the loopback callback, and a handle begun through the real worker
- * door. Only the handle's hash reaches the database.
+ * door. Only the handle's hash reaches the database. A retry from the same
+ * assistant passes the first call's `clientId`, as a real client registering
+ * the same metadata again gets the same client back.
  */
-export async function beginConsentAuthorizationFixture() {
+export async function beginConsentAuthorizationFixture(
+  existingClientId?: string,
+) {
   const handle = randomBytes(32).toString("base64url");
   const state = `state ${randomUUID().slice(0, 8)}&x=1`;
-  await withClient("worker", async (client) => {
-    const registered = await client.query<{ value: unknown }>(
-      "select private.register_mcp_oauth_client('dynamic', null, 'Synthetic assistant', $1::jsonb, $2::text) as value",
-      [JSON.stringify([consentCallbackUri]), sha256(`client-${randomUUID()}`)],
-    );
-    const { clientId } = z
-      .object({ outcome: z.literal("registered"), clientId: z.string() })
-      .passthrough()
-      .parse(registered.rows[0]?.value);
+  const clientId = await withClient("worker", async (client) => {
+    let clientId = existingClientId;
+    if (clientId === undefined) {
+      const registered = await client.query<{ value: unknown }>(
+        "select private.register_mcp_oauth_client('dynamic', null, 'Synthetic assistant', $1::jsonb, $2::text) as value",
+        [
+          JSON.stringify([consentCallbackUri]),
+          sha256(`client-${randomUUID()}`),
+        ],
+      );
+      clientId = z
+        .object({ outcome: z.literal("registered"), clientId: z.string() })
+        .passthrough()
+        .parse(registered.rows[0]?.value).clientId;
+    }
     const began = await client.query<{ value: unknown }>(
       "select private.begin_mcp_authorization($1::text,$2::text,$3::text,$4::text,$5::text[],$6::text,$7::text) as value",
       [
@@ -129,8 +139,9 @@ export async function beginConsentAuthorizationFixture() {
     z.object({ outcome: z.literal("accepted") })
       .passthrough()
       .parse(began.rows[0]?.value);
+    return clientId;
   });
-  return { handle, state, path: `/connect/mcp/authorize/${handle}` };
+  return { handle, state, clientId, path: `/connect/mcp/authorize/${handle}` };
 }
 
 /** Moves the ten-minute window of one handle into the past. */

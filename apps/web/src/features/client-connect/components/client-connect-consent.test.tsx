@@ -271,6 +271,30 @@ describe("client connect consent page", () => {
     },
   );
 
+  it("shows the error of the action pressed last, not an older one", async () => {
+    mocks.accept.mockResolvedValue({ status: "error", code: "invalid" });
+    mocks.decline.mockResolvedValue({ status: "error", code: "unavailable" });
+    render(ready());
+    fillTitle();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Slack" }));
+    fireEvent.click(screen.getByRole("button", { name: copy.allow }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.errors.invalid,
+    );
+    fireEvent.click(screen.getByRole("button", { name: copy.deny }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        copy.errors.unavailable,
+      ),
+    );
+    expect(screen.queryByText(copy.errors.invalid)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: copy.allow }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(copy.errors.invalid),
+    );
+    expect(screen.queryByText(copy.errors.unavailable)).toBeNull();
+  });
+
   it("shows the no-source refusal from the action beside the sources", async () => {
     mocks.accept.mockResolvedValue({ status: "error", code: "no_source" });
     render(ready());

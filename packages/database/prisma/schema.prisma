@@ -3499,11 +3499,11 @@ model mcp_oauth_authorization_requests {
 
 model mcp_oauth_clients {
   id                               String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  client_id                        String                             @unique(map: "mcp_oauth_clients_client_id_key")
+  client_id                        String                             @unique
   kind                             String
   client_name                      String?
   redirect_uris_json               Json
-  metadata_checksum                String
+  metadata_checksum                String                             @unique(map: "mcp_oauth_clients_dynamic_checksum_key", where: raw("(kind = 'dynamic'::text)"))
   metadata_fetched_at              DateTime?                          @db.Timestamptz(6)
   created_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
@@ -3511,7 +3511,6 @@ model mcp_oauth_clients {
   mcp_oauth_authorization_requests mcp_oauth_authorization_requests[]
   mcp_oauth_grants                 mcp_oauth_grants[]
 
-  @@unique([metadata_checksum], map: "mcp_oauth_clients_dynamic_checksum_key", where: raw("(kind = 'dynamic'::text)"))
   @@schema("app")
 }
 

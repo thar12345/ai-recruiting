@@ -47,6 +47,17 @@ exception when others then
 end
 $fn$;
 
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+
 create temp table r (grp text not null, name text not null default '', n integer not null default 0, v jsonb not null);
 grant all on r to provena_worker, provena_migrator;
 create temp view admit_run as select n, v from r where grp = 'admit';
@@ -147,6 +158,17 @@ language sql as $fn$
     'c' || pg_catalog.right(p_connection::text, 12) || '@example.test',
     p_name, 'Fixture Title', 'other', false, pg_catalog.gen_random_uuid());
 $fn$;
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+
 select pg_temp.mkconn(pg_temp.c(31), pg_temp.c(21), 'Ada Acme');
 select pg_temp.mkconn(pg_temp.c(32), pg_temp.c(22), 'Bo Beta');
 select pg_temp.mkconn(pg_temp.c(33), pg_temp.c(23), 'Gus Gamma');
@@ -445,6 +467,17 @@ begin
   if exchanged->>'outcome' <> 'issued' then raise exception 'exchange failed: %', exchanged; end if;
 end
 $fn$;
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+
 select pg_temp.mktoken('acme', pg_temp.c(31), pg_temp.c(21));
 select pg_temp.mktoken('beta', pg_temp.c(32), pg_temp.c(22));
 select pg_temp.mktoken('ending', pg_temp.c(35), pg_temp.c(21));
@@ -453,6 +486,17 @@ create function pg_temp.authn(p_name text, p_resource text default 'https://mcp.
 returns jsonb language sql as $fn$
   select private.authenticate_mcp_token(pg_temp.h('a-' || p_name), p_resource);
 $fn$;
+
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
 
 set local role provena_worker;
 insert into r (grp, name, v)
