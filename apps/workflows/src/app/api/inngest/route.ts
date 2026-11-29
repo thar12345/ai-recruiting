@@ -156,6 +156,7 @@ import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-bookin
 import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
+import { createSweepContextRequests } from "../../../inngest/sweep-context-requests";
 import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
 import { createSlackThreadRuntime } from "../../../lib/slack-threads";
 import { createProvisionSlackChannel } from "../../../inngest/provision-slack-channel";
@@ -745,6 +746,11 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           config.slackClientApprovalEnabled === true,
+        ),
+        createSweepContextRequests(
+          client,
+          database,
+          config.mcpConnect !== undefined,
         ),
         createSetupCalcomConnection(client, calcom),
         createProcessCalcomInbox(client, database),

@@ -308,6 +308,17 @@ vi.mock("../../../inngest/accept-reply", async (importOriginal) => {
   return { createAcceptReply: vi.fn(actual.createAcceptReply) };
 });
 
+vi.mock("../../../inngest/sweep-context-requests", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/sweep-context-requests")
+    >();
+  return {
+    ...actual,
+    createSweepContextRequests: vi.fn(actual.createSweepContextRequests),
+  };
+});
+
 vi.mock("../../../inngest/respond-sourcing-chat", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -533,6 +544,7 @@ import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-cha
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
+import { createSweepContextRequests } from "../../../inngest/sweep-context-requests";
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
@@ -552,7 +564,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 99,
+      function_count: 100,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -884,6 +896,39 @@ describe("Inngest serve route", () => {
     expect(createOpenAIReplyClassifier).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIMessageDrafter).toHaveBeenCalledWith(sharedKey);
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(true);
+  });
+
+  it("runs the context request sweep only while MCP Connect is configured", async () => {
+    const off = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(off.status).toBe(200);
+    expect(vi.mocked(createSweepContextRequests).mock.lastCall?.[2]).toBe(
+      false,
+    );
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        mcpConnect: Object.freeze({
+          publicOrigin: "https://mcp.example.test",
+          redirectAllowlist: Object.freeze([
+            "https://claude.ai/api/mcp/auth_callback",
+          ]),
+        }),
+      }),
+    );
+    const on = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(on.status).toBe(200);
+    expect(vi.mocked(createSweepContextRequests).mock.lastCall?.[2]).toBe(true);
   });
 
   it("gives the autonomous sourcing cycle the persona agent only with the shared key", async () => {
@@ -1609,6 +1654,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-setup-calcom-connection-v1", 2],
         ["provena-workflows-stop-enrollment-v1", 2],
+        ["provena-workflows-sweep-context-requests-v1", 1],
         ["provena-workflows-sweep-linkedin-replies-v1", 1],
         ["provena-workflows-sync-slack-threads-v1", 1],
         ["provena-workflows-update-autonomous-sourcing-learnings-v1", 1],
