@@ -4,8 +4,8 @@ A Role in the `role_personas` mode searches with a few personas, each a kind of 
 titles, current and past employers, places, years of experience, minimum tenure and an education level. A
 persona is never edited. A change is a new version, and the persona points at its newest one. This page covers
 the store, its four doors, the persona writer (one model call per run that writes a Role's whole set) and a
-Member's edits: edit, add, retire, restore and hand back. The search planner that reads the set is not wired
-yet. The upkeep that decides before each round whether the writer runs and which personas retire is in
+Member's edits: edit, add, retire, restore and hand back. The round that runs the upkeep, waits for the
+writer and then plans is in [autonomous-sourcing-persona-cycle.md](autonomous-sourcing-persona-cycle.md). The upkeep that decides before each round whether the writer runs and which personas retire is in
 [autonomous-sourcing-persona-upkeep.md](autonomous-sourcing-persona-upkeep.md).
 
 ## Flow

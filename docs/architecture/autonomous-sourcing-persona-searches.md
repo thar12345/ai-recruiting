@@ -121,6 +121,10 @@ and company. Failure reasons are the per-company search's list, `persona_retired
 planned search as `not_sent` at no cost. The lease columns and counts a send writes
 are in [autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md).
 
+The persona round saves the plan under its claim, moves the cycle from `planning` to `searching` when the plan
+holds a search, and settles the searches it never sent as `not_sent` with `not_reached` when it moves to `judging`
+and when it closes. See [autonomous-sourcing-persona-cycle.md](autonomous-sourcing-persona-cycle.md).
+
 A yield is exhausted when its `last_new_percent` is below the pinned policy's
 minimum and it was sent less than the policy's cool-down ago. It is read at plan time,
 so a change of policy applies from the next round.

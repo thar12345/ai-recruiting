@@ -587,6 +587,14 @@ or `ambiguous`. `private.interrupt_autonomous_sourcing_persona_searches` settles
 search past its lease as `ambiguous`. See
 [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md) and
 [autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md).
+A `role_personas` cycle is opened only by `private.open_autonomous_sourcing_persona_cycle`, `queued`, with the job
+type `run-autonomous-sourcing-persona-cycle-v1`, and only the persona claim doors claim it. The first claim moves it
+to `planning`, `private.move_autonomous_sourcing_persona_cycle_stage` moves it to `searching` once its plan is saved
+and to `judging` while settling its planned searches `not_sent` with `not_reached`, and
+`private.finalize_autonomous_sourcing_persona_cycle` ends it `completed`. A round whose gate is off ends
+`completed` from `queued`. `private.dead_letter_autonomous_sourcing_persona_cycle` ends it `failed`. The job run's
+`job_runs_autonomous_sourcing_persona_cycle_shape_check` ties the job type to the bulk lane, the cycle subject
+and an outbox event. See [autonomous-sourcing-persona-cycle.md](autonomous-sourcing-persona-cycle.md).
 The full flow is in [autonomous-sourcing.md](autonomous-sourcing.md),
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md),
 [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md),
@@ -594,6 +602,7 @@ The full flow is in [autonomous-sourcing.md](autonomous-sourcing.md),
 [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md),
 [autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md),
 [autonomous-sourcing-persona-upkeep.md](autonomous-sourcing-persona-upkeep.md),
+[autonomous-sourcing-persona-cycle.md](autonomous-sourcing-persona-cycle.md),
 [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md) and
 [autonomous-sourcing-review.md](autonomous-sourcing-review.md).
 
