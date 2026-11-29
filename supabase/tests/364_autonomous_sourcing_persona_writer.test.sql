@@ -24,6 +24,28 @@ insert into writer_objects (signature, runtime_role) values
   ('private.dead_letter_autonomous_sourcing_persona_writing(uuid)', 'provena_worker');
 grant select on writer_objects to public;
 
+-- The runner is not the owner of the private functions: calls to them go through the owner helpers.
+create function pg_temp.q(p_sql text) returns text language plpgsql
+as $function$
+declare found_value text; caller text := current_user;
+begin
+  set local role provena_migrator;
+  execute p_sql into found_value;
+  execute pg_catalog.format('set local role %I', caller);
+  return found_value;
+end
+$function$;
+create function pg_temp.x(p_sql text) returns void language plpgsql
+as $function$
+declare caller text := current_user;
+begin
+  set local role provena_migrator;
+  execute p_sql;
+  execute pg_catalog.format('set local role %I', caller);
+end
+$function$;
+grant execute on function pg_temp.q(text), pg_temp.x(text) to public;
+
 -- Objects, ledger, prompt row and grants.
 select is((select pg_catalog.count(*)::integer from writer_objects as object_row
   where pg_catalog.to_regprocedure(object_row.signature) is not null),
@@ -61,7 +83,7 @@ select is((select pg_catalog.string_agg(proc_row.proname, ',' order by proc_row.
       or pg_catalog.strpos(pg_catalog.pg_get_functiondef(proc_row.oid), 'lock_autonomous_sourcing_persona_writing') > 0)),
   'begin_autonomous_sourcing_persona_writing_attempt,claim_autonomous_sourcing_persona_writing,complete_autonomous_sourcing_persona_writing,dead_letter_autonomous_sourcing_persona_writing,fail_autonomous_sourcing_persona_writing,lock_autonomous_sourcing_persona_writing,record_autonomous_sourcing_persona_writing_attempt,request_autonomous_sourcing_persona_writing',
   'every door takes the locks in the one order, through the lock helper or the Company for share first');
-select is(private.autonomous_sourcing_persona_writer_reserve_micro_usd(), 400000::bigint,
+select is(pg_temp.q($q$select private.autonomous_sourcing_persona_writer_reserve_micro_usd()::text$q$), '400000',
   'one attempt holds 400,000 millionths of a dollar');
 
 -- The prompt row: seeded inactive with the reviewed id, model, effort and hashes.
@@ -135,23 +157,23 @@ select is((select constraint_row.convalidated from pg_catalog.pg_constraint as c
   where constraint_row.conrelid = 'app.job_runs'::pg_catalog.regclass
     and constraint_row.conname = 'job_runs_autonomous_sourcing_persona_writing_shape_check'),
   true, 'the job run shape check of the writer is validated');
-select is(private.autonomous_sourcing_persona_writer_refusals_are_valid(
-  '[{"reason": "output_invalid", "path": "personas[0].spec.skills"}, {"reason": "persona_ref_held", "path": "keep[1]"}]'::jsonb),
-  true, 'a list of reasons and places is a valid refusal list');
-select is((select pg_catalog.count(*)::integer from (values
+select is(pg_temp.q($q$select private.autonomous_sourcing_persona_writer_refusals_are_valid(
+  '[{"reason": "output_invalid", "path": "personas[0].spec.skills"}, {"reason": "persona_ref_held", "path": "keep[1]"}]'::jsonb)::text$q$),
+  'true', 'a list of reasons and places is a valid refusal list');
+select is(pg_temp.q($q$select pg_catalog.count(*)::text from (values
   ('[]'::jsonb), ('{}'::jsonb), ('"x"'::jsonb), ('null'::jsonb),
   ('[{"reason": "x"}]'::jsonb), ('[{"reason": "x", "path": "a", "text": "b"}]'::jsonb),
   ('[{"reason": "Bad", "path": "a"}]'::jsonb), ('[{"reason": "x", "path": "a b"}]'::jsonb),
   ('[{"reason": "x", "path": ""}]'::jsonb), ('[{"reason": 1, "path": "a"}]'::jsonb),
   ('["x"]'::jsonb)) as bad(value)
-  where private.autonomous_sourcing_persona_writer_refusals_are_valid(bad.value)), 0,
+  where private.autonomous_sourcing_persona_writer_refusals_are_valid(bad.value)$q$), '0',
   'an empty list, a wrong type, a missing or extra key, text in a path and a bad reason are refused');
-select is(private.autonomous_sourcing_persona_writer_refusals_are_valid(
+select is(pg_temp.q($q$select private.autonomous_sourcing_persona_writer_refusals_are_valid(
   (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', 'output_invalid', 'path', 'a'))
-   from pg_catalog.generate_series(1, 50))), true, 'fifty refusals are valid');
-select is(private.autonomous_sourcing_persona_writer_refusals_are_valid(
+   from pg_catalog.generate_series(1, 50)))::text$q$), 'true', 'fifty refusals are valid');
+select is(pg_temp.q($q$select private.autonomous_sourcing_persona_writer_refusals_are_valid(
   (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', 'output_invalid', 'path', 'a'))
-   from pg_catalog.generate_series(1, 51))), false, 'fifty-one are not');
+   from pg_catalog.generate_series(1, 51)))::text$q$), 'false', 'fifty-one are not');
 
 -- Fixture. Every row is synthetic and the test rolls it back.
 insert into auth.users (id) values
@@ -162,26 +184,6 @@ create function pg_temp.tid(p_n integer) returns uuid language sql immutable as 
 $function$;
 grant execute on function pg_temp.tid(integer) to public;
 
-create function pg_temp.q(p_sql text) returns text language plpgsql
-as $function$
-declare found_value text; caller text := current_user;
-begin
-  set local role provena_migrator;
-  execute p_sql into found_value;
-  execute pg_catalog.format('set local role %I', caller);
-  return found_value;
-end
-$function$;
-create function pg_temp.x(p_sql text) returns void language plpgsql
-as $function$
-declare caller text := current_user;
-begin
-  set local role provena_migrator;
-  execute p_sql;
-  execute pg_catalog.format('set local role %I', caller);
-end
-$function$;
-grant execute on function pg_temp.q(text), pg_temp.x(text) to public;
 
 set local role provena_migrator;
 insert into app.members (id, auth_user_id, email, display_name, status) values
@@ -583,9 +585,9 @@ select is(pg_temp.q($q$select (run_row.inputs_json = private.autonomous_sourcing
 select is((select inputs from cur) ->> 'runId', (select run_id::text from cur), 'the inputs name the run');
 select is((select pg_catalog.jsonb_array_length(inputs -> 'personas') from cur), 3,
   'and hold the three personas, the held one marked');
-select is(private.autonomous_sourcing_role_inflight_micro_usd(pg_temp.tid(100)), 400000::bigint,
+select is(pg_temp.q(pg_catalog.format($q$select private.autonomous_sourcing_role_inflight_micro_usd(%L)::text$q$, pg_temp.tid(100))), '400000',
   'the Role''s in-flight reserve includes the attempt');
-select is((select calls_in_flight from private.autonomous_sourcing_cycle_spend(pg_temp.tid(112))), 1,
+select is(pg_temp.q(pg_catalog.format($q$select calls_in_flight::text from private.autonomous_sourcing_cycle_spend(%L)$q$, pg_temp.tid(112))), '1',
   'and the cycle counts one call in flight');
 set local role provena_worker;
 select is(pg_temp.bg(), 'stale:-', 'a second begin while the attempt is open is stale');
@@ -618,9 +620,9 @@ select is(pg_temp.rec('refused', null, null, '[{"reason": "output_invalid", "pat
 select is(pg_temp.q($q$select cost_micro_usd::text || ':' || cost_calculation_status from app.ai_runs
   where id = (select ai_run_id from pg_temp.cur)$q$), '150000:calculated', 'the AI run has its calculated cost');
 reset role;
-select is(private.autonomous_sourcing_role_inflight_micro_usd(pg_temp.tid(100)), 0::bigint,
+select is(pg_temp.q(pg_catalog.format($q$select private.autonomous_sourcing_role_inflight_micro_usd(%L)::text$q$, pg_temp.tid(100))), '0',
   'a settled attempt holds no reserve');
-select is((select calls_in_flight from private.autonomous_sourcing_cycle_spend(pg_temp.tid(112))), 0,
+select is(pg_temp.q(pg_catalog.format($q$select calls_in_flight::text from private.autonomous_sourcing_cycle_spend(%L)$q$, pg_temp.tid(112))), '0',
   'and is no call in flight');
 
 -- The repair turn: the second attempt keeps the pins and returns the first answer and its refusals.
@@ -765,16 +767,18 @@ select is((select pg_catalog.count(*)::integer from app.audit_events
   where action = 'autonomous_sourcing.persona_writing_completed'), 1, 'one completion audit row was written');
 
 -- The activity read: the cycle's parts still add up to its cost, and the month's parts to the month.
-select is((select spend.exa_charged + spend.ai_charged from private.autonomous_sourcing_cycle_spend(pg_temp.tid(112)) as spend),
-  (select cycle_row.cost_micro_usd from app.autonomous_sourcing_cycles as cycle_row where cycle_row.id = pg_temp.tid(112)),
+select is(pg_temp.q(pg_catalog.format($q$select (spend.exa_charged + spend.ai_charged)::text
+  from private.autonomous_sourcing_cycle_spend(%L) as spend$q$, pg_temp.tid(112))),
+  (select cycle_row.cost_micro_usd::text from app.autonomous_sourcing_cycles as cycle_row where cycle_row.id = pg_temp.tid(112)),
   'the cycle''s spend parts add up to the cycle''s cost');
-select is((select spend.ai_charged from private.autonomous_sourcing_cycle_spend(pg_temp.tid(112)) as spend), 2240000::bigint,
+select is(pg_temp.q(pg_catalog.format($q$select spend.ai_charged::text
+  from private.autonomous_sourcing_cycle_spend(%L) as spend$q$, pg_temp.tid(112))), '2240000',
   'the writer''s charge is the cycle''s agent cost');
-select is((select pg_catalog.sum(part.exa_charged + part.ai_charged)::bigint
-  from private.autonomous_sourcing_month_spend_parts(pg_temp.tid(100)) as part),
-  private.autonomous_sourcing_month_spend_micro_usd(pg_temp.tid(100)),
+select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.sum(part.exa_charged + part.ai_charged)::text
+  from private.autonomous_sourcing_month_spend_parts(%L) as part$q$, pg_temp.tid(100))),
+  pg_temp.q(pg_catalog.format($q$select private.autonomous_sourcing_month_spend_micro_usd(%L)::text$q$, pg_temp.tid(100))),
   'the month''s parts add up to the month''s spend');
-select is(private.autonomous_sourcing_month_spend_micro_usd(pg_temp.tid(100)), 2240000::bigint,
+select is(pg_temp.q(pg_catalog.format($q$select private.autonomous_sourcing_month_spend_micro_usd(%L)::text$q$, pg_temp.tid(100))), '2240000',
   'and the writer''s cost is in it, through the cycle');
 
 -- A request for a run that completed answers ended with its status.
