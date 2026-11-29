@@ -113,4 +113,4 @@ The lock order of begin is the company's advisory key, the pacing gate, the day 
   returns them through `private.market_signal_enrichment_json`, which reads the newest observation of each key through the three
   latest helpers and, for each series, the UTC day of the newest completed answer whose status for that series was `stored`. A
   `payload_refused` answer, an `absent` series and an `unrecognized` one give a series no day, and a rule over such a series is
-  `unknown`. No screen reads the history yet.
+  `unknown`. The funding rounds and the team headcount are also read by `private.load_market_company_as_of`, which returns the stored observations around a day for the questions in [company-as-of.md](company-as-of.md). No screen reads the history yet.

@@ -111,6 +111,7 @@ The gate is not in readiness and not in the cloud forced-off list. Jobs that onl
 | `private.load_talent_role_brief_inputs`                  | `provena_worker` | `loaded`, `role_not_found`.                                                                                |
 | `private.load_talent_role_brief_inputs_for_member`       | `provena_web`    | `loaded`, `role_not_found`, `actor_forbidden`.                                                             |
 | `private.set_talent_role_function`                       | `provena_web`    | `set`, `cleared`, `unchanged`, `version_conflict`, `invalid_request`, `role_not_found`, `actor_forbidden`. |
+| `private.load_market_company_as_of`                      | `provena_worker` | `loaded`, `invalid_request`.                                                                               |
 
 Any active Member may save the policy or correct a Role's function. There is no role model, and the Member is audited. A business refusal is an outcome. The doors raise only for a broken invariant. `packages/database/src/client.ts` refuses a web method on the worker runtime and the reverse.
 
@@ -155,10 +156,15 @@ Any active Member may save the policy or correct a Role's function. There is no 
 | `market_hiring_slowdown_min_average_open_jobs`   | 10         | 1 to 100,000             | the next read        |
 | `market_hiring_slowdown_strength_level`          | 1          | 1 to 3                   | the next read        |
 | `market_enrichment_fresh_days`                   | 62         | 31 to 365                | the next read        |
+| `company_as_of_headcount_tolerance_months`       | 3          | 1 to 12                  | the next read        |
+| `company_early_joiner_headcount_under`           | 50         | 2 to 100,000             | the next read        |
+| `company_early_joiner_before_stage_rank`         | 5          | 1 to 11                  | the next read        |
 
 The four enrichment settings are the money one monthly Crustdata call holds, the price of a credit that turns the reported credits into money, the most enrichment may hold and spend in one UTC day (0 pauses it), and the days a company Crustdata does not know waits. A call fixes the reserve and the price on its fetch row when it is admitted. They are read as described in [market-company-enrichment.md](market-company-enrichment.md).
 
 The twelve data rule settings are the thresholds of the market signals `recent_raise`, `function_shrinking` and `hiring_slowdown`: the months a raise counts, the team window, the declines, the smallest team and the gap to the company, the hiring average window, the drop and the smallest average, the strengths as levels (1 low, 2 medium, 3 high) and the days a stored enrichment stays fresh. They are merged into the same rules in force, so a change answers an evaluation in flight `policy_changed`.
+
+The three as of settings are the months within which a stored point counts as a company's headcount on a day, the headcount an early joiner joined under and the stage rank an early joiner joined before. They are read as described in [company-as-of.md](company-as-of.md).
 
 The two fade settings feed market scoring. `private.market_signal_rules_in_force` merges them into the market rules the evaluation and the news grounding read, as described in [market-openness-score.md](market-openness-score.md), so a change answers an evaluation in flight `policy_changed`.
 
