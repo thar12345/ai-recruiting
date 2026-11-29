@@ -90,6 +90,9 @@ jobs:
       - name: Verify MCP OAuth code and refresh concurrency
         run: pnpm test:mcp-oauth-concurrency
 
+      - name: Verify client connect consent concurrency
+        run: pnpm test:client-connect-consent-concurrency
+
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 
