@@ -275,7 +275,7 @@ function memberCommandIsWellFormed(command: MemberCommand): boolean {
 }
 
 function lockVersionIsWellFormed(value: bigint): boolean {
-  return typeof value === "bigint" && value >= 0n;
+  return typeof value === "bigint" && value >= BigInt(0);
 }
 
 function personaEmployers(
