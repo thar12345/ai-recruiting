@@ -178,6 +178,8 @@ import type {
   MarketCompanyTrackingWebPort,
   MarketCompanyTrackingWorkerPort,
   MarketDataRefreshPort,
+  MarketRefreshWebPort,
+  MarketRefreshWorkerPort,
   MarketNewsEnqueuePort,
   MarketNewsWorkerPort,
   MarketSignalPort,
@@ -363,6 +365,7 @@ import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sou
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import {
   createMarketCompanyTrackingRepository,
+  createMarketRefreshRepository,
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
   createTalentRoleBriefRepository,
@@ -638,6 +641,8 @@ export interface Database
     MarketCompanyTrackingWebPort,
     MarketCompanyTrackingWorkerPort,
     MarketDataRefreshPort,
+    MarketRefreshWebPort,
+    MarketRefreshWorkerPort,
     MarketNewsEnqueuePort,
     MarketNewsWorkerPort,
     MarketSignalPort,
@@ -1354,6 +1359,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const marketCompanyTracking = createMarketCompanyTrackingRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketRefresh = createMarketRefreshRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6315,6 +6324,104 @@ export function createDatabase(
       return marketCompanyTracking.deadLetterMarketTrackingRequest(
         ...arguments_,
       );
+    },
+    estimateMarketRefresh: async (
+      ...arguments_: Parameters<MarketRefreshWebPort["estimateMarketRefresh"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketRefresh.estimateMarketRefresh(...arguments_);
+    },
+    requestMarketRefresh: async (
+      ...arguments_: Parameters<MarketRefreshWebPort["requestMarketRefresh"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketRefresh.requestMarketRefresh(...arguments_);
+    },
+    loadMarketRefreshRuns: async (
+      ...arguments_: Parameters<MarketRefreshWebPort["loadMarketRefreshRuns"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketRefresh.loadMarketRefreshRuns(...arguments_);
+    },
+    loadMarketRefreshChanges: async (
+      ...arguments_: Parameters<
+        MarketRefreshWebPort["loadMarketRefreshChanges"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketRefresh.loadMarketRefreshChanges(...arguments_);
+    },
+    openScheduledMarketRefresh: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["openScheduledMarketRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.openScheduledMarketRefresh(...arguments_);
+    },
+    loadActiveMarketRefresh: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["loadActiveMarketRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.loadActiveMarketRefresh(...arguments_);
+    },
+    claimMarketRefreshRequest: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["claimMarketRefreshRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.claimMarketRefreshRequest(...arguments_);
+    },
+    queueMarketRefreshSnapshots: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["queueMarketRefreshSnapshots"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.queueMarketRefreshSnapshots(...arguments_);
+    },
+    queueMarketRefreshNews: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["queueMarketRefreshNews"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.queueMarketRefreshNews(...arguments_);
+    },
+    readMarketRefreshRequestProgress: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["readMarketRefreshRequestProgress"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.readMarketRefreshRequestProgress(...arguments_);
+    },
+    settleMarketRefreshRequest: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["settleMarketRefreshRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.settleMarketRefreshRequest(...arguments_);
+    },
+    deadLetterMarketRefreshRequest: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["deadLetterMarketRefreshRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.deadLetterMarketRefreshRequest(...arguments_);
     },
     enqueueDueAutonomousSourcingLearningRuns: async (
       ...arguments_: Parameters<
