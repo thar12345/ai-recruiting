@@ -1,5 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server";
 
+import {
+  clientConnectCookie,
+  clientConnectCookieMaxAgeSeconds,
+  clientConnectCookiePath,
+} from "@/features/client-connect/client-connect-cookie";
+
 const operationalPaths = new Set(["/api/health", "/api/ready"]);
 /**
  * Slack posts here with no Member session; the route authenticates every
@@ -73,6 +79,28 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return response;
+  }
+
+  // The client connect leaf also binds the browser to the link it opened.
+  // Server Components cannot set cookies, so the proxy does. Lax, not Strict:
+  // the consent page is reached through a cross-site redirect from Claude, and
+  // a Strict cookie is not sent on that navigation.
+  const clientConnect = /^\/connect\/mcp\/([A-Za-z0-9_-]{43})$/u.exec(pathname);
+  if (clientConnect !== null) {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    if (request.method === "GET" || request.method === "HEAD") {
+      response.cookies.set(clientConnectCookie, clientConnect[1]!, {
+        httpOnly: true,
+        maxAge: clientConnectCookieMaxAgeSeconds,
+        path: clientConnectCookiePath,
+        sameSite: "lax",
+        secure: request.nextUrl.protocol === "https:",
+      });
+    }
     return response;
   }
 

@@ -118,6 +118,90 @@ describe("root Auth proxy", () => {
     },
   );
 
+  describe("client connect leaf", () => {
+    const token = "x".repeat(43);
+    const leaf = `/connect/mcp/${token}`;
+
+    it("passes the exact leaf without a Member session and sets the capability headers", async () => {
+      const response = await proxy(request(leaf));
+      await expectNext(response);
+      expect(refreshProxySession).not.toHaveBeenCalled();
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    });
+
+    it("binds the browser with an httpOnly, Lax cookie scoped to the connect pages", async () => {
+      const cookie = (await proxy(request(leaf))).cookies.get(
+        "provena_client_connect",
+      );
+      expect(cookie).toMatchObject({
+        httpOnly: true,
+        maxAge: 7 * 24 * 60 * 60,
+        path: "/connect/mcp",
+        sameSite: "lax",
+        secure: true,
+        value: token,
+      });
+    });
+
+    it("sets the cookie header with HttpOnly, SameSite=Lax and Path", async () => {
+      const header = (await proxy(request(leaf))).headers.get("set-cookie");
+      expect(header).toContain(`provena_client_connect=${token}`);
+      expect(header).toContain("HttpOnly");
+      expect(header).toContain("SameSite=lax");
+      expect(header).toContain("Path=/connect/mcp");
+      expect(header).toContain("Secure");
+    });
+
+    it("sets Secure only over https", async () => {
+      const response = await proxy(
+        new NextRequest(`http://127.0.0.1:3000${leaf}`),
+      );
+      expect(response.cookies.get("provena_client_connect")?.secure).toBe(
+        false,
+      );
+      expect(response.headers.get("set-cookie")).not.toContain("Secure");
+    });
+
+    it("sets the cookie on HEAD and not on a write method", async () => {
+      expect(
+        (
+          await proxy(
+            new NextRequest(`https://app.provena.test${leaf}`, {
+              method: "HEAD",
+            }),
+          )
+        ).cookies.get("provena_client_connect"),
+      ).toBeDefined();
+      const post = await proxy(
+        new NextRequest(`https://app.provena.test${leaf}`, { method: "POST" }),
+      );
+      await expectNext(post);
+      expect(post.cookies.get("provena_client_connect")).toBeUndefined();
+      expect(post.headers.get("cache-control")).toBe("private, no-store");
+    });
+
+    it.each([
+      "/connect/mcp",
+      "/connect/mcp/",
+      "/connect/mcp/guess",
+      `/connect/mcp/${"x".repeat(42)}`,
+      `/connect/mcp/${"x".repeat(44)}`,
+      `/connect/mcp/${token}/other`,
+      `/connect/mcp/${token}/`,
+      `/connect/mcp/${"x".repeat(42)}!`,
+    ])("does not bypass auth or set a cookie for %s", async (pathname) => {
+      const response = await proxy(request(pathname));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toMatch(
+        /^https:\/\/app\.provena\.test\/login\/?$/u,
+      );
+      expect(response.cookies.get("provena_client_connect")).toBeUndefined();
+      expect(refreshProxySession).toHaveBeenCalledOnce();
+    });
+  });
+
   it.each(["/api/health", "/api/ready", "/api/slack/events"])(
     "preserves the %s operational contract without touching Auth",
     async (pathname) => {

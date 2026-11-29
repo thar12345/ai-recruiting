@@ -580,6 +580,7 @@ describe("connection capability URL redaction", () => {
     "connect/email/admin",
     "connect/calcom",
     "connect/linkedin",
+    "connect/mcp",
   ])("removes every token form from %s error and trace URLs", (route) => {
     for (const token of [
       `${"Ab-".repeat(14)}A`,
