@@ -1644,3 +1644,17 @@ export {
   maximumClientConnectionCallDurationMilliseconds,
   type ClientConnectionCallOutcome,
 } from "./client-connection-calls.ts";
+
+export {
+  clientConnectionDisconnectReasons,
+  clientConnectionQuietMilliseconds,
+  clientConnectionQuietWithOpenRequestMilliseconds,
+  clientConnectionStoredEndReasons,
+  deriveClientConnectionHealth,
+  isClientConnectionDisconnectReason,
+  isClientConnectionStoredEndReason,
+  type ClientConnectionDisconnectReason,
+  type ClientConnectionFacts,
+  type ClientConnectionHealth,
+  type ClientConnectionStoredEndReason,
+} from "./client-connection.ts";
