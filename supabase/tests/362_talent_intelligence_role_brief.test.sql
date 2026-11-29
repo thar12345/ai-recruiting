@@ -125,16 +125,6 @@ select is((select pg_catalog.max(pg_catalog.char_length(named.name))::integer fr
       join rb_objects as object_row on proc_row.oid = object_row.signature::pg_catalog.regprocedure
     union all select 'talent_role_function_assignments') as named) < 63, true,
   'every identifier this change adds is under the 63 character cut');
-select is((select pg_catalog.string_agg(key_row.function_key || ':'
-    || private.talent_role_function_is_known(key_row.function_key)::text, ',' order by key_row.function_key)
-  from (values ('sales'), ('engineering'), ('product'), ('marketing'), ('customer_success'),
-    ('operations'), ('finance'), ('people'), ('design'), ('legal'), ('research'), ('consulting'),
-    ('other'), ('data'), ('Sales'), ('')) as key_row(function_key)),
-  ':false,Sales:false,consulting:true,customer_success:true,data:false,design:true,engineering:true,'
-  || 'finance:true,legal:true,marketing:true,operations:true,other:true,people:true,product:true,'
-  || 'research:true,sales:true',
-  'the function list is closed and case sensitive');
-select is(private.talent_role_function_is_known(null), false, 'and refuses a null');
 
 -- ---------------------------------------------------------------------------
 -- Helpers of this suite
@@ -252,6 +242,19 @@ $function$;
 grant execute on function pg_temp.wo(uuid), pg_temp.wj(uuid), pg_temp.wout(uuid),
   pg_temp.mout(uuid, uuid, uuid), pg_temp.mj(uuid),
   pg_temp.setf(text, bigint, uuid, uuid, uuid, uuid) to public;
+
+select is(pg_temp.q($q$select pg_catalog.string_agg(key_row.function_key || ':'
+    || private.talent_role_function_is_known(key_row.function_key)::text, ','
+    order by key_row.function_key collate "C")
+  from (values ('sales'), ('engineering'), ('product'), ('marketing'), ('customer_success'),
+    ('operations'), ('finance'), ('people'), ('design'), ('legal'), ('research'), ('consulting'),
+    ('other'), ('data'), ('Sales'), ('')) as key_row(function_key)$q$),
+  ':false,Sales:false,consulting:true,customer_success:true,data:false,design:true,engineering:true,'
+  || 'finance:true,legal:true,marketing:true,operations:true,other:true,people:true,product:true,'
+  || 'research:true,sales:true',
+  'the function list is closed and case sensitive');
+select is(pg_temp.q($q$select private.talent_role_function_is_known(null)::text$q$), 'false',
+  'and refuses a null');
 
 -- ---------------------------------------------------------------------------
 -- Fixtures: three Members, three Companies and eight Roles

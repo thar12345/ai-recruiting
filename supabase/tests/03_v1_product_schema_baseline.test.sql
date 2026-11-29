@@ -296,6 +296,7 @@ values
   ('talent_intelligence_policy_versions'),
   ('talent_intelligence_spend_days'),
   ('talent_intelligence_spend_reservations'),
+  ('talent_role_function_assignments'),
   ('training_dataset_releases'),
   ('transcript_lines'),
   ('triage_edge_cases'),
