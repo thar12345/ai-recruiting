@@ -3526,6 +3526,8 @@ model members {
   submissions                                                                                             submissions[]
   submissions_submissions_withdrawn_by_member_idTomembers                                                 submissions[]                                 @relation("submissions_withdrawn_by_member_idTomembers")
   suppression_events                                                                                      suppression_events[]
+  talent_intelligence_policy_changes                                                                      talent_intelligence_policy_changes[]
+  talent_intelligence_policy_versions                                                                     talent_intelligence_policy_versions[]
   training_dataset_releases                                                                               training_dataset_releases[]
   triage_edge_cases                                                                                       triage_edge_cases[]
   triage_reply_send_history_corrections                                                                   triage_reply_send_history_corrections[]
@@ -5611,6 +5613,71 @@ model suppression_events {
   company_suppressions         company_suppressions  @relation(fields: [suppression_id], references: [id], onUpdate: NoAction)
 
   @@index([suppression_id, occurred_at], map: "suppression_events_suppression_occurred_idx")
+  @@schema("app")
+}
+
+model talent_intelligence_policy_changes {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_number      Int      @unique(map: "talent_intelligence_policy_changes_version_key")
+  base_version_number Int
+  settings_json       Json
+  changed_keys        String[]
+  change_reason       String
+  actor_member_id     String   @db.Uuid
+  created_at          DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members             members  @relation(fields: [actor_member_id], references: [id], onUpdate: NoAction, map: "talent_intelligence_policy_changes_actor_fkey")
+
+  @@schema("app")
+}
+
+model talent_intelligence_policy_versions {
+  id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_number                 Int                              @unique(map: "talent_intelligence_policy_versions_version_key")
+  origin                         String
+  created_by_member_id           String?                          @db.Uuid
+  change_reason                  String?
+  created_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  daily_cap_micro_usd            BigInt                           @default(50000000)
+  reservation_timeout_minutes    Int                              @default(30) @db.SmallInt
+  members                        members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
+  talent_intelligence_spend_days talent_intelligence_spend_days[]
+
+  @@schema("app")
+}
+
+model talent_intelligence_spend_days {
+  id                                     String                                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spend_date                             DateTime                                 @unique(map: "talent_intelligence_spend_days_date_key") @db.Date
+  policy_version_id                      String                                   @db.Uuid
+  daily_cap_micro_usd                    BigInt
+  held_micro_usd                         BigInt                                   @default(0)
+  spent_micro_usd                        BigInt                                   @default(0)
+  created_at                             DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                             DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                           BigInt                                   @default(0)
+  talent_intelligence_policy_versions    talent_intelligence_policy_versions      @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "talent_intelligence_spend_days_policy_fkey")
+  talent_intelligence_spend_reservations talent_intelligence_spend_reservations[]
+
+  @@schema("app")
+}
+
+model talent_intelligence_spend_reservations {
+  id                             String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spend_day_id                   String                         @db.Uuid
+  purpose                        String
+  idempotency_key                String                         @unique(map: "talent_intelligence_spend_reservations_key_key")
+  reserved_micro_usd             BigInt
+  status                         String                         @default("reserved")
+  settled_micro_usd              BigInt?
+  cost_reported                  Boolean?
+  reserved_at                    DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  release_after                  DateTime                       @db.Timestamptz(6)
+  settled_at                     DateTime?                      @db.Timestamptz(6)
+  released_at                    DateTime?                      @db.Timestamptz(6)
+  talent_intelligence_spend_days talent_intelligence_spend_days @relation(fields: [spend_day_id], references: [id], onUpdate: NoAction, map: "talent_intelligence_spend_reservations_day_fkey")
+
+  @@index([spend_day_id, status], map: "talent_intelligence_spend_reservations_day_idx")
+  @@index([status, release_after], map: "talent_intelligence_spend_reservations_release_idx")
   @@schema("app")
 }
 
