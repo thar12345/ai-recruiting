@@ -117,6 +117,35 @@ create function pg_temp.load(p_req text, p_inv integer) returns jsonb language s
   select private.load_client_connect_consent(pg_temp.hash('handle-' || p_req), pg_temp.hash('invite-' || p_inv));
 $fn$;
 
+-- Temp-schema functions are not executable by other roles, so the helpers the web
+-- runtime calls are opened to it before the first role switch. A role can grant only
+-- the functions it owns, so the block runs once as the session user and once as the
+-- owner role.
+reset role;
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and pg_catalog.pg_get_userbyid(proc.proowner) = current_user
+      and not pg_catalog.has_function_privilege('provena_web', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+set local role provena_migrator;
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and pg_catalog.pg_get_userbyid(proc.proowner) = current_user
+      and not pg_catalog.has_function_privilege('provena_web', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+
 -- Table constraints, by direct insert as the owner.
 select pg_temp.mkinv(1, pg_temp.c(21), p_status => 'accepted');
 select pg_temp.mkinv(2, pg_temp.c(21), p_status => 'accepted');
@@ -426,6 +455,14 @@ select pg_temp.mkreq('ex-second');
 set local role provena_web;
 insert into r select 'ex', pg_temp.accept('ex', 20, array['slack', 'gmail'], '  Pat   Contact ', 'Head of People');
 insert into r select 'ex-replay', pg_temp.accept('ex', 20);
+set local role provena_migrator;
+-- The client redeemed the first code, so the invite is finished.
+insert into app.mcp_oauth_tokens (grant_id, access_hash, refresh_hash)
+select grant_row.id, pg_temp.hash('access-ex'), pg_temp.hash('refresh-ex')
+from app.mcp_oauth_grants as grant_row
+join app.client_connections as connection_row on connection_row.id = grant_row.connection_id
+where connection_row.invitation_id = pg_temp.c(220);
+set local role provena_web;
 insert into r select 'ex-second', pg_temp.accept('ex-second', 20);
 set local role provena_migrator;
 
@@ -481,7 +518,7 @@ select is((select pg_catalog.jsonb_build_object('actor', actor_kind::text, 'memb
 select is((select v from r where name = 'ex-replay'), '{"outcome":"unavailable"}'::jsonb,
   'a second allow with the same handle is unavailable');
 select is((select v from r where name = 'ex-second'), '{"outcome":"invite_required"}'::jsonb,
-  'a second handle cannot use an accepted invite');
+  'a second handle cannot use an accepted invite once a token pair was issued');
 select is((select pg_catalog.count(*)::integer from app.client_connections where company_id = pg_temp.c(21)
     and invitation_id = pg_temp.c(220)), 1, 'the replay and the second handle created no second connection');
 select ok((select consumed_at is null from app.mcp_oauth_authorization_requests
@@ -733,6 +770,154 @@ select is((select pg_catalog.count(*)::integer from app.companies), :companies_b
   'declining created no company');
 select ok((select status = 'pending' and lock_version = 0 from app.client_connect_invitations where id = pg_temp.c(260)),
   'declining leaves the invite alone');
+
+-- Resuming an Allow whose code was never redeemed, and a stale Company at Allow.
+select pg_temp.mkreq('rs1');
+select pg_temp.mkreq('rs2');
+select pg_temp.mkreq('rs3');
+select pg_temp.mkreq('rs-other', pg_temp.c(103), 'http://127.0.0.1:6000/callback');
+select pg_temp.mkreq('rn1');
+select pg_temp.mkreq('rn2');
+select pg_temp.mkreq('rn3');
+select pg_temp.mkreq('re1');
+select pg_temp.mkreq('re2');
+select pg_temp.mkreq('re3');
+select pg_temp.mkreq('rx1');
+select pg_temp.mkreq('rx2');
+select pg_temp.mkreq('arch');
+select pg_temp.mkinv(70, pg_temp.c(21), p_email => 'resume@acme.example');
+select pg_temp.mkinv(71, null, 'Resume Works', p_email => 'resume2@resume-works.example');
+select pg_temp.mkinv(72, pg_temp.c(21), p_email => 'resume3@acme.example');
+select pg_temp.mkinv(73, pg_temp.c(23), p_email => 'resume4@anything.example');
+select pg_temp.mkinv(80, pg_temp.c(22), p_email => 'stale@acme.example');
+set local role provena_web;
+insert into r select 'rs1', pg_temp.accept('rs1', 70, array['slack']);
+insert into r select 'rn1', pg_temp.accept('rn1', 71, array['notion'], 'Rae Roe', 'CTO', 'Resume Works', 'resume-works.example');
+insert into r select 're1', pg_temp.accept('re1', 72);
+insert into r select 'rx1', pg_temp.accept('rx1', 73);
+insert into r select 'rs-load', pg_temp.load('rs2', 70);
+insert into r select 'rn-load', pg_temp.load('rn2', 71);
+insert into r select 'rs-other-load', pg_temp.load('rs-other', 70);
+insert into r select 'rs-other', pg_temp.accept('rs-other', 70);
+insert into r select 'rs-bad-company', pg_temp.accept('rs2', 70, array['slack'], 'Pat Contact', 'CTO', 'Other Name');
+insert into r select 'arch', pg_temp.accept('arch', 80);
+insert into r select 'rs2', pg_temp.accept('rs2', 70, array['notion', 'gmail'], 'Pat Edited', 'Chief People Officer');
+insert into r select 'rn2', pg_temp.accept('rn2', 71, array['slack']);
+set local role provena_migrator;
+
+select is((select v->>'outcome' from r where name = 'rs1'), 'connected', 'the first allow connects');
+select is((select pg_catalog.jsonb_build_object('outcome', v->>'outcome', 'mode', v->>'companyMode',
+    'company', v->>'companyName') from r where name = 'rs-load'),
+  pg_catalog.jsonb_build_object('outcome', 'ready', 'mode', 'existing', 'company', 'Acme Client'),
+  'a new handle for an accepted invite whose code was never redeemed loads the consent page');
+select is((select pg_catalog.jsonb_build_object('outcome', v->>'outcome', 'mode', v->>'companyMode',
+    'company', v->>'companyName') from r where name = 'rn-load'),
+  pg_catalog.jsonb_build_object('outcome', 'ready', 'mode', 'existing', 'company', 'Resume Works'),
+  'a company created by the first allow loads as an existing Company on resume');
+select is((select v from r where name = 'rs-other-load'), '{"outcome":"invite_required"}'::jsonb,
+  'a handle from another client cannot resume the invite');
+select is((select v from r where name = 'rs-other'), '{"outcome":"invite_required"}'::jsonb,
+  'allowing from another client cannot resume the invite');
+select ok((select consumed_at is null from app.mcp_oauth_authorization_requests
+  where handle_hash = pg_temp.hash('handle-rs-other')), 'a refused resume leaves the handle unconsumed');
+select is((select v from r where name = 'rs-bad-company'), '{"outcome":"invalid_request"}'::jsonb,
+  'a resume that names a company is invalid');
+select is((select v - 'state' from r where name = 'rs2'),
+  pg_catalog.jsonb_build_object('outcome', 'connected', 'redirectUri', 'https://claude.ai/api/mcp/auth_callback',
+    'outboxEventId', null), 'allowing again from a new handle connects');
+select is((select pg_catalog.count(*)::integer from app.client_connections where invitation_id = pg_temp.c(270)), 1,
+  'a resume reuses the connection and adds no second one');
+select is((select pg_catalog.jsonb_build_object('name', contact_name, 'title', contact_title,
+    'version', lock_version, 'company', company_id)
+  from app.client_connections where invitation_id = pg_temp.c(270)),
+  pg_catalog.jsonb_build_object('name', 'Pat Edited', 'title', 'Chief People Officer', 'version', 1,
+    'company', pg_temp.c(21)), 'a resume replaces the name and title and keeps the Company');
+select is((select pg_catalog.count(*)::integer from app.mcp_oauth_grants where connection_id =
+  (select id from app.client_connections where invitation_id = pg_temp.c(270))
+  and company_id = pg_temp.c(21)), 2, 'the connection holds the dead grant and the fresh one for its own Company');
+select is((select pg_catalog.jsonb_object_agg(source_group, granted) from app.client_connection_source_grants
+  where connection_id = (select id from app.client_connections where invitation_id = pg_temp.c(270))),
+  '{"slack":false,"gmail":true,"notion":true,"google_drive":false,"meeting_notes":false,"other_documents":false}'::jsonb,
+  'a resume replaces the six source choices with the submitted ones');
+select is((select pg_catalog.count(*)::integer from app.client_connection_source_grants
+  where connection_id = (select id from app.client_connections where invitation_id = pg_temp.c(270))), 6,
+  'a resume keeps one row per source group');
+select ok((select consumed_at is not null from app.mcp_oauth_authorization_requests
+  where handle_hash = pg_temp.hash('handle-rs2')), 'a resume consumes its handle');
+select is((select status from app.client_connect_invitations where id = pg_temp.c(270)), 'accepted',
+  'the resumed invite stays accepted');
+select is((select pg_catalog.jsonb_build_object('actor', actor_kind::text, 'sources', after_json->'sourceGroups',
+    'noEmail', after_json::text !~ 'example')
+  from app.audit_events where action = 'client_connect.connection_resumed'
+    and resource_id = (select id from app.client_connections where invitation_id = pg_temp.c(270))),
+  pg_catalog.jsonb_build_object('actor', 'system', 'sources', array['gmail', 'notion'], 'noEmail', true),
+  'a resume writes one system audit row with identifiers only');
+select is((select pg_catalog.count(*)::integer from app.audit_events where action = 'client_connect.connection_created'
+  and resource_id = (select id from app.client_connections where invitation_id = pg_temp.c(270))), 1,
+  'a resume writes no second creation row');
+select is((select v->>'outcome' from r where name = 'rn2'), 'connected', 'a new company resumes too');
+select is((select v->'outboxEventId' from r where name = 'rn2'), 'null'::jsonb,
+  'a resume queues no second research event');
+select is((select pg_catalog.count(*)::integer from app.companies where name = 'Resume Works'), 1,
+  'a resume creates no second Company');
+select is((select pg_catalog.count(*)::integer from app.client_connections where invitation_id = pg_temp.c(271)), 1,
+  'a resumed new company has one connection');
+
+-- Once a token pair exists the invite is finished.
+insert into app.mcp_oauth_tokens (grant_id, access_hash, refresh_hash)
+select grant_row.id, pg_temp.hash('access-rs'), pg_temp.hash('refresh-rs')
+from app.mcp_oauth_grants as grant_row
+join app.mcp_oauth_authorization_requests as request on request.id = grant_row.authorization_request_id
+where request.handle_hash = pg_temp.hash('handle-rs2');
+set local role provena_web;
+insert into r select 'rs3-load', pg_temp.load('rs3', 70);
+insert into r select 'rs3', pg_temp.accept('rs3', 70);
+set local role provena_migrator;
+select is((select v from r where name = 'rs3-load'), '{"outcome":"invite_required"}'::jsonb,
+  'an invite whose connection has a token pair no longer loads');
+select is((select v from r where name = 'rs3'), '{"outcome":"invite_required"}'::jsonb,
+  'an invite whose connection has a token pair cannot be allowed again');
+select ok((select consumed_at is null from app.mcp_oauth_authorization_requests
+  where handle_hash = pg_temp.hash('handle-rs3')), 'a finished invite leaves the new handle unconsumed');
+select is((select pg_catalog.count(*)::integer from app.mcp_oauth_grants where connection_id =
+  (select id from app.client_connections where invitation_id = pg_temp.c(270))), 2,
+  'a finished invite issued no further grant');
+
+-- An ended connection, an expired invite or a stale Company cannot resume.
+update app.client_connections set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'member_disconnect'
+where invitation_id = pg_temp.c(271);
+update app.client_connect_invitations
+set created_at = created_at - interval '8 days', expires_at = expires_at - interval '8 days'
+where id = pg_temp.c(272);
+update app.companies set status = 'archived', archived_at = pg_catalog.now() where id = pg_temp.c(23);
+set local role provena_web;
+insert into r select 'rn3-load', pg_temp.load('rn3', 71);
+insert into r select 'rn3', pg_temp.accept('rn3', 71);
+insert into r select 're2-load', pg_temp.load('re2', 72);
+insert into r select 're2', pg_temp.accept('re2', 72);
+insert into r select 'rx2-load', pg_temp.load('rx2', 73);
+insert into r select 'rx2', pg_temp.accept('rx2', 73);
+insert into r select 'arch-load', pg_temp.load('arch', 80);
+set local role provena_migrator;
+select is((select pg_catalog.array_agg(name order by name) from r
+  where name in ('rn3-load', 'rn3', 're2-load', 're2', 'rx2-load', 'rx2') and v <> '{"outcome":"invite_required"}'::jsonb),
+  null, 'an ended connection, an expired invite and an archived Company are all invite_required');
+select ok((select pg_catalog.count(*) = 3 from app.mcp_oauth_authorization_requests
+  where handle_hash = any(array[pg_temp.hash('handle-rn3'), pg_temp.hash('handle-re2'), pg_temp.hash('handle-rx2')])
+    and consumed_at is null), 'refused resumes leave their handles unconsumed');
+
+select is((select v from r where name = 'arch'), '{"outcome":"invite_required"}'::jsonb,
+  'allowing for an archived existing Company is invite_required');
+select is((select v from r where name = 'arch-load'), '{"outcome":"invite_required"}'::jsonb,
+  'loading for an archived existing Company is invite_required');
+select ok((select consumed_at is null from app.mcp_oauth_authorization_requests
+  where handle_hash = pg_temp.hash('handle-arch')), 'an archived Company leaves the handle unconsumed');
+select is((select pg_catalog.jsonb_build_object('connections',
+    (select pg_catalog.count(*) from app.client_connections where invitation_id = pg_temp.c(280)),
+    'status', status, 'version', lock_version, 'review', review_reason)
+  from app.client_connect_invitations where id = pg_temp.c(280)),
+  pg_catalog.jsonb_build_object('connections', 0, 'status', 'pending', 'version', 0, 'review', null),
+  'an archived Company writes nothing');
 
 select * from finish();
 rollback;

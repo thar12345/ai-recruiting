@@ -150,7 +150,8 @@ export async function acceptClientConnectConsentAction(
         } catch {
           /* The durable dispatcher also discovers this event. */
         }
-        await clearClientConnectInviteToken().catch(() => undefined);
+        // The invite cookie stays: if the assistant never redeems this code, a
+        // retry from the same client resumes the connection with it.
         break;
       case "needs_review":
         await clearClientConnectInviteToken().catch(() => undefined);

@@ -7424,7 +7424,7 @@
         "useTitle": "What Provena does with it",
         "use": {
           "briefs": "Builds hiring briefs for your company from it.",
-          "retention": "Keeps the original text, as it was sent, for a limited time.",
+          "retention": "Keeps the text your assistant sends in full, then redacts it 90 days after your company's last role closes, or when you ask us to delete it. Titles, where the text came from and quoted excerpts stay.",
           "noContact": "Never contacts anyone because of it."
         },
         "disconnectTitle": "How to disconnect",
@@ -7482,8 +7482,8 @@
         "unavailableDescription": "It may have expired or already been used. Go back to your assistant and start again.",
         "inviteRequiredTitle": "Open your invite link first",
         "inviteRequiredDescription": "Open the invite link you were sent in this browser, then reload this page. If you no longer have it, ask the person who invited you for a new one.",
-        "needsReviewTitle": "We'll finish setting this up",
-        "needsReviewDescription": "We'll finish setting this up and send you a new link."
+        "needsReviewTitle": "We could not connect this yet",
+        "needsReviewDescription": "Provena could not finish connecting this here, and nothing was connected. The person who invited you will follow up with you."
       }
     }
   },

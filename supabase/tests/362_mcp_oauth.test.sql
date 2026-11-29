@@ -114,6 +114,17 @@ create function pg_temp.cid(p_name text) returns text language sql stable as $fn
   select v->>'clientId' from k where name = p_name;
 $fn$;
 
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+
 select ok(exists(select 1 from app.schema_revisions where revision = '20261129053752'
   and minimum_runtime_revision = '20261127081500' and release_sha is null),
   'the MCP OAuth revision is additive and keeps the runtime floor');
@@ -471,6 +482,17 @@ create function pg_temp.authn(p_access text, p_resource text default 'https://mc
 returns jsonb language sql as $fn$
   select private.authenticate_mcp_token(pg_temp.h('a-' || p_access), p_resource);
 $fn$;
+
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
 
 -- Register.
 set local role provena_worker;

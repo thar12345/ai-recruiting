@@ -149,16 +149,16 @@ function ReadyState({
   );
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [noneChosen, setNoneChosen] = useState(false);
+  // Each action keeps its own state, so the error shown is the one of the button pressed last.
+  const [lastAction, setLastAction] = useState<"allow" | "deny" | null>(null);
   const busy = allowing || denying;
-  const error =
-    allowState.status === "error"
-      ? allowState
-      : denyState.status === "error"
-        ? denyState
-        : null;
+  const latest = lastAction === "deny" ? denyState : allowState;
+  const error = latest.status === "error" ? latest : null;
   const sourceError =
     noneChosen ||
-    (allowState.status === "error" && allowState.code === "no_source");
+    (lastAction !== "deny" &&
+      allowState.status === "error" &&
+      allowState.code === "no_source");
   const otherError =
     error !== null && !(error.code === "no_source") ? error : null;
   const requester = view.requester;
@@ -238,6 +238,7 @@ function ReadyState({
             noValidate={false}
             className="flex min-w-0 flex-col gap-6"
             onSubmit={(event) => {
+              setLastAction("allow");
               if (chosen.size === 0) {
                 event.preventDefault();
                 setNoneChosen(true);
@@ -425,6 +426,7 @@ function ReadyState({
                   type="submit"
                   form={denyFormId}
                   variant="outline"
+                  onClick={() => setLastAction("deny")}
                   disabled={busy}
                   className="sm:w-fit"
                 >
