@@ -117,6 +117,19 @@ create function pg_temp.load(p_req text, p_inv integer) returns jsonb language s
   select private.load_client_connect_consent(pg_temp.hash('handle-' || p_req), pg_temp.hash('invite-' || p_inv));
 $fn$;
 
+-- Temp-schema functions are not executable by other roles, so the helpers the web
+-- runtime calls are opened to it before the first role switch.
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_web', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+
 -- Table constraints, by direct insert as the owner.
 select pg_temp.mkinv(1, pg_temp.c(21), p_status => 'accepted');
 select pg_temp.mkinv(2, pg_temp.c(21), p_status => 'accepted');
