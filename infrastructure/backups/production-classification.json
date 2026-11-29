@@ -1158,6 +1158,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.talent_role_function_assignments",
+      "disposition": "exported"
+    },
+    {
       "name": "app.training_dataset_releases",
       "disposition": "exported"
     },

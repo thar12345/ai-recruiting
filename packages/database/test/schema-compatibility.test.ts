@@ -1175,7 +1175,8 @@ describe("schema compatibility", () => {
     // role calls, so every runtime minimum stays where it was.
     // The talent intelligence foundation raises the head alone: new tables and doors no deployed
     // runtime calls.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129045138");
+    // The talent role brief adds a table and doors no deployed runtime calls, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129055939");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
