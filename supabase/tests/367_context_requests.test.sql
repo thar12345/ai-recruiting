@@ -81,41 +81,12 @@ create function pg_temp.sweep(p_limit integer) returns jsonb language sql as $fn
 $fn$;
 
 -- The ask of a request at a catalogue position, and a report of positions from..to with one outcome.
-create function pg_temp.ask_at(p_request uuid, p_position integer) returns uuid language sql stable security definer as $fn$
-  select ask_row.id from app.context_request_asks as ask_row
-  where ask_row.request_id = p_request and ask_row.position = p_position;
-$fn$;
-create function pg_temp.results(p_request uuid, p_from integer, p_to integer, p_outcome text default 'found')
-returns jsonb language sql stable security definer as $fn$
-  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('askId', ask_row.id, 'outcome', p_outcome)
-    order by ask_row.position)
-  from app.context_request_asks as ask_row
-  where ask_row.request_id = p_request and ask_row.position between p_from and p_to;
-$fn$;
 create function pg_temp.record(p_connection uuid, p_company uuid, p_request uuid, p_results jsonb)
 returns jsonb language sql as $fn$
   select private.record_context_ask_results(p_connection, p_company, p_request, p_results, pg_temp.c(904));
 $fn$;
 
 -- The request of a kind and scope.
-create function pg_temp.req_of(p_kind text, p_company uuid, p_role uuid default null)
-returns uuid language sql stable security definer as $fn$
-  select request_row.id from app.context_requests as request_row
-  where request_row.kind = p_kind and request_row.company_id = p_company
-    and request_row.role_id is not distinct from p_role
-  order by request_row.queued_at, request_row.id limit 1;
-$fn$;
-create function pg_temp.open_count(p_connection uuid, p_company uuid, p_request uuid default null)
-returns integer language sql stable security definer as $fn$
-  select pg_catalog.count(*)::integer
-  from private.open_context_asks_for_connection(p_connection, p_company) as open_ask
-  where p_request is null or open_ask.request_id = p_request;
-$fn$;
-create function pg_temp.outbox_count(p_request uuid default null) returns integer language sql stable security definer as $fn$
-  select pg_catalog.count(*)::integer from app.outbox_events as outbox_row
-  where outbox_row.event_type = 'provena/context-request.queued.v1'
-    and (p_request is null or outbox_row.aggregate_id = p_request);
-$fn$;
 create function pg_temp.denied(p_statement text) returns text language plpgsql as $fn$
 begin
   execute p_statement;
@@ -241,6 +212,7 @@ select ok(pg_catalog.has_table_privilege('provena_backup', 'app.context_requests
   and pg_catalog.has_table_privilege('provena_backup', 'app.context_ask_results', 'select'),
   'the backup role can read all three context request tables');
 
+set local role provena_migrator;
 select is(private.context_ask_codes('company'), array['company_overview_product', 'company_customers_market',
   'company_competitors', 'company_technology', 'company_stage_funding', 'company_momentum_plans',
   'company_team_structure', 'company_past_hire_sources', 'company_why_join'],
@@ -270,6 +242,7 @@ select is(private.context_request_answerable('fulfilled', pg_catalog.now() + int
 select is(private.context_request_answerable(null, null, null, null), false, 'nulls are not answerable');
 
 -- Fixtures: three Companies, Roles in every state, two Members and the assistant client.
+reset role;
 grant provena_web, provena_worker to postgres with inherit false, set true;
 insert into auth.users(id) values (pg_temp.c(1)), (pg_temp.c(2));
 set local role provena_migrator;
@@ -291,6 +264,37 @@ insert into app.roles(id, company_id, title, status, time_zone, archived_at, cre
 insert into app.mcp_oauth_clients (id, client_id, kind, client_name, redirect_uris_json, metadata_checksum, metadata_fetched_at)
 values (pg_temp.c(101), 'https://requests.example.test/meta', 'cimd', 'Requests Client',
   '["https://claude.ai/api/mcp/auth_callback"]'::jsonb, pg_temp.hash('client-101'), pg_catalog.now());
+
+-- These helpers read tables and call private functions, so the owner role creates them and they run as it.
+create function pg_temp.ask_at(p_request uuid, p_position integer) returns uuid language sql stable security definer as $fn$
+  select ask_row.id from app.context_request_asks as ask_row
+  where ask_row.request_id = p_request and ask_row.position = p_position;
+$fn$;
+create function pg_temp.results(p_request uuid, p_from integer, p_to integer, p_outcome text default 'found')
+returns jsonb language sql stable security definer as $fn$
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('askId', ask_row.id, 'outcome', p_outcome)
+    order by ask_row.position)
+  from app.context_request_asks as ask_row
+  where ask_row.request_id = p_request and ask_row.position between p_from and p_to;
+$fn$;
+create function pg_temp.req_of(p_kind text, p_company uuid, p_role uuid default null)
+returns uuid language sql stable security definer as $fn$
+  select request_row.id from app.context_requests as request_row
+  where request_row.kind = p_kind and request_row.company_id = p_company
+    and request_row.role_id is not distinct from p_role
+  order by request_row.queued_at, request_row.id limit 1;
+$fn$;
+create function pg_temp.open_count(p_connection uuid, p_company uuid, p_request uuid default null)
+returns integer language sql stable security definer as $fn$
+  select pg_catalog.count(*)::integer
+  from private.open_context_asks_for_connection(p_connection, p_company) as open_ask
+  where p_request is null or open_ask.request_id = p_request;
+$fn$;
+create function pg_temp.outbox_count(p_request uuid default null) returns integer language sql stable security definer as $fn$
+  select pg_catalog.count(*)::integer from app.outbox_events as outbox_row
+  where outbox_row.event_type = 'provena/context-request.queued.v1'
+    and (p_request is null or outbox_row.aggregate_id = p_request);
+$fn$;
 
 -- Temp-schema functions are not executable by other roles, so the helpers the runtimes call are
 -- opened to them before the first role switch. A role can grant only the functions it owns, so the
