@@ -65,6 +65,8 @@ const pinned: ReadonlyArray<readonly [string, readonly string[], string[]]> = [
       "output_invalid",
       "attempt_interrupted",
       "workflow_retries_exhausted",
+      "cycle_ended",
+      "completion_refused",
     ],
   ],
   [

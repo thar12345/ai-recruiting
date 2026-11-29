@@ -66,8 +66,10 @@ export type AutonomousSourcingPersonaRunStatus =
 /**
  * Why a run failed. The provider and attempt codes are the learning run's, because both agents
  * call the same provider through the same classifier, and `cycle_cap_reached` is the persona
- * writer's own cap. Defined once, so the writer's attempt doors and the dead-letter path never
- * widen the CHECK.
+ * writer's own cap. `cycle_ended` (the round finished before the call) and `completion_refused`
+ * (the store refused the answer at completion) are written only by the writer's own finish helper,
+ * never through the store's fail door. Defined once, so the writer's attempt doors and the
+ * dead-letter path never widen the CHECK.
  */
 export const autonomousSourcingPersonaRunFailureReasons = [
   "not_enabled",
@@ -88,6 +90,8 @@ export const autonomousSourcingPersonaRunFailureReasons = [
   "output_invalid",
   "attempt_interrupted",
   "workflow_retries_exhausted",
+  "cycle_ended",
+  "completion_refused",
 ] as const;
 export type AutonomousSourcingPersonaRunFailureReason =
   (typeof autonomousSourcingPersonaRunFailureReasons)[number];
