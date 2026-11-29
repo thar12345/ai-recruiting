@@ -109,7 +109,13 @@ const refused: readonly [string, unknown][] = [
   ["an extra fact key", { facts: [fact({ confidence: 0.9 })] }],
   [
     "a missing fact key",
-    { facts: [(({ subject: _subject, ...rest }) => rest)(fact())] },
+    {
+      facts: [
+        Object.fromEntries(
+          Object.entries(fact()).filter(([key]) => key !== "subject"),
+        ),
+      ],
+    },
   ],
   ["an unknown scope", { facts: [fact({ scope: "team" })] }],
   ["an unknown section", { facts: [fact({ section: "pricing" })] }],
