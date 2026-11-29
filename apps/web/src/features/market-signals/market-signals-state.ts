@@ -6,6 +6,7 @@ import type {
 import type {
   MarketSignalChangeKind,
   MarketSignalChangeReason,
+  MarketSignalFunctionKey,
   MarketSignalKind,
   MarketSignalStrength,
 } from "@provena/domain";
@@ -21,12 +22,19 @@ export type MarketSignalSourceView =
   | Readonly<{ type: "news"; publisher: string; url: string }>
   | Readonly<{
       type: "data";
-      basis: "funding_history" | "headcount_history";
+      basis:
+        | "funding_history"
+        | "headcount_history"
+        | "funding_rounds"
+        | "team_headcount_history"
+        | "open_jobs_history";
     }>;
 
 export type MarketSignalItemView = Readonly<{
   signalId: string;
   kind: MarketSignalKind;
+  /** The team the signal is about, null for a company-wide signal. A team signal is not in the score. */
+  functionKey: MarketSignalFunctionKey | null;
   strength: MarketSignalStrength;
   occurredOn: MarketDayView;
   source: MarketSignalSourceView;

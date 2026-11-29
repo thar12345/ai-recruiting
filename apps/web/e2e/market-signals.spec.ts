@@ -379,6 +379,43 @@ test.describe("the Market signals screen under Beta", () => {
     await expect(arrival).not.toContainText(copy.coverage.tender_offer);
   });
 
+  test("says in words that a team signal names its team and counts for that team only, on a desktop and on a phone", async ({
+    market,
+    page,
+  }) => {
+    const target = await company(market, "Team", { score: 9_960 });
+    await insertMarketSignal(target.marketCompanyId, {
+      daysAgo: 4,
+      kind: "layoffs",
+      strength: "medium",
+    });
+    await insertMarketSignal(target.marketCompanyId, {
+      daysAgo: 6,
+      functionKey: "customer_success",
+      kind: "function_shrinking",
+      news: false,
+      strength: "high",
+    });
+    for (const width of [1280, 390] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await openCompany(page, target);
+
+      const signals = page
+        .getByRole("heading", { name: copy.detail.signalsTitle })
+        .locator("xpath=ancestor::section[1]");
+      const team = signals.getByRole("listitem").filter({
+        hasText: copy.kinds.function_shrinking,
+      });
+      await expect(team).toContainText("Team: Customer success");
+      await expect(team).toContainText(copy.item.teamOnly);
+      await expect(team).toContainText(copy.origins.team_headcount_history);
+      const companyWide = signals.getByRole("listitem").filter({
+        hasText: copy.kinds.layoffs,
+      });
+      await expect(companyWide).not.toContainText(copy.item.teamOnly);
+    }
+  });
+
   test("says an id that is not a company is not found", async ({ page }) => {
     for (const id of ["not-a-uuid", randomUUID()]) {
       await page.goto(`${overviewRoute}/${id}`);

@@ -28,10 +28,21 @@ export function utcMomentOf(day: string): Date {
   return new Date(`${day}T00:00:00.000Z`);
 }
 
+/** The history a data rule's signal was worked out from, by kind. */
+const dataBasis = {
+  function_shrinking: "team_headcount_history",
+  headcount_shrinking: "headcount_history",
+  hiring_slowdown: "open_jobs_history",
+  recent_raise: "funding_rounds",
+  stalled_funding: "funding_history",
+  vesting_cohort: "headcount_history",
+} as const;
+
 export function toMarketSignalItemView(
   signal: MarketSignalView,
 ): MarketSignalItemView {
   return Object.freeze({
+    functionKey: signal.functionKey,
     kind: signal.kind,
     occurredOn: signal.occurredOn,
     signalId: signal.signalId,
@@ -46,9 +57,8 @@ export function toMarketSignalItemView(
           })
         : Object.freeze({
             basis:
-              signal.kind === "stalled_funding"
-                ? ("funding_history" as const)
-                : ("headcount_history" as const),
+              dataBasis[signal.kind as keyof typeof dataBasis] ??
+              ("headcount_history" as const),
             type: "data" as const,
           }),
     strength: signal.strength,

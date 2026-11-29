@@ -33,6 +33,7 @@ const live = (overrides: Record<string, unknown> = {}) => ({
 describe("a signal as the screens draw it", () => {
   it("keeps the page and publisher of a news signal as its source", () => {
     expect(toMarketSignalItemView(newsSignal(1))).toEqual({
+      functionKey: null,
       kind: "layoffs",
       occurredOn: "2026-11-13",
       signalId: "00000000-0000-4000-8000-000000000101",
@@ -50,6 +51,41 @@ describe("a signal as the screens draw it", () => {
       basis: "funding_history",
       type: "data",
     });
+  });
+
+  it("names the history each data rule reads", () => {
+    const basis = (
+      kind: Parameters<typeof dataSignal>[1] extends infer T
+        ? T extends { kind?: infer K }
+          ? K
+          : never
+        : never,
+    ) => toMarketSignalItemView(dataSignal(2, { kind })).source;
+    expect(basis("recent_raise")).toEqual({
+      basis: "funding_rounds",
+      type: "data",
+    });
+    expect(basis("hiring_slowdown")).toEqual({
+      basis: "open_jobs_history",
+      type: "data",
+    });
+    expect(
+      toMarketSignalItemView(
+        dataSignal(2, { functionKey: "sales", kind: "function_shrinking" }),
+      ),
+    ).toMatchObject({
+      functionKey: "sales",
+      source: { basis: "team_headcount_history", type: "data" },
+    });
+  });
+
+  it("keeps the function of a signal and nothing else about it", () => {
+    expect(toMarketSignalItemView(newsSignal(1)).functionKey).toBeNull();
+    expect(
+      toMarketSignalItemView(
+        newsSignal(1, { functionKey: "finance", kind: "leadership_arrival" }),
+      ).functionKey,
+    ).toBe("finance");
   });
 
   it("names the history a headcount rule reads", () => {

@@ -40,6 +40,7 @@ export function newsSignal(
   overrides: Partial<MarketSignalView> = {},
 ): MarketSignalView {
   return {
+    functionKey: null,
     kind: "layoffs",
     occurredOn: "2026-11-13",
     origin: "news_research",
@@ -56,6 +57,7 @@ export function dataSignal(
   overrides: Partial<MarketSignalView> = {},
 ): MarketSignalView {
   return {
+    functionKey: null,
     kind: "stalled_funding",
     occurredOn: "2026-10-01",
     origin: "data_rule",
@@ -65,6 +67,19 @@ export function dataSignal(
     strength: "medium",
     ...overrides,
   };
+}
+
+/** A signal about one team, which is not in the company's score. */
+export function teamSignal(
+  n: number,
+  overrides: Partial<MarketSignalView> = {},
+): MarketSignalView {
+  return dataSignal(n, {
+    functionKey: "sales",
+    kind: "function_shrinking",
+    strength: "medium",
+    ...overrides,
+  });
 }
 
 export function overviewCompany(

@@ -21,6 +21,7 @@ const change = (
   marketCompanyId: company,
   reason: "recorded",
   signal: {
+    functionKey: null,
     kind: "layoffs",
     occurredOn: "2026-11-13",
     signalId: "00000000-0000-4000-8000-000000000101",
@@ -58,6 +59,34 @@ describe("MarketSignalChanges", () => {
       "GainedAurora PayLayoffs, High strengthNews about it was recorded, Nov 23, 2026",
       "LostAurora PayLayoffs, High strengthIt is old enough to stop counting, Nov 23, 2026",
     ]);
+  });
+
+  it("names the team of a team signal in the change", () => {
+    renderWithIntl(
+      <MarketSignalChanges
+        changes={[
+          change({
+            reason: "rule_true",
+            signal: {
+              functionKey: "sales",
+              kind: "function_shrinking",
+              occurredOn: "2026-11-23",
+              signalId: "00000000-0000-4000-8000-000000000105",
+              source: { basis: "team_headcount_history", type: "data" },
+              strength: "medium",
+            },
+          }),
+        ]}
+        label="Changed today (UTC)"
+        linkCompanies={false}
+      />,
+    );
+
+    expect(
+      within(screen.getByRole("list")).getByText(
+        "Team is shrinking (Sales), Medium strength",
+      ),
+    ).toBeVisible();
   });
 
   it("says a tender offer appears only when it is reported publicly, on its own change only", () => {
