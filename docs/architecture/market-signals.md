@@ -13,7 +13,9 @@ has confirmed a request, and the daily refresh and news research functions, behi
 their repositories. The daily door calls the dormancy pass. The daily function also evaluates every company's
 signals and openness score, as described in [market-openness-score.md](market-openness-score.md). The daily news
 research function queues one task for each industry and top company and stores sourced news signals, as described in
-[market-news-research.md](market-news-research.md). The tracking request doors and the lookup function in
+[market-news-research.md](market-news-research.md). The monthly company enrichment function reads the tracked companies
+and the Roles' target list, pays from the talent intelligence cap and stores funding rounds, headcount by function and open
+jobs, as described in [market-company-enrichment.md](market-company-enrichment.md). The tracking request doors and the lookup function in
 [market-company-tracking.md](market-company-tracking.md) call `private.track_market_company` and nothing else here. No other
 TypeScript code, Inngest function or adapter calls the tracking or spend doors, and the only screens that read these
 tables do it through the web doors in [market-signal-screens.md](market-signal-screens.md).
@@ -78,7 +80,10 @@ arrival may name its function in `app.market_signals.function_key`, checked by `
 - `tracked_by_member_id` and `tracked_by_member_at`, null together, name the Member whose direct tracking keeps the
   company tracked. The request doors set them and the stop door clears them.
 - The headcount backfill doors write `crust_company_id`, the industries, the backfill status, its reason
-  code, the match confidence and the settled time. The snapshot doors write the latest headcount, the latest
+  code, the match confidence and the settled time. The monthly company enrichment's identify door in
+  [market-company-enrichment.md](market-company-enrichment.md) also writes `crust_company_id`, the match
+  confidence and the industries, only for a company that holds no Crustdata id and only when no other company
+  holds the id. The snapshot doors write the latest headcount, the latest
   stage, the latest snapshot day and the miss count. Only `private.apply_market_company_signals` writes the
   openness score, its day and the policy and rule versions of the evaluation, together. The backfill status
   starts `pending`.

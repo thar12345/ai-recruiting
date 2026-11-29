@@ -1,6 +1,6 @@
 # Talent intelligence
 
-The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
+The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. It enriches each tracked company from Crustdata once a month and pays for that call from this ledger, as described in [market-company-enrichment.md](market-company-enrichment.md). The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
 
 ## Flow
 
@@ -44,26 +44,29 @@ The talent intelligence module has a policy a Member can change with a reason, a
 
 ## Components
 
-| Layer                        | File                                                                       |
-| ---------------------------- | -------------------------------------------------------------------------- |
-| Domain policy                | `packages/domain/src/talent-intelligence/policy.ts`                        |
-| Domain spend                 | `packages/domain/src/talent-intelligence/spend.ts`                         |
-| Domain function              | `packages/domain/src/talent-intelligence/role-function.ts`                 |
-| Domain brief                 | `packages/domain/src/talent-intelligence/role-brief.ts`                    |
-| Application spend            | `packages/application/src/talent-intelligence/spend.ts`                    |
-| Application policy           | `packages/application/src/talent-intelligence/policy.ts`                   |
-| Application brief            | `packages/application/src/talent-intelligence/role-brief.ts`               |
-| Application company tracking | `packages/application/src/talent-intelligence/company-tracking.ts`         |
-| Spend adapter                | `packages/database/src/talent-intelligence/spend-repository.ts`            |
-| Policy adapter               | `packages/database/src/talent-intelligence/policy-repository.ts`           |
-| Role brief adapter           | `packages/database/src/talent-intelligence/role-brief-repository.ts`       |
-| Company tracking adapter     | `packages/database/src/talent-intelligence/company-tracking-repository.ts` |
-| Domain company identity      | `packages/domain/src/talent-intelligence/company-identity.ts`              |
-| Domain company tracking      | `packages/domain/src/talent-intelligence/company-tracking.ts`              |
-| Gate helper                  | `apps/workflows/src/lib/talent-intelligence.ts`                            |
-| Catalogue test               | `scripts/database/talent-intelligence-policy-catalogue.test.ts`            |
-| Function test                | `scripts/database/talent-intelligence-role-function-catalogue.test.ts`     |
-| Concurrency lane             | `scripts/local/verify-talent-intelligence-spend-concurrency.ts`            |
+| Layer                        | File                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| Domain policy                | `packages/domain/src/talent-intelligence/policy.ts`                          |
+| Domain spend                 | `packages/domain/src/talent-intelligence/spend.ts`                           |
+| Domain function              | `packages/domain/src/talent-intelligence/role-function.ts`                   |
+| Domain brief                 | `packages/domain/src/talent-intelligence/role-brief.ts`                      |
+| Application spend            | `packages/application/src/talent-intelligence/spend.ts`                      |
+| Application policy           | `packages/application/src/talent-intelligence/policy.ts`                     |
+| Application brief            | `packages/application/src/talent-intelligence/role-brief.ts`                 |
+| Application company tracking | `packages/application/src/talent-intelligence/company-tracking.ts`           |
+| Application enrichment       | `packages/application/src/talent-intelligence/company-enrichment.ts`         |
+| Spend adapter                | `packages/database/src/talent-intelligence/spend-repository.ts`              |
+| Policy adapter               | `packages/database/src/talent-intelligence/policy-repository.ts`             |
+| Role brief adapter           | `packages/database/src/talent-intelligence/role-brief-repository.ts`         |
+| Company tracking adapter     | `packages/database/src/talent-intelligence/company-tracking-repository.ts`   |
+| Company enrichment adapter   | `packages/database/src/talent-intelligence/company-enrichment-repository.ts` |
+| Domain company enrichment    | `packages/domain/src/talent-intelligence/company-enrichment.ts`              |
+| Domain company identity      | `packages/domain/src/talent-intelligence/company-identity.ts`                |
+| Domain company tracking      | `packages/domain/src/talent-intelligence/company-tracking.ts`                |
+| Gate helper                  | `apps/workflows/src/lib/talent-intelligence.ts`                              |
+| Catalogue test               | `scripts/database/talent-intelligence-policy-catalogue.test.ts`              |
+| Function test                | `scripts/database/talent-intelligence-role-function-catalogue.test.ts`       |
+| Concurrency lane             | `scripts/local/verify-talent-intelligence-spend-concurrency.ts`              |
 
 Each package exports the folder through one `export *` line in its main barrel. The domain functions are pure and take the time as an argument. The database applies the same rules under its transaction time.
 
@@ -84,12 +87,13 @@ A reservation moves from `reserved` to `settled`, `not_sent` or `released`. A `r
 
 ## Gates and authority
 
-| Gate or rule                  | What it guards                                                                            | Fail-closed behaviour                                                                                                                      |
-| ----------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `TALENT_INTELLIGENCE_ENABLED` | `reserveTalentIntelligenceSpend` and `isTalentIntelligenceProviderAvailable`              | Workflows only, exact `1`. Blank or absent answers `gate_closed` and makes no database call. Any other value fails config parsing by name. |
-| Provider key                  | `isTalentIntelligenceProviderAvailable`                                                   | A provider needs the gate and its own key. Neither alone selects it.                                                                       |
-| Company lookup availability   | `track-market-company-v1`, through `isTalentIntelligenceProviderAvailable(config, "exa")` | Without the gate and the Exa key a request ends `not_sent` with `configuration_unavailable`, before it reserves or sends.                  |
-| Active Member pair            | Every web door                                                                            | A wrong or inactive pair answers `actor_forbidden`.                                                                                        |
+| Gate or rule                    | What it guards                                                                                               | Fail-closed behaviour                                                                                                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TALENT_INTELLIGENCE_ENABLED`   | `reserveTalentIntelligenceSpend` and `isTalentIntelligenceProviderAvailable`                                 | Workflows only, exact `1`. Blank or absent answers `gate_closed` and makes no database call. Any other value fails config parsing by name. |
+| Provider key                    | `isTalentIntelligenceProviderAvailable`                                                                      | A provider needs the gate and its own key. Neither alone selects it.                                                                       |
+| Company lookup availability     | `track-market-company-v1`, through `isTalentIntelligenceProviderAvailable(config, "exa")`                    | Without the gate and the Exa key a request ends `not_sent` with `configuration_unavailable`, before it reserves or sends.                  |
+| Company enrichment availability | `refresh-market-company-enrichment-v1`, through `isTalentIntelligenceProviderAvailable(config, "crustdata")` | Without the gate and the Crustdata key the function answers `configuration_unavailable` and claims no company.                             |
+| Active Member pair              | Every web door                                                                                               | A wrong or inactive pair answers `actor_forbidden`.                                                                                        |
 
 The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off.
 
@@ -119,19 +123,25 @@ Any active Member may save the policy or correct a Role's function. There is no 
 
 ## Policy settings
 
-| Setting                                 | Default    | Member limits            | Takes effect         |
-| --------------------------------------- | ---------- | ------------------------ | -------------------- |
-| `daily_cap_micro_usd`                   | 50,000,000 | 1,000,000 to 500,000,000 | the next UTC day     |
-| `reservation_timeout_minutes`           | 30         | 5 to 1,440               | the next reservation |
-| `company_lookup_reserve_micro_usd`      | 7,000      | 1,000 to 100,000         | the next reservation |
-| `peer_tracking_daily_limit`             | 25         | 0 to 200                 | the next request     |
-| `manual_refresh_daily_limit`            | 3          | 0 to 10                  | the next request     |
-| `manual_refresh_max_companies`          | 500        | 1 to 2,000               | the next request     |
-| `refresh_headcount_move_min_percent`    | 10         | 1 to 100                 | the next load        |
-| `refresh_headcount_move_min_people`     | 5          | 1 to 10,000              | the next load        |
-| `refresh_openness_move_min_points`      | 10         | 1 to 100                 | the next load        |
-| `market_leadership_arrival_fade_months` | 9          | 1 to 120                 | the next read        |
-| `market_tender_offer_fade_months`       | 6          | 1 to 120                 | the next read        |
+| Setting                                    | Default    | Member limits            | Takes effect         |
+| ------------------------------------------ | ---------- | ------------------------ | -------------------- |
+| `daily_cap_micro_usd`                      | 50,000,000 | 1,000,000 to 500,000,000 | the next UTC day     |
+| `reservation_timeout_minutes`              | 30         | 5 to 1,440               | the next reservation |
+| `company_lookup_reserve_micro_usd`         | 7,000      | 1,000 to 100,000         | the next reservation |
+| `peer_tracking_daily_limit`                | 25         | 0 to 200                 | the next request     |
+| `manual_refresh_daily_limit`               | 3          | 0 to 10                  | the next request     |
+| `manual_refresh_max_companies`             | 500        | 1 to 2,000               | the next request     |
+| `refresh_headcount_move_min_percent`       | 10         | 1 to 100                 | the next load        |
+| `refresh_headcount_move_min_people`        | 5          | 1 to 10,000              | the next load        |
+| `refresh_openness_move_min_points`         | 10         | 1 to 100                 | the next load        |
+| `market_leadership_arrival_fade_months`    | 9          | 1 to 120                 | the next read        |
+| `market_tender_offer_fade_months`          | 6          | 1 to 120                 | the next read        |
+| `company_enrichment_reserve_micro_usd`     | 600,000    | 100,000 to 5,000,000     | the next reservation |
+| `crustdata_credit_price_micro_usd`         | 300,000    | 10,000 to 2,000,000      | the next reservation |
+| `company_enrichment_daily_limit_micro_usd` | 40,000,000 | 0 to 500,000,000         | the next reservation |
+| `company_enrichment_not_found_retry_days`  | 90         | 30 to 365                | the next run         |
+
+The four enrichment settings are the money one monthly Crustdata call holds, the price of a credit that turns the reported credits into money, the most enrichment may hold and spend in one UTC day (0 pauses it), and the days a company Crustdata does not know waits. A call fixes the reserve and the price on its fetch row when it is admitted. They are read as described in [market-company-enrichment.md](market-company-enrichment.md).
 
 The two fade settings feed market scoring. `private.market_signal_rules_in_force` merges them into the market rules the evaluation and the news grounding read, as described in [market-openness-score.md](market-openness-score.md), so a change answers an evaluation in flight `policy_changed`.
 
@@ -204,6 +214,7 @@ The change table is exported and the version table is rebuilt. Both triggers tha
 - The spent total of a day equals the sum of the settled costs of its `settled` reservations, late ones included.
 - An admitted reservation never takes spent plus held over the day's cap.
 - Every Member version has a change row with the same id and version number. Version 1 is never written again.
+- A company enrichment reserves from this ledger inside `private.begin_market_company_enrichment`, and its fetch row names the reservation. A call is admitted only when what enrichment holds and has spent that UTC day, plus its reserve, is within `company_enrichment_daily_limit_micro_usd`.
 - The ledger reads and writes no `market_` or `autonomous_sourcing_` object, and the tracker's cap is separate from this one. A company lookup reserves from this ledger inside `private.begin_market_tracking_lookup`, and the request row names the reservation.
 - The brief doors write nothing and never read a draft, a section the brief does not carry, or a Member id. Only `private.set_talent_role_function` writes, and only the correction row and its audit row.
 - A Role has at most one correction row, and its version rises by one on each set or clear and never restarts. A writer that read an older version is always answered `version_conflict`.
@@ -212,9 +223,9 @@ The change table is exported and the version table is rebuilt. Both triggers tha
 ## Known gaps
 
 - No screen calls the web doors.
-- Only the company tracking lookup reserves spend, and it does so in SQL inside its begin door. No job calls the worker reserve or settle doors, and nothing calls the release door on a schedule.
+- Only the company tracking lookup and the company enrichment reserve spend, and each does so in SQL inside its begin door. No job calls the worker reserve or settle doors, and nothing calls the release door on a schedule.
 - The worker runtime has no read door for the policy.
 - No screen calls the brief doors and no job reads the brief yet.
 - A title no rule matches has no function until a Member corrects it. No model classifies it.
 - The brief reads the current Role Brain only. A second source implements `TalentRoleBriefSource`.
-- The company-enrich headcount-by-function keys are not mapped to the function list.
+- A team name in a company enrichment is mapped to the function list by its label with case and punctuation ignored. A name no label matches is stored as `other` with the name kept, and no model classifies it.
