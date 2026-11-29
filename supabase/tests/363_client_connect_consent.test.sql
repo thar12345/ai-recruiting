@@ -118,20 +118,33 @@ create function pg_temp.load(p_req text, p_inv integer) returns jsonb language s
 $fn$;
 
 -- Temp-schema functions are not executable by other roles, so the helpers the web
--- runtime calls are opened to it before the first role switch. The functions made by
--- the session user are not the owner role's to grant, so this runs as the session user.
+-- runtime calls are opened to it before the first role switch. A role can grant only
+-- the functions it owns, so the block runs once as the session user and once as the
+-- owner role.
 reset role;
 do $grant_helpers$
 declare helper regprocedure;
 begin
   for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
     where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and pg_catalog.pg_get_userbyid(proc.proowner) = current_user
       and not pg_catalog.has_function_privilege('provena_web', proc.oid, 'execute') loop
     execute pg_catalog.format('grant execute on function %s to public', helper);
   end loop;
 end
 $grant_helpers$;
 set local role provena_migrator;
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and pg_catalog.pg_get_userbyid(proc.proowner) = current_user
+      and not pg_catalog.has_function_privilege('provena_web', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
 
 -- Table constraints, by direct insert as the owner.
 select pg_temp.mkinv(1, pg_temp.c(21), p_status => 'accepted');
