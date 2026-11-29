@@ -154,6 +154,8 @@ vi.mock("@provena/database", () => ({
     completeAutonomousSourcingPersonaWriting: vi.fn(),
     failAutonomousSourcingPersonaWriting: vi.fn(),
     deadLetterAutonomousSourcingPersonaWriting: vi.fn(),
+    loadAutonomousSourcingPersonaSearchPlanInputs: vi.fn(),
+    saveAutonomousSourcingPersonaSearchPlan: vi.fn(),
     checkAutonomousSourcingPersonaPrompt: vi.fn(),
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),

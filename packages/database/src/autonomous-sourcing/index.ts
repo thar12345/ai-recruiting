@@ -7,6 +7,11 @@ export {
   type AutonomousSourcingPersonaModeQueryExecutor,
 } from "./persona-mode-repository.ts";
 export {
+  createAutonomousSourcingPersonaSearchPlanRepository,
+  readAutonomousSourcingPersonaSearchPlanInputs,
+  type AutonomousSourcingPersonaSearchPlanQueryExecutor,
+} from "./persona-search-plan-repository.ts";
+export {
   createAutonomousSourcingPersonaWritingRepository,
   type AutonomousSourcingPersonaWritingQueryExecutor,
 } from "./persona-writing-repository.ts";

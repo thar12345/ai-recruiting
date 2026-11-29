@@ -933,6 +933,8 @@ function databaseHandle(
     completeAutonomousSourcingPersonaWriting: vi.fn(),
     failAutonomousSourcingPersonaWriting: vi.fn(),
     deadLetterAutonomousSourcingPersonaWriting: vi.fn(),
+    loadAutonomousSourcingPersonaSearchPlanInputs: vi.fn(),
+    saveAutonomousSourcingPersonaSearchPlan: vi.fn(),
     loadAutonomousSourcingBriefInputs: vi.fn(),
     saveAutonomousSourcingBriefSnapshot: vi.fn(),
     readAutonomousSourcingBriefSnapshot: vi.fn(),

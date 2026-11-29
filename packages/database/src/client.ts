@@ -184,6 +184,7 @@ import type {
   MarketSignalScreensPort,
   AutonomousSourcingPersonaModePort,
   AutonomousSourcingPersonaRunWorkerPort,
+  AutonomousSourcingPersonaSearchPlanPort,
   AutonomousSourcingPersonaWritingWorkerPort,
   AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
@@ -364,6 +365,7 @@ import {
   createAutonomousSourcingBriefRepository,
   createAutonomousSourcingPersonaModeRepository,
   createAutonomousSourcingPersonaRunWorkerRepository,
+  createAutonomousSourcingPersonaSearchPlanRepository,
   createAutonomousSourcingPersonaWritingRepository,
   createAutonomousSourcingRolePersonaEditRepository,
   createAutonomousSourcingRolePersonaRepository,
@@ -624,6 +626,7 @@ export interface Database
     AutonomousSourcingRolePersonaReadPort,
     AutonomousSourcingRolePersonaEditPort,
     AutonomousSourcingPersonaRunWorkerPort,
+    AutonomousSourcingPersonaSearchPlanPort,
     AutonomousSourcingPersonaWritingWorkerPort,
     AutonomousSourcingPolicyPort,
     AutonomousSourcingActivityPort,
@@ -1264,6 +1267,11 @@ export function createDatabase(
     );
   const autonomousSourcingPersonaRuns =
     createAutonomousSourcingPersonaRunWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingPersonaSearchPlan =
+    createAutonomousSourcingPersonaSearchPlanRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -5477,6 +5485,30 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingPersonaWriting.deadLetterAutonomousSourcingPersonaWriting(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingPersonaSearchPlanInputs: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaSearchPlanPort["loadAutonomousSourcingPersonaSearchPlanInputs"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaSearchPlan.loadAutonomousSourcingPersonaSearchPlanInputs(
+        ...arguments_,
+      );
+    },
+    saveAutonomousSourcingPersonaSearchPlan: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaSearchPlanPort["saveAutonomousSourcingPersonaSearchPlan"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaSearchPlan.saveAutonomousSourcingPersonaSearchPlan(
         ...arguments_,
       );
     },
