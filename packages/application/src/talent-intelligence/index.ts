@@ -9,6 +9,18 @@ export {
   type TalentIntelligencePolicySaveProblem,
 } from "./policy.ts";
 export {
+  loadTalentRoleBrief,
+  loadTalentRoleBriefForMember,
+  setTalentRoleFunction,
+  type LoadTalentRoleBriefForMemberResult,
+  type LoadTalentRoleBriefResult,
+  type SetTalentRoleFunctionCommand,
+  type SetTalentRoleFunctionResult,
+  type TalentRoleBriefMemberPort,
+  type TalentRoleBriefSource,
+  type TalentRoleFunctionCorrection,
+} from "./role-brief.ts";
+export {
   loadTalentIntelligenceSpend,
   releaseStaleTalentIntelligenceReservations,
   reserveTalentIntelligenceSpend,
