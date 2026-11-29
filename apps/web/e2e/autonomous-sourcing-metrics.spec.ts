@@ -134,7 +134,7 @@ test.describe("a Role's review metrics", () => {
     await expect(companyRows.nth(1)).toContainText("0 of 0 decided");
 
     const signalRows = rows(all, `Approval by market signal, ${allCycles}`);
-    await expect(signalRows).toHaveCount(12);
+    await expect(signalRows).toHaveCount(14);
     await expect(signalRows.nth(0)).toContainText(
       englishMessages.Product.MarketSignals.kinds.layoffs,
     );
@@ -143,8 +143,17 @@ test.describe("a Role's review metrics", () => {
       englishMessages.Product.MarketSignals.kinds.acquired,
     );
     await expect(signalRows.nth(6)).toContainText("6 of 10 approved (60%)");
-    await expect(signalRows.nth(11)).toContainText(metrics.signals.untracked);
-    await expect(signalRows.nth(11)).toContainText("0 of 0 decided");
+    await expect(signalRows.nth(10)).toContainText(
+      englishMessages.Product.MarketSignals.kinds.leadership_arrival,
+    );
+    await expect(signalRows.nth(11)).toContainText(
+      englishMessages.Product.MarketSignals.kinds.tender_offer,
+    );
+    await expect(signalRows.nth(11)).toContainText(
+      englishMessages.Product.MarketSignals.coverage.tender_offer,
+    );
+    await expect(signalRows.nth(13)).toContainText(metrics.signals.untracked);
+    await expect(signalRows.nth(13)).toContainText("0 of 0 decided");
     await expect(main.getByText(metrics.tables.signal.note)).toBeVisible();
   });
 
