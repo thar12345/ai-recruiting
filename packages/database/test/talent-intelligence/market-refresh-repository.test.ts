@@ -48,6 +48,15 @@ function door(execute: ReturnType<typeof repository>["execute"]): string {
   return /from (private\.[a-z_]+)\(/u.exec(text)![1]!;
 }
 
+function withoutKey(
+  document: Record<string, unknown>,
+  key: string,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(document).filter(([name]) => name !== key),
+  );
+}
+
 const estimateJson = (overrides: Record<string, unknown> = {}) => ({
   activeRun: null,
   capMicroUsd: 50_000_000,
@@ -252,7 +261,7 @@ describe("the estimate", () => {
     [
       "a missing key",
       {
-        estimateJson: (({ today: _today, ...rest }) => rest)(estimateJson()),
+        estimateJson: withoutKey(estimateJson(), "today"),
         outcome: "loaded",
       },
     ],
@@ -764,10 +773,7 @@ describe("what a run changed", () => {
 
   it.each([
     ["an extra key", { ...changesJson(), extra: [] }],
-    [
-      "a missing list",
-      (({ openness: _openness, ...rest }) => rest)(changesJson()),
-    ],
+    ["a missing list", withoutKey(changesJson(), "openness")],
     [
       "a window that is not the run's",
       changesJson({
