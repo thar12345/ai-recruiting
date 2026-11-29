@@ -83,7 +83,10 @@ casing and white space collapse. SQL checks its form and never computes it.
 - A pair is exhausted when every variant is exhausted or refused. A persona is
   `planned` with any search, `exhausted` when every pair it considered is exhausted
   (a persona with no considered pair included) and `not_reached` otherwise.
-  Exhausted personas are returned so that the persona upkeep can read them.
+  The summary lists the exhausted personas. A persona that the persona upkeep marked exhausted at its
+  current version is read from the load door's `exhausted` key, gets no wording and no search, and is
+  saved `exhausted` with zero counts, see
+  [autonomous-sourcing-persona-upkeep.md](autonomous-sourcing-persona-upkeep.md).
 - Every number comes from the policy version the cycle pinned.
 
 ## Skipped companies
@@ -124,10 +127,10 @@ so a change of policy applies from the next round.
 
 ## Doors and authority
 
-| Door                                                          | Runtime | Purpose                                                                                 |
-| ------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
-| `private.load_autonomous_sourcing_persona_search_plan_inputs` | worker  | Policy numbers, reserve, headroom, fingerprints to skip, personas with their companies. |
-| `private.plan_autonomous_sourcing_persona_searches`           | worker  | Saves the plan all or nothing, once. Refuses a rule break with its code.                |
+| Door                                                          | Runtime | Purpose                                                                                                 |
+| ------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `private.load_autonomous_sourcing_persona_search_plan_inputs` | worker  | Policy numbers, reserve, headroom, fingerprints to skip, personas with their companies and `exhausted`. |
+| `private.plan_autonomous_sourcing_persona_searches`           | worker  | Saves the plan all or nothing, once. Refuses a rule break with its code.                                |
 
 The save door checks the shape first. It then takes the Company and the Role for
 share and the cycle for update, the order of the persona writer, and answers
@@ -141,7 +144,11 @@ row is written. A Member's removal takes the cycle first and never the Role, so 
 removal and a save meet on the cycle row. A removal after the save leaves a planned
 search that the dispatch must settle.
 
-No application login holds a table privilege. The helpers and the trigger have no
+`private.refuse_exhausted_autonomous_sourcing_persona_search` is a before-insert trigger on the searches. It
+refuses a `planned` search for a persona version the upkeep marked exhausted with `55000`, whatever the plan
+holds, and allows a refused query stored `not_sent`.
+
+No application login holds a table privilege. The helpers and the triggers have no
 grant. Query text holds persona criteria and a company name only, and a refused
 query keeps no text. Logs carry ids and counts.
 

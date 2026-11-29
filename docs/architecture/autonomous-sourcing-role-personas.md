@@ -5,7 +5,8 @@ titles, current and past employers, places, years of experience, minimum tenure 
 persona is never edited. A change is a new version, and the persona points at its newest one. This page covers
 the store, its four doors, the persona writer (one model call per run that writes a Role's whole set) and a
 Member's edits: edit, add, retire, restore and hand back. The search planner that reads the set is not wired
-yet.
+yet. The upkeep that decides before each round whether the writer runs and which personas retire is in
+[autonomous-sourcing-persona-upkeep.md](autonomous-sourcing-persona-upkeep.md).
 
 ## Flow
 
@@ -31,7 +32,8 @@ are the first attempt's.
 1. `private.request_autonomous_sourcing_persona_writing` opens the store's run through its begin door and,
    in the same transaction, writes a pending job run and the outbox event
    `provena/autonomous-sourcing-role-personas.write.requested.v1`. It needs a cycle and refuses a round that
-   ended. A repeat of a request key returns the run, or says how it ended. Nothing calls it yet.
+   ended. A repeat of a request key returns the run, or says how it ended. Only the persona upkeep calls it, and
+   nothing calls the upkeep yet.
 2. The function claims the run's job run, which takes a 660-second lease. A lapsed lease charges the reserve for
    an attempt it left open and never resends it.
 3. With `AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED` off the run ends `not_enabled` before any other step.
@@ -55,7 +57,9 @@ are the first attempt's.
 
 The input holds refs `t1`, `p1` and `l1`, never an id or a source key. Texts outside the brief pass the age
 and gender screen first. A write equal to the persona's current version is a keep, so a run that changes
-nothing writes no version. Companies no persona covers are recorded on the run.
+nothing writes no version. Companies no persona covers are recorded on the run. A persona's `numbers` and
+`rejectReasons` are the feedback its run's upkeep froze, when it has one, and the stored counters and no
+reasons otherwise.
 
 The call's cost is charged to the run and to its cycle in one helper, so the round's cap, the Role's month
 spend and the activity read count it. The reserve is 400,000 millionths of a dollar. An attempt that is
@@ -97,14 +101,14 @@ fails when the vector literal in the pgTAP suite differs from the domain JSON.
 
 ## Data
 
-| Table                                                     | Purpose                                                                                           | Status                           |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `app.autonomous_sourcing_persona_runs`                    | One run of the writer: trigger, pins, cost, counts and failure reason. Unique `request_key`.      | `writing`, `completed`, `failed` |
-| `app.autonomous_sourcing_role_personas`                   | One persona: status, hold, pointer to its newest version, seven counters, `lock_version`.         | `active`, `retired`              |
-| `app.autonomous_sourcing_role_persona_versions`           | Immutable version: spec, label, rationale, origin and the run, AI run, prompt, brief and lessons. | none                             |
-| `app.autonomous_sourcing_role_persona_companies`          | The source and past-employer companies of a version, each a target company of the same Role.      | none                             |
-| `app.autonomous_sourcing_persona_run_uncovered_companies` | The offered companies no persona of a completed run covered.                                      | none                             |
-| `app.autonomous_sourcing_role_persona_actions`            | One immutable row per Member action, with the persona's lock version after it and a retire note.  | none                             |
+| Table                                                     | Purpose                                                                                               | Status                           |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `app.autonomous_sourcing_persona_runs`                    | One run of the writer: trigger, pins, cost, counts and failure reason. Unique `request_key`.          | `writing`, `completed`, `failed` |
+| `app.autonomous_sourcing_role_personas`                   | One persona: status, hold, pointer to its newest version, seven counters, exhaustion, `lock_version`. | `active`, `retired`              |
+| `app.autonomous_sourcing_role_persona_versions`           | Immutable version: spec, label, rationale, origin and the run, AI run, prompt, brief and lessons.     | none                             |
+| `app.autonomous_sourcing_role_persona_companies`          | The source and past-employer companies of a version, each a target company of the same Role.          | none                             |
+| `app.autonomous_sourcing_persona_run_uncovered_companies` | The offered companies no persona of a completed run covered.                                          | none                             |
+| `app.autonomous_sourcing_role_persona_actions`            | One immutable row per Member action, with the persona's lock version after it and a retire note.      | none                             |
 
 Every key carries the Role, and every foreign key restricts deletes. Row-level security is on, and the only
 policy is `backup_select` for `provena_backup`. No application login holds a table privilege.
@@ -112,6 +116,7 @@ policy is `backup_select` for `provena_backup`. No application login holds a tab
 A run trigger is `first`, `brief_changed`, `feedback`, `lessons` or `member_request`, and only a
 `member_request` names its Member. A version `origin` is `agent` or `human_edit`. A persona retire reason is
 `writer_dropped`, `member_retired` or `low_approval`, and only `writer_dropped` is written by these doors. The
+upkeep door writes `low_approval`. The
 failure reasons are the learning run's provider and attempt codes plus `cycle_cap_reached`, `cycle_ended` and
 `completion_refused`. The last two are written only by the writer's finish helper, so the store's fail door
 refuses them. The writer adds the job run, the attempt count, the current AI run, the pinned prompt, the first
@@ -226,16 +231,16 @@ covers it.
 
 ## Known gaps
 
-- No code calls the request door, so no run is queued and the writer never runs. The prompt is seeded inactive.
+- Only the persona upkeep calls the request door and nothing calls the upkeep, so no run is queued and the
+  writer never runs. The prompt is seeded inactive.
   No web page reads a persona and no server action calls a Member command.
 - The search plan reads only active personas at their current version and pins that version for the cycle, see
   [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md). Nothing calls the plan doors
   or the doors that send a planned search. Those doors settle the planned search of a retired persona as
   `persona_retired`, see
   [autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md).
-- The writer's input carries `rejectReasons` for each persona, always empty, because no review
-  decision is read for a persona yet. A result links the persona version that found it, but nothing reads a
-  decision through that link.
+- The writer's input carries `rejectReasons` for each persona only when an upkeep asked for the run. A run
+  no upkeep asked for, such as a Member's, sends empty reasons and the stored counters.
 - The persist door of a persona search raises `found_count` by the people the search returned and
   `code_passed_count` by the people it stored as results, on any persona and without a new lock version. No
   door writes `strong_count`, `maybe_count`, `no_count`, `approved_count` or `rejected_count`. They stay 0.
