@@ -91,6 +91,11 @@ export {
 } from "./campaign-copy-fakes.ts";
 export { FakeMcpClientMetadataFetcher } from "./mcp-client-metadata-fake.ts";
 export {
+  FakeMcpConnectionStore,
+  type FakeMcpCallRow,
+  type FakeMcpConnection,
+} from "./mcp-connection-fake.ts";
+export {
   FakeExaCompanySearch,
   FakeExaPeopleSearch,
   exaFakePersonEntity,

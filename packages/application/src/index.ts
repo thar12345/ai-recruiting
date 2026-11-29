@@ -4192,3 +4192,18 @@ export {
   type RegisterMcpClientResult,
   type RevokeMcpTokenResult,
 } from "./mcp-oauth.ts";
+
+export {
+  admitClientConnectionCall,
+  authenticateMcpBearer,
+  loadClientConnectionStatus,
+  recordClientConnectionCall,
+  type AdmitClientConnectionCallResult,
+  type ClientConnectionCallPort,
+  type ClientConnectionStatusLoaded,
+  type LoadClientConnectionStatusResult,
+  type McpBearerResult,
+  type McpConnectionScope,
+  type RecordClientConnectionCallCommand,
+  type RecordClientConnectionCallResult,
+} from "./client-connection-calls.ts";

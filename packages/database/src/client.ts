@@ -49,6 +49,7 @@ import type {
   CalcomConnectionWorkerPort,
   ClientConnectConsentPort,
   ClientConnectInvitationPort,
+  ClientConnectionCallPort,
   McpOAuthStore,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
@@ -64,6 +65,7 @@ import {
   createCalcomConnectionWorkerRepository,
 } from "./calcom-connection-repository.ts";
 import { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
+import { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
@@ -742,6 +744,7 @@ export interface Database
     CalcomConnectionPort,
     ClientConnectConsentPort,
     ClientConnectInvitationPort,
+    ClientConnectionCallPort,
     McpOAuthStore,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
@@ -1672,6 +1675,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const mcpOAuth = createMcpOAuthRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientConnectionCalls = createClientConnectionCallRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3113,6 +3120,31 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return mcpOAuth.authenticateMcpToken(...args);
+    },
+    admitClientConnectionCall: async (
+      ...args: Parameters<ClientConnectionCallPort["admitClientConnectionCall"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientConnectionCalls.admitClientConnectionCall(...args);
+    },
+    recordClientConnectionCall: async (
+      ...args: Parameters<
+        ClientConnectionCallPort["recordClientConnectionCall"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientConnectionCalls.recordClientConnectionCall(...args);
+    },
+    loadClientConnectionStatus: async (
+      ...args: Parameters<
+        ClientConnectionCallPort["loadClientConnectionStatus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientConnectionCalls.loadClientConnectionStatus(...args);
     },
     claimCalcomConnectionWork: async (
       ...args: Parameters<
