@@ -7,7 +7,7 @@ Each tracked market company is enriched from Crustdata about once a calendar mon
 ### One daily run
 
 1. `refresh-market-company-enrichment-v1` runs at 01:47 UTC. Without `TALENT_INTELLIGENCE_ENABLED` and `CRUSTDATA_API_KEY` it answers `configuration_unavailable` and calls no door.
-2. A round is one step. `runMarketCompanyEnrichmentStep` calls `private.claim_market_company_enrichments` for at most five companies, leaving out the companies the run has finished with. A run ends after forty rounds with `round_limit`.
+2. A round is one step. `runMarketCompanyEnrichmentStep` calls `private.claim_market_company_enrichments` for at most five companies, leaving out the companies the run has finished with. A step that ends in a pacing wait is not a round, because the gate admits a paid call every four seconds and most steps would otherwise end after one call. A run ends with `round_limit` after forty rounds or after 400 waits, so it is at most 440 steps, and in practice the daily limit ends it first.
 3. The claim first interrupts any paid call that has been `dispatching` for 15 minutes. Its reservation is settled at the reserve as an estimate and the row ends `interrupted`.
 4. The claim then names tracked companies that are not blocked, in three bands: a company on an active Role's target list, a company with no completed fetch, and the rest. Within a band the company whose latest attempt is oldest comes first, a company never attempted before any, then by id. A company is named by id, band and the state of its Crustdata id, never by name.
 5. A company is blocked when it is dormant, when it has a fetch of this UTC month that is not `refused` or `not_sent`, or when it was found `not_found` less than `company_enrichment_not_found_retry_days` ago.
@@ -22,7 +22,7 @@ Each tracked market company is enriched from Crustdata about once a calendar mon
 
 ### The paid call
 
-1. `private.begin_market_company_enrichment` with the stage `enrich` checks eligibility, then that the company holds the id it is asked about, then the pacing at 15 a minute.
+1. `private.begin_market_company_enrichment` with the stage `enrich` checks eligibility, then that the company holds the id it is asked about, then reads the day's room without a lock so that a call the daily limit or the cap would refuse takes no pacing slot, then passes the pacing at 15 a minute.
 2. Under the day's row lock it adds what enrichment holds and has settled today to the reserve. Over `company_enrichment_daily_limit_micro_usd` it answers `daily_limit_reached`, and over the room the cap leaves it answers `cap_reached`. Neither writes anything.
 3. Otherwise it reserves `company_enrichment_reserve_micro_usd` under the purpose `company_enrichment` with the key `market-company-enrichment:<fetch id>` and inserts the fetch row as `dispatching`, with the reserve and the credit price fixed on it. The reservation and the row commit before the call.
 4. The adapter sends one `POST /company/enrich` with `fields` of `headcount`, `funding` and `hiring`, under a 30 second deadline, a 4 MiB limit and no retry.
@@ -94,7 +94,7 @@ The three history tables are append-only and carry the instant they were recorde
 | `private.record_market_company_enrichment`          | `provena_worker` | `recorded`, `unchanged`, `not_found`, `invalid_request`.                                                                         |
 | `private.read_market_company_enrichment`            | `provena_worker` | `loaded`, `not_found`.                                                                                                           |
 
-The lock order of begin is the company's advisory key, the pacing gate, the day row and the reservation. Record takes the pacing gate only to record a retry-after, then the fetch row, the day row and the reservation. Claim takes each stale fetch row with skip locked, then the day row and the reservation. No door takes a market refresh run, a tracking request or a job row.
+The lock order of begin is the company's advisory key, the pacing gate, the day row and the reservation; its first look at the day's room takes no lock, so the day row is never taken before the gate. Record takes the pacing gate only to record a retry-after, then the fetch row, the day row and the reservation. Claim takes each stale fetch row with skip locked, then the day row and the reservation. No door takes a market refresh run, a tracking request or a job row.
 
 ## Invariants
 
@@ -108,4 +108,4 @@ The lock order of begin is the company's advisory key, the pacing gate, the day 
 ## Known gaps
 
 - The shapes of `headcount.by_function_timeseries`, of `hiring.open_jobs_timeseries` and of a firm in `investors_detailed`, the existence of a valuation field and the real price of a credit are not recorded from a real answer. Each fails closed until a recorded answer settles it.
-- No screen or signal reads the history yet.
+- No screen or signal reads the history yet, and no TypeScript port calls `private.read_market_company_enrichment`. The three latest helpers and that worker door exist for the signals and the as-of-date reads that follow; they are covered by the database tests only.
