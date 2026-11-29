@@ -1,0 +1,305 @@
+{
+  "schemaVersion": 1,
+  "titleFunctions": [
+    {
+      "title": "Staff Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Senior Software Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Backend Developer",
+      "expected": "engineering"
+    },
+    {
+      "title": "DevOps Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Site Reliability Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Machine Learning Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Data Scientist",
+      "expected": "engineering"
+    },
+    {
+      "title": "Data Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Head of Engineering",
+      "expected": "engineering"
+    },
+    {
+      "title": "VP of Engineering",
+      "expected": "engineering"
+    },
+    {
+      "title": "CTO",
+      "expected": "engineering"
+    },
+    {
+      "title": "Tech Lead",
+      "expected": "engineering"
+    },
+    {
+      "title": "Solutions Architect",
+      "expected": "engineering"
+    },
+    {
+      "title": "QA Analyst",
+      "expected": "engineering"
+    },
+    {
+      "title": "Recruiting Lead",
+      "expected": "people"
+    },
+    {
+      "title": "Technical Recruiter",
+      "expected": "people"
+    },
+    {
+      "title": "Talent Acquisition Partner",
+      "expected": "people"
+    },
+    {
+      "title": "HR Business Partner",
+      "expected": "people"
+    },
+    {
+      "title": "Head of People",
+      "expected": "people"
+    },
+    {
+      "title": "People Operations Manager",
+      "expected": "people"
+    },
+    {
+      "title": "Account Executive",
+      "expected": "sales"
+    },
+    {
+      "title": "Sales Engineer",
+      "expected": "sales"
+    },
+    {
+      "title": "Solutions Consultant",
+      "expected": "sales"
+    },
+    {
+      "title": "Business Development Representative",
+      "expected": "sales"
+    },
+    {
+      "title": "VP Sales",
+      "expected": "sales"
+    },
+    {
+      "title": "Enterprise Account Director",
+      "expected": "sales"
+    },
+    {
+      "title": "Chief Revenue Officer",
+      "expected": "sales"
+    },
+    {
+      "title": "Channel Partnerships Lead",
+      "expected": "sales"
+    },
+    {
+      "title": "Designer",
+      "expected": "design"
+    },
+    {
+      "title": "Senior Product Designer",
+      "expected": "design"
+    },
+    {
+      "title": "UX Researcher",
+      "expected": "design"
+    },
+    {
+      "title": "Head of Design",
+      "expected": "design"
+    },
+    {
+      "title": "Head of Growth",
+      "expected": "marketing"
+    },
+    {
+      "title": "Product Marketing Manager",
+      "expected": "marketing"
+    },
+    {
+      "title": "Content Writer",
+      "expected": "marketing"
+    },
+    {
+      "title": "CMO",
+      "expected": "marketing"
+    },
+    {
+      "title": "Demand Gen Manager",
+      "expected": "marketing"
+    },
+    {
+      "title": "Customer Success Manager",
+      "expected": "customer_success"
+    },
+    {
+      "title": "Customer Support Engineer",
+      "expected": "customer_success"
+    },
+    {
+      "title": "Implementation Specialist",
+      "expected": "customer_success"
+    },
+    {
+      "title": "Product Manager",
+      "expected": "product"
+    },
+    {
+      "title": "Technical Product Manager",
+      "expected": "product"
+    },
+    {
+      "title": "Head of Product",
+      "expected": "product"
+    },
+    {
+      "title": "Chief Product Officer",
+      "expected": "product"
+    },
+    {
+      "title": "Revenue Operations Manager",
+      "expected": "operations"
+    },
+    {
+      "title": "Sales Ops Lead",
+      "expected": "operations"
+    },
+    {
+      "title": "Director of Operations",
+      "expected": "operations"
+    },
+    {
+      "title": "Chief of Staff",
+      "expected": "operations"
+    },
+    {
+      "title": "Supply Chain Manager",
+      "expected": "operations"
+    },
+    {
+      "title": "Financial Analyst",
+      "expected": "finance"
+    },
+    {
+      "title": "Controller",
+      "expected": "finance"
+    },
+    {
+      "title": "FP&A Manager",
+      "expected": "finance"
+    },
+    {
+      "title": "CFO",
+      "expected": "finance"
+    },
+    {
+      "title": "General Counsel",
+      "expected": "legal"
+    },
+    {
+      "title": "Compliance Manager",
+      "expected": "legal"
+    },
+    {
+      "title": "Paralegal",
+      "expected": "legal"
+    },
+    {
+      "title": "Research Scientist",
+      "expected": "research"
+    },
+    {
+      "title": "Staff Research Engineer",
+      "expected": "research"
+    },
+    {
+      "title": "Management Consultant",
+      "expected": "consulting"
+    },
+    {
+      "title": "Senior Consulting Partner",
+      "expected": "consulting"
+    },
+    {
+      "title": "Manager",
+      "expected": null
+    },
+    {
+      "title": "Director",
+      "expected": null
+    },
+    {
+      "title": "Founder",
+      "expected": null
+    },
+    {
+      "title": "Vice President",
+      "expected": null
+    },
+    {
+      "title": "Data Analyst",
+      "expected": null
+    },
+    {
+      "title": "Lead",
+      "expected": null
+    },
+    {
+      "title": "Chief Executive Officer",
+      "expected": null
+    },
+    {
+      "title": "",
+      "expected": null
+    },
+    {
+      "title": "   ",
+      "expected": null
+    },
+    {
+      "title": "Sales/Marketing Director",
+      "expected": "marketing"
+    },
+    {
+      "title": "Vice-President, Sales",
+      "expected": "sales"
+    },
+    {
+      "title": "ＳＯＦＴＷＡＲＥ ＥＮＧＩＮＥＥＲ",
+      "expected": "engineering"
+    },
+    {
+      "title": "Consultative Seller",
+      "expected": null
+    },
+    {
+      "title": "Designing Futures Lead",
+      "expected": null
+    },
+    {
+      "title": "Counselor Intern",
+      "expected": null
+    }
+  ]
+}

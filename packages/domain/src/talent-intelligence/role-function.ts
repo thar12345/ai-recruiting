@@ -1,0 +1,151 @@
+/**
+ * The function (team) a Role belongs to, as talent intelligence reads it. The list is closed. Rules
+ * read the Role's title and never guess: a title no rule matches has no function until a Member
+ * chooses one. Only a Member can choose `other`.
+ */
+
+export const talentFunctionKeys = [
+  "sales",
+  "engineering",
+  "product",
+  "marketing",
+  "customer_success",
+  "operations",
+  "finance",
+  "people",
+  "design",
+  "legal",
+  "research",
+  "consulting",
+  "other",
+] as const;
+
+export type TalentFunctionKey = (typeof talentFunctionKeys)[number];
+
+export function isTalentFunctionKey(
+  value: unknown,
+): value is TalentFunctionKey {
+  return (
+    typeof value === "string" &&
+    (talentFunctionKeys as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * The one place the mapping to Crustdata's `function_category` labels is written down. The labels are
+ * the twelve the account returned (`sourcingFunctionVocabulary` in `@provena/contracts`, which a test
+ * in `@provena/application` checks this table against). `other` has no label. The company-enrich
+ * headcount-by-function keys are added here when they are parsed.
+ */
+export const talentFunctionCrustdataLabels: Readonly<
+  Record<TalentFunctionKey, string | null>
+> = Object.freeze({
+  consulting: "Consulting",
+  customer_success: "Customer Success and Support",
+  design: "Arts and Design",
+  engineering: "Engineering",
+  finance: "Finance",
+  legal: "Legal",
+  marketing: "Marketing",
+  operations: "Operations",
+  other: null,
+  people: "Human Resources",
+  product: "Product Management",
+  research: "Research",
+  sales: "Sales",
+});
+
+export type TalentFunctionTitleRule = Readonly<{
+  functionKey: Exclude<TalentFunctionKey, "other">;
+  pattern: RegExp;
+}>;
+
+function titleRule(
+  functionKey: TalentFunctionTitleRule["functionKey"],
+  phrases: string,
+): TalentFunctionTitleRule {
+  return Object.freeze({
+    functionKey,
+    pattern: new RegExp(
+      `(?<![\\p{L}\\p{N}])(?:${phrases})(?![\\p{L}\\p{N}])`,
+      "iu",
+    ),
+  });
+}
+
+/**
+ * Ordered: the first rule that matches wins, so a narrow phrase sits above the broad word it contains
+ * ("sales engineer" above "engineer", "product designer" above "product"). Phrases match whole words
+ * of a title normalised by `normalizeTalentRoleTitle`.
+ */
+export const talentFunctionTitleRules: readonly TalentFunctionTitleRule[] =
+  Object.freeze([
+    titleRule(
+      "operations",
+      "(?:revenue|sales|business|rev|biz) ?op(?:eration)?s",
+    ),
+    titleRule(
+      "marketing",
+      "product marketing|marketing|demand gen|growth (?:lead|manager|marketer)|head of growth|content (?:marketing|strategist|writer)|seo|brand (?:manager|marketing)|communications|public relations|cmo",
+    ),
+    titleRule(
+      "design",
+      "product design(?:er)?|ux|ui|user experience|designer|creative director|head of design",
+    ),
+    titleRule(
+      "customer_success",
+      "customer success|customer support|technical support|support (?:engineer|specialist|manager)|customer experience|implementation (?:manager|specialist|consultant|engineer)|onboarding (?:manager|specialist)",
+    ),
+    titleRule(
+      "sales",
+      "sales engineer|solutions? (?:engineer|consultant)|pre ?sales|account (?:executive|manager|director)|sales development|business development|sdr|bdr|sales|chief revenue officer|cro|partnerships?",
+    ),
+    titleRule(
+      "people",
+      "recruit(?:er|ing|ment)|talent acquisition|talent partner|people (?:partner|operations|ops|team)|human resources|hr|hrbp|chief people officer|head of people",
+    ),
+    titleRule("legal", "counsel|attorney|lawyer|paralegal|legal|compliance"),
+    titleRule(
+      "finance",
+      "finance|financial|accountant|accounting|controller|fp a|cfo|treasury|tax|payroll|bookkeeper",
+    ),
+    titleRule(
+      "product",
+      "product (?:manager|owner|lead|management)|head of product|(?:vp|director) of product|vp product|chief product officer|cpo",
+    ),
+    titleRule("research", "research scientist|researcher|research"),
+    titleRule(
+      "engineering",
+      "engineer(?:ing)?|developer|software|devops|sre|site reliability|architect|programmer|cto|machine learning|ml|data scien(?:ce|tist)|data engineer|analytics engineer|qa|quality assurance|infrastructure|firmware|hardware|tech(?:nical)? lead",
+    ),
+    titleRule("consulting", "consultant|consulting"),
+    titleRule(
+      "operations",
+      "operations|supply chain|logistics|procurement|coo|chief operating officer|chief of staff|office manager",
+    ),
+  ]);
+
+/**
+ * NFKC, lower case, and `&`, `/`, `,` and `-` read as spaces, so "FP&A", "Sales/Marketing" and
+ * "Vice-President" split into words the rules match.
+ */
+export function normalizeTalentRoleTitle(title: string): string {
+  return title
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[&/,-]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+/** The function a title rule gives, or null when no rule matches. Never `other`. */
+export function classifyTalentRoleFunction(
+  title: string,
+): Exclude<TalentFunctionKey, "other"> | null {
+  const normalized = normalizeTalentRoleTitle(title);
+  if (normalized === "") return null;
+  for (const rule of talentFunctionTitleRules) {
+    if (rule.pattern.test(normalized)) return rule.functionKey;
+  }
+  return null;
+}

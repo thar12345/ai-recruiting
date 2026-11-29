@@ -20,6 +20,31 @@ export {
   type TalentIntelligencePolicyValues,
 } from "./policy.ts";
 export {
+  decideTalentRoleBrief,
+  talentRoleBriefFingerprint,
+  talentRoleBriefFingerprintVersion,
+  talentRoleBriefMissingParts,
+  type TalentRoleBrief,
+  type TalentRoleBriefClientStage,
+  type TalentRoleBriefContent,
+  type TalentRoleBriefDecision,
+  type TalentRoleBriefFunctionSource,
+  type TalentRoleBriefInputs,
+  type TalentRoleBriefItem,
+  type TalentRoleBriefMissingPart,
+  type TalentRoleBriefSourceRef,
+} from "./role-brief.ts";
+export {
+  classifyTalentRoleFunction,
+  isTalentFunctionKey,
+  normalizeTalentRoleTitle,
+  talentFunctionCrustdataLabels,
+  talentFunctionKeys,
+  talentFunctionTitleRules,
+  type TalentFunctionKey,
+  type TalentFunctionTitleRule,
+} from "./role-function.ts";
+export {
   decideTalentIntelligenceReservation,
   isTalentIntelligenceReservationStale,
   isTalentIntelligenceSpendPurpose,
