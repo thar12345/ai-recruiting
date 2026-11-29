@@ -184,6 +184,7 @@ import type {
   MarketSignalScreensPort,
   AutonomousSourcingPersonaModePort,
   AutonomousSourcingPersonaRunWorkerPort,
+  AutonomousSourcingPersonaWritingWorkerPort,
   AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
   AutonomousSourcingRolePersonaReadPort,
@@ -362,6 +363,7 @@ import {
   createAutonomousSourcingBriefRepository,
   createAutonomousSourcingPersonaModeRepository,
   createAutonomousSourcingPersonaRunWorkerRepository,
+  createAutonomousSourcingPersonaWritingRepository,
   createAutonomousSourcingRolePersonaRepository,
 } from "./autonomous-sourcing/index.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
@@ -619,6 +621,7 @@ export interface Database
     AutonomousSourcingPersonaModePort,
     AutonomousSourcingRolePersonaReadPort,
     AutonomousSourcingPersonaRunWorkerPort,
+    AutonomousSourcingPersonaWritingWorkerPort,
     AutonomousSourcingPolicyPort,
     AutonomousSourcingActivityPort,
     AutonomousSourcingReviewMetricsPort,
@@ -1253,6 +1256,11 @@ export function createDatabase(
     );
   const autonomousSourcingPersonaRuns =
     createAutonomousSourcingPersonaRunWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingPersonaWriting =
+    createAutonomousSourcingPersonaWritingRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -5317,6 +5325,90 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingPersonaRuns.failAutonomousSourcingPersonaRun(
+        ...arguments_,
+      );
+    },
+    requestAutonomousSourcingPersonaWriting: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWritingWorkerPort["requestAutonomousSourcingPersonaWriting"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWriting.requestAutonomousSourcingPersonaWriting(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingPersonaWriting: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWritingWorkerPort["claimAutonomousSourcingPersonaWriting"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWriting.claimAutonomousSourcingPersonaWriting(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingPersonaWritingAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWritingWorkerPort["beginAutonomousSourcingPersonaWritingAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWriting.beginAutonomousSourcingPersonaWritingAttempt(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingPersonaWritingAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWritingWorkerPort["recordAutonomousSourcingPersonaWritingAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWriting.recordAutonomousSourcingPersonaWritingAttempt(
+        ...arguments_,
+      );
+    },
+    completeAutonomousSourcingPersonaWriting: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWritingWorkerPort["completeAutonomousSourcingPersonaWriting"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWriting.completeAutonomousSourcingPersonaWriting(
+        ...arguments_,
+      );
+    },
+    failAutonomousSourcingPersonaWriting: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWritingWorkerPort["failAutonomousSourcingPersonaWriting"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWriting.failAutonomousSourcingPersonaWriting(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousSourcingPersonaWriting: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWritingWorkerPort["deadLetterAutonomousSourcingPersonaWriting"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWriting.deadLetterAutonomousSourcingPersonaWriting(
         ...arguments_,
       );
     },

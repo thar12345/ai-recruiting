@@ -376,21 +376,34 @@ function readRunSummary(value: unknown): AutonomousSourcingPersonaRunSummary {
   });
 }
 
-/** The writer's inputs, read key by key: the brief must be a brief of this Role. */
-function readInputs(
+/**
+ * The writer's inputs, read key by key: the brief must be a brief of this Role. A caller that
+ * knows what it asked for passes it, and the document must agree; one that reads the inputs a
+ * run stored passes only the run, and the document must agree with itself.
+ */
+export function readAutonomousSourcingPersonaRunInputs(
   value: unknown,
-  command: BeginAutonomousSourcingPersonaRunCommand,
   runId: string,
+  expected: Pick<
+    BeginAutonomousSourcingPersonaRunCommand,
+    "briefId" | "cycleId" | "roleId" | "trigger"
+  > | null,
 ): AutonomousSourcingPersonaRunInputs {
   const record = readRecord(value, inputsKeys);
   const brief: unknown = record.brief;
+  const command = {
+    briefId: readUuid(record.briefId),
+    cycleId: readNullableUuid(record.cycleId),
+    roleId: readUuid(record.roleId),
+    trigger: readMember(record.trigger, autonomousSourcingPersonaRunTriggers),
+  };
   if (
     readUuid(record.runId) !== runId ||
-    readUuid(record.roleId) !== command.roleId ||
-    readMember(record.trigger, autonomousSourcingPersonaRunTriggers) !==
-      command.trigger ||
-    readNullableUuid(record.cycleId) !== command.cycleId ||
-    readUuid(record.briefId) !== command.briefId ||
+    (expected !== null &&
+      (command.roleId !== expected.roleId ||
+        command.trigger !== expected.trigger ||
+        command.cycleId !== expected.cycleId ||
+        command.briefId !== expected.briefId)) ||
     !isAutonomousSourcingBrief(brief) ||
     brief.role.id !== command.roleId
   ) {
@@ -620,7 +633,11 @@ export function createAutonomousSourcingPersonaRunWorkerRepository(
         if (outcome === "opened" || outcome === "replayed") {
           const runId = readUuid(row.runId);
           return Object.freeze({
-            inputs: readInputs(row.inputsJson, normalized, runId),
+            inputs: readAutonomousSourcingPersonaRunInputs(
+              row.inputsJson,
+              runId,
+              normalized,
+            ),
             outcome,
             runId,
           });
