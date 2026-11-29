@@ -231,7 +231,7 @@
     },
     {
       "title": "Staff Research Engineer",
-      "expected": "research"
+      "expected": "engineering"
     },
     {
       "title": "Management Consultant",
@@ -300,6 +300,106 @@
     {
       "title": "Counselor Intern",
       "expected": null
+    },
+    {
+      "title": "UI Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "UX Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Embedded Controller Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Software Engineer, Customer Support Tools",
+      "expected": "engineering"
+    },
+    {
+      "title": "Software Developer, Customer Support Tools",
+      "expected": "engineering"
+    },
+    {
+      "title": "Frontend Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Staff Backend Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Embedded Firmware Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Product Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Design Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Compliance Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Finance Systems Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Marketing Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Revenue Operations Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Legal Engineer",
+      "expected": "engineering"
+    },
+    {
+      "title": "Security Engineer, Legal and Compliance",
+      "expected": "engineering"
+    },
+    {
+      "title": "Support Engineer",
+      "expected": "customer_success"
+    },
+    {
+      "title": "Customer Success Engineer",
+      "expected": "customer_success"
+    },
+    {
+      "title": "Implementation Engineer",
+      "expected": "customer_success"
+    },
+    {
+      "title": "Technical Support Engineer",
+      "expected": "customer_success"
+    },
+    {
+      "title": "Solutions Engineer",
+      "expected": "sales"
+    },
+    {
+      "title": "Sales Engineer, Enterprise",
+      "expected": "sales"
+    },
+    {
+      "title": "Sales Engineering Manager",
+      "expected": "sales"
+    },
+    {
+      "title": "Engineering Manager, Customer Support Tools",
+      "expected": "engineering"
+    },
+    {
+      "title": "Head of Customer Support",
+      "expected": "customer_success"
     }
   ]
 }

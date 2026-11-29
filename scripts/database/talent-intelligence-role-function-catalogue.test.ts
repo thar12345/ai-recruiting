@@ -64,7 +64,7 @@ test("the correction table checks its key with the helper", async () => {
   assert.equal(defining.length, 1);
   assert.ok(
     defining[0]!.sql.includes(
-      "check (\n    private.talent_role_function_is_known(function_key))",
+      "check (\n    function_key is null or private.talent_role_function_is_known(function_key))",
     ),
     "the table's function check reads the helper",
   );

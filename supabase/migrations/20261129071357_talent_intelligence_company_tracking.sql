@@ -703,7 +703,9 @@ $function$;
 
 -- Attaches the identifiers every company already holds, oldest company first, so the oldest holder of
 -- a shared domain keeps it and each later company is recorded as a conflict. Idempotent. Returns how
--- many rows it attached. The migration calls it once before it creates the trigger.
+-- many rows it attached. The migration calls it once before it creates the trigger, and it is written
+-- as two set-based statements that take no advisory lock: it runs on its own, with no concurrent writer
+-- to wait for or to skip, and a company count in the thousands must not hold a lock for each identifier.
 create function private.backfill_market_company_identifiers()
 returns integer
 language plpgsql
@@ -712,32 +714,65 @@ security definer
 set search_path = ''
 as $function$
 declare
-  company_record record;
-  attached_total integer := 0;
+  attached_total integer;
 begin
-  for company_record in
-    select company_row.id, company_row.exa_company_id, company_row.crust_company_id,
-      company_row.domain
+  insert into app.market_company_identifiers (market_company_id, kind, value, source)
+  select first_row.id, first_row.kind, first_row.value, 'backfill'
+  from (
+    select distinct on (wanted.kind, wanted.value)
+      wanted.id, wanted.kind, wanted.value
+    from (
+      select company_row.id, company_row.created_at, candidate.kind, candidate.value
+      from app.market_companies as company_row
+      cross join lateral (values
+        ('exa_id', pg_catalog.btrim(company_row.exa_company_id)),
+        ('crust_id', pg_catalog.btrim(company_row.crust_company_id)),
+        ('domain', private.autonomous_sourcing_company_domain_key(company_row.domain))
+      ) as candidate (kind, value)
+      where candidate.value is not null
+        and private.market_company_identifier_value_is_valid(candidate.kind, candidate.value)
+    ) as wanted
+    order by wanted.kind, wanted.value, wanted.created_at, wanted.id
+  ) as first_row
+  where not exists (
+    select 1 from app.market_company_identifiers as held_row
+    where held_row.kind = first_row.kind and held_row.value = first_row.value)
+    and not (first_row.kind = 'exa_id' and exists (
+      select 1 from app.market_company_identifiers as own_row
+      where own_row.market_company_id = first_row.id and own_row.kind = 'exa_id'));
+  get diagnostics attached_total = row_count;
+
+  insert into app.market_company_identifier_conflicts (
+    kind, value, holder_market_company_id, claimant_market_company_id, source
+  )
+  select wanted.kind, wanted.value, held_row.market_company_id, wanted.id, 'backfill'
+  from (
+    select company_row.id, candidate.kind, candidate.value
     from app.market_companies as company_row
-    order by company_row.created_at, company_row.id
-  loop
-    if private.attach_market_company_identifier(
-      company_record.id, 'exa_id', company_record.exa_company_id, 'backfill', null) = 'attached'
-    then
-      attached_total := attached_total + 1;
-    end if;
-    if company_record.crust_company_id is not null and private.attach_market_company_identifier(
-      company_record.id, 'crust_id', company_record.crust_company_id, 'backfill', null)
-      = 'attached'
-    then
-      attached_total := attached_total + 1;
-    end if;
-    if company_record.domain is not null and private.attach_market_company_identifier(
-      company_record.id, 'domain', company_record.domain, 'backfill', null) = 'attached'
-    then
-      attached_total := attached_total + 1;
-    end if;
-  end loop;
+    cross join lateral (values
+      ('exa_id', pg_catalog.btrim(company_row.exa_company_id)),
+      ('crust_id', pg_catalog.btrim(company_row.crust_company_id)),
+      ('domain', private.autonomous_sourcing_company_domain_key(company_row.domain))
+    ) as candidate (kind, value)
+    where candidate.value is not null
+      and private.market_company_identifier_value_is_valid(candidate.kind, candidate.value)
+  ) as wanted
+  join app.market_company_identifiers as held_row
+    on held_row.kind = wanted.kind and held_row.value = wanted.value
+    and held_row.market_company_id <> wanted.id
+  where not exists (
+      select 1 from app.market_company_identifiers as own_row
+      where own_row.market_company_id = wanted.id
+        and own_row.kind = wanted.kind and own_row.value = wanted.value)
+    and not exists (
+      select 1 from app.market_company_identifier_conflicts as conflict_row
+      where conflict_row.kind = wanted.kind and conflict_row.value = wanted.value
+        and ((conflict_row.status = 'open' and conflict_row.claimant_market_company_id = wanted.id)
+          or (conflict_row.status = 'resolved'
+            and ((conflict_row.holder_market_company_id = held_row.market_company_id
+                and conflict_row.claimant_market_company_id = wanted.id)
+              or (conflict_row.holder_market_company_id = wanted.id
+                and conflict_row.claimant_market_company_id = held_row.market_company_id)))));
   return attached_total;
 end
 $function$;
@@ -904,10 +939,12 @@ $function$;
 
 -- Copied from the migration that created it, with two changes. A company with a Member tracking it is
 -- kept as a company with a Role pointing at it is: its quiet day is cleared, it is revived if dormant,
--- and it is never quieted or made dormant. And after the judging, a repair loop attaches every
--- identifier a market row carries that the company does not hold yet, in ascending Exa id order over
--- rows the pass already holds, and records a conflict the trigger skipped. The counts of the repair
--- are not stored. Outcomes and the result shape are unchanged.
+-- and it is never quieted or made dormant. And after the judging, a repair loop attaches the
+-- identifiers a market row carries that the company holds no row or conflict for, in ascending Exa id
+-- order over rows the pass already holds, and records a conflict the trigger skipped. It stops at 500
+-- identifiers a pass, because each attach holds an advisory lock to the end of the transaction and
+-- the lock table is shared; what is left is repaired by the next pass. The counts of the repair are not
+-- stored. Outcomes and the result shape are unchanged.
 create or replace function private.settle_market_company_tracking(p_run_date date)
 returns table (outcome text, revived integer, quieted integer, dormanted integer)
 language plpgsql
@@ -1030,12 +1067,28 @@ begin
       ('domain', private.autonomous_sourcing_company_domain_key(market_row.domain))
     ) as wanted (kind, value)
     where wanted.value is not null
+      and private.market_company_identifier_value_is_valid(wanted.kind, wanted.value)
       and not exists (
         select 1 from app.market_company_identifiers as identifier_row
         where identifier_row.market_company_id = market_row.id
           and identifier_row.kind = wanted.kind
           and identifier_row.value = wanted.value)
+      and not exists (
+        select 1
+        from app.market_company_identifiers as held_row
+        join app.market_company_identifier_conflicts as conflict_row
+          on conflict_row.kind = held_row.kind and conflict_row.value = held_row.value
+        where held_row.kind = wanted.kind and held_row.value = wanted.value
+          and held_row.market_company_id <> market_row.id
+          and ((conflict_row.status = 'open'
+              and conflict_row.claimant_market_company_id = market_row.id)
+            or (conflict_row.status = 'resolved'
+              and ((conflict_row.holder_market_company_id = held_row.market_company_id
+                  and conflict_row.claimant_market_company_id = market_row.id)
+                or (conflict_row.holder_market_company_id = market_row.id
+                  and conflict_row.claimant_market_company_id = held_row.market_company_id)))))
     order by market_row.exa_company_id, wanted.kind
+    limit 500
   loop
     perform private.attach_market_company_identifier(
       repair.market_company_id, repair.kind, repair.value, 'repair', null);
@@ -1627,9 +1680,11 @@ $function$;
 -- and the domain names B) record a conflict, link nothing and track nothing. With no match the daily
 -- limit decides: at least that many requests with a queued lookup that did not end unsent today
 -- (UTC) is limit_reached and writes nothing, otherwise one request and one lookup job are queued. A
--- limit of 0 refuses every lookup and still answers identifier matches. The conflict is recorded under
--- a blocking lock on the domain's identifier so it is never skipped as busy: no door that holds that
--- lock waits on this one. The key is at most 195 characters because the stored key has a prefix.
+-- limit of 0 refuses every lookup and still answers identifier matches. The conflict row is written
+-- directly under a blocking lock on the domain's identifier, with both matches read again under it,
+-- so a request never ends in conflict without its row. The insert may wait for a market row the
+-- dormancy pass holds; nothing that holds that row or the identifier waits on this door. The key is
+-- at most 195 characters because the stored key has a prefix.
 -- Closed outcomes: queued, tracked, conflict, limit_reached, idempotency_conflict, invalid_request.
 create function private.request_market_company_peer_tracking(
   p_idempotency_key text,
@@ -1714,6 +1769,23 @@ begin
   if crust_company_id_found is not null and domain_company_id_found is not null
     and crust_company_id_found <> domain_company_id_found
   then
+    -- Two companies are named. The conflict is written under a blocking lock on the domain's
+    -- identifier, then both matches are read again, because a resolve may have moved the identifier
+    -- while this door waited. It is written directly, not through the attach helper, which skips a
+    -- busy company row: a request must not end in conflict without its conflict row.
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'market-company-identifier:domain:' || p_domain, 0));
+    select identifier_row.market_company_id into crust_company_id_found
+    from app.market_company_identifiers as identifier_row
+    where identifier_row.kind = 'crust_id' and identifier_row.value = p_crust_company_id;
+    select identifier_row.market_company_id into domain_company_id_found
+    from app.market_company_identifiers as identifier_row
+    where identifier_row.kind = 'domain' and identifier_row.value = p_domain;
+  end if;
+
+  if crust_company_id_found is not null and domain_company_id_found is not null
+    and crust_company_id_found <> domain_company_id_found
+  then
     insert into app.market_tracking_requests (
       id, entry_reason, idempotency_key, name, domain, crust_company_id, status, result_code,
       lookup_queued, correlation_id, created_at, updated_at, settled_at
@@ -1721,10 +1793,21 @@ begin
       new_request_id, 'peer', stored_key, p_name, p_domain, p_crust_company_id, 'conflict',
       'identifier_conflict', false, p_correlation_id, request_time, request_time, request_time
     );
-    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-      'market-company-identifier:domain:' || p_domain, 0));
-    perform private.attach_market_company_identifier(
-      crust_company_id_found, 'domain', p_domain, 'request', new_request_id);
+    insert into app.market_company_identifier_conflicts (
+      kind, value, holder_market_company_id, claimant_market_company_id, source, request_id
+    )
+    select 'domain', p_domain, domain_company_id_found, crust_company_id_found, 'request',
+      new_request_id
+    where not exists (
+      select 1 from app.market_company_identifier_conflicts as conflict_row
+      where conflict_row.kind = 'domain' and conflict_row.value = p_domain
+        and ((conflict_row.status = 'open'
+            and conflict_row.claimant_market_company_id = crust_company_id_found)
+          or (conflict_row.status = 'resolved'
+            and ((conflict_row.holder_market_company_id = domain_company_id_found
+                and conflict_row.claimant_market_company_id = crust_company_id_found)
+              or (conflict_row.holder_market_company_id = crust_company_id_found
+                and conflict_row.claimant_market_company_id = domain_company_id_found)))));
     return query select 'conflict'::text, new_request_id, null::uuid, false;
     return;
   end if;
@@ -2423,7 +2506,7 @@ comment on function private.queue_market_tracking_request(uuid, uuid) is
 comment on function private.market_tracking_request_json(app.market_tracking_requests) is
   'PRO-752. What a web door may show of a request: id, entry reason, status, result code, name, domain, company id and the two days. Never the Crustdata id, the cost, the reservation or the Member. Helper, granted to no runtime.';
 comment on function private.settle_market_company_tracking(date) is
-  'PRO-652, PRO-752. The daily dormancy pass for a UTC day, called from inside the refresh''s own door. Locks the run row and then every market row in ascending Exa id order, inserts pointed companies that have no row, then clears the quiet day of companies a Role points at, a Member tracks or that are live (reviving dormant ones), makes a tracked company with none of those dormant once its quiet day is the policy''s number of days old, and sets the quiet day the first time it sees none. Then it repairs identifiers: every Exa id, Crustdata id and domain a row carries that the company does not hold is attached, and a conflict the trigger skipped is recorded. The day is settled once: a repeat answers already_settled. Writes the counts on the run row. Helper, granted to no runtime.';
+  'PRO-652, PRO-752. The daily dormancy pass for a UTC day, called from inside the refresh''s own door. Locks the run row and then every market row in ascending Exa id order, inserts pointed companies that have no row, then clears the quiet day of companies a Role points at, a Member tracks or that are live (reviving dormant ones), makes a tracked company with none of those dormant once its quiet day is the policy''s number of days old, and sets the quiet day the first time it sees none. Then it repairs identifiers, at most 500 a pass in Exa id order so a pass never holds more advisory locks than that: every Exa id, Crustdata id and domain a row carries that the company holds no row or conflict for is attached, and a conflict the trigger skipped is recorded. The day is settled once: a repeat answers already_settled. Writes the counts on the run row. Helper, granted to no runtime.';
 
 comment on function private.request_market_company_tracking(uuid, uuid, text, text, uuid, uuid) is
   'PRO-752. Web only. Active-Member command that asks to track a company by name or domain. A domain an identifier holds for a company tracks it with no lookup (revived if dormant; the Member becomes its tracker unless another Member already is); otherwise one request and one lookup job and ids-only event are queued. A name alone never matches. Member requests are never limited. Takes the Member row for share and the advisory lock of the request key; the same key and company text replays, other text is an idempotency conflict. Writes one market_signals.company_tracking_requested audit row with ids, the entry reason, status and code, and no company text. Closed outcomes: queued, tracked, already_tracked, idempotency_conflict, invalid_request, actor_forbidden.';

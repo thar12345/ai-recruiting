@@ -7,7 +7,7 @@ The talent intelligence module has a policy a Member can change with a reason, a
 ### Reserve, call and settle
 
 1. A job calls `reserveTalentIntelligenceSpend` with its own idempotency key, a purpose and an amount. The use case is `packages/application/src/talent-intelligence/spend.ts`.
-2. While `TALENT_INTELLIGENCE_ENABLED` is not exactly `1`, the use case answers `gate_closed` and never calls the ledger. Settle and release are not gated, so a cost admitted before the gate closed is still recorded.
+2. While `TALENT_INTELLIGENCE_ENABLED` is blank or absent, the use case answers `gate_closed` and never calls the ledger. Any other value than `1` fails workflows config parsing. Settle and release are not gated, so a cost admitted before the gate closed is still recorded.
 3. The worker door `private.reserve_talent_intelligence_spend` takes the lock of today's UTC day, reads the key again under it, releases the day's stale reservations, and compares spent plus held plus the amount with the day's cap.
 4. Within the cap, the door inserts the reservation with `release_after` set and adds the amount to the day's held total. Over the cap, it answers `cap_reached` and writes nothing. A job that gets `cap_reached` stops for the day. It does not fail.
 5. The job makes its provider call outside any database transaction.
@@ -37,10 +37,10 @@ The talent intelligence module has a policy a Member can change with a reason, a
 
 ### Function correction
 
-1. A Member calls `private.set_talent_role_function` with the Role, a function key or null to clear, and the correction version they read, 0 when there was none.
+1. A Member calls `private.set_talent_role_function` with the Role, a function key or null to clear, and the correction version they read, 0 when the Role was never corrected.
 2. The door checks the active Member pair, the request shape, and the Role's scope. It then takes the Role's advisory lock and reads the correction row for update.
 3. It answers `unchanged` when the Role already has the requested state, whatever the expected version, and `version_conflict` when the expected version is not the current one.
-4. Otherwise it inserts, updates or deletes the row and writes one `talent_intelligence.role_function_set` or `talent_intelligence.role_function_cleared` audit row with the function and version before and after.
+4. Otherwise it inserts the row at version 1 or updates it, and writes one `talent_intelligence.role_function_set` or `talent_intelligence.role_function_cleared` audit row with the function and version before and after. A clear sets the function to null and raises the version like any change, so the row stays and a version is never reused.
 
 ## Components
 
@@ -76,7 +76,7 @@ Each package exports the folder through one `export *` line in its main barrel. 
 | `app.talent_intelligence_spend_days`         | One row per UTC day: the cap copied from the policy, the held total, the spent total and a lock version.                            | none                                          | `exported`            |
 | `app.talent_intelligence_spend_reservations` | One row per paid call, with a key that is unique for all time, a purpose, the held amount, the settled cost and the release time.   | `reserved`, `settled`, `not_sent`, `released` | `exported`            |
 
-| `app.talent_role_function_assignments` | One row per Role a Member corrected: the function key, the Member who set it and a lock version. The brief is never stored. | none | `exported` |
+| `app.talent_role_function_assignments` | One row per Role a Member corrected: the function key, null once the Member cleared it, the Member who set it and a lock version. The brief is never stored. | none | `exported` |
 
 No table holds personal data except `change_reason`, which is free text a Member types, and the id of the Member on a correction. No runtime role holds a privilege on any of them. The backup role reads them through a `backup_select` policy.
 
@@ -84,12 +84,12 @@ A reservation moves from `reserved` to `settled`, `not_sent` or `released`. A `r
 
 ## Gates and authority
 
-| Gate or rule                  | What it guards                                                                            | Fail-closed behaviour                                                                                                     |
-| ----------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `TALENT_INTELLIGENCE_ENABLED` | `reserveTalentIntelligenceSpend` and `isTalentIntelligenceProviderAvailable`              | Workflows only, exact `1`. Anything else answers `gate_closed` and makes no database call.                                |
-| Provider key                  | `isTalentIntelligenceProviderAvailable`                                                   | A provider needs the gate and its own key. Neither alone selects it.                                                      |
-| Company lookup availability   | `track-market-company-v1`, through `isTalentIntelligenceProviderAvailable(config, "exa")` | Without the gate and the Exa key a request ends `not_sent` with `configuration_unavailable`, before it reserves or sends. |
-| Active Member pair            | Every web door                                                                            | A wrong or inactive pair answers `actor_forbidden`.                                                                       |
+| Gate or rule                  | What it guards                                                                            | Fail-closed behaviour                                                                                                                      |
+| ----------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TALENT_INTELLIGENCE_ENABLED` | `reserveTalentIntelligenceSpend` and `isTalentIntelligenceProviderAvailable`              | Workflows only, exact `1`. Blank or absent answers `gate_closed` and makes no database call. Any other value fails config parsing by name. |
+| Provider key                  | `isTalentIntelligenceProviderAvailable`                                                   | A provider needs the gate and its own key. Neither alone selects it.                                                                       |
+| Company lookup availability   | `track-market-company-v1`, through `isTalentIntelligenceProviderAvailable(config, "exa")` | Without the gate and the Exa key a request ends `not_sent` with `configuration_unavailable`, before it reserves or sends.                  |
+| Active Member pair            | Every web door                                                                            | A wrong or inactive pair answers `actor_forbidden`.                                                                                        |
 
 The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off.
 
@@ -112,7 +112,7 @@ Any active Member may save the policy or correct a Role's function. There is no 
 - The day is the UTC date of the transaction. A reservation belongs to the day it was admitted on, and a settle after midnight updates that earlier day.
 - The cap is copied onto the day row when the first request of the day creates it. A policy change applies from the next day.
 - The caller chooses the amount, from 1 to 1e9 micro-dollars. The ledger does not price calls.
-- A key is unique for all time. A replay of a reserved key answers `admitted` with `wasReplayed`. A replay with another purpose or amount is `idempotency_conflict`.
+- A key is unique for all time. A replay of a reserved key answers `admitted` with `wasReplayed`, unless the reservation is past its release time: the replay locks the day, releases the stale holds and answers `released`, so a call that outlived its hold is never admitted again. A replay with another purpose or amount is `idempotency_conflict`.
 - Lock order is the day row, then the reservation. A reserve, a settle and a release of one day queue behind each other, so two reservations for the last dollar admit exactly one.
 - Reaching the cap exactly is admitted. A late settle can take spent over the cap, because it records money already spent, and what is left never goes below zero.
 - `private.load_talent_intelligence_spend` leaves stale reservations out of today's held figure. It returns today's cap, spent, held and remaining, and the day rows from today minus 29 through today by purpose over settled reservations.
@@ -166,7 +166,7 @@ A missing client stage is not a reason. The brief is ready with a null stage and
 
 ### Function
 
-The list is closed. `packages/domain/src/talent-intelligence/role-function.ts` holds the keys, the ordered title rules and the mapping to the Crustdata `function_category` labels. The title is normalised first, and the first matching rule wins. A rule never gives `other`. A Member's correction beats the rule, and a Member can choose `other`.
+The list is closed. `packages/domain/src/talent-intelligence/role-function.ts` holds the keys, the ordered title rules and the mapping to the Crustdata `function_category` labels. The title is normalised first, and the first matching rule wins. A title with the word engineer, engineering or developer is an engineering title, whatever follows it, except a sales or solutions engineer, which is sales, and a support, success, implementation or onboarding engineer, which is customer success. A rule never gives `other`. A Member's correction beats the rule, and a Member can choose `other`.
 
 | Key                | Crustdata label              |
 | ------------------ | ---------------------------- |
@@ -202,7 +202,7 @@ The change table is exported and the version table is rebuilt. Both triggers tha
 - Every Member version has a change row with the same id and version number. Version 1 is never written again.
 - The ledger reads and writes no `market_` or `autonomous_sourcing_` object, and the tracker's cap is separate from this one. A company lookup reserves from this ledger inside `private.begin_market_tracking_lookup`, and the request row names the reservation.
 - The brief doors write nothing and never read a draft, a section the brief does not carry, or a Member id. Only `private.set_talent_role_function` writes, and only the correction row and its audit row.
-- A Role has at most one correction, and its version rises by one on each change. A cleared correction has no row, so the next one starts at version 1.
+- A Role has at most one correction row, and its version rises by one on each set or clear and never restarts. A writer that read an older version is always answered `version_conflict`.
 - Brief text (must-haves, location rules, target companies) is never logged, put in an event or sent to Sentry.
 
 ## Known gaps
@@ -214,4 +214,3 @@ The change table is exported and the version table is rebuilt. Both triggers tha
 - A title no rule matches has no function until a Member corrects it. No model classifies it.
 - The brief reads the current Role Brain only. A second source implements `TalentRoleBriefSource`.
 - The company-enrich headcount-by-function keys are not mapped to the function list.
-- A correction cleared and set again restarts at version 1, so a reader that held an older version 1 is not told.

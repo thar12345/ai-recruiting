@@ -9,7 +9,7 @@
 -- The whole suite is one transaction, so every row it writes has one creation time and is undone with
 -- it. The days the dormancy pass settles are fresh dates far from any other suite.
 begin;
-select plan(374);
+select plan(383);
 
 create temporary table tc_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -495,6 +495,25 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
   (pg_temp.tid(13), pg_temp.au(3), 'tc-second@example.test', 'Second Member', 'active', null);
 reset role;
 
+-- The helper functions of the migration, called as the table owner: no runtime or login holds EXECUTE.
+create function pg_temp.purpose_known(p_purpose text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format(
+    'select private.talent_intelligence_spend_purpose_is_known(%L)::text', p_purpose))
+$function$;
+create function pg_temp.dkey(p_value text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format(
+    'select private.autonomous_sourcing_company_domain_key(%L)', p_value))
+$function$;
+create function pg_temp.employer(p_domain text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format('select private.is_employer_identity_domain(%L)::text', p_domain))
+$function$;
+create function pg_temp.vvalid(p_kind text, p_value text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format(
+    'select private.market_company_identifier_value_is_valid(%L, %L)::text', p_kind, p_value))
+$function$;
+grant execute on function pg_temp.purpose_known(text), pg_temp.dkey(text), pg_temp.employer(text),
+  pg_temp.vvalid(text, text) to public;
+
 -- ---------------------------------------------------------------------------
 -- Checks: each one refuses what it names
 -- ---------------------------------------------------------------------------
@@ -659,7 +678,7 @@ select is(pg_temp.policy_trap('company_lookup_reserve_micro_usd', 0) || ',' ||
   || 'talent_intelligence_policy_versions_lookup_reserve_check',
   'the lookup reserve is held to 1 through 1000000 by its column');
 select is((select pg_catalog.string_agg(key_row.purpose || ':'
-    || private.talent_intelligence_spend_purpose_is_known(key_row.purpose)::text, ',' order by key_row.purpose)
+    || pg_temp.purpose_known(key_row.purpose), ',' order by key_row.purpose)
   from (values ('company_lookup'), ('company_enrichment'), ('role_study'), ('profile_refresh'),
     ('company_lookups')) as key_row(purpose)),
   'company_enrichment:true,company_lookup:true,company_lookups:false,profile_refresh:true,role_study:true',
@@ -670,9 +689,9 @@ select is((select pg_catalog.string_agg(key_row.purpose || ':'
 -- ---------------------------------------------------------------------------
 
 select is((select pg_catalog.string_agg(vector.value || '=>' || coalesce(
-      case when private.autonomous_sourcing_company_domain_key(vector.value) is not null
-        and private.is_employer_identity_domain(private.autonomous_sourcing_company_domain_key(vector.value))
-      then private.autonomous_sourcing_company_domain_key(vector.value) end, '-'), ' ; ' order by vector.ordinal)
+      case when pg_temp.dkey(vector.value) is not null
+        and pg_temp.employer(pg_temp.dkey(vector.value)) = 'true'
+      then pg_temp.dkey(vector.value) end, '-'), ' ; ' order by vector.ordinal)
   from (values (1, 'Acme.COM'), (2, 'https://www.acme.com/careers'), (3, 'acme.com.'),
     (4, 'www.www.acme.com'), (5, 'eu.acme.com'), (6, 'acme.co.uk'), (7, 'localhost'),
     (8, '10.0.0.1'), (9, 'bit.ly'), (10, 'careers.linkedin.com'), (11, 'linkedin.com'))
@@ -682,7 +701,7 @@ select is((select pg_catalog.string_agg(vector.value || '=>' || coalesce(
   || '10.0.0.1=>- ; bit.ly=>- ; careers.linkedin.com=>- ; linkedin.com=>linkedin.com',
   'the domain key and the employer rule give the domain package''s answers: exact hosts, never reduced');
 select is((select pg_catalog.string_agg(vector.value || ':'
-    || private.market_company_identifier_value_is_valid('domain', vector.value)::text, ',' order by vector.value collate "C")
+    || pg_temp.vvalid('domain', vector.value), ',' order by vector.value collate "C")
   from (values ('acme.com'), ('eu.acme.com'), ('Acme.com'), ('www.acme.com'), ('bit.ly'), ('')) as vector(value)),
   ':false,Acme.com:false,acme.com:true,bit.ly:false,eu.acme.com:true,www.acme.com:false',
   'a stored domain is exactly the canonical host');
@@ -959,6 +978,10 @@ select is(pg_temp.idents('exa-363-pa') || ' ' || pg_temp.idents('exa-363-pb'),
   'and no identifier moves');
 select is(pg_temp.preq('p-6', 'Peer Both', 'pb363.example.test', '3630002'), 'conflict|true|false',
   'a replay answers conflict');
+select is(pg_temp.preq('p-6b', 'Peer Both Again', 'pb363.example.test', '3630002'), 'conflict|false|false',
+  'the same two companies named by another request are a conflict again');
+select is(pg_temp.conflicts('exa-363-pb'), 'domain:open:request:exa-363-pb>exa-363-pa',
+  'and record no second conflict row');
 
 select is(pg_temp.preq('p-7', 'Peer Domain', 'pb363.example.test'), 'tracked|false|true',
   'a domain alone is matched too');
@@ -1509,6 +1532,37 @@ select is((select pg_catalog.count(*)::integer
     or pg_catalog.strpos(proc_row.prosrc, 'company_headcount_history') > 0
     or pg_catalog.strpos(proc_row.prosrc, 'company_funding_rounds') > 0), 0,
   'and none of this change''s functions reads the evaluator cache');
+
+-- ---------------------------------------------------------------------------
+-- Many companies: the backfill and the repair hold no unbounded number of locks
+-- ---------------------------------------------------------------------------
+
+select pg_temp.x($q$alter table app.market_companies disable trigger market_companies_identifiers_sync$q$);
+select pg_temp.x($q$insert into app.market_companies (exa_company_id, name, domain, entry_reason, created_at)
+  select 'exa-363-bulk-bf-' || pg_catalog.lpad(n::text, 5, '0'), 'Bulk Backfill ' || n::text,
+    'bulkbf' || n::text || '.example.test', 'role_target', '2026-03-01 00:00:00+00'
+  from pg_catalog.generate_series(1, 2000) as n$q$);
+select is(pg_temp.q('select private.backfill_market_company_identifiers()::text'), '4000',
+  'the backfill of 2,000 companies attaches an Exa id and a domain for each, with no lock for any');
+select is(pg_temp.n($q$select pg_catalog.count(*)::text from app.market_company_identifiers as identifier_row
+  join app.market_companies as company_row on company_row.id = identifier_row.market_company_id
+  where company_row.exa_company_id like 'exa-363-bulk-bf-%'$q$), 4000, 'and they are all held');
+select is(pg_temp.q('select private.backfill_market_company_identifiers()::text'), '0',
+  'a second backfill attaches nothing');
+select pg_temp.x($q$insert into app.market_companies (exa_company_id, name, entry_reason, created_at)
+  select 'exa-363-bulk-rp-' || pg_catalog.lpad(n::text, 4, '0'), 'Bulk Repair ' || n::text,
+    'role_target', '2026-03-02 00:00:00+00'
+  from pg_catalog.generate_series(1, 600) as n$q$);
+select pg_temp.x($q$alter table app.market_companies enable trigger market_companies_identifiers_sync$q$);
+select is(pg_temp.pass(date '2031-07-01'), 'settled', 'a pass over 600 companies that hold no identifier settles');
+select is(pg_temp.n($q$select pg_catalog.count(*)::text from app.market_company_identifiers as identifier_row
+  join app.market_companies as company_row on company_row.id = identifier_row.market_company_id
+  where company_row.exa_company_id like 'exa-363-bulk-rp-%'$q$), 500,
+  'and its repair attaches at most 500 identifiers, so it holds at most that many locks');
+select is(pg_temp.pass(date '2031-07-02'), 'settled', 'the next pass settles');
+select is(pg_temp.n($q$select pg_catalog.count(*)::text from app.market_company_identifiers as identifier_row
+  join app.market_companies as company_row on company_row.id = identifier_row.market_company_id
+  where company_row.exa_company_id like 'exa-363-bulk-rp-%'$q$), 600, 'and repairs the rest');
 
 select finish();
 rollback;

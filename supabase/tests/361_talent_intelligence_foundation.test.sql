@@ -7,7 +7,7 @@
 -- reservation, day and policy version it writes is undone with it. The release stories therefore move
 -- a reservation's own times into the past as the table owner instead of waiting.
 begin;
-select plan(164);
+select plan(174);
 
 create temporary table ti_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -183,13 +183,6 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
     and constraint_row.contype = 'f' and constraint_row.confdeltype <> 'r'), 0,
   'every foreign key restricts a delete');
 
--- The sentence about nothing else changing: the counts the tracker holds, taken before any story.
-create temporary table ti_tracker_before on commit drop as
-select (select pg_catalog.count(*) from app.market_refresh_runs) as runs,
-  (select pg_catalog.count(*) from app.market_refresh_spend_reservations) as reservations,
-  (select policy_row.id from private.current_autonomous_sourcing_policy() as policy_row) as policy_id;
-grant select on ti_tracker_before to public;
-
 -- ---------------------------------------------------------------------------
 -- Helpers of this suite
 -- ---------------------------------------------------------------------------
@@ -340,6 +333,14 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
    'ti-revoked@example.test', 'Revoked Member', 'revoked', pg_catalog.now()),
   (pg_temp.tid(13), '00000000-0000-4000-8000-000000036103',
    'ti-second@example.test', null, 'active', null);
+
+-- The counts the tracker holds, taken before any story. Taken as the table owner, because the
+-- login this suite starts as cannot run a private function.
+create temporary table ti_tracker_before on commit drop as
+select (select pg_catalog.count(*) from app.market_refresh_runs) as runs,
+  (select pg_catalog.count(*) from app.market_refresh_spend_reservations) as reservations,
+  (select policy_row.id from private.current_autonomous_sourcing_policy() as policy_row) as policy_id;
+grant select on ti_tracker_before to public;
 
 -- ---------------------------------------------------------------------------
 -- The seeded policy
@@ -836,6 +837,34 @@ select is(pg_temp.r('provena_web', $q$select (door.spend_json ->> 'capMicroUsd')
 select is(pg_temp.reserve('ti-361-h', 'role_study', 40000000), 'admitted|40000000|0|45|false',
   'and the day''s first reservation then takes that cap');
 select is(pg_temp.day_now(), '40000000|40000000|0', 'which is copied onto its row');
+
+-- ---------------------------------------------------------------------------
+-- A replay of a key that outlived its hold is never admitted again
+-- ---------------------------------------------------------------------------
+
+select pg_temp.x('delete from app.talent_intelligence_spend_reservations');
+select pg_temp.x('delete from app.talent_intelligence_spend_days');
+select is(pg_temp.reserve('ti-361-s', 'company_enrichment', 5000000), 'admitted|5000000|35000000|45|false',
+  'a reservation is admitted under a day that starts from the current policy''s cap');
+select is(pg_temp.day_now(), '40000000|5000000|0', 'and holds its amount');
+-- Nothing releases it: the caller is slow or crashed, and its release time passes.
+select pg_temp.x($q$update app.talent_intelligence_spend_reservations set
+    reserved_at = pg_catalog.transaction_timestamp() - interval '3 hours',
+    release_after = pg_catalog.transaction_timestamp() - interval '2 hours'
+  where idempotency_key = 'ti-361-s'$q$);
+select is(pg_temp.status_of('ti-361-s'), 'reserved', 'the row is still reserved past its release time');
+select is(pg_temp.reserve('ti-361-s', 'company_enrichment', 5000000), 'released|5000000|40000000|-120|true',
+  'a replay releases it and answers released, not admitted');
+select is(pg_temp.status_of('ti-361-s'), 'released', 'the row is released');
+select is(pg_temp.day_now(), '40000000|0|0', 'and its hold is freed on the day');
+select is(pg_temp.reserve('ti-361-s', 'company_enrichment', 5000000), 'released|5000000|40000000|-120|true',
+  'a second replay answers released again');
+select is(pg_temp.reserve('ti-361-t', 'company_enrichment', 40000000), 'admitted|40000000|0|45|false',
+  'the freed room admits another call up to the cap');
+select is(pg_temp.settle('ti-361-s', 'settled', 1000), 'late_settled',
+  'the first call''s cost, if it was made, is charged as late_settled');
+select is(pg_temp.day_now(), '40000000|40000000|1000',
+  'which adds to spent and leaves the held figure alone');
 
 -- ---------------------------------------------------------------------------
 -- The tracker is untouched

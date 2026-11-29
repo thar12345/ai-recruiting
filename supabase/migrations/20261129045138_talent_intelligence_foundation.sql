@@ -619,6 +619,8 @@ $function$;
 -- answers cap_reached) and two requests with one key insert one row. Under the lock, today's stale
 -- reservations are released first, so a crashed worker's hold does not keep a request out. A day with
 -- no row yet is created by the first request, whatever its outcome, with the current policy's cap.
+-- A replay of a key still reserved past its release time releases that day's stale holds first and then
+-- answers released, so a call that outlived its hold is never admitted again.
 -- Outcomes: admitted, cap_reached, already_settled, released, idempotency_conflict, invalid_request.
 -- was_replayed is true when the answer comes from a stored reservation, and false for the first
 -- admission and for cap_reached, idempotency_conflict and invalid_request.
@@ -668,6 +670,24 @@ begin
 
   if reservation_record.id is null then
     day_record := private.ensure_talent_intelligence_spend_day(today);
+    select reservation_row.* into reservation_record
+    from app.talent_intelligence_spend_reservations as reservation_row
+    where reservation_row.idempotency_key = p_idempotency_key;
+  end if;
+
+  -- A key whose reservation is still reserved may have outlived its release time without any reserve or
+  -- sweep releasing it yet. Answering admitted would let a slow or crashed caller make the paid call a
+  -- second time, so the day is locked, its stale holds are released, and the row is read again. Only a
+  -- key of the day this call already locked, or of no day lock yet, is released here: taking an earlier
+  -- day's lock while holding a later one would invert the date order the release door takes them in.
+  if reservation_record.id is not null and reservation_record.status = 'reserved'
+    and (day_record.id is null or day_record.id = reservation_record.spend_day_id)
+  then
+    perform 1 from app.talent_intelligence_spend_days as day_row
+    where day_row.id = reservation_record.spend_day_id
+    for update;
+    perform private.release_stale_talent_intelligence_day(
+      reservation_record.spend_day_id, 1000);
     select reservation_row.* into reservation_record
     from app.talent_intelligence_spend_reservations as reservation_row
     where reservation_row.idempotency_key = p_idempotency_key;
@@ -736,7 +756,8 @@ begin
   where day_row.id = reservation_record.spend_day_id;
   return query select
     case reservation_record.status
-      when 'reserved' then 'admitted'
+      when 'reserved' then
+        case when reservation_record.release_after <= now_ts then 'released' else 'admitted' end
       when 'released' then 'released'
       else 'already_settled'
     end,
