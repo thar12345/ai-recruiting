@@ -1821,27 +1821,78 @@ model client_company_stages {
 }
 
 model client_connect_invitations {
-  id                    String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id            String?    @db.Uuid
-  proposed_company_name String?
-  proposed_training_use String?
-  contact_email         String     @db.Citext
-  contact_name          String?
-  token_hash            String     @unique(map: "client_connect_invitations_token_key")
-  status                String     @default("pending")
-  created_at            DateTime   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  expires_at            DateTime   @default(dbgenerated("(transaction_timestamp() + '7 days'::interval)")) @db.Timestamptz(6)
-  opened_at             DateTime?  @db.Timestamptz(6)
-  accepted_at           DateTime?  @db.Timestamptz(6)
-  revoked_at            DateTime?  @db.Timestamptz(6)
-  created_by_member_id  String     @db.Uuid
-  correlation_id        String     @db.Uuid
-  lock_version          BigInt     @default(0)
-  companies             companies? @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "client_connect_invitations_company_fkey")
-  members               members    @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "client_connect_invitations_member_fkey")
+  id                                                                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                                                        String?             @db.Uuid
+  proposed_company_name                                             String?
+  proposed_training_use                                             String?
+  contact_email                                                     String              @db.Citext
+  contact_name                                                      String?
+  token_hash                                                        String              @unique(map: "client_connect_invitations_token_key")
+  status                                                            String              @default("pending")
+  created_at                                                        DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  expires_at                                                        DateTime            @default(dbgenerated("(transaction_timestamp() + '7 days'::interval)")) @db.Timestamptz(6)
+  opened_at                                                         DateTime?           @db.Timestamptz(6)
+  accepted_at                                                       DateTime?           @db.Timestamptz(6)
+  revoked_at                                                        DateTime?           @db.Timestamptz(6)
+  created_by_member_id                                              String              @db.Uuid
+  correlation_id                                                    String              @db.Uuid
+  lock_version                                                      BigInt              @default(0)
+  review_reason                                                     String?
+  review_company_id                                                 String?             @db.Uuid
+  confirmed_company_name                                            String?
+  companies_client_connect_invitations_company_idTocompanies        companies?          @relation("client_connect_invitations_company_idTocompanies", fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_connect_invitations_company_fkey")
+  members                                                           members             @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "client_connect_invitations_member_fkey")
+  companies_client_connect_invitations_review_company_idTocompanies companies?          @relation("client_connect_invitations_review_company_idTocompanies", fields: [review_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_connect_invitations_review_company_fkey")
+  client_connections                                                client_connections?
 
   @@index([company_id, created_at(sort: Desc)], map: "client_connect_invitations_company_idx")
   @@index([created_by_member_id], map: "client_connect_invitations_member_idx")
+  @@index([review_company_id], map: "client_connect_invitations_review_company_idx", where: raw("(review_company_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model client_connection_source_grants {
+  connection_id        String             @db.Uuid
+  source_group         String
+  granted              Boolean
+  changed_at           DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  changed_by_kind      String
+  changed_by_member_id String?            @db.Uuid
+  client_connections   client_connections @relation(fields: [connection_id], references: [id], onUpdate: NoAction, map: "client_connection_source_grants_connection_fkey")
+  members              members?           @relation(fields: [changed_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_connection_source_grants_member_fkey")
+
+  @@id([connection_id, source_group])
+  @@index([changed_by_member_id], map: "client_connection_source_grants_member_idx", where: raw("(changed_by_member_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model client_connections {
+  id                              String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                      String                            @db.Uuid
+  invitation_id                   String                            @unique(map: "client_connections_invitation_key") @db.Uuid
+  oauth_client_id                 String                            @db.Uuid
+  contact_email                   String                            @db.Citext
+  contact_name                    String
+  contact_title                   String
+  assistant                       String
+  status                          String                            @default("active")
+  connected_at                    DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  last_seen_at                    DateTime?                         @db.Timestamptz(6)
+  ended_at                        DateTime?                         @db.Timestamptz(6)
+  end_reason                      String?
+  company_domain_mismatch         Boolean
+  correlation_id                  String                            @db.Uuid
+  created_at                      DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                    BigInt                            @default(0)
+  client_connection_source_grants client_connection_source_grants[]
+  companies                       companies                         @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "client_connections_company_fkey")
+  client_connect_invitations      client_connect_invitations        @relation(fields: [invitation_id], references: [id], onUpdate: NoAction, map: "client_connections_invitation_fkey")
+  mcp_oauth_clients               mcp_oauth_clients                 @relation(fields: [oauth_client_id], references: [id], onUpdate: NoAction, map: "client_connections_oauth_client_fkey")
+  mcp_oauth_grants                mcp_oauth_grants[]
+
+  @@unique([id, company_id], map: "client_connections_id_company_key")
+  @@index([company_id, connected_at(sort: Desc)], map: "client_connections_company_idx")
+  @@index([oauth_client_id], map: "client_connections_oauth_client_idx")
   @@schema("app")
 }
 
@@ -1867,7 +1918,9 @@ model companies {
   calcom_bookings                                                                           calcom_bookings[]
   calcom_connect_invitations                                                                calcom_connect_invitations[]
   client_company_stages                                                                     client_company_stages?
-  client_connect_invitations                                                                client_connect_invitations[]
+  client_connect_invitations_client_connect_invitations_company_idTocompanies               client_connect_invitations[]        @relation("client_connect_invitations_company_idTocompanies")
+  client_connect_invitations_client_connect_invitations_review_company_idTocompanies        client_connect_invitations[]        @relation("client_connect_invitations_review_company_idTocompanies")
+  client_connections                                                                        client_connections[]
   client_mailbox_invitations                                                                client_mailbox_invitations[]
   members                                                                                   members                             @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?          @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
@@ -3424,6 +3477,7 @@ model mcp_oauth_clients {
   metadata_fetched_at              DateTime?                          @db.Timestamptz(6)
   created_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  client_connections               client_connections[]
   mcp_oauth_authorization_requests mcp_oauth_authorization_requests[]
   mcp_oauth_grants                 mcp_oauth_grants[]
 
@@ -3449,6 +3503,7 @@ model mcp_oauth_grants {
   revoke_reason                    String?
   mcp_oauth_clients                mcp_oauth_clients                @relation(fields: [oauth_client_id], references: [id], onUpdate: NoAction, map: "mcp_oauth_grants_client_fkey")
   companies                        companies                        @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "mcp_oauth_grants_company_fkey")
+  client_connections               client_connections               @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "mcp_oauth_grants_connection_fkey")
   mcp_oauth_authorization_requests mcp_oauth_authorization_requests @relation(fields: [authorization_request_id], references: [id], onUpdate: NoAction, map: "mcp_oauth_grants_request_fkey")
   mcp_oauth_tokens                 mcp_oauth_tokens[]
 
@@ -3529,6 +3584,7 @@ model members {
   chat_pilot_members                                                                                      chat_pilot_members?
   client_company_stages                                                                                   client_company_stages[]
   client_connect_invitations                                                                              client_connect_invitations[]
+  client_connection_source_grants                                                                         client_connection_source_grants[]
   client_linkedin_invitations                                                                             client_linkedin_invitations[]
   client_mailbox_assignments                                                                              client_mailbox_assignments[]
   client_mailbox_invitations                                                                              client_mailbox_invitations[]
