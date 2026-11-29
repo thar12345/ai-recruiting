@@ -1595,3 +1595,24 @@ export {
   linkedInSenderTaskKinds,
   type LinkedInSenderTaskKind,
 } from "./linkedin-sender-tasks.ts";
+
+export {
+  isAcceptableRedirectUri,
+  isClientMetadataDocumentUrl,
+  isOAuthState,
+  isOpaqueToken,
+  isPkceVerifier,
+  isS256Challenge,
+  maximumMcpUrlLength,
+  mcpGrantRevokeReasons,
+  mcpOAuthLifetimeSeconds,
+  mcpOAuthScopes,
+  mcpScopeContextWrite,
+  mcpScopeOfflineAccess,
+  normalizeRequestedScopes,
+  redirectUriAllowed,
+  redirectUriMatches,
+  type McpGrantRevokeReason,
+  type McpOAuthScope,
+  type McpScopeResult,
+} from "./mcp-oauth.ts";

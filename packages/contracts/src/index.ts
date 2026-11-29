@@ -954,3 +954,23 @@ export {
   type AutonomousSourcingPolicyRequestProblemCode,
   type AutonomousSourcingPolicyRequestResult,
 } from "./autonomous-sourcing-policy.ts";
+
+export {
+  maximumMcpClientNameLength,
+  maximumMcpRedirectUris,
+  mcpAuthorizationServerMetadata,
+  mcpClientMetadataDocumentSchema,
+  mcpClientRegistrationRequestSchema,
+  mcpClientRegistrationResponseSchema,
+  mcpIssuer,
+  mcpOAuthErrorCodes,
+  mcpProtectedResourceMetadata,
+  mcpResourcePath,
+  mcpResourceUrl,
+  mcpTokenResponseSchema,
+  type McpClientMetadataDocument,
+  type McpClientRegistrationRequest,
+  type McpClientRegistrationResponse,
+  type McpOAuthErrorCode,
+  type McpTokenResponse,
+} from "./mcp-oauth.ts";
