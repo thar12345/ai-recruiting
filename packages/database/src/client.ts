@@ -153,6 +153,8 @@ import type {
   AutonomousSourcingActivityPort,
   AutonomousSourcingAdvancePort,
   AutonomousSourcingAdvanceWorkerPort,
+  AutonomousSourcingBriefSnapshotStore,
+  AutonomousSourcingBriefSource,
   AutonomousSourcingCyclePort,
   AutonomousSourcingCycleWorkerPort,
   AutonomousJudgeReplayWorkerPort,
@@ -354,7 +356,10 @@ import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourc
 import { createAutonomousJudgeReplayWorkerRepository } from "./autonomous-sourcing-judge-replay-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
-import { createAutonomousSourcingPersonaModeRepository } from "./autonomous-sourcing/index.ts";
+import {
+  createAutonomousSourcingBriefRepository,
+  createAutonomousSourcingPersonaModeRepository,
+} from "./autonomous-sourcing/index.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
 import { createAutonomousSourcingReviewRepository } from "./autonomous-sourcing-review-repository.ts";
@@ -614,6 +619,8 @@ export interface Database
     AutonomousSourcingOutcomeMetricsPort,
     AutonomousSourcingAdvancePort,
     AutonomousSourcingAdvanceWorkerPort,
+    AutonomousSourcingBriefSnapshotStore,
+    AutonomousSourcingBriefSource,
     AutonomousSourcingCyclePort,
     AutonomousSourcingCycleWorkerPort,
     AutonomousSourcingReviewPort,
@@ -1233,6 +1240,10 @@ export function createDatabase(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
+  const autonomousSourcingBrief = createAutonomousSourcingBriefRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const autonomousSourcingPolicy = createAutonomousSourcingPolicyRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -5244,6 +5255,42 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingPersonaMode.moveAutonomousSourcingToRolePersonas(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingBriefInputs: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingBriefSource["loadAutonomousSourcingBriefInputs"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingBrief.loadAutonomousSourcingBriefInputs(
+        ...arguments_,
+      );
+    },
+    saveAutonomousSourcingBriefSnapshot: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingBriefSnapshotStore["saveAutonomousSourcingBriefSnapshot"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingBrief.saveAutonomousSourcingBriefSnapshot(
+        ...arguments_,
+      );
+    },
+    readAutonomousSourcingBriefSnapshot: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingBriefSnapshotStore["readAutonomousSourcingBriefSnapshot"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingBrief.readAutonomousSourcingBriefSnapshot(
         ...arguments_,
       );
     },
