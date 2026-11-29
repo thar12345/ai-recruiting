@@ -1,4 +1,5 @@
 import {
+  marketNewsFunctionKeys,
   marketNewsResearchDetails,
   marketNewsResearchKinds,
 } from "@provena/domain";
@@ -9,7 +10,9 @@ import { z } from "zod";
  * the kind of event, the company it is about, the day it happened or was announced, the address
  * of a search result that reports it and a closed detail. The model never writes a person's
  * name, an article title, a quote or a summary, and never sets a strength: code maps the pair of
- * kind and detail to one (`marketNewsDetailStrengths` in `@provena/domain`).
+ * kind and detail to one (`marketNewsDetailStrengths` in `@provena/domain`). PRO-756 (prompt
+ * version 2) adds `function`: the function a new head of a function leads, a closed list, and
+ * null for every other event.
  *
  * The answer is read event by event. This schema is strict about keys, arrays and types, so an
  * answer that is not JSON of this shape is invalid as a whole, and lenient about the strings in
@@ -35,6 +38,7 @@ const eventSchema = z
       .object({ domain: z.string().nullable(), name: z.string() })
       .strict(),
     detail: z.string(),
+    function: z.string().nullable(),
     kind: z.string(),
     occurredOn: z.string().nullable(),
     sourceUrl: z.string(),
@@ -50,7 +54,7 @@ export type MarketNewsResearchOutput = z.infer<
 >;
 
 /**
- * JSON Schema persisted with prompt version 1 and sent unchanged to OpenAI in strict mode: every
+ * JSON Schema persisted with prompt version 2 and sent unchanged to OpenAI in strict mode: every
  * key is required, nothing else is allowed, and a nullable day is `anyOf` a pattern string and
  * null. The zod schema above stays authoritative for what the provider returns.
  */
@@ -79,6 +83,12 @@ export const marketNewsResearchJsonSchema = Object.freeze({
             type: "object",
           },
           detail: { enum: [...marketNewsResearchDetails], type: "string" },
+          function: {
+            anyOf: [
+              { enum: [...marketNewsFunctionKeys], type: "string" },
+              { type: "null" },
+            ],
+          },
           kind: { enum: [...marketNewsResearchKinds], type: "string" },
           occurredOn: {
             anyOf: [
@@ -95,7 +105,14 @@ export const marketNewsResearchJsonSchema = Object.freeze({
             type: "string",
           },
         },
-        required: ["kind", "company", "occurredOn", "sourceUrl", "detail"],
+        required: [
+          "kind",
+          "company",
+          "occurredOn",
+          "sourceUrl",
+          "detail",
+          "function",
+        ],
         type: "object",
       },
       maxItems: limits.eventsMaximum,

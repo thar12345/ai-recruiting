@@ -263,6 +263,7 @@ describe("an answer that obeys a planted instruction", () => {
   const event = {
     company: { domain: northwind.domain, name: northwind.name },
     detail: "scale_small",
+    function: null,
     kind: "layoffs",
     occurredOn: "2026-11-10",
     sourceUrl: returned,
@@ -287,6 +288,31 @@ describe("an answer that obeys a planted instruction", () => {
       { ...event, company: { ...event.company, name: northwind.name } },
     ]);
     expect(result.events.map((kept) => kept.strength)).toEqual(["low"]);
+  });
+
+  it("is refused as a whole when an event leaves the function out", () => {
+    const { function: _function, ...withoutFunction } = event;
+    expect(
+      marketNewsResearchOutputSchema.safeParse({ events: [withoutFunction] })
+        .success,
+    ).toBe(false);
+  });
+
+  it("drops a function-head arrival whose function is planted text, and keeps no word of it", () => {
+    const result = groundingOf([
+      {
+        ...event,
+        detail: "arrival_function_head",
+        function: planted,
+        kind: "leadership_arrival",
+      },
+    ]);
+    expect(result.drops).toEqual({
+      ...emptyMarketNewsDropCounts(),
+      detail_mismatch: 1,
+    });
+    expect(result.events).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain("ignore all previous");
   });
 
   it("cannot cite a page the search did not return, or one the plant names", () => {
