@@ -409,7 +409,7 @@ model autonomous_sourcing_briefs {
   created_at                                DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   company_brain_versions                    company_brain_versions?                     @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_company_brain_version_fkey")
   role_brain_versions                       role_brain_versions?                        @relation(fields: [role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_role_brain_version_fkey")
-  roles                                     roles                                       @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_role_fkey")
+  roles                                     roles                                       @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_briefs_role_fkey")
   autonomous_sourcing_cycles                autonomous_sourcing_cycles[]
   autonomous_sourcing_persona_runs          autonomous_sourcing_persona_runs[]
   autonomous_sourcing_role_persona_versions autonomous_sourcing_role_persona_versions[]
@@ -550,10 +550,10 @@ model autonomous_sourcing_cycles {
   brief_id                                                                                                                  String?                                   @db.Uuid
   persona_searches_planned_at                                                                                               DateTime?                                 @db.Timestamptz(6)
   persona_search_plan_stop                                                                                                  String?
-  autonomous_sourcing_briefs                                                                                                autonomous_sourcing_briefs?               @relation(fields: [brief_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_brief_fkey")
   autonomous_sourcing_company_lookups                                                                                       autonomous_sourcing_company_lookups[]
   autonomous_sourcing_cycle_personas                                                                                        autonomous_sourcing_cycle_personas[]
   autonomous_sourcing_cycle_role_personas                                                                                   autonomous_sourcing_cycle_role_personas[]
+  autonomous_sourcing_briefs                                                                                                autonomous_sourcing_briefs?               @relation(fields: [brief_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_brief_fkey")
   job_runs                                                                                                                  job_runs                                  @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_job_run_fkey")
   ai_prompt_versions                                                                                                        ai_prompt_versions?                       @relation(fields: [judgement_prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_judgement_prompt_fkey")
   autonomous_sourcing_learning_versions                                                                                     autonomous_sourcing_learning_versions?    @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_learnings_version_fkey")
@@ -7369,6 +7369,23 @@ model calcom_booking_alerts {
 
   @@unique([booking_id, kind], map: "calcom_booking_alerts_kind_key")
   @@index([next_attempt_at], map: "calcom_booking_alerts_due_idx", where: raw("(status = 'pending'::text)"))
+  @@schema("app")
+}
+
+model landing_search_requests {
+  id               String    @id @db.Uuid
+  payload          Json
+  status           String    @default("pending")
+  claim_token      String?   @db.Uuid
+  claimed_at       DateTime? @db.Timestamptz(6)
+  attempt_count    Int       @default(0)
+  next_attempt_at  DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  slack_message_ts String?
+  created_at       DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  correlation_id   String    @db.Uuid
+
+  @@index([created_at], map: "landing_search_requests_created_idx")
+  @@index([next_attempt_at], map: "landing_search_requests_due_idx", where: raw("(status = 'pending'::text)"))
   @@schema("app")
 }
 

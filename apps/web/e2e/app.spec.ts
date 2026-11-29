@@ -36,18 +36,13 @@ test.describe("application shell", () => {
     expect(response?.status()).toBe(200);
     expect(response?.headers()["cache-control"]).toContain("no-store");
     await expect(page).toHaveURL("/");
-    const header = page.getByRole("banner");
-    const dashboard = header.getByRole("link", {
-      name: englishMessages.Product.Landing.viewDashboard,
+    const footer = page.getByRole("contentinfo");
+    const signIn = footer.getByRole("link", {
+      name: englishMessages.Product.Landing.memberSignIn,
       exact: true,
     });
-    await expect(
-      header.getByRole("link", {
-        name: englishMessages.Product.Landing.getStarted,
-      }),
-    ).toHaveCount(0);
-    await expect(dashboard).toHaveAttribute("href", "/dashboard");
-    await dashboard.click();
+    await expect(signIn).toHaveAttribute("href", "/login");
+    await signIn.click();
     await expect(page).toHaveURL("/chat");
     await expect(
       page.getByRole("heading", {

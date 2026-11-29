@@ -24,7 +24,7 @@ select is((select pg_catalog.count(*)::integer from persona_store_objects as obj
   where pg_catalog.to_regprocedure(object_row.signature) is not null),
   11, 'the four doors, the six helpers and the trigger function exist');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
-  where revision.revision = '20261129115217'
+  where revision.revision = '20261129130512'
     and revision.minimum_runtime_revision = '20261127081500'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor of the revision before it');

@@ -158,6 +158,7 @@ import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-conne
 import { createProcessCalcomInbox } from "../../../inngest/process-calcom-inbox";
 import { createRaiseUnbookedCandidateTasks } from "../../../inngest/raise-unbooked-candidate-tasks";
 import { createReconcileCalcomBookings } from "../../../inngest/reconcile-calcom-bookings";
+import { createNotifyLandingSearchRequest } from "../../../inngest/notify-landing-search-request";
 import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-booking";
 import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
@@ -165,7 +166,11 @@ import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
 import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
 import { createSlackThreadRuntime } from "../../../lib/slack-threads";
 import { createProvisionSlackChannel } from "../../../inngest/provision-slack-channel";
-import { createInternalSlack, createSlack } from "../../../lib/slack";
+import {
+  createInternalSlack,
+  createLandingSearchSlack,
+  createSlack,
+} from "../../../lib/slack";
 import { createInterestedReplyAlertPorts } from "../../../lib/interested-reply-alert";
 import {
   createSendingInfrastructure,
@@ -774,6 +779,15 @@ function createHandlers(config: WorkflowsConfig) {
           slack,
           channelId: config.slackBookingAlertChannelId ?? null,
           appOrigin: config.appOrigin,
+          claimToken: randomUUID,
+        }),
+        createNotifyLandingSearchRequest(client, {
+          store: database,
+          slack: createLandingSearchSlack(config, { fetchApi: fetch }),
+          channelId:
+            config.slackBotToken === undefined
+              ? null
+              : (config.slackSearchRequestChannelId ?? null),
           claimToken: randomUUID,
         }),
         createRaiseUnbookedCandidateTasks(client, database),
