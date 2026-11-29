@@ -21,6 +21,12 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * visit that follows writes nothing; with a cycle open nothing is paused and the pause
  * is deferred. A wait is proven with pg_blocking_pids and a busy answer with the
  * answer itself, never with a sleep.
+ * PRO-789 adds the persona round, which takes the Company and the Role before anything
+ * else and waits for them: two opens of one Role, an open and a switch-off, and an open
+ * and a normal sourcing run starting, each in both orders, then a per-company claim and a
+ * persona claim of one persona cycle and two persona claims of it. The per-company claim
+ * answers not_found for a persona cycle whoever holds the lease, and a second persona claim
+ * answers busy.
  */
 
 export function parseAutonomousSourcingAdvanceConcurrencyArguments(
@@ -1391,6 +1397,453 @@ async function capAgainstSuggestionSweep(
   }
 }
 
+/**
+ * A Role in the role_personas mode with a brief of its sources: the Role of createRole,
+ * moved to the persona mode, which nothing has written yet.
+ */
+async function createPersonaRole(
+  owner: Client,
+  world: World,
+): Promise<{ brief: string; roleId: string }> {
+  const roleId = await createRole(owner, world);
+  const brief = randomUUID();
+  await script(
+    owner,
+    "provena_migrator",
+    `update app.autonomous_sourcing_settings set persona_mode='role_personas' where role_id='${roleId}';
+     insert into app.autonomous_sourcing_briefs(id,role_id,source_kind,role_brain_version_id,company_brain_version_id,client_stage_lock_version,schema_version,brief_json,fingerprint)
+       values('${brief}','${roleId}','role_brain',
+         (select latest_approved_version_id from app.role_brains where role_id='${roleId}'),
+         (select current_version_id from app.company_brains where company_id='${world.company}'),
+         (select lock_version from app.client_company_stages where company_id='${world.company}'),
+         1,
+         pg_catalog.jsonb_build_object('schemaVersion',1,
+           'role',pg_catalog.jsonb_build_object('id','${roleId}'::uuid,'companyId','${world.company}'::uuid,'title','Synthetic advance role'),
+           'mustHaves',pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('id','m1','sourceKey','must_have:1','text','Five years running payment systems')),
+           'niceToHaves','[]'::jsonb,'antiPatterns','[]'::jsonb,'targetBackgrounds','[]'::jsonb,
+           'locationRule','[]'::jsonb,'namedCompanies','[]'::jsonb,
+           'seniority',pg_catalog.jsonb_build_object('band','{"levelMax":"senior","levelMin":"mid","yearsMax":10,"yearsMin":3}'::jsonb,'texts','[]'::jsonb),
+           'company',pg_catalog.jsonb_build_object('whatTheyDo','[]'::jsonb,'sellsTo','[]'::jsonb,'stageAndFunding','[]'::jsonb,'growth','[]'::jsonb,
+             'stage',pg_catalog.jsonb_build_object('latestRound',null,'headcount',50,'fundingTotalUsd',null,'growthBasisPoints',null))),
+         pg_catalog.md5('${roleId}')||pg_catalog.md5('${brief}'));`,
+  );
+  return { brief, roleId };
+}
+
+const openPersonaSql = `select outcome, cycle_id::text as "cycleId"
+  from private.open_autonomous_sourcing_persona_cycle($1::uuid, $2::uuid, 'switch_on', null, $3::uuid, $4::uuid)`;
+const claimPersonaSql = `select outcome, claim_token::text as "claimToken"
+  from private.claim_autonomous_sourcing_persona_cycle($1::uuid, true)`;
+const claimOldSql = `select outcome, claim_token::text as "claimToken"
+  from private.claim_autonomous_sourcing_cycle($1::uuid)`;
+
+type PersonaOpen = Readonly<{ outcome: string; cycleId: string | null }>;
+type PersonaClaim = Readonly<{ outcome: string; claimToken: string | null }>;
+
+function openPersonaValues(
+  role: { brief: string; roleId: string },
+  key: string = randomUUID(),
+): readonly unknown[] {
+  return [role.roleId, role.brief, key, randomUUID()];
+}
+
+/** What a persona Role holds: its cycles and the one event, job run and audit row of each. */
+async function personaState(owner: Client, roleId: string) {
+  const result = await as<{ cycles: string; settings: string }>(
+    owner,
+    "provena_migrator",
+    `select
+       coalesce((select pg_catalog.string_agg(trigger||':'||status||':'||persona_mode, ',' order by cycle_number)
+         from app.autonomous_sourcing_cycles where role_id=$1::uuid), '-')
+       ||'/'||(select pg_catalog.count(*) from app.outbox_events
+         where event_type='provena/autonomous-sourcing-persona-cycle.requested.v1'
+           and payload_json->>'roleId'=$1::text)::text
+       ||'/'||(select pg_catalog.count(*) from app.job_runs
+         where job_type='run-autonomous-sourcing-persona-cycle-v1' and input_json->>'roleId'=$1::text)::text
+       ||'/'||(select pg_catalog.count(*) from app.audit_events
+         where action='autonomous_sourcing.cycle_requested' and after_json->>'roleId'=$1::text)::text as cycles,
+       (select enabled::text from app.autonomous_sourcing_settings where role_id=$1::uuid) as settings`,
+    [roleId],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0];
+}
+
+const noPersonaCycle = "-/0/0/0";
+const onePersonaCycle = "switch_on:queued:role_personas/1/1/1";
+
+/**
+ * Two opens of one Role: the one that holds the Role opens the round, the other waits on the
+ * Role and then finds it open, or replays when it is the same request.
+ */
+async function personaOpenAgainstPersonaOpen(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const [holder, contender] of [
+    [first, second],
+    [second, first],
+  ] as const) {
+    const role = await createPersonaRole(owner, world);
+    const key = randomUUID();
+    const opened = await holdAs<PersonaOpen>(
+      holder,
+      "provena_worker",
+      openPersonaSql,
+      openPersonaValues(role, key),
+    );
+    assert.equal(opened.outcome, "opened");
+    assert.ok(opened.cycleId);
+    const waiting = await startBlockedAs<PersonaOpen>(
+      owner,
+      contender,
+      "provena_worker",
+      openPersonaSql,
+      openPersonaValues(role),
+    );
+    await holder.query("commit");
+    const refused = await waiting.pending;
+    await contender.query("commit");
+    assert.equal(refused.rows[0]?.outcome, "cycle_active");
+    assert.equal(refused.rows[0]?.cycleId, null);
+    assert.equal(
+      (await personaState(owner, role.roleId)).cycles,
+      onePersonaCycle,
+    );
+
+    // The same request again replays the round it opened and writes nothing.
+    const replayed = await as<PersonaOpen>(
+      contender,
+      "provena_worker",
+      openPersonaSql,
+      openPersonaValues(role, key),
+    );
+    assert.equal(replayed.rows[0]?.outcome, "replayed");
+    assert.equal(replayed.rows[0]?.cycleId, opened.cycleId);
+    assert.equal(
+      (await personaState(owner, role.roleId)).cycles,
+      onePersonaCycle,
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+}
+
+/** An open and a switch-off, in both orders. */
+async function personaOpenAgainstSwitchOff(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const off = (roleId: string) => [
+    world.member.id,
+    world.member.auth,
+    roleId,
+    0,
+    randomUUID(),
+    randomUUID(),
+  ];
+
+  // The switch holds the Role first: the open waits for it and then finds the engine off.
+  {
+    const role = await createPersonaRole(owner, world);
+    const changed = await holdAs<{ outcome: string }>(
+      first,
+      "provena_web",
+      switchOffSql,
+      off(role.roleId),
+    );
+    assert.equal(changed.outcome, "disabled");
+    const waiting = await startBlockedAs<PersonaOpen>(
+      owner,
+      second,
+      "provena_worker",
+      openPersonaSql,
+      openPersonaValues(role),
+    );
+    await first.query("commit");
+    const refused = await waiting.pending;
+    await second.query("commit");
+    assert.equal(refused.rows[0]?.outcome, "not_enabled");
+    assert.deepEqual(await personaState(owner, role.roleId), {
+      cycles: noPersonaCycle,
+      settings: "false",
+    });
+  }
+
+  // The open holds the Role first: the switch waits, then turns the engine off, and the
+  // round's first paid door refuses, so nothing is spent.
+  {
+    const role = await createPersonaRole(owner, world);
+    const opened = await holdAs<PersonaOpen>(
+      first,
+      "provena_worker",
+      openPersonaSql,
+      openPersonaValues(role),
+    );
+    assert.equal(opened.outcome, "opened");
+    const waiting = await startBlockedAs<{ outcome: string }>(
+      owner,
+      second,
+      "provena_web",
+      switchOffSql,
+      off(role.roleId),
+    );
+    await first.query("commit");
+    const changed = await waiting.pending;
+    await second.query("commit");
+    assert.equal(changed.rows[0]?.outcome, "disabled");
+    assert.deepEqual(await personaState(owner, role.roleId), {
+      cycles: onePersonaCycle,
+      settings: "false",
+    });
+
+    const claimed = await as<{
+      outcome: string;
+      claimToken: string;
+      lookups: readonly { targetCompanyId: string }[];
+    }>(
+      owner,
+      "provena_worker",
+      `select outcome, claim_token::text as "claimToken", pending_lookups_json as lookups
+         from private.claim_autonomous_sourcing_persona_cycle($1::uuid, true)`,
+      [opened.cycleId],
+    );
+    assert.equal(claimed.rows[0]?.outcome, "claimed");
+    const lookup = claimed.rows[0]?.lookups[0];
+    assert.ok(lookup);
+    const begun = await as<{ outcome: string }>(
+      owner,
+      "provena_worker",
+      "select outcome from private.begin_autonomous_sourcing_target_lookup($1::uuid, $2::uuid, $3::uuid, null)",
+      [opened.cycleId, claimed.rows[0]?.claimToken, lookup.targetCompanyId],
+    );
+    assert.equal(begun.rows[0]?.outcome, "not_enabled");
+    const cost = await as<{ cost: string }>(
+      owner,
+      "provena_migrator",
+      "select cost_micro_usd::text as cost from app.autonomous_sourcing_cycles where id=$1::uuid",
+      [opened.cycleId],
+    );
+    assert.equal(cost.rows[0]?.cost, "0");
+  }
+}
+
+/** An open and a normal sourcing run starting, in both orders. */
+async function personaOpenAgainstSourcingRun(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const runs = async (roleId: string) =>
+    (
+      await as<{ count: string }>(
+        owner,
+        "provena_migrator",
+        "select pg_catalog.count(*)::text as count from app.sourcing_runs where role_id=$1::uuid",
+        [roleId],
+      )
+    ).rows[0]?.count;
+
+  // The run holds the Role first: the open waits for it and then sees the search active.
+  {
+    const role = await createPersonaRole(owner, world);
+    await first.query("begin");
+    await first.query("set local role provena_migrator");
+    await first.query(lockRoleSql, [role.roleId]);
+    await first.query(startRunSql(role.roleId));
+    const waiting = await startBlockedAs<PersonaOpen>(
+      owner,
+      second,
+      "provena_worker",
+      openPersonaSql,
+      openPersonaValues(role),
+    );
+    await first.query("commit");
+    const refused = await waiting.pending;
+    await second.query("commit");
+    assert.equal(refused.rows[0]?.outcome, "sourcing_search_active");
+    assert.equal(
+      (await personaState(owner, role.roleId)).cycles,
+      noPersonaCycle,
+    );
+    assert.equal(await runs(role.roleId), "1");
+    await disableRole(owner, role.roleId, world.member);
+  }
+
+  // The open holds the Role first: the run waits for it and then starts, because the engine
+  // never blocks a normal search. The round's own search stage waits for it.
+  {
+    const role = await createPersonaRole(owner, world);
+    const opened = await holdAs<PersonaOpen>(
+      first,
+      "provena_worker",
+      openPersonaSql,
+      openPersonaValues(role),
+    );
+    assert.equal(opened.outcome, "opened");
+    const waiting = await startBlockedAs(
+      owner,
+      second,
+      "provena_migrator",
+      lockRoleSql,
+      [role.roleId],
+    );
+    await first.query("commit");
+    await waiting.pending;
+    await second.query(startRunSql(role.roleId));
+    await second.query("commit");
+    assert.equal(
+      (await personaState(owner, role.roleId)).cycles,
+      onePersonaCycle,
+    );
+    assert.equal(await runs(role.roleId), "1");
+    await disableRole(owner, role.roleId, world.member);
+  }
+}
+
+/** A persona cycle, opened by the persona door and not claimed. */
+async function openedPersonaCycle(owner: Client, world: World) {
+  const role = await createPersonaRole(owner, world);
+  const opened = await as<PersonaOpen>(
+    owner,
+    "provena_worker",
+    openPersonaSql,
+    openPersonaValues(role),
+  );
+  assert.equal(opened.rows[0]?.outcome, "opened");
+  assert.ok(opened.rows[0]?.cycleId);
+  return { cycleId: opened.rows[0].cycleId, role };
+}
+
+async function jobRunClaim(owner: Client, cycleId: string) {
+  const result = await as<{ claim: string }>(
+    owner,
+    "provena_migrator",
+    `select job_row.status::text||':'||coalesce(job_row.claim_token::text,'-') as claim
+       from app.job_runs as job_row
+       join app.autonomous_sourcing_cycles as cycle_row on cycle_row.job_run_id=job_row.id
+      where cycle_row.id=$1::uuid`,
+    [cycleId],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0].claim;
+}
+
+/**
+ * A per-company claim and a persona claim of one persona cycle: whichever holds the cycle's row
+ * first, the per-company claim answers not_found and writes nothing, and the persona claim
+ * claims the round.
+ */
+async function oldClaimAgainstPersonaClaim(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // The persona claim holds the cycle first: the per-company claim waits on the row, then
+  // finds a job run of another type.
+  {
+    const { cycleId, role } = await openedPersonaCycle(owner, world);
+    const held = await holdAs<PersonaClaim>(
+      first,
+      "provena_worker",
+      claimPersonaSql,
+      [cycleId],
+    );
+    assert.equal(held.outcome, "claimed");
+    assert.ok(held.claimToken);
+    const waiting = await startBlockedAs<PersonaClaim>(
+      owner,
+      second,
+      "provena_worker",
+      claimOldSql,
+      [cycleId],
+    );
+    await first.query("commit");
+    const refused = await waiting.pending;
+    await second.query("commit");
+    assert.equal(refused.rows[0]?.outcome, "not_found");
+    assert.equal(refused.rows[0]?.claimToken, null);
+    assert.equal(
+      await jobRunClaim(owner, cycleId),
+      `processing:${held.claimToken}`,
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+
+  // The per-company claim holds the cycle first: it answers not_found with the row still
+  // locked, the persona claim waits and then claims.
+  {
+    const { cycleId, role } = await openedPersonaCycle(owner, world);
+    const refused = await holdAs<PersonaClaim>(
+      first,
+      "provena_worker",
+      claimOldSql,
+      [cycleId],
+    );
+    assert.equal(refused.outcome, "not_found");
+    const waiting = await startBlockedAs<PersonaClaim>(
+      owner,
+      second,
+      "provena_worker",
+      claimPersonaSql,
+      [cycleId],
+    );
+    await first.query("commit");
+    const claimed = await waiting.pending;
+    await second.query("commit");
+    assert.equal(claimed.rows[0]?.outcome, "claimed");
+    assert.equal(
+      await jobRunClaim(owner, cycleId),
+      `processing:${claimed.rows[0]?.claimToken}`,
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+}
+
+/** Two persona claims of one cycle: the one that holds it claims, the other waits and finds it busy. */
+async function twoPersonaClaims(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const [holder, contender] of [
+    [first, second],
+    [second, first],
+  ] as const) {
+    const { cycleId, role } = await openedPersonaCycle(owner, world);
+    const held = await holdAs<PersonaClaim>(
+      holder,
+      "provena_worker",
+      claimPersonaSql,
+      [cycleId],
+    );
+    assert.equal(held.outcome, "claimed");
+    const waiting = await startBlockedAs<PersonaClaim>(
+      owner,
+      contender,
+      "provena_worker",
+      claimPersonaSql,
+      [cycleId],
+    );
+    await holder.query("commit");
+    const busy = await waiting.pending;
+    await contender.query("commit");
+    assert.equal(busy.rows[0]?.outcome, "busy");
+    assert.equal(busy.rows[0]?.claimToken, null);
+    assert.equal(
+      await jobRunClaim(owner, cycleId),
+      `processing:${held.claimToken}`,
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+}
+
 /** Every race the lane runs, in order. The test pins the names so none is dropped silently. */
 const races = [
   ["twoVisits", twoVisits],
@@ -1402,6 +1855,11 @@ const races = [
   ["capAgainstPaidCalls", capAgainstPaidCalls],
   ["capAgainstMemberCommands", capAgainstMemberCommands],
   ["capAgainstSuggestionSweep", capAgainstSuggestionSweep],
+  ["personaOpenAgainstPersonaOpen", personaOpenAgainstPersonaOpen],
+  ["personaOpenAgainstSwitchOff", personaOpenAgainstSwitchOff],
+  ["personaOpenAgainstSourcingRun", personaOpenAgainstSourcingRun],
+  ["oldClaimAgainstPersonaClaim", oldClaimAgainstPersonaClaim],
+  ["twoPersonaClaims", twoPersonaClaims],
 ] as const;
 
 export const autonomousSourcingAdvanceConcurrencyRaces = Object.freeze(

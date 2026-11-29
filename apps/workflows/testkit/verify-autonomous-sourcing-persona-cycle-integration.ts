@@ -1,0 +1,709 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  loadAutonomousSourcingCyclePanel,
+  snapshotAutonomousSourcingBrief,
+  startAutonomousSourcingPersonaCycle,
+  type ExaSourcingRunSearchRow,
+} from "@provena/application";
+import { createDatabase, type Database } from "@provena/database";
+import {
+  FakeCompanyGrowth,
+  FakeExaCompanySearch,
+  FakeExaPeopleSearch,
+  RecordingEventPublisher,
+} from "@provena/testkit";
+import { InngestTestEngine } from "@inngest/test";
+import { Inngest } from "inngest";
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
+import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
+import {
+  localWebDatabaseUrl,
+  localWorkerDatabaseUrl,
+} from "../../../scripts/local/environment.js";
+import {
+  reportWorkflowRuntimeChildFailure,
+  type WorkflowRuntimeChildStage,
+} from "../../../scripts/local/workflow-runtime-diagnostics.js";
+import { createOutboxDispatcher } from "../src/inngest/outbox-dispatcher.js";
+import { createRunAutonomousSourcingPersonaCycle } from "../src/inngest/run-autonomous-sourcing-persona-cycle.js";
+
+const failureMessage =
+  "The local autonomous sourcing persona round integration check failed.";
+const seededPolicyId = "a5000000-0000-4000-8000-000000000001";
+const seededPersonaWriterPromptId = "ac000000-0000-4000-8000-000000000001";
+
+interface RoundFixture {
+  readonly aiRunId: string;
+  readonly authUserId: string;
+  readonly brainId: string;
+  readonly companyBrainId: string;
+  readonly companyBrainVersionId: string;
+  readonly companyId: string;
+  readonly correlationId: string;
+  readonly memberId: string;
+  readonly personaId: string;
+  readonly personaRunId: string;
+  readonly personaVersionId: string;
+  readonly providerCompanyId: string;
+  readonly requestKey: string;
+  readonly roleBrainVersionId: string;
+  readonly roleId: string;
+  readonly secondRequestKey: string;
+  readonly targetCompanyId: string;
+}
+
+function fail(): never {
+  throw new Error(failureMessage);
+}
+
+function fixture(): RoundFixture {
+  const suffix = randomUUID().replaceAll("-", "").slice(0, 16);
+  return Object.freeze({
+    aiRunId: randomUUID(),
+    authUserId: randomUUID(),
+    brainId: randomUUID(),
+    companyBrainId: randomUUID(),
+    companyBrainVersionId: randomUUID(),
+    companyId: randomUUID(),
+    correlationId: randomUUID(),
+    memberId: randomUUID(),
+    personaId: randomUUID(),
+    personaRunId: randomUUID(),
+    personaVersionId: randomUUID(),
+    providerCompanyId: `it-${suffix}`,
+    requestKey: randomUUID(),
+    roleBrainVersionId: randomUUID(),
+    roleId: randomUUID(),
+    secondRequestKey: randomUUID(),
+    targetCompanyId: randomUUID(),
+  });
+}
+
+function quoted(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`;
+}
+
+/** One person Exa returned, who works at the fixture's source company now and fits its persona. */
+function person(n: number, providerCompanyId: string): ExaSourcingRunSearchRow {
+  return {
+    entity: {
+      educationHistory: [
+        {
+          dates: { from: "2012-09-01", to: "2016-06-01" },
+          degree: "B.Sc. Computing",
+          institution: { id: null, name: "Synthetic University" },
+        },
+      ],
+      firstName: "Synthetic",
+      id: `exa-persona-round-person-${String(n)}`,
+      lastName: `Person${String(n)}`,
+      location: "London, United Kingdom",
+      name: `Synthetic Person${String(n)}`,
+      workHistory: [
+        {
+          company: { id: providerCompanyId, name: "Synthetic Source Company" },
+          dates: { from: "2020-03-01", to: null },
+          location: "London, United Kingdom",
+          title: "Senior Payments Engineer",
+        },
+        {
+          company: { id: "exa-past", name: "Past Company" },
+          dates: { from: "2016-07-01", to: "2020-02-01" },
+          location: "Leeds, United Kingdom",
+          title: "Software Engineer",
+        },
+      ],
+    },
+    image: null,
+    publishedDate: null,
+    text: null,
+    title: null,
+    url: `https://www.linkedin.com/in/synthetic-persona-round-${String(n)}`,
+  };
+}
+
+async function insertFixture(
+  owner: Client,
+  input: RoundFixture,
+): Promise<void> {
+  const suffix = input.companyId.replaceAll("-", "");
+  await owner.query("begin");
+  try {
+    await owner.query("insert into auth.users (id) values ($1::uuid)", [
+      input.authUserId,
+    ]);
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.members (id, auth_user_id, email, display_name, status)
+       values ($1::uuid, $2::uuid, $3::text, 'Synthetic Persona Round Operator', 'active')`,
+      [
+        input.memberId,
+        input.authUserId,
+        `persona-round-${suffix}@example.test`,
+      ],
+    );
+    await owner.query(
+      `insert into app.companies (id, name, slug, status, time_zone, created_by_member_id)
+       values ($1::uuid, 'Synthetic Persona Round Company', $2::text, 'active', 'UTC', $3::uuid)`,
+      [input.companyId, `persona-round-${suffix}`, input.memberId],
+    );
+    await owner.query(
+      `insert into app.client_company_stages (company_id, headcount, source)
+       values ($1::uuid, 50, 'provider')`,
+      [input.companyId],
+    );
+    await owner.query(
+      "insert into app.company_brains (id, company_id) values ($1::uuid, $2::uuid)",
+      [input.companyBrainId, input.companyId],
+    );
+    await owner.query(
+      `insert into app.company_brain_versions (id, company_brain_id, version_number, source,
+         schema_version, content_checksum, section_coverage_json, created_by_member_id)
+       values ($1::uuid, $2::uuid, 1, 'human_edit', 1, $3::text, '{}'::jsonb, $4::uuid)`,
+      [
+        input.companyBrainVersionId,
+        input.companyBrainId,
+        `persona-round-${suffix}`,
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      "update app.company_brains set current_version_id = $1::uuid where id = $2::uuid",
+      [input.companyBrainVersionId, input.companyBrainId],
+    );
+    await owner.query(
+      `insert into app.roles (id, company_id, title, status, time_zone, activated_at, created_by_member_id)
+       values ($1::uuid, $2::uuid, 'Synthetic Persona Round Role', 'active', 'UTC', pg_catalog.now(), $3::uuid)`,
+      [input.roleId, input.companyId, input.memberId],
+    );
+    await owner.query(
+      "insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)",
+      [input.brainId, input.roleId],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions (id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id, seniority_band_json)
+       values ($1::uuid, $2::uuid, 1, 'human_edit', 1, $3::text, '{}'::jsonb, $4::uuid,
+         '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb)`,
+      [
+        input.roleBrainVersionId,
+        input.brainId,
+        `persona-round-role-${suffix}`,
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `update app.role_brains set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [input.roleBrainVersionId, input.brainId],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_settings (role_id, enabled, enabled_changed_by_member_id,
+         enabled_changed_at, persona_mode)
+       values ($1::uuid, true, $2::uuid, pg_catalog.now(), 'role_personas')`,
+      [input.roleId, input.memberId],
+    );
+    // The source company has its stage facts already, below the client's headcount, so the round's
+    // stage lookups find nothing to ask a provider about.
+    await owner.query(
+      `insert into app.autonomous_sourcing_company_stages (provider, provider_company_id, lookup_status,
+         headcount, facts_observed_at)
+       values ('exa', $1::text, 'found', 20, pg_catalog.now())`,
+      [input.providerCompanyId],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_target_companies (id, role_id, name, domain, source_group,
+         status, provider_company_id)
+       values ($1::uuid, $2::uuid, 'Synthetic Source Company', 'source.example.test', 'recommended',
+         'queued', $3::text)`,
+      [input.targetCompanyId, input.roleId, input.providerCompanyId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * The Role's one persona and the writer run that made it, so the round's upkeep finds nothing that
+ * asks for a new run and the round goes straight to its plan. The run belongs to the brief the start
+ * command will pin, which is why the brief is snapshotted first.
+ */
+async function insertPersona(
+  owner: Client,
+  input: RoundFixture,
+  briefId: string,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "insert into app.autonomous_sourcing_role_personas (id, role_id) values ($1::uuid, $2::uuid)",
+      [input.personaId, input.roleId],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_role_persona_versions (id, role_id, persona_id, version_number,
+         origin, schema_version, spec_json, label, rationale, created_by_member_id)
+       values ($1::uuid, $2::uuid, $3::uuid, 1, 'human_edit', 2, $4::jsonb, 'Payments engineers',
+         'Engineers at payment companies.', $5::uuid)`,
+      [
+        input.personaVersionId,
+        input.roleId,
+        input.personaId,
+        JSON.stringify({
+          currentEmployers: [input.targetCompanyId],
+          educationLevel: "bachelor",
+          employment: "current",
+          experienceYears: { max: 12, min: 3 },
+          locations: ["London"],
+          minTenureMonths: 12,
+          pastEmployers: [],
+          schemaVersion: 2,
+          titles: ["Payments Engineer"],
+        }),
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_role_persona_companies (persona_version_id, role_id, kind,
+         ordinal, target_company_id)
+       values ($1::uuid, $2::uuid, 'source', 0, $3::uuid)`,
+      [input.personaVersionId, input.roleId, input.targetCompanyId],
+    );
+    await owner.query(
+      `update app.autonomous_sourcing_role_personas set current_version_id = $1::uuid, lock_version = 1
+       where id = $2::uuid`,
+      [input.personaVersionId, input.personaId],
+    );
+    await owner.query(
+      `insert into app.ai_runs (id, capability, prompt_version_id, provider, model, status,
+         idempotency_key, input_manifest_json, completed_at)
+       values ($1::uuid, 'autonomous_sourcing_role_personas', $2::uuid, 'openai', 'fixture-model',
+         'succeeded', $3::text, $4::jsonb, pg_catalog.now())`,
+      [
+        input.aiRunId,
+        seededPersonaWriterPromptId,
+        `persona-round-ai-${input.aiRunId}`,
+        JSON.stringify({ personaRunId: input.personaRunId }),
+      ],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_persona_runs (id, role_id, request_key, trigger, status,
+         brief_id, policy_version_id, result_ai_run_id, personas_written, completed_at, created_at)
+       values ($1::uuid, $2::uuid, $3::uuid, 'first', 'completed', $4::uuid, $5::uuid, $6::uuid, 1,
+         pg_catalog.now() - interval '1 day', pg_catalog.now() - interval '1 day')`,
+      [
+        input.personaRunId,
+        input.roleId,
+        randomUUID(),
+        briefId,
+        seededPolicyId,
+        input.aiRunId,
+      ],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function exercise(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RoundFixture,
+): Promise<void> {
+  const snapshot = await snapshotAutonomousSourcingBrief(
+    { source: worker, store: worker },
+    input.roleId,
+  );
+  if (snapshot.outcome !== "saved" && snapshot.outcome !== "existing") fail();
+  await insertPersona(owner, input, snapshot.briefId);
+
+  const dependencies = {
+    briefs: { source: worker, store: worker },
+    doors: worker,
+  } as const;
+  const command = {
+    correlationId: input.correlationId,
+    requestKey: input.requestKey,
+    requestedByMemberId: input.memberId,
+    roleId: input.roleId,
+    trigger: "manual",
+  } as const;
+  // The gate off refuses before any door is called, and the gate on opens one queued round.
+  const refused = await startAutonomousSourcingPersonaCycle(
+    dependencies,
+    command,
+    { rolePersonasEnabled: false },
+  );
+  if (refused.outcome !== "feature_disabled") fail();
+  const started = await startAutonomousSourcingPersonaCycle(
+    dependencies,
+    command,
+    { rolePersonasEnabled: true },
+  );
+  if (started.outcome !== "opened") fail();
+  const replayed = await startAutonomousSourcingPersonaCycle(
+    dependencies,
+    command,
+    { rolePersonasEnabled: true },
+  );
+  const second = await startAutonomousSourcingPersonaCycle(
+    dependencies,
+    { ...command, requestKey: input.secondRequestKey },
+    { rolePersonasEnabled: true },
+  );
+  if (
+    replayed.outcome !== "replayed" ||
+    replayed.cycleId !== started.cycleId ||
+    second.outcome !== "cycle_active"
+  ) {
+    fail();
+  }
+  const queued = await owner.query<{
+    readonly brief_id: string;
+    readonly persona_mode: string;
+    readonly status: string;
+  }>(
+    `select status, persona_mode, brief_id::text as brief_id
+     from app.autonomous_sourcing_cycles where id = $1::uuid`,
+    [started.cycleId],
+  );
+  if (
+    queued.rows[0]?.status !== "queued" ||
+    queued.rows[0].persona_mode !== "role_personas" ||
+    queued.rows[0].brief_id !== snapshot.briefId
+  ) {
+    fail();
+  }
+
+  // The real dispatcher publishes the round's own event on identifiers alone.
+  const publisher = new RecordingEventPublisher();
+  const dispatched = await new InngestTestEngine({
+    function: createOutboxDispatcher(
+      new Inngest({ id: "local-persona-round-dispatch", isDev: true }),
+      worker,
+      { claimToken: randomUUID, now: () => new Date(), publisher },
+    ),
+  }).execute({
+    events: [
+      { data: { cron: "*/1 * * * *" }, name: "inngest/scheduled.timer" },
+    ],
+  });
+  const publication = publisher.published.find(
+    (event) =>
+      typeof event.envelope === "object" &&
+      event.envelope !== null &&
+      "recordId" in event.envelope &&
+      event.envelope.recordId === started.cycleId,
+  );
+  if (
+    dispatched.error !== undefined ||
+    publication === undefined ||
+    publication.eventName !==
+      "provena/autonomous-sourcing-persona-cycle.requested.v1"
+  ) {
+    fail();
+  }
+
+  const lookup = new FakeExaCompanySearch();
+  const people = new FakeExaPeopleSearch({
+    kind: "ok",
+    rows: [
+      person(1, input.providerCompanyId),
+      person(2, input.providerCompanyId),
+    ],
+  });
+  const round = createRunAutonomousSourcingPersonaCycle(
+    new Inngest({ id: "local-persona-round-worker", isDev: true }),
+    worker,
+    lookup,
+    people,
+    new FakeCompanyGrowth(),
+    true,
+  );
+  const event = {
+    data: publication.envelope,
+    name: "provena/autonomous-sourcing-persona-cycle.requested.v1",
+  };
+  const ran = await new InngestTestEngine({
+    function: round,
+    // The engine does not resolve a sleep on its own, so the sleeps a round could reach are mocked.
+    steps: Array.from({ length: 32 }, (_, index) => ({
+      handler: () => undefined,
+      id: `wait-for-persona-writing-${String(index)}`,
+    })),
+  }).execute({ events: [event] });
+  if (ran.error !== undefined) fail();
+  // A round whose writer was not asked for polls nothing, and no company text was sent anywhere.
+  if (lookup.requests.length !== 0 || people.requests.length < 1) fail();
+
+  const state = await owner.query<{
+    readonly cost: string;
+    readonly job_status: string;
+    readonly results: number;
+    readonly searches_cost: string;
+    readonly status: string;
+    readonly stop_reason: string | null;
+    readonly summary: Record<string, unknown>;
+    readonly unlinked: number;
+  }>(
+    `select cycle_row.status, cycle_row.stop_reason, cycle_row.cost_micro_usd::text as cost,
+       job_row.status::text as job_status, job_row.output_summary_json as summary,
+       (select coalesce(pg_catalog.sum(search_row.cost_micro_usd), 0)::text
+         from app.autonomous_sourcing_persona_searches as search_row
+         where search_row.cycle_id = cycle_row.id) as searches_cost,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
+         where result_row.role_id = cycle_row.role_id and result_row.status = 'awaiting_judgement'
+           and result_row.persona_search_id is not null
+           and result_row.role_persona_version_id = $2::uuid) as results,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
+         where result_row.role_id = cycle_row.role_id
+           and (result_row.persona_search_id is null or result_row.status <> 'awaiting_judgement')) as unlinked
+     from app.autonomous_sourcing_cycles as cycle_row
+     join app.job_runs as job_row on job_row.id = cycle_row.job_run_id
+     where cycle_row.id = $1::uuid`,
+    [started.cycleId, input.personaVersionId],
+  );
+  const row = state.rows[0];
+  if (
+    row?.status !== "completed" ||
+    row.stop_reason !== null ||
+    row.job_status !== "succeeded" ||
+    row.results < 1 ||
+    row.unlinked !== 0 ||
+    row.cost !== row.searches_cost ||
+    typeof row.summary.searchesSent !== "number" ||
+    row.summary.searchesSent < 1 ||
+    row.summary.stored !== row.results ||
+    row.summary.stopReason !== null ||
+    typeof row.summary.pins !== "object"
+  ) {
+    fail();
+  }
+
+  // The same event again ends at its first claim: the round is over, nothing is sent twice.
+  const again = await new InngestTestEngine({ function: round }).execute({
+    events: [event],
+  });
+  if (
+    again.error !== undefined ||
+    people.requests.length !== (await sentCount(owner, started.cycleId))
+  ) {
+    fail();
+  }
+
+  // The web reads the round's panel in one shape.
+  const panel = await loadAutonomousSourcingCyclePanel(
+    web,
+    { actorAuthUserId: input.authUserId, actorMemberId: input.memberId },
+    input.roleId,
+  );
+  if (
+    panel.outcome !== "loaded" ||
+    panel.panel === null ||
+    panel.panel.cycleId !== started.cycleId ||
+    panel.panel.status !== "completed" ||
+    panel.panel.counts.mode !== "role_personas" ||
+    panel.panel.counts.stored !== row.results ||
+    panel.panel.pins.briefId !== snapshot.briefId
+  ) {
+    fail();
+  }
+}
+
+async function sentCount(owner: Client, cycleId: string): Promise<number> {
+  const sent = await owner.query<{ readonly sent: number }>(
+    `select pg_catalog.count(*)::integer as sent
+     from app.autonomous_sourcing_persona_searches
+     where cycle_id = $1::uuid and status in ('persisted', 'failed', 'ambiguous')`,
+    [cycleId],
+  );
+  return sent.rows[0]?.sent ?? -1;
+}
+
+/**
+ * Removes the fixture's rows, the people the round stored, the shared Exa connection and gate the
+ * search step created (other checks require them absent), and the stage facts the fixture wrote.
+ * Foreign keys and the immutable triggers are off for the delete, so the order does not matter.
+ */
+async function removeFixture(
+  owner: Client,
+  input: RoundFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    const tables = await owner.query<{ readonly table_name: string }>(
+      `select table_name from information_schema.columns
+       where table_schema = 'app' and column_name = 'role_id' and table_name <> 'roles'`,
+    );
+    const cycles = await owner.query<{ readonly id: string }>(
+      "select id::text as id from app.autonomous_sourcing_cycles where role_id = $1::uuid",
+      [input.roleId],
+    );
+    // The first claim queues a target list build when the Role Brain's inputs changed, with its own
+    // job run and outbox event.
+    const builds = await owner.query<{ readonly id: string }>(
+      `select id::text as id from app.autonomous_sourcing_target_list_builds
+       where role_id = $1::uuid`,
+      [input.roleId],
+    );
+    const cycleIds = [
+      ...cycles.rows.map((cycle) => cycle.id),
+      ...builds.rows.map((build) => build.id),
+    ];
+    const people = await owner.query<{ readonly person_id: string }>(
+      "select person_id::text as person_id from app.autonomous_sourcing_results where role_id = $1::uuid",
+      [input.roleId],
+    );
+    const personIds = people.rows.map((person) => person.person_id);
+    await owner.query(
+      "delete from app.person_profile_snapshots where person_id = any($1::uuid[])",
+      [personIds],
+    );
+    await owner.query(
+      "delete from app.person_identifiers where person_id = any($1::uuid[])",
+      [personIds],
+    );
+    await owner.query("delete from app.people where id = any($1::uuid[])", [
+      personIds,
+    ]);
+    await owner.query(
+      `delete from app.job_runs where subject_id = any($1::uuid[])
+         or id in (select job_run_id from app.autonomous_sourcing_persona_runs
+           where role_id = $2::uuid and job_run_id is not null)`,
+      [cycleIds, input.roleId],
+    );
+    await owner.query(
+      "delete from app.outbox_events where aggregate_id = any($1::uuid[])",
+      [cycleIds],
+    );
+    await owner.query(
+      `delete from app.audit_events where resource_id = any($1::uuid[])
+         or correlation_id = $2::uuid`,
+      [cycleIds, input.correlationId],
+    );
+    await owner.query(
+      `delete from app.role_brain_items where role_brain_version_id in
+         (select id from app.role_brain_versions where role_brain_id = $1::uuid)`,
+      [input.brainId],
+    );
+    await owner.query(
+      "delete from app.role_brain_versions where role_brain_id = $1::uuid",
+      [input.brainId],
+    );
+    for (const { table_name: tableName } of tables.rows) {
+      await owner.query(
+        `delete from app.${quoted(tableName)} where role_id = $1::uuid`,
+        [input.roleId],
+      );
+    }
+    await owner.query("delete from app.ai_runs where id = $1::uuid", [
+      input.aiRunId,
+    ]);
+    await owner.query(
+      "delete from app.autonomous_sourcing_company_stages where provider_company_id = $1::text",
+      [input.providerCompanyId],
+    );
+    await owner.query(
+      `delete from app.provider_connections
+       where provider = 'exa' and scope_type = 'global' and scope_key = 'global'`,
+    );
+    await owner.query("delete from app.exa_rate_gate where singleton");
+    await owner.query("delete from app.roles where id = $1::uuid", [
+      input.roleId,
+    ]);
+    await owner.query(
+      "delete from app.client_company_stages where company_id = $1::uuid",
+      [input.companyId],
+    );
+    await owner.query(
+      `delete from app.company_brain_versions where company_brain_id = $1::uuid`,
+      [input.companyBrainId],
+    );
+    await owner.query("delete from app.company_brains where id = $1::uuid", [
+      input.companyBrainId,
+    ]);
+    await owner.query("delete from app.companies where id = $1::uuid", [
+      input.companyId,
+    ]);
+    await owner.query("delete from app.members where id = $1::uuid", [
+      input.memberId,
+    ]);
+    await owner.query("reset role");
+    await owner.query("delete from auth.users where id = $1::uuid", [
+      input.authUserId,
+    ]);
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Runs a role_personas round from its start command to stored results awaiting judgement: the
+ * command pins the brief, the dispatcher publishes the round's event, the round function runs every
+ * stage against the real doors with fake providers, and the web reads the panel. Nothing here calls
+ * a provider.
+ */
+export async function verifyAutonomousSourcingPersonaCycleIntegration(): Promise<void> {
+  const prepared = prepareLocalSupabaseSession();
+  if (!("session" in prepared)) {
+    reportWorkflowRuntimeChildFailure("prepare");
+    fail();
+  }
+  const input = fixture();
+  const owner = new Client({
+    application_name: "provena_persona_round_integration_owner",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  let web: Database | undefined;
+  let worker: Database | undefined;
+  let connected = false;
+  let inserted = false;
+  let failed = false;
+  let stage: WorkflowRuntimeChildStage = "topology";
+  const cleanupFailed = (caught?: unknown): void => {
+    reportWorkflowRuntimeChildFailure("cleanup", caught);
+    failed = true;
+  };
+  try {
+    const topology = await verifyLocalSupabaseTopology(
+      prepared.session.runtime,
+    );
+    if (!("state" in topology) || topology.state !== "ready") fail();
+    stage = "fixture";
+    await owner.connect();
+    connected = true;
+    web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
+    worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
+    inserted = true;
+    await insertFixture(owner, input);
+    stage = "exercise";
+    await exercise(owner, web, worker, input);
+  } catch (caught) {
+    reportWorkflowRuntimeChildFailure(stage, caught);
+    failed = true;
+  } finally {
+    if (worker !== undefined) await worker.close().catch(cleanupFailed);
+    if (web !== undefined) await web.close().catch(cleanupFailed);
+    if (connected && inserted) {
+      await removeFixture(owner, input).catch(cleanupFailed);
+    }
+    if (connected) await owner.end().catch(cleanupFailed);
+    if (!prepared.session.dispose()) cleanupFailed();
+  }
+  if (failed) fail();
+}

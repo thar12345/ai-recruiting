@@ -74,6 +74,8 @@ const sourcingChatIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const sourcingRunIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-run-integration.ts";
+const autonomousSourcingPersonaCycleIntegrationModule =
+  "./apps/workflows/testkit/verify-autonomous-sourcing-persona-cycle-integration.ts";
 const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const enrollmentControlIntegrationModule =
@@ -1408,6 +1410,18 @@ async function verifySourcingRun(): Promise<void> {
   );
 }
 
+/** Run a role_personas round from its start command to stored results awaiting judgement, through
+ * the real dispatcher and doors with fake providers. */
+async function verifyAutonomousSourcingPersonaCycle(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "autonomous-sourcing-persona-cycle",
+    integrationModuleArguments(
+      autonomousSourcingPersonaCycleIntegrationModule,
+      "verifyAutonomousSourcingPersonaCycleIntegration",
+    ),
+  );
+}
+
 /** Only the child verifier's fixed diagnostic labels may leave its stderr. */
 export function parseEnrichmentIntegrationFailureStage(
   stderr: string,
@@ -1672,6 +1686,9 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     // assertions first in line, unaffected by the wall-clock time this
     // check's own worker attempt spends.
     await verifySourcingRun();
+    // After verifySourcingRun, which also removes the shared Exa connection and gate row: this check
+    // creates and removes the same two.
+    await verifyAutonomousSourcingPersonaCycle();
     const reconcileFixture = await runWorkflowRuntimeCheck(
       "provider-reconcile-preflight",
       openProviderReconcileFixture,

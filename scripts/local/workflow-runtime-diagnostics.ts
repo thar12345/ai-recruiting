@@ -21,6 +21,7 @@ export const workflowRuntimeChecks = [
   "role-brain-diff",
   "sourcing-chat",
   "sourcing-run",
+  "autonomous-sourcing-persona-cycle",
   "enrichment",
   "enrollment-control",
   "sending-webhook",
