@@ -190,6 +190,7 @@ select is((select pg_catalog.string_agg(attribute_row.attname || ':'
 -- Fixtures
 -- ---------------------------------------------------------------------------
 
+grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
 insert into auth.users (id) values ('00000000-0000-4000-8000-000000036601');
 
