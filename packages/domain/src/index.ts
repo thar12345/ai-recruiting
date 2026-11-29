@@ -972,6 +972,23 @@ export {
   type AutonomousSourcingRolePersonaVersionOrigin,
 } from "./autonomous-sourcing/role-persona-store.ts";
 export {
+  autonomousSourcingRolePersonaAddOutcomes,
+  autonomousSourcingRolePersonaChangeOutcomes,
+  autonomousSourcingRolePersonaEditContextOutcomes,
+  autonomousSourcingRolePersonaEditOutcomes,
+  autonomousSourcingRolePersonaEditRefusalReasons,
+  autonomousSourcingRolePersonaMemberActions,
+  autonomousSourcingRolePersonaRetireNoteLength,
+  findAutonomousSourcingRolePersonaBandAdjustment,
+  type AutonomousSourcingRolePersonaAddOutcome,
+  type AutonomousSourcingRolePersonaChangeOutcome,
+  type AutonomousSourcingRolePersonaEditContextOutcome,
+  type AutonomousSourcingRolePersonaEditOutcome,
+  type AutonomousSourcingRolePersonaEditRefusal,
+  type AutonomousSourcingRolePersonaEditRefusalReason,
+  type AutonomousSourcingRolePersonaMemberAction,
+} from "./autonomous-sourcing/role-persona-edits.ts";
+export {
   applySeniorityBandToPersonaDraft,
   clampTitlesAndYearsToSeniorityBand,
   readTitleSeniorityLevel,
