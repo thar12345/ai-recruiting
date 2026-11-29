@@ -7375,6 +7375,40 @@
       "unavailableTitle": "This connection link is unavailable",
       "unavailableDescription": "It may have expired or been replaced. Ask your Provena contact for a new link.",
       "requestFailed": "We could not save that. Try again in a moment."
+    },
+    "ClientConnect": {
+      "title": "Connect Provena to Claude",
+      "brand": "Provena",
+      "eyebrow": "Private link",
+      "greeting": "Hello {name},",
+      "invitedBy": "{member} at Provena invited you to connect Provena to Claude for {company}.",
+      "nothingConnects": "Opening this page connects nothing.",
+      "asksTitle": "What Provena will ask for",
+      "asks": {
+        "overview": "Your company overview",
+        "openRoles": "Your open roles and hiring plans",
+        "team": "How your team is structured",
+        "interviewProcess": "How you interview candidates"
+      },
+      "connectorTitle": "Connector address",
+      "connectorLabel": "Provena connector address",
+      "addToClaude": "Add to Claude",
+      "copied": "Address copied. Follow the steps below to add it in Claude.",
+      "copyManual": "Your browser blocked copying. The address is selected: press Ctrl+C or Cmd+C to copy it.",
+      "stepsTitle": "Add it in Claude",
+      "steps": {
+        "open": "In Claude, open Customize, then Connectors.",
+        "add": "Choose Add, then Add custom connector.",
+        "paste": "Enter Provena as the name and paste the address above.",
+        "signIn": "Choose Continue and sign in when Claude asks.",
+        "finish": "Choose Add."
+      },
+      "teamNote": "On a Team or Enterprise plan, an owner adds it under Organization settings, then Connectors.",
+      "noEmail": "Provena never emails you. This link came from {member}.",
+      "expires": "This link expires {date}.",
+      "noLogin": "You do not need a Provena account.",
+      "unavailableTitle": "This link is unavailable",
+      "unavailableDescription": "It may have expired or been replaced. Ask the person who sent it for a new link."
     }
   },
   "DesignSystem": {
