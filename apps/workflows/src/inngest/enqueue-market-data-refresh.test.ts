@@ -525,6 +525,32 @@ describe("opening the day's scheduled run", () => {
     ]);
   });
 
+  it("stops waiting after 160 minutes, leaves the run unopened, and still queues the day and evaluates the signals", async () => {
+    const store = database();
+    vi.mocked(store.openScheduledMarketRefresh).mockResolvedValue({
+      outcome: "manual_running",
+      requestId,
+      waitUntil: "2026-11-29T05:00:00.000Z",
+    });
+    const result = await workflow(
+      store,
+      true,
+      Array.from(
+        { length: 159 },
+        (_, n) => `wait-for-manual-market-refresh-${n}`,
+      ),
+    ).execute({ events: [cronEvent] });
+
+    expect(result.error).toBeUndefined();
+    expect(store.openScheduledMarketRefresh).toHaveBeenCalledTimes(160);
+    expect(store.enqueueMarketDataRefresh).toHaveBeenCalledTimes(1);
+    expect(result.result).toMatchObject({ outcome: "queued", queuedCount: 12 });
+    expect(result.result).toHaveProperty("scored");
+    expect(
+      logged.filter((entry) => entry.message === "market_refresh_opened"),
+    ).toHaveLength(160);
+  }, 120_000);
+
   it("throws, so the run is retried, when the door refuses the call", async () => {
     const store = database();
     vi.mocked(store.openScheduledMarketRefresh).mockResolvedValue({

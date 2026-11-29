@@ -1010,7 +1010,9 @@ test("the lane races market refresh runs last, each proven by who it waits for",
     );
     assert.match(body, /await refreshCleanup\(owner\);/u);
   }
-  // Both orders of the three scenarios that have an order wait for the other holder once each.
+  // Both orders of the three scenarios that have an order wait for the other holder once each. The open
+  // against a request has a third wait: after 03:37 UTC a request is refused until the day is opened,
+  // so with the request held first the lane proves that the open waits for it and then opens.
   const orders = [
     "manualRequestAgainstScheduledOpen",
     "manualQueueAgainstDailyQueue",
@@ -1020,11 +1022,30 @@ test("the lane races market refresh runs last, each proven by who it waits for",
     const start = source.indexOf(`async function ${name}(`);
     const next = source.indexOf("\nasync function ", start + 1);
     const body = source.slice(start, next === -1 ? undefined : next);
-    assert.equal(body.match(/await blockedBy\(owner,/gu)?.length, 2, name);
+    assert.equal(
+      body.match(/await blockedBy\(owner,/gu)?.length,
+      name === "manualRequestAgainstScheduledOpen" ? 3 : 2,
+      name,
+    );
     assert.match(
       body,
       /for \(const \w+ of \[true, false\]\)/u,
       `${name} runs both orders`,
+    );
+  }
+  // A manual request is refused from 03:37 UTC until the day has a scheduled run, so every scenario whose
+  // request must be admitted opens the day first.
+  for (const name of [
+    "twoManualRequests",
+    "manualQueueAgainstDailyQueue",
+    "expiryAgainstSettle",
+  ]) {
+    const start = source.indexOf(`async function ${name}(`);
+    const next = source.indexOf("\nasync function ", start + 1);
+    assert.match(
+      source.slice(start, next === -1 ? undefined : next),
+      /await refreshDayOpened\(owner\);/u,
+      `${name} opens the day before it asks`,
     );
   }
   // Every cleanup that deletes the jobs of a day starts by deleting the runs that link them.
