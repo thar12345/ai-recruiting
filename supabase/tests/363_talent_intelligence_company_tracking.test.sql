@@ -9,7 +9,7 @@
 -- The whole suite is one transaction, so every row it writes has one creation time and is undone with
 -- it. The days the dormancy pass settles are fresh dates far from any other suite.
 begin;
-select plan(374);
+select plan(383);
 
 create temporary table tc_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -978,6 +978,10 @@ select is(pg_temp.idents('exa-363-pa') || ' ' || pg_temp.idents('exa-363-pb'),
   'and no identifier moves');
 select is(pg_temp.preq('p-6', 'Peer Both', 'pb363.example.test', '3630002'), 'conflict|true|false',
   'a replay answers conflict');
+select is(pg_temp.preq('p-6b', 'Peer Both Again', 'pb363.example.test', '3630002'), 'conflict|false|false',
+  'the same two companies named by another request are a conflict again');
+select is(pg_temp.conflicts('exa-363-pb'), 'domain:open:request:exa-363-pb>exa-363-pa',
+  'and record no second conflict row');
 
 select is(pg_temp.preq('p-7', 'Peer Domain', 'pb363.example.test'), 'tracked|false|true',
   'a domain alone is matched too');
@@ -1528,6 +1532,37 @@ select is((select pg_catalog.count(*)::integer
     or pg_catalog.strpos(proc_row.prosrc, 'company_headcount_history') > 0
     or pg_catalog.strpos(proc_row.prosrc, 'company_funding_rounds') > 0), 0,
   'and none of this change''s functions reads the evaluator cache');
+
+-- ---------------------------------------------------------------------------
+-- Many companies: the backfill and the repair hold no unbounded number of locks
+-- ---------------------------------------------------------------------------
+
+select pg_temp.x($q$alter table app.market_companies disable trigger market_companies_identifiers_sync$q$);
+select pg_temp.x($q$insert into app.market_companies (exa_company_id, name, domain, entry_reason, created_at)
+  select 'exa-363-bulk-bf-' || pg_catalog.lpad(n::text, 5, '0'), 'Bulk Backfill ' || n::text,
+    'bulkbf' || n::text || '.example.test', 'role_target', '2026-03-01 00:00:00+00'
+  from pg_catalog.generate_series(1, 2000) as n$q$);
+select is(pg_temp.q('select private.backfill_market_company_identifiers()::text'), '4000',
+  'the backfill of 2,000 companies attaches an Exa id and a domain for each, with no lock for any');
+select is(pg_temp.n($q$select pg_catalog.count(*)::text from app.market_company_identifiers as identifier_row
+  join app.market_companies as company_row on company_row.id = identifier_row.market_company_id
+  where company_row.exa_company_id like 'exa-363-bulk-bf-%'$q$), 4000, 'and they are all held');
+select is(pg_temp.q('select private.backfill_market_company_identifiers()::text'), '0',
+  'a second backfill attaches nothing');
+select pg_temp.x($q$insert into app.market_companies (exa_company_id, name, entry_reason, created_at)
+  select 'exa-363-bulk-rp-' || pg_catalog.lpad(n::text, 4, '0'), 'Bulk Repair ' || n::text,
+    'role_target', '2026-03-02 00:00:00+00'
+  from pg_catalog.generate_series(1, 600) as n$q$);
+select pg_temp.x($q$alter table app.market_companies enable trigger market_companies_identifiers_sync$q$);
+select is(pg_temp.pass(date '2031-07-01'), 'settled', 'a pass over 600 companies that hold no identifier settles');
+select is(pg_temp.n($q$select pg_catalog.count(*)::text from app.market_company_identifiers as identifier_row
+  join app.market_companies as company_row on company_row.id = identifier_row.market_company_id
+  where company_row.exa_company_id like 'exa-363-bulk-rp-%'$q$), 500,
+  'and its repair attaches at most 500 identifiers, so it holds at most that many locks');
+select is(pg_temp.pass(date '2031-07-02'), 'settled', 'the next pass settles');
+select is(pg_temp.n($q$select pg_catalog.count(*)::text from app.market_company_identifiers as identifier_row
+  join app.market_companies as company_row on company_row.id = identifier_row.market_company_id
+  where company_row.exa_company_id like 'exa-363-bulk-rp-%'$q$), 600, 'and repairs the rest');
 
 select finish();
 rollback;

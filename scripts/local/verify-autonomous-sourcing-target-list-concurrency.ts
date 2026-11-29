@@ -54,7 +54,8 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * races of direct and peer company tracking: two records of one new company, a Member's record against
  * a Role's record of the same Exa id in both orders, two peer requests at a daily limit of one, two
  * companies that claim one domain (the second skips the busy identifier and waits for nobody), and a
- * Member's record against the dormancy pass in both orders.
+ * Member's record against the dormancy pass in both orders, and a peer request that names two
+ * companies against the dormancy pass (its conflict row is written, never skipped).
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -3024,6 +3025,7 @@ async function main() {
     await twoPeersAtTheDailyLimit(owner, first, second, world);
     await twoCompaniesClaimOneDomain(owner, first, second);
     await passAgainstMemberTracking(owner, first, second, world);
+    await peerConflictAgainstThePass(owner, first, second);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -7289,5 +7291,95 @@ async function passAgainstMemberTracking(
       tracker: world.first.member,
     });
   }
+  await trackingCleanup(owner);
+}
+
+/**
+ * A peer request that names two companies, while the dormancy pass of a fresh day holds every market
+ * row. The conflict is written directly, not skipped as busy: the door waits for the pass, then ends
+ * the request in conflict with exactly one open conflict row, the domain's holder against the
+ * Crustdata id's company. Nothing is tracked and no identifier moves.
+ */
+async function peerConflictAgainstThePass(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  await trackingCleanup(owner);
+  const claimantExa = marketId("tr-pc-claimant");
+  const holderExa = marketId("tr-pc-holder");
+  const domain = `lane-${randomUUID().slice(0, 8)}.example.test`;
+  const crust = String(7_000_000 + Math.floor(Math.random() * 1_000_000));
+  await as(owner, "provena_migrator", trackCompanySql, [
+    claimantExa,
+    "Lane Claimant",
+    null,
+  ]);
+  await as(owner, "provena_migrator", trackCompanySql, [
+    holderExa,
+    "Lane Holder",
+    domain,
+  ]);
+  await as(
+    owner,
+    "provena_migrator",
+    `update app.market_companies set crust_company_id=$2, crust_match_confidence=0.9
+      where exa_company_id=$1`,
+    [claimantExa, crust],
+  );
+  const day = new Date(
+    Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 20_000) * 86_400_000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  const holderPid = await backendPid(first);
+  const waiterPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_migrator");
+  const passed = await first.query<{ outcome: string }>(
+    "select outcome from private.settle_market_company_tracking($1::date)",
+    [day],
+  );
+  assert.equal(passed.rows[0]?.outcome, "settled");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<{ outcome: string }>(
+    "select outcome from private.request_market_company_peer_tracking($1::text,$2::text,$3::text,$4::text,$5::uuid)",
+    [
+      `lane-peer-conflict-${randomUUID()}`,
+      "Lane Both",
+      domain,
+      crust,
+      randomUUID(),
+    ],
+  );
+  try {
+    await blockedBy(owner, waiterPid, holderPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const answered = await waiting;
+  await second.query("commit");
+  assert.equal(answered.rows[0]?.outcome, "conflict");
+  const state = await as<{ conflicts: string; requests: number }>(
+    owner,
+    "provena_migrator",
+    `select (select pg_catalog.string_agg(holder_row.exa_company_id || '>' || claimant_row.exa_company_id || ':' || conflict_row.source, ',')
+              from app.market_company_identifier_conflicts as conflict_row
+              join app.market_companies as holder_row on holder_row.id=conflict_row.holder_market_company_id
+              join app.market_companies as claimant_row on claimant_row.id=conflict_row.claimant_market_company_id
+             where conflict_row.kind='domain' and conflict_row.value=$1 and conflict_row.status='open') as conflicts,
+            (select pg_catalog.count(*) from app.market_tracking_requests where status='conflict')::integer as requests`,
+    [domain],
+  );
+  assert.deepEqual(state.rows[0], {
+    conflicts: `${holderExa}>${claimantExa}:request`,
+    requests: 1,
+  });
   await trackingCleanup(owner);
 }

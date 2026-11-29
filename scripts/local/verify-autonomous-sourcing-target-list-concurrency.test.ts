@@ -896,20 +896,21 @@ test("the lane races direct and peer company tracking last, each proven by who i
     "twoPeersAtTheDailyLimit",
     "twoCompaniesClaimOneDomain",
     "passAgainstMemberTracking",
+    "peerConflictAgainstThePass",
   ];
   const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
   assert.ok(positions.every((position) => position > -1));
   assert.deepEqual(
     positions,
     [...positions].sort((left, right) => left - right),
-    "the five tracking scenarios run in the order the lane names them",
+    "the six tracking scenarios run in the order the lane names them",
   );
   assert.ok(
     lane.indexOf("await stageRowIsTheLastLock(") < positions[0]!,
     "after the last earlier scenario",
   );
   assert.ok(
-    positions[4]! <
+    positions[5]! <
       lane.indexOf('console.log("Autonomous sourcing target list'),
     "and before the lane reports",
   );
