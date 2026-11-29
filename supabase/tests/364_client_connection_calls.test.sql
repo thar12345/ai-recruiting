@@ -260,6 +260,10 @@ select is(private.admit_client_connection_call(pg_temp.c(31), pg_temp.c(21))->>'
 set local role provena_migrator;
 select is((select minute_count from app.client_connection_call_counters where connection_id = pg_temp.c(31)), 30,
   'a second refusal does not count either');
+select is((select pg_catalog.count(*)::integer from app.client_connection_calls), 0,
+  'admitting or refusing calls writes no call-log row');
+select is((select last_seen_at from app.client_connections where id = pg_temp.c(31)), null,
+  'admitting or refusing calls does not move the last seen time');
 
 -- An older minute starts from zero.
 update app.client_connection_call_counters set minute_started_at = minute_started_at - interval '2 minutes'
@@ -328,6 +332,9 @@ set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.client_connection_call_counters
   where connection_id = any(array[pg_temp.c(33), pg_temp.c(34)])), 0,
   'refused admissions created no counter rows');
+select is((select pg_catalog.count(*)::integer from app.client_connection_calls
+  where connection_id = any(array[pg_temp.c(33), pg_temp.c(34)])), 0,
+  'refused admissions wrote no call-log rows');
 
 -- Recording.
 set local role provena_worker;

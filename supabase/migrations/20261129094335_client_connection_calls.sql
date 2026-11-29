@@ -44,7 +44,7 @@ create index client_connection_calls_company_idx
   on app.client_connection_calls (company_id, occurred_at desc);
 
 comment on table app.client_connection_calls is
-  'Append-only log of connector tool calls, one row per tools/call of a registered tool, written by private.record_client_connection_call. Holds the tool name, a closed outcome code and the duration; never an argument, a result or any content. Retention: 90 days, swept by MC-11. No personal data.';
+  'Append-only log of connector tool calls, one row per admitted tools/call of a registered tool (a call that admission refused writes none), written by private.record_client_connection_call. Holds the tool name, a closed outcome code and the duration; never an argument, a result or any content. Retention: 90 days, swept by MC-11. No personal data.';
 comment on column app.client_connection_calls.tool is
   'The registered tool name, checked against the same pattern the domain package uses. A name the server does not register is never written.';
 comment on column app.client_connection_calls.outcome is

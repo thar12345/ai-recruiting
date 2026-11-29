@@ -157,10 +157,7 @@ describe.each(eras)("an MCP client of the $label", ({ options, era }) => {
     expect(limited.isError).toBe(true);
     expect(JSON.stringify(limited.content)).toContain("rate_limited");
     expect(JSON.stringify(limited.content)).toContain("retryAfterSeconds");
-    expect(rig.store.calls.map((call) => call.outcome)).toStrictEqual([
-      "ok",
-      "rate_limited",
-    ]);
+    expect(rig.store.calls.map((call) => call.outcome)).toStrictEqual(["ok"]);
     await client.close();
   });
 

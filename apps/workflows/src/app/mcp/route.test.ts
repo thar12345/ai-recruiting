@@ -36,6 +36,7 @@ import {
   createMcpEndpointHandler,
   logMcpRequest,
   maximumMcpRequestBytes,
+  mcpRequestDeadlineMilliseconds,
   productionMcpEndpointDependencies,
 } from "./handler";
 
@@ -471,13 +472,25 @@ describe("serving", () => {
         ],
       },
     });
-    expect(rig.store.calls.map((call) => call.outcome)).toStrictEqual([
-      "ok",
-      "rate_limited",
-    ]);
+    expect(rig.store.calls.map((call) => call.outcome)).toStrictEqual(["ok"]);
     expect(rig.logs.at(-1)?.trace).toMatchObject({
       toolOutcome: "rate_limited",
     });
+  });
+
+  it("writes no call row and moves no last seen time for any number of refused calls", async () => {
+    const rig = newRig();
+    rig.store.perMinute = 0;
+    const handle = createMcpEndpointHandler(rig.dependencies);
+    for (let call = 0; call < 20; call += 1) {
+      await handle(statusCall(acmeToken, call + 2));
+    }
+    expect(rig.store.calls).toStrictEqual([]);
+    expect(rig.store.lastSeenOrdinal(acmeConnection.connectionId)).toBeNull();
+    expect(rig.logs).toHaveLength(20);
+    expect(
+      rig.logs.every((entry) => entry.trace.toolOutcome === "rate_limited"),
+    ).toBe(true);
   });
 
   it("keeps the database open until the tool has finished", async () => {
@@ -529,6 +542,120 @@ describe("serving", () => {
       }),
     );
     expect(rig.logs[0]?.correlationId).toBe(mcpEndpointCorrelationId);
+  });
+});
+
+describe("batches", () => {
+  const batch = JSON.stringify(
+    Array.from({ length: 100 }, (_, index) =>
+      legacyToolCall("provena_connection_status", {}, index + 2),
+    ),
+  );
+
+  it("refuses a JSON-RPC batch before any token check or database work", async () => {
+    for (const token of [acmeToken, null, unknownToken]) {
+      const rig = newRig();
+      const response = await createMcpEndpointHandler(rig.dependencies)(
+        mcpPost(token, batch),
+      );
+      expect(response.status).toBe(400);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toStrictEqual({
+        jsonrpc: "2.0",
+        error: { code: -32600, message: "Batch requests are not supported" },
+        id: null,
+      });
+      expect(rig.openDatabase).not.toHaveBeenCalled();
+      expect(rig.store.calls).toStrictEqual([]);
+      expect(rig.logs).toHaveLength(1);
+      expect(rig.logs[0]).toMatchObject({
+        status: 400,
+        outcome: "batch_refused",
+      });
+    }
+  });
+
+  it("refuses a batch with leading whitespace and a one-message batch", async () => {
+    for (const body of [
+      `\n  ${batch}`,
+      `[${JSON.stringify(legacyInitialize)}]`,
+    ]) {
+      const rig = newRig();
+      const response = await createMcpEndpointHandler(rig.dependencies)(
+        mcpPost(acmeToken, body),
+      );
+      expect(response.status).toBe(400);
+      expect(rig.openDatabase).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still serves a single message whose arguments contain an array", async () => {
+    const rig = newRig();
+    const response = await createMcpEndpointHandler(rig.dependencies)(
+      mcpPost(acmeToken, legacyToolCall("provena_connection_status", [1, 2])),
+    );
+    expect(response.status).toBe(200);
+    expect(rig.openDatabase).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the request deadline", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("answers a closed timeout, closes the database and logs once when a query never returns", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const rig = newRig();
+    vi.spyOn(rig.store, "loadClientConnectionStatus").mockReturnValue(
+      new Promise(() => undefined),
+    );
+    const pending = createMcpEndpointHandler(rig.dependencies)(
+      statusCall(acmeToken),
+    );
+    await vi.advanceTimersByTimeAsync(mcpRequestDeadlineMilliseconds - 1);
+    expect(rig.logs).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    const response = await pending;
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toStrictEqual({
+      jsonrpc: "2.0",
+      error: { code: -32603, message: "Request timed out" },
+      id: null,
+    });
+    expect(rig.close).toHaveBeenCalledTimes(1);
+    expect(rig.logs).toHaveLength(1);
+    expect(rig.logs[0]).toMatchObject({ status: 503, outcome: "timeout" });
+  });
+
+  it("answers a timeout when authentication never returns", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const rig = newRig();
+    vi.spyOn(rig.store, "authenticateMcpToken").mockReturnValue(
+      new Promise(() => undefined),
+    );
+    const pending = createMcpEndpointHandler(rig.dependencies)(
+      mcpPost(acmeToken, legacyInitialize),
+    );
+    await vi.advanceTimersByTimeAsync(mcpRequestDeadlineMilliseconds);
+    expect((await pending).status).toBe(503);
+    expect(rig.close).toHaveBeenCalledTimes(1);
+    expect(rig.logs[0]).toMatchObject({ outcome: "timeout" });
+  });
+
+  it("leaves no timer behind after a request that finishes in time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const rig = newRig();
+    const response = await createMcpEndpointHandler(rig.dependencies)(
+      mcpPost(null, legacyInitialize),
+    );
+    expect(response.status).toBe(401);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("sits well inside the route's 60 seconds", () => {
+    expect(mcpRequestDeadlineMilliseconds).toBeLessThanOrEqual(30_000);
   });
 });
 

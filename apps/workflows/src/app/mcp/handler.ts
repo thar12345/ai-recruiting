@@ -19,11 +19,13 @@ import {
 import { readBoundedBody } from "../../lib/bounded-body";
 import { newMcpRequestTrace, type McpRequestTrace } from "../../mcp/contract";
 import {
+  batchRefusedResponse,
   bufferedNoStoreResponse,
   forbiddenOriginResponse,
   insufficientScopeResponse,
   internalErrorResponse,
   notFoundResponse,
+  timeoutResponse,
   tooLargeResponse,
   unauthenticatedResponse,
 } from "../../mcp/http";
@@ -32,6 +34,13 @@ import { workflowsLogger } from "../../observability";
 
 /** Requests over this are refused before anything is parsed or any database is opened. */
 export const maximumMcpRequestBytes = 512 * 1024;
+
+/**
+ * The whole request, well inside the route's `maxDuration` of 60 seconds. It
+ * leaves room for the database's own 5-second statement bound and the close
+ * after it, so the platform never has to kill a request that holds a database.
+ */
+export const mcpRequestDeadlineMilliseconds = 30_000;
 
 export type McpEndpointDatabase = Pick<McpOAuthStore, "authenticateMcpToken"> &
   ClientConnectionCallPort &
@@ -42,9 +51,11 @@ export type McpRequestOutcome =
   | "not_found"
   | "forbidden_origin"
   | "too_large"
+  | "batch_refused"
   | "unauthenticated"
   | "insufficient_scope"
   | "served"
+  | "timeout"
   | "error";
 
 export type McpRequestLogEntry = Readonly<{
@@ -89,7 +100,10 @@ export const productionMcpEndpointDependencies: McpEndpointDependencies =
   Object.freeze({
     loadRuntime: loadMcpOAuthRuntime,
     openDatabase: (databaseUrl) =>
-      createDatabase(databaseUrl, { runtime: "worker" }),
+      createDatabase(databaseUrl, {
+        runtime: "worker",
+        executionProfile: "mcp-call",
+      }),
     crypto: createMcpOAuthCrypto(),
     now: () => new Date(),
     newCorrelationId: randomUUID,
@@ -118,6 +132,7 @@ async function answer(
   correlationId: string,
   trace: McpRequestTrace,
   open: (databaseUrl: string) => McpEndpointDatabase,
+  deadline: AbortSignal,
 ): Promise<Answer> {
   const runtime = dependencies.loadRuntime();
   if (runtime === null) {
@@ -137,6 +152,10 @@ async function answer(
       return { response: tooLargeResponse(), outcome: "too_large" };
     }
     text = body.text;
+    // A batch starts with an array bracket. Refuse it here, before any token check or database work.
+    if (text.trimStart().startsWith("[")) {
+      return { response: batchRefusedResponse(), outcome: "batch_refused" };
+    }
   }
 
   const database = open(runtime.databaseUrl);
@@ -188,7 +207,7 @@ async function answer(
     method: request.method,
     headers: forwardedHeaders(request.headers),
     ...(request.method === "POST" ? { body: text } : {}),
-    signal: request.signal,
+    signal: AbortSignal.any([request.signal, deadline]),
   });
   return {
     response: await bufferedNoStoreResponse(await handler.fetch(forwarded)),
@@ -215,21 +234,37 @@ export function createMcpEndpointHandler(
         const opened: { database: McpEndpointDatabase | null } = {
           database: null,
         };
+        const expired = new AbortController();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const deadline = new Promise<Answer>((resolve) => {
+          timer = setTimeout(() => {
+            expired.abort();
+            resolve({ response: timeoutResponse(), outcome: "timeout" });
+          }, mcpRequestDeadlineMilliseconds);
+        });
         let result: Answer;
         try {
-          result = await answer(
-            dependencies,
-            request,
-            correlationId,
-            trace,
-            (databaseUrl) => {
-              opened.database = dependencies.openDatabase(databaseUrl);
-              return opened.database;
-            },
-          );
+          result = await Promise.race([
+            answer(
+              dependencies,
+              request,
+              correlationId,
+              trace,
+              (databaseUrl) => {
+                if (expired.signal.aborted) {
+                  throw new Error("The request deadline has passed.");
+                }
+                opened.database = dependencies.openDatabase(databaseUrl);
+                return opened.database;
+              },
+              expired.signal,
+            ),
+            deadline,
+          ]);
         } catch {
           result = { response: internalErrorResponse(), outcome: "error" };
         } finally {
+          clearTimeout(timer);
           await opened.database?.close().catch(() => undefined);
         }
         try {

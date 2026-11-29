@@ -95,7 +95,7 @@ describe("runMcpTool", () => {
     });
   });
 
-  it("refuses a call over the limit with a retry hint before parsing or running", async () => {
+  it("refuses a call over the limit with a retry hint before parsing or running, and writes nothing", async () => {
     const { store, ctx, trace } = setup();
     store.perMinute = 0;
     const run = vi.fn();
@@ -109,9 +109,25 @@ describe("runMcpTool", () => {
       error: { code: "rate_limited", retryAfterSeconds: 42 },
     });
     expect(run).not.toHaveBeenCalled();
-    expect(store.calls.map((call) => call.outcome)).toStrictEqual([
-      "rate_limited",
-    ]);
+    expect(store.calls).toStrictEqual([]);
+    expect(store.lastSeenOrdinal(connectionId)).toBeNull();
+    expect(trace).toMatchObject({
+      tool: "synthetic_tool",
+      toolOutcome: "rate_limited",
+      toolCallCount: 1,
+      recordFailureCount: 0,
+    });
+  });
+
+  it("keeps a refused call from touching the log however many arrive", async () => {
+    const { store, ctx, trace } = setup();
+    store.perMinute = 0;
+    const recordSpy = vi.spyOn(store, "recordClientConnectionCall");
+    for (let call = 0; call < 100; call += 1) {
+      await runMcpTool(definition(vi.fn()), ctx, { n: 1 }, trace);
+    }
+    expect(recordSpy).not.toHaveBeenCalled();
+    expect(store.calls).toHaveLength(0);
   });
 
   it("refuses a connection that is no longer active before parsing or running", async () => {
@@ -121,9 +137,8 @@ describe("runMcpTool", () => {
     const result = await runMcpTool(definition(run), ctx, { n: 1 }, trace);
     expect(errorBody(result)).toStrictEqual({ error: { code: "not_found" } });
     expect(run).not.toHaveBeenCalled();
-    expect(store.calls.map((call) => call.outcome)).toStrictEqual([
-      "not_found",
-    ]);
+    expect(store.calls).toStrictEqual([]);
+    expect(trace.toolOutcome).toBe("not_found");
   });
 
   it("counts a malformed call toward the limit and answers a bare code", async () => {
@@ -280,16 +295,15 @@ describe("runMcpTool", () => {
     expect(trace.recordFailureCount).toBe(1);
   });
 
-  it("answers a database failure at admission with tool_failed and still tries to record", async () => {
+  it("answers a database failure at admission with tool_failed and writes nothing", async () => {
     const { store, ctx, trace } = setup();
     store.failure = "admit";
     const run = vi.fn();
     const result = await runMcpTool(definition(run), ctx, { n: 1 }, trace);
     expect(errorBody(result)).toStrictEqual({ error: { code: "tool_failed" } });
     expect(run).not.toHaveBeenCalled();
-    expect(store.calls.map((call) => call.outcome)).toStrictEqual([
-      "tool_failed",
-    ]);
+    expect(store.calls).toStrictEqual([]);
+    expect(trace.toolOutcome).toBe("tool_failed");
   });
 
   it("bounds the recorded duration to what the log accepts", async () => {

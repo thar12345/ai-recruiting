@@ -71,6 +71,34 @@ export function insufficientScopeResponse(publicOrigin: string): Response {
   );
 }
 
+/**
+ * A JSON-RPC batch is a request for many calls in one: every revision Claude
+ * speaks has dropped it, and one request could otherwise multiply database
+ * work a hundredfold. It is refused before any token check or database work.
+ */
+export function batchRefusedResponse(): Response {
+  return Response.json(
+    {
+      jsonrpc: "2.0",
+      error: { code: -32600, message: "Batch requests are not supported" },
+      id: null,
+    },
+    { status: 400, headers: noStore },
+  );
+}
+
+/** The request outran its own deadline, which is well inside the platform's. */
+export function timeoutResponse(): Response {
+  return Response.json(
+    {
+      jsonrpc: "2.0",
+      error: { code: -32603, message: "Request timed out" },
+      id: null,
+    },
+    { status: 503, headers: noStore },
+  );
+}
+
 /** What answers when nothing the endpoint intended to say could be said. */
 export function internalErrorResponse(): Response {
   return Response.json(
