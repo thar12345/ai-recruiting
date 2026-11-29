@@ -63,6 +63,13 @@ export {
   type ContextBrainItemTextRefusal,
 } from "./context-brain.ts";
 export {
+  contextItemExtractionJsonSchema,
+  contextItemExtractionOutputSchema,
+  contextItemExtractionSchemaVersion,
+  contextItemExtractionSectionNames,
+  type ContextItemExtractionOutput,
+} from "./context-item-extraction.ts";
+export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   autonomousSourcingCycleRequestedEnvelopeSchema,
@@ -152,6 +159,8 @@ export {
   interestedReplyNotifyRequestedEnvelopeSchema,
   interestedReplyNotifyRequestedEventName,
   type InterestedReplyNotifyRequestedEnvelope,
+  contextBrainBuildRequestedEnvelopeSchema,
+  contextBrainBuildRequestedEventName,
   contextItemExtractionRequestedEnvelopeSchema,
   contextItemExtractionRequestedEventName,
   contextItemRemovedEnvelopeSchema,

@@ -391,6 +391,34 @@ export type ContextItemExtractionRequestedEnvelope = z.infer<
   typeof contextItemExtractionRequestedEnvelopeSchema
 >;
 
+export const contextBrainBuildRequestedEventName =
+  "provena/context-brain.build.requested.v1" as const;
+
+/**
+ * The extraction of a context item finishing with facts, through
+ * `private.complete_context_item_extraction`, is the producer for this event: one event for the
+ * Company Brain when a Company fact was kept and one for each Role Brain with a Role fact. The
+ * build that composes a Brain from checked facts is its consumer. `recordId` is the
+ * `app.context_item_extractions.id`, so the build reads the facts of that extraction and nothing
+ * else here carries them. Produced by MC-14; consumed by MC-15 and MC-16.
+ *
+ * `roleId` is the Role whose Brain is to be built, or null for the Company Brain.
+ */
+export const contextBrainBuildRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextBrainBuildRequestedEnvelope = z.infer<
+  typeof contextBrainBuildRequestedEnvelopeSchema
+>;
+
 export const contextItemRemovedEventName =
   "provena/context-item.removed.v1" as const;
 
@@ -1043,6 +1071,11 @@ const outboxEventRegistrySource = {
   "provena/company-brain.generate.requested.v1": Object.freeze({
     lane: "bulk",
     schema: companyBrainGenerationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextBrainBuildRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextBrainBuildRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [contextItemExtractionRequestedEventName]: Object.freeze({
