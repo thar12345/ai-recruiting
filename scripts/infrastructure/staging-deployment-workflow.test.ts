@@ -967,6 +967,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
+    "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
     "CALCOM_OAUTH_CLIENT_ID",
     "CALCOM_OAUTH_CLIENT_SECRET",
     "CALCOM_TOKEN_ENCRYPTION_KEY",
@@ -1106,6 +1107,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
+    "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
     "CALCOM_OAUTH_CLIENT_ID",
     "CALCOM_OAUTH_CLIENT_SECRET",
     "CALCOM_TOKEN_ENCRYPTION_KEY",
@@ -1160,6 +1162,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
     "SLACK_CLIENT_APPROVAL_ENABLED",
+    "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
   ]) {
     assert.match(
       deployment,

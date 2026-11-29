@@ -40,6 +40,7 @@ describe("provider-free test environment", () => {
       CONTACT_ENRICHMENT_ENABLED: "",
       TRIAGE_CLASSIFIER_ENABLED: "",
       TRIAGE_REPLY_SEND_ENABLED: "",
+      AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       INSTANTLY_WEBHOOK_SECRET: "",
@@ -70,6 +71,7 @@ describe("provider-free test environment", () => {
       CONTACT_ENRICHMENT_ENABLED: "1",
       TRIAGE_CLASSIFIER_ENABLED: "1",
       TRIAGE_REPLY_SEND_ENABLED: "1",
+      AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "1",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
@@ -118,6 +120,7 @@ describe("provider-free test environment", () => {
     expect(parsed.snd06InactiveCampaignEnabled).toBe(false);
     expect(parsed.sendingReleaseEnabled).toBe(false);
     expect(parsed.contactEnrichmentEnabled).toBe(false);
+    expect(parsed.autonomousSourcingRolePersonasEnabled).toBe(false);
     expect(parsed.triageClassifierEnabled).toBe(false);
     expect(parsed.triageReplySendEnabled).toBe(false);
     expect(parsed.marketRefreshEnabled).toBe(false);
