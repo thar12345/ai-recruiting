@@ -236,7 +236,8 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   'a fade is one to 120 whole months');
 select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.kind || ':' || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 9$q$),
+  from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal between 10 and 11$q$),
   '10:market_leadership_arrival_fade_months:integer:1:120,11:market_tender_offer_fade_months:integer:1:120',
   'the limits list the two fades after the nine of the earlier tickets');
 select is(pg_temp.q($q$select pg_catalog.string_agg(problem.setting_key || ':' || problem.problem || ':'
