@@ -198,7 +198,7 @@ function readExperienceYears(
 }
 
 /** The spec of a version, read key by key; anything but exactly the nine keys is refused. */
-function readSpec(value: unknown): AutonomousSourcingRolePersonaSpec {
+export function readSpec(value: unknown): AutonomousSourcingRolePersonaSpec {
   const record = readRecord(value, specKeys);
   if (record.schemaVersion !== autonomousSourcingRolePersonaSchemaVersion) {
     fail();

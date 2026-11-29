@@ -187,6 +187,7 @@ import type {
   AutonomousSourcingPersonaWritingWorkerPort,
   AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
+  AutonomousSourcingRolePersonaEditPort,
   AutonomousSourcingRolePersonaReadPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
@@ -364,6 +365,7 @@ import {
   createAutonomousSourcingPersonaModeRepository,
   createAutonomousSourcingPersonaRunWorkerRepository,
   createAutonomousSourcingPersonaWritingRepository,
+  createAutonomousSourcingRolePersonaEditRepository,
   createAutonomousSourcingRolePersonaRepository,
 } from "./autonomous-sourcing/index.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
@@ -620,6 +622,7 @@ export interface Database
     AutonomousSourcingPort,
     AutonomousSourcingPersonaModePort,
     AutonomousSourcingRolePersonaReadPort,
+    AutonomousSourcingRolePersonaEditPort,
     AutonomousSourcingPersonaRunWorkerPort,
     AutonomousSourcingPersonaWritingWorkerPort,
     AutonomousSourcingPolicyPort,
@@ -1251,6 +1254,11 @@ export function createDatabase(
     );
   const autonomousSourcingRolePersonas =
     createAutonomousSourcingRolePersonaRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRolePersonaEdits =
+    createAutonomousSourcingRolePersonaEditRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -5289,6 +5297,66 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingRolePersonas.loadAutonomousSourcingRolePersonas(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingRolePersonaEditContext: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaEditPort["loadAutonomousSourcingRolePersonaEditContext"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRolePersonaEdits.loadAutonomousSourcingRolePersonaEditContext(
+        ...arguments_,
+      );
+    },
+    editAutonomousSourcingRolePersona: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaEditPort["editAutonomousSourcingRolePersona"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRolePersonaEdits.editAutonomousSourcingRolePersona(
+        ...arguments_,
+      );
+    },
+    addAutonomousSourcingRolePersona: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaEditPort["addAutonomousSourcingRolePersona"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRolePersonaEdits.addAutonomousSourcingRolePersona(
+        ...arguments_,
+      );
+    },
+    retireAutonomousSourcingRolePersona: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaEditPort["retireAutonomousSourcingRolePersona"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRolePersonaEdits.retireAutonomousSourcingRolePersona(
+        ...arguments_,
+      );
+    },
+    restoreAutonomousSourcingRolePersona: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaEditPort["restoreAutonomousSourcingRolePersona"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRolePersonaEdits.restoreAutonomousSourcingRolePersona(
+        ...arguments_,
+      );
+    },
+    releaseAutonomousSourcingRolePersona: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRolePersonaEditPort["releaseAutonomousSourcingRolePersona"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRolePersonaEdits.releaseAutonomousSourcingRolePersona(
         ...arguments_,
       );
     },
