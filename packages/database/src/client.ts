@@ -47,6 +47,7 @@ import {
 import type {
   CalcomConnectionPort,
   CalcomConnectionWorkerPort,
+  ClientConnectConsentPort,
   ClientConnectInvitationPort,
   McpOAuthStore,
   CalcomBookingAlertStore,
@@ -62,6 +63,7 @@ import {
   createCalcomConnectionRepository,
   createCalcomConnectionWorkerRepository,
 } from "./calcom-connection-repository.ts";
+import { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
@@ -738,6 +740,7 @@ export interface Database
     ClientMailboxPort,
     ClientMailboxWorkerPort,
     CalcomConnectionPort,
+    ClientConnectConsentPort,
     ClientConnectInvitationPort,
     McpOAuthStore,
     CalcomConnectionWorkerPort,
@@ -1661,6 +1664,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientConnectInvitations = createClientConnectInvitationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientConnectConsent = createClientConnectConsentRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3037,6 +3044,26 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return clientConnectInvitations.openClientConnectInvitation(...args);
+    },
+    loadClientConnectConsent: async (
+      ...args: Parameters<ClientConnectConsentPort["loadClientConnectConsent"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectConsent.loadClientConnectConsent(...args);
+    },
+    acceptClientConnection: async (
+      ...args: Parameters<ClientConnectConsentPort["acceptClientConnection"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectConsent.acceptClientConnection(...args);
+    },
+    declineClientConnectConsent: async (
+      ...args: Parameters<
+        ClientConnectConsentPort["declineClientConnectConsent"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectConsent.declineClientConnectConsent(...args);
     },
     registerMcpOAuthClient: async (
       ...args: Parameters<McpOAuthStore["registerMcpOAuthClient"]>
