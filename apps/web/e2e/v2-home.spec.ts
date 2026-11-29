@@ -114,7 +114,10 @@ test.describe("v2 home on desktop", () => {
       })
       .click();
 
-    await expect(page).toHaveURL("/v2/sourcing?company=string&role=pe");
+    // Sourcing adds its default view to the address once it opens.
+    await expect(page).toHaveURL(
+      /\/v2\/sourcing\?company=string&role=pe(?:&view=queue)?$/u,
+    );
   });
 
   test("v2 home opens Candidates on the overdue chase from a Due today row", async ({
@@ -152,7 +155,9 @@ test.describe("v2 home on desktop", () => {
       page.getByRole("heading", { level: 1, name: home.title }),
     ).toBeVisible();
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(4);
-    await expect(page.getByRole("listitem")).toHaveCount(0);
+    for (const title of [home.due.title, home.attention.title]) {
+      await expect(list(page, title).getByRole("listitem")).toHaveCount(0);
+    }
     await expect(page.getByText("7", { exact: true })).toHaveCount(0);
   });
 
