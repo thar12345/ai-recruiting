@@ -1,6 +1,6 @@
 # Client connect
 
-A Member invites one client contact to connect Provena to Claude through a seven-day private link. The invite names an existing Company or a proposed new company. This page covers the invite table, its three doors and its states, the OAuth authorization server that signs an assistant in, and the consent page where the client allows the connection and the Company is created. Reading, disconnecting and narrowing a connection are in [client-connect-controls.md](client-connect-controls.md).
+A Member invites one client contact to connect Provena to Claude through a seven-day private link. The invite names an existing Company or a proposed new company. This page covers the invite table, its three doors and its states, the OAuth authorization server that signs an assistant in, and the consent page where the client allows the connection and the Company is created. Reading, disconnecting and narrowing a connection are in [client-connect-controls.md](client-connect-controls.md). Context an assistant sends is stored as described in [client-context.md](client-context.md).
 
 ## Flow
 

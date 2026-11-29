@@ -1,6 +1,6 @@
 # Client connect MCP endpoint
 
-`apps/workflows` serves one Streamable HTTP endpoint at `MCP_PUBLIC_ORIGIN/mcp` for assistants a client has signed in. It authenticates a bearer token, resolves exactly one connection and one Company, runs a registered tool for that pair, and writes one call-log row. Sign-in, the invite and consent are in [client-connect.md](client-connect.md).
+`apps/workflows` serves one Streamable HTTP endpoint at `MCP_PUBLIC_ORIGIN/mcp` for assistants a client has signed in. It authenticates a bearer token, resolves exactly one connection and one Company, runs a registered tool for that pair, and writes one call-log row. Sign-in, the invite and consent are in [client-connect.md](client-connect.md). How a submitted context item is stored is in [client-context.md](client-context.md).
 
 ## Components
 
