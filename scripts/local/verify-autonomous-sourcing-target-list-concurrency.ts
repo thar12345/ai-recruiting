@@ -50,7 +50,11 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * autonomous sourcing settings: two sets with the same expected version, in both orders and with the
  * same values (the second waits on the policy's advisory lock and answers a version conflict or
  * unchanged), a set against an update of the actor's Member row in both orders, and a cycle that
- * opens against a set (nobody waits, and the cycle pins exactly the version it read).
+ * opens against a set (nobody waits, and the cycle pins exactly the version it read). It proves the
+ * races of direct and peer company tracking: two records of one new company, a Member's record against
+ * a Role's record of the same Exa id in both orders, two peer requests at a daily limit of one, two
+ * companies that claim one domain (the second skips the busy identifier and waits for nobody), and a
+ * Member's record against the dormancy pass in both orders.
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -3015,6 +3019,11 @@ async function main() {
     await policySetAgainstTheActorRow(owner, first, second, world);
     await cycleOpenAgainstAPolicySet(owner, first, second, world);
     await stageRowIsTheLastLock(owner, first, second, world);
+    await twoRecordsTrackOneCompany(owner, first, second, world);
+    await memberRecordAgainstRoleRecord(owner, first, second, world);
+    await twoPeersAtTheDailyLimit(owner, first, second, world);
+    await twoCompaniesClaimOneDomain(owner, first, second);
+    await passAgainstMemberTracking(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -6745,4 +6754,540 @@ async function stageRowIsTheLastLock(
   assert.equal((await later).rows[0]?.outcome, "recorded");
   await second.query("commit");
   assert.equal(await stageHeadcount(owner, twiceProvider), 14);
+}
+
+// ---------------------------------------------------------------------------
+// Direct and peer company tracking: the doors of a request, its fenced lookup and the identifier
+// trigger, which share the market rows, the dormancy pass and the talent intelligence ledger's day
+// row with the doors above. They follow every earlier scenario because they are the newest and
+// nothing above names them.
+// ---------------------------------------------------------------------------
+
+const requestTrackingSql =
+  "select outcome, request_id from private.request_market_company_tracking($1::uuid,$2::uuid,$3::text,null,$4::uuid,$5::uuid)";
+const claimTrackingSql =
+  "select outcome, claim_token from private.claim_market_tracking_request($1::uuid)";
+const beginTrackingSql =
+  "select outcome from private.begin_market_tracking_lookup($1::uuid,$2::uuid,null)";
+const recordTrackingSql =
+  "select outcome, request_status from private.record_market_tracking_lookup($1::uuid,$2::uuid,'resolved',$3::text,$4::text,null,6500,true,null,false)";
+const peerTrackingSql =
+  "select outcome from private.request_market_company_peer_tracking($1::text,$2::text,null,null,$3::uuid)";
+const trackCompanySql =
+  "select outcome from private.track_market_company($1::text,$2::text,$3::text,'role_target')";
+
+/**
+ * Every request, job, event, reservation and company a tracking scenario wrote, gone. The requests go
+ * first because they name their job and their reservation, and a company takes its identifiers and
+ * conflicts with it.
+ */
+async function trackingCleanup(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query("delete from app.market_tracking_requests");
+  await owner.query(
+    "delete from app.job_runs where job_type='track-market-company-v1'",
+  );
+  await owner.query(
+    "delete from app.outbox_events where event_type='provena/market-company.track.requested.v1'",
+  );
+  await owner.query(
+    "delete from app.talent_intelligence_spend_reservations where purpose='company_lookup'",
+  );
+  await owner.query(
+    "delete from app.market_companies where exa_company_id like 'exa-lane-tr-%'",
+  );
+  await owner.query("commit");
+}
+
+/** A Member's request for a company by name, claimed and begun, so only its record is left. */
+async function trackingRequestBegun(
+  owner: Client,
+  person: Person,
+  name: string,
+) {
+  const asked = await as<{ outcome: string; request_id: string }>(
+    owner,
+    "provena_web",
+    requestTrackingSql,
+    [person.member, person.auth, name, randomUUID(), randomUUID()],
+  );
+  assert.equal(asked.rows[0]?.outcome, "queued");
+  const requestId = asked.rows[0]!.request_id;
+  const job = await as<{ job_run_id: string }>(
+    owner,
+    "provena_migrator",
+    "select job_run_id from app.market_tracking_requests where id=$1::uuid",
+    [requestId],
+  );
+  const jobId = job.rows[0]!.job_run_id;
+  const claimed = await as<{ claim_token: string; outcome: string }>(
+    owner,
+    "provena_worker",
+    claimTrackingSql,
+    [jobId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const claimToken = claimed.rows[0]!.claim_token;
+  const begun = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    beginTrackingSql,
+    [jobId, claimToken],
+  );
+  assert.equal(begun.rows[0]?.outcome, "admitted");
+  return { claimToken, jobId, requestId };
+}
+
+/** A company's tracker and tracking state, by Exa id. */
+async function trackingState(owner: Client, exa: string) {
+  const state = await as<{
+    quiet: string | null;
+    reason: string;
+    rows: number;
+    status: string;
+    tracker: string | null;
+  }>(
+    owner,
+    "provena_migrator",
+    `select tracking_status as status, quiet_since::text as quiet, entry_reason as reason,
+            tracked_by_member_id::text as tracker,
+            (select pg_catalog.count(*) from app.market_companies where exa_company_id=$1)::integer as rows
+       from app.market_companies where exa_company_id=$1`,
+    [exa],
+  );
+  return state.rows[0];
+}
+
+/** A quiet tracked company no Role points at, long past the dormancy days. */
+async function quietCompany(owner: Client, exa: string, name: string) {
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.market_companies(exa_company_id,name,entry_reason,tracking_status,quiet_since)
+     values($1,$2,'role_target','tracked','2020-01-01'::date)`,
+    [exa, name],
+  );
+}
+
+/**
+ * Two Members' requests for one company are begun, and both lookups come back with the same new Exa
+ * id. The first record holds its transaction open after it settled its reservation and tracked the
+ * company; the second record waits for the first, on the day row of the talent intelligence ledger
+ * both settle under and then on the company's insert, and never for its own request. Both commit with
+ * no deadlock: one market row with the first answer's name, both requests tracked with the same
+ * company, and the first Member as its tracker.
+ */
+async function twoRecordsTrackOneCompany(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  await trackingCleanup(owner);
+  const exa = marketId("tr-two");
+  const left = await trackingRequestBegun(
+    owner,
+    world.first,
+    "Lane Tracking A",
+  );
+  const right = await trackingRequestBegun(
+    owner,
+    world.second,
+    "Lane Tracking B",
+  );
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const recorded = await first.query<{ outcome: string }>(recordTrackingSql, [
+    left.jobId,
+    left.claimToken,
+    exa,
+    "Lane Tracking First",
+  ]);
+  assert.equal(recorded.rows[0]?.outcome, "recorded");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<{ outcome: string }>(recordTrackingSql, [
+    right.jobId,
+    right.claimToken,
+    exa,
+    "Lane Tracking Second",
+  ]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const settled = await waiting;
+  await second.query("commit");
+  assert.equal(settled.rows[0]?.outcome, "recorded");
+  assert.deepEqual(await trackingState(owner, exa), {
+    quiet: null,
+    reason: "member",
+    rows: 1,
+    status: "tracked",
+    tracker: world.first.member,
+  });
+  const answered = await as<{ companies: number; requests: number }>(
+    owner,
+    "provena_migrator",
+    `select pg_catalog.count(distinct request_row.market_company_id)::integer as companies,
+            pg_catalog.count(*) filter (where request_row.status='tracked' and request_row.result_code='confirmed')::integer as requests
+       from app.market_tracking_requests as request_row
+      where request_row.id = any($1::uuid[])`,
+    [[left.requestId, right.requestId]],
+  );
+  assert.deepEqual(answered.rows[0], { companies: 1, requests: 2 });
+  const name = await as<{ name: string }>(
+    owner,
+    "provena_migrator",
+    "select name from app.market_companies where exa_company_id=$1",
+    [exa],
+  );
+  assert.equal(name.rows[0]?.name, "Lane Tracking First");
+  await trackingCleanup(owner);
+}
+
+/**
+ * A Member's record against a Role's record of a company for the same Exa id, in both orders. Only the
+ * market row is shared: the second door waits for the first's insert of it and then finds it, with no
+ * deadlock. One row, whichever door inserted it keeps its entry reason and name, and the Member is
+ * its tracker either way.
+ */
+async function memberRecordAgainstRoleRecord(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const memberFirst of [true, false]) {
+    await trackingCleanup(owner);
+    const exa = marketId(`tr-role-${String(memberFirst)}`);
+    const role = await createBuildRole(
+      owner,
+      world,
+      `market-tracking-${String(memberFirst)}`,
+    );
+    const lookup = await pendingLookup(
+      owner,
+      world,
+      role.roleId,
+      "Lane Tracking Role",
+    );
+    const begun = await trackingRequestBegun(
+      owner,
+      world.first,
+      "Lane Tracking Member",
+    );
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+    const memberRecord = [
+      begun.jobId,
+      begun.claimToken,
+      exa,
+      "Lane Tracking Member",
+    ];
+    const roleRecord = [lookup.lookupId, exa, "Lane Tracking Role"];
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = await first.query<{ outcome: string }>(
+      memberFirst ? recordTrackingSql : recordConfirmedSql,
+      memberFirst ? memberRecord : roleRecord,
+    );
+    assert.equal(holding.rows[0]?.outcome, "recorded");
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = second.query<{ outcome: string }>(
+      memberFirst ? recordConfirmedSql : recordTrackingSql,
+      memberFirst ? roleRecord : memberRecord,
+    );
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, "recorded");
+    assert.deepEqual(await trackingState(owner, exa), {
+      quiet: null,
+      reason: memberFirst ? "member" : "role_target",
+      rows: 1,
+      status: "tracked",
+      tracker: world.first.member,
+    });
+    const name = await as<{ name: string }>(
+      owner,
+      "provena_migrator",
+      "select name from app.market_companies where exa_company_id=$1",
+      [exa],
+    );
+    assert.equal(
+      name.rows[0]?.name,
+      memberFirst ? "Lane Tracking Member" : "Lane Tracking Role",
+    );
+    assert.equal(await targetStatus(owner, lookup.targetId), "queued");
+  }
+  await trackingCleanup(owner);
+}
+
+/** The current policy version, and a save of the peer daily limit against it. */
+async function setPeerLimit(owner: Client, world: World, limit: number) {
+  const version = await as<{ version: number }>(
+    owner,
+    "provena_migrator",
+    "select version_number as version from private.current_talent_intelligence_policy()",
+  );
+  const saved = await as<{ outcome: string }>(
+    owner,
+    "provena_web",
+    `select outcome from private.save_talent_intelligence_policy($1::uuid,$2::uuid,$3::integer,
+       pg_catalog.jsonb_build_object('peer_tracking_daily_limit',$4::integer),$5::text,$6::uuid)`,
+    [
+      world.first.member,
+      world.first.auth,
+      version.rows[0]!.version,
+      limit,
+      "lane: set the peer tracking limit",
+      randomUUID(),
+    ],
+  );
+  assert.equal(saved.rows[0]?.outcome, "changed");
+}
+
+/**
+ * Two jobs ask for different new peers on a day whose limit is one. The first holds its transaction
+ * open after it queued its peer; the second waits on the advisory lock of the UTC day's peer tracking,
+ * not on a row, and counts the first when it gets in: it answers limit_reached and writes nothing. One
+ * peer request is left.
+ */
+async function twoPeersAtTheDailyLimit(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  await trackingCleanup(owner);
+  await setPeerLimit(owner, world, 1);
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+  try {
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const queued = await first.query<{ outcome: string }>(peerTrackingSql, [
+      `lane-peer-a-${randomUUID()}`,
+      "Lane Peer A",
+      randomUUID(),
+    ]);
+    assert.equal(queued.rows[0]?.outcome, "queued");
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = second.query<{ outcome: string }>(peerTrackingSql, [
+      `lane-peer-b-${randomUUID()}`,
+      "Lane Peer B",
+      randomUUID(),
+    ]);
+    try {
+      await blockedBy(owner, secondPid, firstPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const refused = await waiting;
+    await second.query("commit");
+    assert.equal(refused.rows[0]?.outcome, "limit_reached");
+    const left = await as<{ jobs: number; requests: number }>(
+      owner,
+      "provena_migrator",
+      `select (select pg_catalog.count(*) from app.market_tracking_requests where entry_reason='peer')::integer as requests,
+              (select pg_catalog.count(*) from app.job_runs where job_type='track-market-company-v1')::integer as jobs`,
+    );
+    assert.deepEqual(left.rows[0], { jobs: 1, requests: 1 });
+  } finally {
+    await setPeerLimit(owner, world, 25);
+  }
+  await trackingCleanup(owner);
+}
+
+/**
+ * Two companies with different Exa ids carry the same domain and are tracked at once. The first
+ * holds its transaction open after its insert attached the domain; the second does not wait for it,
+ * because the attach takes a try-lock and skips a busy identifier: it answers at once with nobody
+ * blocking it. Both commit. The domain belongs to the first company, the second holds only its Exa
+ * id, and no conflict is recorded yet. The next dormancy pass records exactly one open conflict.
+ */
+async function twoCompaniesClaimOneDomain(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  await trackingCleanup(owner);
+  const low = marketId("tr-dom-a");
+  const high = marketId("tr-dom-b");
+  const domain = `lane-${randomUUID().slice(0, 8)}.example.test`;
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_migrator");
+  const tracked = await first.query<{ outcome: string }>(trackCompanySql, [
+    low,
+    "Lane Domain A",
+    domain,
+  ]);
+  assert.equal(tracked.rows[0]?.outcome, "tracked");
+
+  await second.query("begin");
+  await second.query("set local role provena_migrator");
+  const claimed = await second.query<{ outcome: string }>(trackCompanySql, [
+    high,
+    "Lane Domain B",
+    domain,
+  ]);
+  assert.equal(claimed.rows[0]?.outcome, "tracked");
+  const waits = await owner.query<{ blockers: number }>(
+    "select cardinality(pg_blocking_pids($1::integer))::integer as blockers",
+    [secondPid],
+  );
+  assert.equal(waits.rows[0]?.blockers, 0);
+  await first.query("commit");
+  await second.query("commit");
+
+  const held = await as<{ holder: string | null; conflicts: number }>(
+    owner,
+    "provena_migrator",
+    `select (select company_row.exa_company_id from app.market_company_identifiers as identifier_row
+               join app.market_companies as company_row on company_row.id=identifier_row.market_company_id
+              where identifier_row.kind='domain' and identifier_row.value=$1) as holder,
+            (select pg_catalog.count(*) from app.market_company_identifier_conflicts
+              where kind='domain' and value=$1)::integer as conflicts`,
+    [domain],
+  );
+  assert.deepEqual(held.rows[0], { conflicts: 0, holder: low });
+  const day = new Date(
+    Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 20_000) * 86_400_000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  const pass = await as<{ outcome: string }>(
+    owner,
+    "provena_migrator",
+    "select outcome from private.settle_market_company_tracking($1::date)",
+    [day],
+  );
+  assert.equal(pass.rows[0]?.outcome, "settled");
+  const recorded = await as<{
+    claimant: string;
+    holder: string;
+    source: string;
+  }>(
+    owner,
+    "provena_migrator",
+    `select holder_row.exa_company_id as holder, claimant_row.exa_company_id as claimant,
+            conflict_row.source
+       from app.market_company_identifier_conflicts as conflict_row
+       join app.market_companies as holder_row on holder_row.id=conflict_row.holder_market_company_id
+       join app.market_companies as claimant_row on claimant_row.id=conflict_row.claimant_market_company_id
+      where conflict_row.kind='domain' and conflict_row.value=$1 and conflict_row.status='open'`,
+    [domain],
+  );
+  assert.deepEqual(recorded.rows, [
+    { claimant: high, holder: low, source: "repair" },
+  ]);
+  await trackingCleanup(owner);
+}
+
+/**
+ * A Member's record that sets the company's tracker against the dormancy pass of a fresh day, in both
+ * orders. The record first holds the company row and the pass waits for it, then finds the tracker and
+ * keeps the company. The pass first holds every market row, and the record waits for the company's row,
+ * then brings the company back from the dormancy the pass gave it. No deadlock, and the company ends
+ * tracked, with no quiet day and the Member as its tracker, in both orders.
+ */
+async function passAgainstMemberTracking(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const recordFirst of [true, false]) {
+    await trackingCleanup(owner);
+    const exa = marketId(`tr-pass-${String(recordFirst)}`);
+    await quietCompany(owner, exa, "Lane Tracking Quiet");
+    const begun = await trackingRequestBegun(
+      owner,
+      world.first,
+      "Lane Tracking Quiet",
+    );
+    const day = new Date(
+      Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 20_000) * 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+    const record = [begun.jobId, begun.claimToken, exa, "Lane Tracking Quiet"];
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${recordFirst ? "provena_worker" : "provena_migrator"}`,
+    );
+    const holding = recordFirst
+      ? await first.query<{ outcome: string }>(recordTrackingSql, record)
+      : await first.query<{ outcome: string }>(
+          "select outcome from private.settle_market_company_tracking($1::date)",
+          [day],
+        );
+    assert.equal(
+      holding.rows[0]?.outcome,
+      recordFirst ? "recorded" : "settled",
+    );
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${recordFirst ? "provena_migrator" : "provena_worker"}`,
+    );
+    const waiting = recordFirst
+      ? second.query<{ outcome: string }>(
+          "select outcome from private.settle_market_company_tracking($1::date)",
+          [day],
+        )
+      : second.query<{ outcome: string }>(recordTrackingSql, record);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(
+      answered.rows[0]?.outcome,
+      recordFirst ? "settled" : "recorded",
+    );
+    assert.deepEqual(await trackingState(owner, exa), {
+      quiet: null,
+      reason: "role_target",
+      rows: 1,
+      status: "tracked",
+      tracker: world.first.member,
+    });
+  }
+  await trackingCleanup(owner);
 }

@@ -864,6 +864,7 @@ test("the lane meets the stage row last, with the doors before it and with itsel
   assert.ok(source.indexOf("process.argv[1]") < start);
   const body = source.slice(
     source.indexOf("async function stageRowIsTheLastLock("),
+    source.indexOf("// Direct and peer company tracking"),
   );
   assert.doesNotMatch(body, /setTimeout/u, "it never sleeps");
   assert.equal(
@@ -878,4 +879,77 @@ test("the lane meets the stage row last, with the doors before it and with itsel
   );
   assert.match(body, /await first\.query\("rollback"\);/u);
   assert.match(body, /stageHeadcount\(owner,/u);
+});
+
+test("the lane races direct and peer company tracking last, each proven by who it waits for", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(source.indexOf("async function main()"));
+  const scenarios = [
+    "twoRecordsTrackOneCompany",
+    "memberRecordAgainstRoleRecord",
+    "twoPeersAtTheDailyLimit",
+    "twoCompaniesClaimOneDomain",
+    "passAgainstMemberTracking",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the five tracking scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await stageRowIsTheLastLock(") < positions[0]!,
+    "after the last earlier scenario",
+  );
+  assert.ok(
+    positions[4]! <
+      lane.indexOf('console.log("Autonomous sourcing target list'),
+    "and before the lane reports",
+  );
+  const marker = source.indexOf("// Direct and peer company tracking");
+  assert.ok(marker > source.indexOf("async function stageRowIsTheLastLock("));
+  for (const [index, name] of scenarios.entries()) {
+    const start = source.indexOf(`async function ${name}(`);
+    assert.ok(start > marker, `${name} follows the tracking section marker`);
+    const body = source.slice(
+      start,
+      scenarios[index + 1] === undefined
+        ? undefined
+        : source.indexOf(`async function ${scenarios[index + 1]}(`),
+    );
+    assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
+    if (name === "twoCompaniesClaimOneDomain") {
+      assert.doesNotMatch(
+        body,
+        /await blockedBy\(/u,
+        "the second company waits for nobody",
+      );
+      assert.match(body, /cardinality\(pg_blocking_pids/u);
+      assert.match(body, /blockers, 0/u);
+    } else {
+      assert.ok(
+        body.match(/await blockedBy\(owner,/gu),
+        `${name} proves its wait with pg_blocking_pids`,
+      );
+    }
+  }
+  // The peer scenario puts the limit back, whatever happens.
+  const peers = source.slice(
+    source.indexOf("async function twoPeersAtTheDailyLimit("),
+    source.indexOf("async function twoCompaniesClaimOneDomain("),
+  );
+  assert.match(peers, /finally \{\s+await setPeerLimit\(owner, world, 25\);/u);
+  // Every scenario starts from a clean tracking state and leaves one: two calls each.
+  const tracking = source.slice(marker);
+  assert.equal(
+    tracking.match(/await trackingCleanup\(owner\);/gu)?.length,
+    scenarios.length * 2,
+  );
 });
