@@ -1635,3 +1635,12 @@ export {
   type ConsentRequesterHosts,
   type NormalizedClientContactField,
 } from "./client-connect-consent.ts";
+
+export {
+  clientConnectionCallLimits,
+  clientConnectionCallOutcomes,
+  isClientConnectionCallOutcome,
+  isMcpToolName,
+  maximumClientConnectionCallDurationMilliseconds,
+  type ClientConnectionCallOutcome,
+} from "./client-connection-calls.ts";
