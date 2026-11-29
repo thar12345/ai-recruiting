@@ -1,6 +1,6 @@
 # Talent intelligence
 
-The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. It enriches each tracked company from Crustdata once a month and pays for that call from this ledger, as described in [market-company-enrichment.md](market-company-enrichment.md). It turns each person's stored work history into dated stints linked to tracked companies, without a provider call, as described in [career-facts.md](career-facts.md). The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
+The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. It enriches each tracked company from Crustdata once a month and pays for that call from this ledger, as described in [market-company-enrichment.md](market-company-enrichment.md). It turns each person's stored work history into dated stints linked to tracked companies, without a provider call, as described in [career-facts.md](career-facts.md). The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing. It works out how long people usually stay per company and team from the stays it holds, as described in [tenure-baselines.md](tenure-baselines.md).
 
 ## Flow
 
@@ -98,7 +98,7 @@ A reservation moves from `reserved` to `settled`, `not_sent` or `released`. A `r
 | Company enrichment availability | `refresh-market-company-enrichment-v1`, through `isTalentIntelligenceProviderAvailable(config, "crustdata")` | Without the gate and the Crustdata key the function answers `configuration_unavailable` and claims no company.                             |
 | Active Member pair              | Every web door                                                                                               | A wrong or inactive pair answers `actor_forbidden`.                                                                                        |
 
-The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off. The career facts derive run and the talent intelligence sweep are such jobs.
+The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off. The career facts derive run, the talent intelligence sweep and the tenure baselines run are such jobs.
 
 | Door                                                     | Caller           | Outcomes                                                                                                   |
 | -------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -159,12 +159,20 @@ Any active Member may save the policy or correct a Role's function. There is no 
 | `company_as_of_headcount_tolerance_months`       | 3          | 1 to 12                  | the next read        |
 | `company_early_joiner_headcount_under`           | 50         | 2 to 100,000             | the next read        |
 | `company_early_joiner_before_stage_rank`         | 5          | 1 to 11                  | the next read        |
+| `tenure_baseline_min_company_stints`             | 10         | 10 to 1000               | the next run         |
+| `tenure_baseline_min_size_band_stints`           | 30         | 10 to 10,000             | the next run         |
+| `tenure_baseline_max_age_years`                  | 6          | 1 to 30                  | the next run         |
+| `tenure_typical_from_percent`                    | 75         | 1 to 99                  | the next read        |
+| `tenure_longer_from_percent`                     | 125        | 101 to 199               | the next read        |
+| `tenure_much_longer_from_percent`                | 200        | 200 to 1000              | the next read        |
 
 The four enrichment settings are the money one monthly Crustdata call holds, the price of a credit that turns the reported credits into money, the most enrichment may hold and spend in one UTC day (0 pauses it), and the days a company Crustdata does not know waits. A call fixes the reserve and the price on its fetch row when it is admitted. They are read as described in [market-company-enrichment.md](market-company-enrichment.md).
 
 The twelve data rule settings are the thresholds of the market signals `recent_raise`, `function_shrinking` and `hiring_slowdown`: the months a raise counts, the team window, the declines, the smallest team and the gap to the company, the hiring average window, the drop and the smallest average, the strengths as levels (1 low, 2 medium, 3 high) and the days a stored enrichment stays fresh. They are merged into the same rules in force, so a change answers an evaluation in flight `policy_changed`.
 
 The three as of settings are the months within which a stored point counts as a company's headcount on a day, the headcount an early joiner joined under and the stage rank an early joiner joined before. They are read as described in [company-as-of.md](company-as-of.md).
+
+The six tenure settings are the fewest stays a company baseline and a size band baseline need (never below 10), the years a stay may have ended ago, and the percentages of the usual stay that a person's months must reach to read as typical, longer and much longer. They are read as described in [tenure-baselines.md](tenure-baselines.md).
 
 The two fade settings feed market scoring. `private.market_signal_rules_in_force` merges them into the market rules the evaluation and the news grounding read, as described in [market-openness-score.md](market-openness-score.md), so a change answers an evaluation in flight `policy_changed`.
 

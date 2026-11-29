@@ -1,6 +1,6 @@
 # Career facts
 
-A person's stored work history becomes rows that can be queried: one summary per person and one dated stint per job, each stint linked to a tracked market company when the provider's company id or the employer's domain says so exactly. Everything is derived from profile snapshots that are already held, so the module calls no provider and spends nothing. The tracked companies and their identifiers are in [market-company-tracking.md](market-company-tracking.md). The module sits in [talent-intelligence.md](talent-intelligence.md).
+A person's stored work history becomes rows that can be queried: one summary per person and one dated stint per job, each stint linked to a tracked market company when the provider's company id or the employer's domain says so exactly. Everything is derived from profile snapshots that are already held, so the module calls no provider and spends nothing. The tracked companies and their identifiers are in [market-company-tracking.md](market-company-tracking.md). The module sits in [talent-intelligence.md](talent-intelligence.md). The completed spans of the stints are the input of the tenure baselines in [tenure-baselines.md](tenure-baselines.md).
 
 ## Flow
 
