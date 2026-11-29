@@ -14,6 +14,10 @@ import { loadWorkflowsConfig } from "@provena/config/workflows";
 import { createDatabase } from "@provena/database";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
+import {
+  createOpenAIContextItemExtractor,
+  unavailableContextItemExtractor,
+} from "@provena/integrations/context-brain/openai-extraction";
 import { unavailableSourcingCompanyLookup } from "@provena/application";
 import { unavailableMarketHeadcountHistory } from "@provena/integrations/crust";
 import { unavailableMarketNewsResearch } from "@provena/integrations/market-news/openai";
@@ -236,6 +240,11 @@ vi.mock("@provena/integrations/company-brain/openai", () => ({
   unavailableCompanyBrainResearch: { research: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/context-brain/openai-extraction", () => ({
+  createOpenAIContextItemExtractor: vi.fn(),
+  unavailableContextItemExtractor: { extract: vi.fn() },
+}));
+
 vi.mock("@provena/integrations/campaign-copy/openai", () => ({
   createOpenAICampaignCopyDrafter: vi.fn(),
   unavailableCampaignCopyDrafter: { draft: vi.fn() },
@@ -316,6 +325,17 @@ vi.mock("../../../inngest/sweep-context-requests", async (importOriginal) => {
   return {
     ...actual,
     createSweepContextRequests: vi.fn(actual.createSweepContextRequests),
+  };
+});
+
+vi.mock("../../../inngest/extract-context-item", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/extract-context-item")
+    >();
+  return {
+    ...actual,
+    createExtractContextItem: vi.fn(actual.createExtractContextItem),
   };
 });
 
@@ -540,6 +560,7 @@ import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
+import { createExtractContextItem } from "../../../inngest/extract-context-item";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
@@ -564,7 +585,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 100,
+      function_count: 102,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -896,6 +917,43 @@ describe("Inngest serve route", () => {
     expect(createOpenAIReplyClassifier).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIMessageDrafter).toHaveBeenCalledWith(sharedKey);
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(true);
+  });
+
+  it("reads context items with the extractor only with the shared key, and only while MCP Connect is configured", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIContextItemExtractor).not.toHaveBeenCalled();
+    const off = vi.mocked(createExtractContextItem).mock.lastCall!;
+    expect(off[2]).toBe(unavailableContextItemExtractor);
+    expect(off[3]).toBe(false);
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        openAiApiKey: sharedKey,
+        mcpConnect: Object.freeze({
+          publicOrigin: "https://mcp.example.test",
+          redirectAllowlist: Object.freeze([
+            "https://claude.ai/api/mcp/auth_callback",
+          ]),
+        }),
+      }),
+    );
+    const on = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(on.status).toBe(200);
+    expect(createOpenAIContextItemExtractor).toHaveBeenCalledWith(sharedKey);
+    expect(vi.mocked(createExtractContextItem).mock.lastCall![3]).toBe(true);
   });
 
   it("runs the context request sweep only while MCP Connect is configured", async () => {
@@ -1592,6 +1650,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-execute-sourcing-run-v1-failure", 1],
         ["provena-workflows-execute-sourcing-scan-v1", 1],
         ["provena-workflows-execute-sourcing-scan-v1-failure", 1],
+        ["provena-workflows-extract-context-item-v1", 1],
+        ["provena-workflows-extract-context-item-v1-failure", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
         ["provena-workflows-generate-message-draft-v1", 1],

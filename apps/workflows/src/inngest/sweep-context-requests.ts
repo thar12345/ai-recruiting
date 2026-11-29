@@ -1,15 +1,20 @@
 import {
   importRoleInputsAsContext,
+  requeueContextItemExtractions,
   sweepContextRequests,
   type ClientContextManualPort,
   type ClientContextRequestPort,
+  type ContextItemExtractionPort,
 } from "@provena/application";
+import { contextExtractionRequeueBatchMaximum } from "@provena/domain";
 import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 
 export const contextRequestSweepSchedule = "*/5 * * * *";
 export const contextRequestSweepBatchSize = 200;
 export const roleInputImportBatchSize = 25;
+export const contextItemExtractionRequeueBatchSize =
+  contextExtractionRequeueBatchMaximum;
 
 /**
  * Records expired and cancelled context requests and queues the first request of every connected
@@ -18,16 +23,20 @@ export const roleInputImportBatchSize = 25;
  * is how Roles made before and outside the connector get the same items a connector would send, and
  * each source is recorded so it is handled once. One run happens at a time, and a failed run
  * retries: each door re-reads its own rows, so the next tick covers whatever a run left, and the
- * import is a second step so a failure there never repeats the sweep. The step outputs hold counts
- * and a flag, never an identifier. It runs only while MCP Connect is on. The copied text is personal
- * data, so the import starts only when an owner turns MCP Connect on, and the extraction and Brain
- * builds of later tickets are what consume it. The sweep needs the switch too, because no connection
- * can be served otherwise.
+ * import is a second step so a failure there never repeats the sweep. A third step catches context
+ * items whose extraction never ran or stalled: it queues the first attempt of an item that has none,
+ * asks again for an attempt stuck past its grace, and queues the next attempt of one that hit the
+ * daily ceiling on an earlier day, up to 100 items a pass, in a step of its own so a failure there
+ * repeats neither of the others. The step outputs hold counts and a flag, never an identifier. It
+ * runs only while MCP Connect is on. The copied text is personal data, so the import starts only when
+ * an owner turns MCP Connect on, and the extraction and Brain builds of later tickets are what
+ * consume it. The sweep needs the switch too, because no connection can be served otherwise.
  */
 export function createSweepContextRequests(
   inngest: Inngest,
   database: Pick<ClientContextRequestPort, "sweepContextRequests"> &
-    Pick<ClientContextManualPort, "importRoleInputsAsContext">,
+    Pick<ClientContextManualPort, "importRoleInputsAsContext"> &
+    Pick<ContextItemExtractionPort, "requeueContextItemExtractions">,
   enabled: boolean,
   newCorrelationId: () => string = randomUUID,
 ) {
@@ -50,6 +59,11 @@ export function createSweepContextRequests(
             importedCount: 0,
             duplicateCount: 0,
             refusedCount: 0,
+            hasMore: false,
+          },
+          extractions: {
+            queuedCount: 0,
+            redispatchedCount: 0,
             hasMore: false,
           },
         };
@@ -83,7 +97,23 @@ export function createSweepContextRequests(
           hasMore: result.hasMore,
         };
       });
-      return { ...swept, roleInputs };
+      const extractions = await step.run(
+        "requeue-context-item-extractions",
+        async () => {
+          const result = await requeueContextItemExtractions(database, {
+            limit: contextItemExtractionRequeueBatchSize,
+            correlationId: newCorrelationId(),
+          });
+          if (result.outcome !== "requeued")
+            throw new Error("The context item extraction sweep was refused.");
+          return {
+            queuedCount: result.queuedCount,
+            redispatchedCount: result.redispatchedCount,
+            hasMore: result.hasMore,
+          };
+        },
+      );
+      return { ...swept, roleInputs, extractions };
     },
   );
 }

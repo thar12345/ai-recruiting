@@ -48,6 +48,10 @@ import {
   unavailableCompanyBrainResearch,
 } from "@provena/integrations/company-brain/openai";
 import {
+  createOpenAIContextItemExtractor,
+  unavailableContextItemExtractor,
+} from "@provena/integrations/context-brain/openai-extraction";
+import {
   createOpenAICampaignCopyDrafter,
   unavailableCampaignCopyDrafter,
 } from "@provena/integrations/campaign-copy/openai";
@@ -115,6 +119,7 @@ import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-accou
 import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createLinkedInProfileEnrich } from "../../../lib/linkedin-profile-enrich";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
+import { createExtractContextItem } from "../../../inngest/extract-context-item";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
@@ -239,6 +244,12 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableRoleBrainDiffExtractor
       : createOpenAIRoleBrainDiffExtractor(config.openAiApiKey);
+  // The extraction function runs only with MCP Connect on. Without the key every window fails
+  // closed as a configuration failure, at no cost.
+  const contextItemExtractor =
+    config.openAiApiKey === undefined
+      ? unavailableContextItemExtractor
+      : createOpenAIContextItemExtractor(config.openAiApiKey);
   const companyResearch =
     config.openAiApiKey === undefined
       ? unavailableCompanyBrainResearch
@@ -746,6 +757,12 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           config.slackClientApprovalEnabled === true,
+        ),
+        createExtractContextItem(
+          client,
+          database,
+          contextItemExtractor,
+          config.mcpConnect !== undefined,
         ),
         createSweepContextRequests(
           client,
