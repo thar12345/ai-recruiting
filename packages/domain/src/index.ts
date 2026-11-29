@@ -1659,6 +1659,43 @@ export {
 } from "./client-context-item.ts";
 
 export {
+  contextAskCatalogue,
+  contextAskCodes,
+  contextAskCodesFor,
+  contextAskScopes,
+  contextAskSourceHints,
+  findContextAsk,
+  type ContextAsk,
+  type ContextAskScope,
+} from "./client-context-ask.ts";
+
+export {
+  contextAskOutcomes,
+  contextOpenAsksMaximum,
+  contextRequestAnswerableAfterFulfilledDays,
+  contextRequestAnswerableUntil,
+  contextRequestCancelReasons,
+  contextRequestExpiresAt,
+  contextRequestKinds,
+  contextRequestLifetimeDays,
+  contextRequestOpenStatuses,
+  contextRequestQueuedBy,
+  contextRequestResultsMaximum,
+  contextRequestStatuses,
+  isContextRequestAnswerable,
+  isContextRequestStatus,
+  normalizeContextAskResults,
+  type ContextAskOutcome,
+  type ContextAskResultReport,
+  type ContextRequestAnswerability,
+  type ContextRequestCancelReason,
+  type ContextRequestKind,
+  type ContextRequestQueuedBy,
+  type ContextRequestStatus,
+  type NormalizedContextAskResults,
+} from "./client-context-request.ts";
+
+export {
   consentRequesterHosts,
   normalizeClientContactName,
   normalizeClientContactTitle,
