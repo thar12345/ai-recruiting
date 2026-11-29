@@ -5,17 +5,45 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { simulateSampleRequest } from "@/features/v2/sample-data/simulate";
 import { V2ShellProvider } from "@/features/v2/shell/v2-shell-provider";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import englishMessages from "../../../../../messages/en.json";
 import { CompaniesScreen } from "./companies-screen";
 
+// The real helper waits 600 ms on a wall-clock timer, which made these tests race their timeouts on a
+// loaded machine. The mock settles at once and keeps the same resolve-or-reject contract.
+vi.mock("@/features/v2/sample-data/simulate", () => ({
+  simulateSampleRequest: vi.fn(
+    (result: unknown, options: { fail?: boolean } = {}) =>
+      options.fail === true
+        ? Promise.reject(new Error("Simulated sample request failure"))
+        : Promise.resolve(result),
+  ),
+}));
+
 const create = englishMessages.Product.Companies.create;
 const created = englishMessages.V2.Companies.create;
-const settle = { timeout: 3_000 };
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+/** Holds the next simulated request open until the returned function is called. */
+function holdNextRequest(): () => void {
+  let release = (): void => undefined;
+  vi.mocked(simulateSampleRequest).mockImplementationOnce(
+    <T,>(result: T) =>
+      new Promise<T>((resolve) => {
+        release = () => resolve(result);
+      }),
+  );
+
+  return () => release();
+}
 
 function renderScreen(state: "default" | "empty" | "unavailable" = "default") {
   return renderWithIntl(
@@ -113,6 +141,7 @@ describe("NewCompanyModal", () => {
   });
 
   it("shows the pending label and holds the form while it creates", async () => {
+    const release = holdNextRequest();
     renderScreen();
     openModal();
     fill("Ridgeway", "ridgeway.example");
@@ -128,13 +157,15 @@ describe("NewCompanyModal", () => {
       "aria-disabled",
       "true",
     );
-    await waitFor(
-      () => expect(screen.queryByRole("dialog")).toBeNull(),
-      settle,
-    );
+
+    await act(async () => {
+      release();
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("ignores Escape and Close while it is creating", async () => {
+    const release = holdNextRequest();
     renderScreen();
     const dialog = openModal();
     fill("Ridgeway", "ridgeway.example");
@@ -145,10 +176,10 @@ describe("NewCompanyModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     expect(screen.getByRole("dialog")).toBeVisible();
-    await waitFor(
-      () => expect(screen.queryByRole("dialog")).toBeNull(),
-      settle,
-    );
+    await act(async () => {
+      release();
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("closes, announces the company and puts its card first, then returns focus", async () => {
@@ -158,10 +189,7 @@ describe("NewCompanyModal", () => {
 
     submit();
 
-    await waitFor(
-      () => expect(screen.queryByRole("dialog")).toBeNull(),
-      settle,
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("status")).toHaveTextContent(
       created.toast.replace("{name}", "Ridgeway"),
     );
@@ -186,10 +214,7 @@ describe("NewCompanyModal", () => {
 
     submit();
 
-    await waitFor(
-      () => expect(screen.queryByRole("dialog")).toBeNull(),
-      settle,
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(
       screen.getByText(englishMessages.Product.Companies.table.noDomain),
@@ -206,10 +231,7 @@ describe("NewCompanyModal", () => {
 
     submit();
 
-    await waitFor(
-      () => expect(screen.queryByRole("dialog")).toBeNull(),
-      settle,
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("status")).toHaveTextContent("Ridgeway");
     expect(screen.queryByRole("article")).toBeNull();
   });
@@ -230,7 +252,7 @@ describe("NewCompanyModal", () => {
 
       submit();
 
-      expect(await screen.findByRole("alert", {}, settle)).toHaveTextContent(
+      expect(await screen.findByRole("alert")).toHaveTextContent(
         create.errors[code],
       );
       expect(screen.getByRole("dialog")).toBeVisible();
