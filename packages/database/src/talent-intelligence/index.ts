@@ -30,3 +30,7 @@ export {
   createTalentIntelligenceSpendRepository,
   type TalentIntelligenceSpendQueryExecutor,
 } from "./spend-repository.ts";
+export {
+  createTenureBaselineRepository,
+  type TenureBaselineQueryExecutor,
+} from "./tenure-baseline-repository.ts";

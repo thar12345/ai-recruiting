@@ -176,6 +176,7 @@ import type {
   MarketCompanyAsOfWorkerPort,
   MarketCompanyEnrichmentWorkerPort,
   PersonCareerFactsWorkerPort,
+  TenureBaselineWorkerPort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
   MarketCompanyTrackingWebPort,
@@ -375,6 +376,7 @@ import {
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
   createTalentRoleBriefRepository,
+  createTenureBaselineRepository,
 } from "./talent-intelligence/index.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
 import { createAutonomousSourcingReviewRepository } from "./autonomous-sourcing-review-repository.ts";
@@ -646,6 +648,7 @@ export interface Database
     MarketCompanyAsOfWorkerPort,
     MarketCompanyEnrichmentWorkerPort,
     PersonCareerFactsWorkerPort,
+    TenureBaselineWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketCompanyTrackingWebPort,
     MarketCompanyTrackingWorkerPort,
@@ -1372,6 +1375,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const personCareerFacts = createPersonCareerFactsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const tenureBaselines = createTenureBaselineRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6452,6 +6459,31 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return personCareerFacts.readUnlinkedEmployerCounts(...arguments_);
+    },
+    claimTenureBaselineGroups: async (
+      ...arguments_: Parameters<
+        TenureBaselineWorkerPort["claimTenureBaselineGroups"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return tenureBaselines.claimTenureBaselineGroups(...arguments_);
+    },
+    writeTenureBaselines: async (
+      ...arguments_: Parameters<
+        TenureBaselineWorkerPort["writeTenureBaselines"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return tenureBaselines.writeTenureBaselines(...arguments_);
+    },
+    loadTenureBaselines: async (
+      ...arguments_: Parameters<TenureBaselineWorkerPort["loadTenureBaselines"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return tenureBaselines.loadTenureBaselines(...arguments_);
     },
     estimateMarketRefresh: async (
       ...arguments_: Parameters<MarketRefreshWebPort["estimateMarketRefresh"]>
