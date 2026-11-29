@@ -202,6 +202,55 @@ describe("root Auth proxy", () => {
     });
   });
 
+  describe("client connect consent leaf", () => {
+    const handle = "h".repeat(43);
+    const leaf = `/connect/mcp/authorize/${handle}`;
+
+    it.each(["GET", "HEAD", "POST"])(
+      "passes the exact leaf on %s without a Member session, with the capability headers and no cookie",
+      async (method) => {
+        const response = await proxy(
+          new NextRequest(`https://app.provena.test${leaf}`, { method }),
+        );
+        await expectNext(response);
+        expect(refreshProxySession).not.toHaveBeenCalled();
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+        expect(response.headers.get("set-cookie")).toBeNull();
+        expect(response.cookies.getAll()).toStrictEqual([]);
+      },
+    );
+
+    it("leaves the invite link leaf's cookie to that leaf", async () => {
+      const response = await proxy(request(`/connect/mcp/${handle}`));
+      expect(response.cookies.get("provena_client_connect")?.value).toBe(
+        handle,
+      );
+      expect(refreshProxySession).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      "/connect/mcp/authorize",
+      "/connect/mcp/authorize/",
+      `/connect/mcp/authorize/${"h".repeat(42)}`,
+      `/connect/mcp/authorize/${"h".repeat(44)}`,
+      `/connect/mcp/authorize/${handle}/x`,
+      `/connect/mcp/authorize/${handle}/`,
+      `/connect/mcp/authorize/${"h".repeat(42)}!`,
+      `/connect/mcp/authorize/${handle}/${handle}`,
+      `/connect/mcp/authorize//${handle}`,
+    ])("does not bypass auth for %s", async (pathname) => {
+      const response = await proxy(request(pathname));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toMatch(
+        /^https:\/\/app\.provena\.test\/login\/?$/u,
+      );
+      expect(response.cookies.get("provena_client_connect")).toBeUndefined();
+      expect(refreshProxySession).toHaveBeenCalledOnce();
+    });
+  });
+
   it.each(["/api/health", "/api/ready", "/api/slack/events"])(
     "preserves the %s operational contract without touching Auth",
     async (pathname) => {

@@ -7408,7 +7408,83 @@
       "expires": "This link expires {date}.",
       "noLogin": "You do not need a Provena account.",
       "unavailableTitle": "This link is unavailable",
-      "unavailableDescription": "It may have expired or been replaced. Ask the person who sent it for a new link."
+      "unavailableDescription": "It may have expired or been replaced. Ask the person who sent it for a new link.",
+      "consent": {
+        "documentTitle": "Allow Provena to connect",
+        "brand": "Provena",
+        "eyebrow": "Sign-in request",
+        "titleHost": "{host} is asking to connect to Provena",
+        "titleDevice": "An app on this device is asking to connect to Provena",
+        "identifiedBy": "Identified by {host}",
+        "returnsToHost": "After you choose, your browser goes back to {host}.",
+        "returnsToDevice": "After you choose, your browser goes back to the app on this device.",
+        "invitedBy": "{member} at Provena invited you to connect for {company}.",
+        "receiveTitle": "What Provena receives",
+        "receive": "The text your assistant sends in answer to Provena's requests, and only about the sources you choose below.",
+        "useTitle": "What Provena does with it",
+        "use": {
+          "briefs": "Builds hiring briefs for your company from it.",
+          "retention": "Keeps the original text, as it was sent, for a limited time.",
+          "noContact": "Never contacts anyone because of it."
+        },
+        "disconnectTitle": "How to disconnect",
+        "disconnect": "Remove Provena from your assistant's connectors at any time, or ask {member} at Provena.",
+        "aboutYouTitle": "About you",
+        "emailLabel": "Email",
+        "emailHelp": "From your invitation. It cannot be changed here.",
+        "nameLabel": "Your name",
+        "titleLabel": "Your job title",
+        "companyTitle": "Your company",
+        "companyExistingLabel": "Company",
+        "companyNameLabel": "Company name",
+        "companyDomainLabel": "Company website domain (optional)",
+        "companyDomainHelp": "For example acme.com. Leave it blank if you are not sure.",
+        "sourcesLegend": "What Provena may ask your assistant about",
+        "sourcesHelp": "Choose at least one. Nothing is chosen for you.",
+        "sources": {
+          "slack": {
+            "label": "Slack",
+            "note": "Messages about hiring, your team and your open roles."
+          },
+          "google_drive": {
+            "label": "Google Drive",
+            "note": "Documents and slides about your company, roles and hiring plans."
+          },
+          "gmail": {
+            "label": "Gmail",
+            "note": "Email threads about hiring and your open roles."
+          },
+          "notion": {
+            "label": "Notion",
+            "note": "Pages about your company, team and hiring process."
+          },
+          "meeting_notes": {
+            "label": "Meeting notes",
+            "note": "Notes and transcripts from hiring and planning meetings."
+          },
+          "other_documents": {
+            "label": "Other documents and wikis",
+            "note": "Handbooks, wikis and other documents about your company and roles."
+          }
+        },
+        "phishingWarning": "Only continue if you started connecting Provena from your own assistant in the last few minutes.",
+        "allow": "Allow",
+        "allowing": "Connecting…",
+        "deny": "Deny",
+        "denying": "Going back…",
+        "errors": {
+          "invalid": "Check your name, job title and company details, then try again.",
+          "no_source": "Choose at least one source to continue.",
+          "unavailable": "This sign-in is no longer available. Go back to your assistant and start again.",
+          "invite_required": "Open your invite link in this browser, then reload this page."
+        },
+        "unavailableTitle": "This sign-in is unavailable",
+        "unavailableDescription": "It may have expired or already been used. Go back to your assistant and start again.",
+        "inviteRequiredTitle": "Open your invite link first",
+        "inviteRequiredDescription": "Open the invite link you were sent in this browser, then reload this page. If you no longer have it, ask the person who invited you for a new one.",
+        "needsReviewTitle": "We'll finish setting this up",
+        "needsReviewDescription": "We'll finish setting this up and send you a new link."
+      }
     }
   },
   "DesignSystem": {

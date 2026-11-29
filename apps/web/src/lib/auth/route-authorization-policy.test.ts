@@ -38,6 +38,7 @@ describe("web authorization inventory", () => {
       "connect/email/admin/[token]/page.tsx",
       "connect/linkedin/[token]/page.tsx",
       "connect/mcp/[token]/page.tsx",
+      "connect/mcp/authorize/[handle]/page.tsx",
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 
@@ -468,6 +469,7 @@ describe("web authorization inventory", () => {
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/chat/sourcing-brief-actions.ts",
       "features/client-connect/client-connect-actions.ts",
+      "features/client-connect/client-connect-consent-actions.ts",
       "features/companies/client-stage-actions.ts",
       "features/companies/company-creation-actions.ts",
       "features/companies/company-linkedin-incident-actions.ts",
@@ -669,6 +671,39 @@ describe("web authorization inventory", () => {
     expect(data).not.toContain("requireActiveMember");
     expect(data).not.toContain("createClientConnectInvitation");
     expect(data).not.toContain("revokeClientConnectInvitation");
+  });
+
+  it("keeps public consent capabilities separate from Member actions", () => {
+    const source = readFileSync(
+      path.join(
+        sourceDirectory,
+        "features/client-connect/client-connect-consent-actions.ts",
+      ),
+      "utf8",
+    );
+    expect(source).toContain("hashClientConnectToken");
+    expect(source).toContain("hashMcpAuthorizationHandle");
+    expect(source).toContain("acceptClientConnection(");
+    expect(source).toContain("declineClientConnectConsent(");
+    expect(source).not.toContain("requireActiveMember");
+    expect(source).not.toContain("requireMember");
+    const data = readFileSync(
+      path.join(
+        sourceDirectory,
+        "features/client-connect/client-connect-consent-data.ts",
+      ),
+      "utf8",
+    );
+    expect(data).toContain("loadClientConnectConsent(");
+    expect(data).not.toContain("requireActiveMember");
+    const page = readFileSync(
+      path.join(appDirectory, "connect/mcp/authorize/[handle]/page.tsx"),
+      "utf8",
+    );
+    expect(page).toContain("loadClientConnectConsentData(handle)");
+    expect(page).toContain('referrer: "no-referrer"');
+    expect(page).not.toContain("requireMember");
+    expect(page).not.toContain("requireActiveMember");
   });
 
   // getUser costs an Auth round trip on every request. Local verification must
