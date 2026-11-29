@@ -1229,8 +1229,12 @@
       "tasksOpen": "My Tasks, {count, number} open"
     },
     "Landing": {
-      "getStarted": "Join the waitlist",
-      "viewDashboard": "View dashboard"
+      "searchRequestSubmitting": "Sending your request…",
+      "searchRequestReceived": "Request received. We’ll be in touch.",
+      "searchRequestInvalid": "Check your details and try again.",
+      "searchRequestRateLimited": "Too many requests. Please try again later.",
+      "searchRequestUnavailable": "We couldn’t send your request. Please try again.",
+      "memberSignIn": "Member sign-in"
     },
     "Auth": {
       "appName": "Provena OS",
