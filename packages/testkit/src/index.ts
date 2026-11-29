@@ -89,6 +89,7 @@ export {
   FakeCampaignCopyDrafter,
   type CampaignCopyFakeScenario,
 } from "./campaign-copy-fakes.ts";
+export { FakeMcpClientMetadataFetcher } from "./mcp-client-metadata-fake.ts";
 export {
   FakeExaCompanySearch,
   FakeExaPeopleSearch,
