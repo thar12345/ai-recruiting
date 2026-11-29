@@ -3571,7 +3571,7 @@ model market_signals {
 
   @@unique([id, market_company_id], map: "market_signals_company_key")
   @@unique([market_company_id, dedupe_key], map: "market_signals_dedupe_key")
-  @@unique([market_company_id, kind], map: "market_signals_one_open_rule_key", where: raw("((origin = 'data_rule'::text) AND (ended_on IS NULL))"))
+  @@unique([market_company_id, kind, function_key], map: "market_signals_one_open_rule_key", where: raw("((origin = 'data_rule'::text) AND (ended_on IS NULL))"))
   @@index([market_company_id], map: "market_signals_live_idx", where: raw("is_live"))
   @@schema("app")
 }
@@ -5972,6 +5972,18 @@ model talent_intelligence_policy_versions {
   crustdata_credit_price_micro_usd         BigInt                           @default(300000)
   company_enrichment_daily_limit_micro_usd BigInt                           @default(40000000)
   company_enrichment_not_found_retry_days  Int                              @default(90) @db.SmallInt
+  market_recent_raise_months               Int                              @default(6) @db.SmallInt
+  market_recent_raise_strength_level       Int                              @default(2) @db.SmallInt
+  market_function_shrinking_months         Int                              @default(6) @db.SmallInt
+  market_function_shrinking_min_decline_percent Int                              @default(15) @db.SmallInt
+  market_function_shrinking_high_decline_percent Int                              @default(30) @db.SmallInt
+  market_function_shrinking_min_team_headcount Int                              @default(10)
+  market_function_shrinking_min_gap_percent Int                              @default(5) @db.SmallInt
+  market_hiring_slowdown_average_months    Int                              @default(6) @db.SmallInt
+  market_hiring_slowdown_min_drop_percent  Int                              @default(50) @db.SmallInt
+  market_hiring_slowdown_min_average_open_jobs Int                              @default(10)
+  market_hiring_slowdown_strength_level    Int                              @default(1) @db.SmallInt
+  market_enrichment_fresh_days             Int                              @default(62) @db.SmallInt
   members                                  members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
   talent_intelligence_spend_days           talent_intelligence_spend_days[]
 
