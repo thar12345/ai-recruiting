@@ -128,6 +128,9 @@ jobs:
       - name: Verify autonomous sourcing search concurrency
         run: pnpm test:autonomous-sourcing-search-concurrency
 
+      - name: Verify autonomous sourcing persona search plan concurrency
+        run: pnpm test:autonomous-sourcing-persona-search-plan-concurrency
+
       - name: Verify autonomous sourcing target list concurrency
         run: pnpm test:autonomous-sourcing-target-list-concurrency
 

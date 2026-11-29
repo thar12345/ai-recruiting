@@ -125,6 +125,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-autonomous-sourcing-persona-search-plan-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-autonomous-sourcing-role-persona-edit-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -632,6 +636,10 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
   ["packages/domain/src/autonomous-sourcing/brief.ts", new Set(["crypto"])],
+  [
+    "packages/domain/src/autonomous-sourcing/persona-search-plan.ts",
+    new Set(["crypto"]),
+  ],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],

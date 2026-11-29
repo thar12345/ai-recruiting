@@ -80,10 +80,10 @@ test("the full regression retains recovery, integration and later concurrency in
   const full = scriptSteps(regressionWorkflow);
   assert.deepEqual(localSteps("check:foundation"), ["check", ...full]);
   assert.deepEqual(
-    full.slice(0, 30),
-    scriptSteps(databaseWorkflow).slice(0, 30),
+    full.slice(0, 31),
+    scriptSteps(databaseWorkflow).slice(0, 31),
   );
-  assert.deepEqual(full.slice(30), [
+  assert.deepEqual(full.slice(31), [
     "local:setup",
     "test:sending-observation-concurrency",
     "backup:recovery:smoke",
