@@ -23,7 +23,7 @@ import { localSupabaseIdentity } from "../database/supabase-identity.js";
 
 function expectedPrompt(
   capability: string,
-  family: "a2" | "a3",
+  family: "a2" | "a3" | "ac",
   ordinal: string,
   model: "luna" | "terra",
 ): readonly [string, string, string] {
@@ -37,6 +37,7 @@ function expectedPrompt(
 export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
+  expectedPrompt("context_item_extraction", "ac", "1", "luna"),
   [
     "company_brain_generation",
     "a3000000-0000-4000-8000-000000000008",
@@ -47,11 +48,13 @@ const aiJobTypes = [
   "generate-role-brain-v1",
   "generate-role-brain-diff-v1",
   "generate-company-brain-v1",
+  "extract-context-item-v1",
 ] as const;
 const aiEventTypes = [
   "provena/role-brain.generate.requested.v1",
   "provena/role-brain.diff.requested.v1",
   "provena/company-brain.generate.requested.v1",
+  "provena/context-item.extraction.requested.v1",
 ] as const;
 
 // The initial Role Brain seed hashes its raw schema literal. Later prompt seeds

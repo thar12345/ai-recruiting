@@ -209,3 +209,16 @@ test("Company Brain readiness pins the reviewed native-citation prompt without c
     ],
   );
 });
+
+test("Context item extraction readiness pins the reviewed prompt, its job and its event", () => {
+  assert.deepEqual(
+    localAiPromptExpectations.find(
+      ([capability]) => capability === "context_item_extraction",
+    ),
+    [
+      "context_item_extraction",
+      "ac000000-0000-4000-8000-000000000001",
+      "gpt-5.6-luna",
+    ],
+  );
+});
