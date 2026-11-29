@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 101 and
+      .data.functionCount == 103 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=101" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=103" && \
     jq --exit-status '
-      (.data | length) == 101 and
+      (.data | length) == 103 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -176,6 +176,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "respond-sourcing-chat-v1-failure",
     "run-autonomous-sourcing-cycle-v1",
     "run-autonomous-sourcing-cycle-v1-failure",
+    "run-market-refresh-request-v1",
+    "run-market-refresh-request-v1-failure",
     "send-linkedin-reply-v1",
     "send-triage-reply-v1",
     "send-triage-reply-v1-failure",
@@ -279,6 +281,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["respond-sourcing-chat-v1-failure", 1],
     ["run-autonomous-sourcing-cycle-v1", 1],
     ["run-autonomous-sourcing-cycle-v1-failure", 1],
+    ["run-market-refresh-request-v1", 1],
+    ["run-market-refresh-request-v1-failure", 1],
     ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
