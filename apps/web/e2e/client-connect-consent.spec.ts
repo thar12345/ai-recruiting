@@ -217,8 +217,9 @@ for (const width of [1440, 320]) {
         ]);
         const cookies = await context.cookies();
         expect(
-          cookies.find(({ name }) => name === "provena_client_connect"),
-        ).toBeUndefined();
+          cookies.find(({ name }) => name === "provena_client_connect")?.value,
+          "the invite cookie stays so a retry can resume",
+        ).toBe(invitation.token);
       } finally {
         await context.close();
       }
@@ -571,6 +572,76 @@ for (const width of [1440, 320]) {
             expiredInvitation.invitationId,
           ),
         ).resolves.toMatchObject({ handleConsumed: false, connections: [] });
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`lets the client allow again from a new sign-in when the first code was never redeemed at ${width}px`, async ({
+      browser,
+      baseURL,
+      syntheticSession,
+    }) => {
+      const company = await createClientConnectCompany(
+        syntheticSession.ids.memberId,
+      );
+      const invitation = await createConsentInvitationFixture(
+        syntheticSession.ids,
+        { companyId: company.companyId },
+      );
+      const first = await beginConsentAuthorizationFixture();
+      const second = await beginConsentAuthorizationFixture();
+      const { context, page, callbacks } = await openBrowser(
+        browser,
+        baseURL,
+        width,
+      );
+      try {
+        await page.goto(invitation.path);
+        await page.goto(first.path);
+        let main = await waitForLandmark(page.getByRole("main"));
+        await main.getByLabel(copy.nameLabel).fill("Cam Client");
+        await fillIdentity(page);
+        await main
+          .getByRole("checkbox", { name: copy.sources.slack.label })
+          .click();
+        await main.getByRole("button", { name: copy.allow }).click();
+        await expect.poll(() => callbacks.length).toBe(1);
+
+        await page.goto(second.path);
+        main = await waitForLandmark(page.getByRole("main"));
+        await expect(main.getByLabel(copy.companyExistingLabel)).toHaveValue(
+          company.name,
+        );
+        await main.getByLabel(copy.nameLabel).fill("Cam Client");
+        await fillIdentity(page, "CEO");
+        await main
+          .getByRole("checkbox", { name: copy.sources.notion.label })
+          .click();
+        await main.getByRole("button", { name: copy.allow }).click();
+        await expect.poll(() => callbacks.length).toBe(2);
+        const codes = callbacks.map((url) =>
+          new URL(url).searchParams.get("code"),
+        );
+        expect(codes[0]).not.toBe(codes[1]);
+
+        const state = await readConsentFixtureState(
+          second.handle,
+          invitation.invitationId,
+        );
+        expect(state.connections).toHaveLength(1);
+        expect(state.connections[0]).toMatchObject({
+          companyId: company.companyId,
+          contactTitle: "CEO",
+        });
+        expect(state.sources).toMatchObject({ slack: false, notion: true });
+        expect(state.grants).toEqual([
+          {
+            companyId: company.companyId,
+            connectionId: state.connections[0]?.id,
+          },
+        ]);
+        expect(state.handleConsumed).toBe(true);
       } finally {
         await context.close();
       }

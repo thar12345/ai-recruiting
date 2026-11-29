@@ -124,12 +124,14 @@ describe("acceptClientConnectConsentAction", () => {
       codeHash: sha256(code ?? ""),
       correlationId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
     });
-    expect(mocks.cookieDelete).toHaveBeenCalledExactlyOnceWith({
-      name: "provena_client_connect",
-      path: "/connect/mcp",
-    });
+    expect(mocks.cookieDelete).not.toHaveBeenCalled();
     expect(mocks.wake).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the invite cookie after Allow, so a retry from the same client can resume", async () => {
+    await redirected(acceptClientConnectConsentAction(idle, form()));
+    expect(mocks.cookieDelete).not.toHaveBeenCalled();
   });
 
   it("never sends the code, handle or invite token anywhere but the hash and the redirect", async () => {
@@ -160,13 +162,10 @@ describe("acceptClientConnectConsentAction", () => {
     });
   });
 
-  it("still redirects when the wake or the cookie removal fails after the commit", async () => {
+  it("still redirects when the wake fails after the commit", async () => {
     mocks.accept.mockResolvedValue({ ...connected, outboxEventId: eventId });
     mocks.wake.mockImplementation(() => {
       throw new Error("wake down");
-    });
-    mocks.cookieDelete.mockImplementation(() => {
-      throw new Error("cookie down");
     });
     mocks.close.mockRejectedValue(new Error("close down"));
     await redirected(
