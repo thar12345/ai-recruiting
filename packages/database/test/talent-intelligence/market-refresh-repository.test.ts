@@ -202,6 +202,7 @@ describe("the estimate", () => {
         manualRunsToday: 0,
         newsTaskCount: 0,
         remainingMicroUsd: 50_000_000,
+        scheduledRunPending: false,
         spentMicroUsd: 0,
         today: "2026-11-29",
       },
