@@ -3099,6 +3099,7 @@ model market_companies {
   market_signal_changes                                                                                                market_signal_changes[]
   market_signals_market_signals_market_company_idTomarket_companies                                                    market_signals[]                      @relation("market_signals_market_company_idTomarket_companies")
   market_tracking_requests                                                                                             market_tracking_requests[]
+  person_employment_stints                                                                                             person_employment_stints[]
 
   @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
   @@schema("app")
@@ -4116,6 +4117,7 @@ model people {
   person_profile_snapshots_people_current_profile_snapshot_id_idToperson_profile_snapshots person_profile_snapshots?        @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots", fields: [current_profile_snapshot_id, id], references: [id, person_id], onUpdate: NoAction, map: "people_current_profile_snapshot_fkey")
   people                                                                                   people?                          @relation("peopleTopeople", fields: [merged_into_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_people                                                                             people[]                         @relation("peopleTopeople")
+  person_career_facts                                                                      person_career_facts?
   person_highlights                                                                        person_highlights[]
   person_identifiers                                                                       person_identifiers[]
   person_profile_snapshots_person_profile_snapshots_person_idTopeople                      person_profile_snapshots[]       @relation("person_profile_snapshots_person_idTopeople")
@@ -4125,6 +4127,75 @@ model people {
   submission_decisions                                                                     submission_decisions[]
   suppression_events                                                                       suppression_events[]
 
+  @@schema("app")
+}
+
+model person_career_facts {
+  person_id                                String                     @id @db.Uuid
+  profile_snapshot_id                      String                     @db.Uuid
+  provider                                 String
+  profile_schema_version                   Int                        @db.SmallInt
+  rule_version                             Int
+  figures_as_of                            DateTime                   @db.Date
+  build_status                             String
+  history_truncated                        Boolean?
+  stint_count                              Int                        @db.SmallInt
+  employer_count                           Int                        @db.SmallInt
+  current_stint_ordinal                    Int?                       @db.SmallInt
+  months_at_current_employer               Int?
+  months_in_current_title                  Int?
+  months_since_last_title_change           Int?
+  title_changes_at_current_employer        Int?                       @db.SmallInt
+  promotions_at_current_employer_heuristic Int?                       @db.SmallInt
+  promoted_into_current_title_heuristic    Boolean?
+  built_at                                 DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  people                                   people                     @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "person_career_facts_person_fkey")
+  person_profile_snapshots                 person_profile_snapshots   @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "person_career_facts_snapshot_fkey")
+  person_employment_stints                 person_employment_stints[]
+
+  @@schema("app")
+}
+
+model person_employment_stints {
+  id                    String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id             String              @db.Uuid
+  ordinal               Int                 @db.SmallInt
+  source                String
+  source_index          Int                 @db.SmallInt
+  provider              String
+  employer_name         String?
+  provider_company_id   String?
+  employer_domain       String?
+  market_company_id     String?             @db.Uuid
+  link_status           String
+  link_kind             String?
+  title                 String?
+  function_key          String
+  seniority_min         String
+  seniority_max         String
+  start_month           DateTime?           @db.Date
+  start_precision       String?
+  end_month             DateTime?           @db.Date
+  end_precision         String?
+  is_current            Boolean
+  employer_span_ordinal Int                 @db.SmallInt
+  title_ordinal         Int                 @db.SmallInt
+  span_start_month      DateTime?           @db.Date
+  span_start_precision  String?
+  span_end_month        DateTime?           @db.Date
+  span_end_precision    String?
+  span_is_current       Boolean
+  created_at            DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies      market_companies?   @relation(fields: [market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_employment_stints_company_fkey")
+  person_career_facts   person_career_facts @relation(fields: [person_id], references: [person_id], onDelete: Cascade, onUpdate: NoAction, map: "person_employment_stints_person_fkey")
+
+  @@unique([person_id, employer_span_ordinal, title_ordinal], map: "person_employment_stints_span_key")
+  @@unique([person_id, ordinal], map: "person_employment_stints_ordinal_key")
+  @@unique([person_id, source, source_index], map: "person_employment_stints_source_key")
+  @@index([market_company_id], map: "person_employment_stints_company_idx", where: raw("(market_company_id IS NOT NULL)"))
+  @@index([id], map: "person_employment_stints_linked_idx", where: raw("(link_status = 'linked'::text)"))
+  @@index([employer_domain], map: "person_employment_stints_unlinked_domain_idx", where: raw("((link_status <> 'linked'::text) AND (employer_domain IS NOT NULL))"))
+  @@index([provider, provider_company_id], map: "person_employment_stints_unlinked_provider_idx", where: raw("((link_status <> 'linked'::text) AND (provider_company_id IS NOT NULL))"))
   @@schema("app")
 }
 
@@ -4176,6 +4247,7 @@ model person_profile_snapshots {
   candidacies                                                            candidacies[]
   candidate_evaluations                                                  candidate_evaluations[]
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people[]                                   @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
+  person_career_facts                                                    person_career_facts[]
   person_highlights                                                      person_highlights[]
   people_person_profile_snapshots_person_idTopeople                      people                                     @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
   provider_connections                                                   provider_connections?                      @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)

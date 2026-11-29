@@ -782,6 +782,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.person_career_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_employment_stints",
+      "disposition": "exported"
+    },
+    {
       "name": "app.person_highlights",
       "disposition": "exported"
     },
