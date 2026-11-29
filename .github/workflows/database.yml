@@ -122,6 +122,9 @@ jobs:
       - name: Verify client connection control concurrency
         run: pnpm test:client-connection-control-concurrency
 
+      - name: Verify context item intake concurrency
+        run: pnpm test:context-item-intake-concurrency
+
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 
