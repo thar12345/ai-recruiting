@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 102 and
+      .data.functionCount == 104 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -72,7 +72,7 @@ functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if bash scripts/infrastructure/fetch-inngest-functions.sh "${functions_file}" && \
     jq --exit-status '
-      (.data | length) == 102 and
+      (.data | length) == 104 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -86,6 +86,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "backfill-market-headcount-v1-failure",
     "build-autonomous-sourcing-target-list-v1",
     "build-autonomous-sourcing-target-list-v1-failure",
+    "build-context-brain-v1",
+    "build-context-brain-v1-failure",
     "check-slack-channels-v1",
     "classify-reply-v1",
     "classify-reply-v1-failure",
@@ -190,6 +192,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["backfill-market-headcount-v1-failure", 1],
     ["build-autonomous-sourcing-target-list-v1", 1],
     ["build-autonomous-sourcing-target-list-v1-failure", 1],
+    ["build-context-brain-v1", 3],
+    ["build-context-brain-v1-failure", 1],
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],

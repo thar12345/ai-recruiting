@@ -61,7 +61,7 @@ const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const functionsPageLimit = 100;
 const maximumFunctionPages = 5;
-export const workflowRuntimeFunctionCount = 102;
+export const workflowRuntimeFunctionCount = 104;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -72,6 +72,8 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const contextBrainBuildIntegrationModule =
+  "./apps/workflows/testkit/verify-context-brain-build-integration.ts";
 const sourcingChatIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const sourcingRunIntegrationModule =
@@ -98,6 +100,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["backfill-market-headcount-v1-failure", 1],
     ["build-autonomous-sourcing-target-list-v1", 1],
     ["build-autonomous-sourcing-target-list-v1-failure", 1],
+    ["build-context-brain-v1", 3],
+    ["build-context-brain-v1-failure", 1],
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
@@ -1410,6 +1414,18 @@ async function verifyRoleBrainDiff(): Promise<void> {
   );
 }
 
+/** Run extracted client facts and web research through the real build function and the
+ * publication door with a fake model. */
+async function verifyContextBrainBuild(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "context-brain-build",
+    integrationModuleArguments(
+      contextBrainBuildIntegrationModule,
+      "verifyContextBrainBuildIntegration",
+    ),
+  );
+}
+
 /** Run persisted chat turns through the real dispatcher and worker with a fake
  * agent and fake tool ports. */
 async function verifySourcingChat(): Promise<void> {
@@ -1680,6 +1696,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
+    await verifyContextBrainBuild();
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();
