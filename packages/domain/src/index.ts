@@ -1222,6 +1222,12 @@ export {
   type AutonomousSourcingSpendSource,
 } from "./autonomous-sourcing/spend.ts";
 export {
+  autonomousSourcingPersonaModeMoveOutcomes,
+  autonomousSourcingPersonaModes,
+  type AutonomousSourcingPersonaMode,
+  type AutonomousSourcingPersonaModeMoveOutcome,
+} from "./autonomous-sourcing/persona-mode.ts";
+export {
   autonomousSourcingPolicyAppliesAt,
   autonomousSourcingPolicyDefaults,
   autonomousSourcingPolicyGroups,
@@ -1233,7 +1239,9 @@ export {
   checkAutonomousSourcingPolicySettings,
   diffAutonomousSourcingPolicy,
   findAutonomousSourcingPolicySetting,
+  isAutonomousSourcingPolicyDate,
   type AutonomousSourcingPolicyAppliesAt,
+  type AutonomousSourcingPolicyDateSetting,
   type AutonomousSourcingPolicyDiff,
   type AutonomousSourcingPolicyGroup,
   type AutonomousSourcingPolicyIntegerSetting,
@@ -1241,6 +1249,7 @@ export {
   type AutonomousSourcingPolicyProblemCode,
   type AutonomousSourcingPolicyRulesSetting,
   type AutonomousSourcingPolicySetting,
+  type AutonomousSourcingPolicySwitchSetting,
   type AutonomousSourcingPolicyUnit,
   type AutonomousSourcingPolicyValues,
 } from "./autonomous-sourcing/policy.ts";
