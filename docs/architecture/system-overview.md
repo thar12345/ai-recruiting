@@ -128,7 +128,7 @@ Loaders are `packages/config/src/web-server.ts` and
 
 | Class                     | Names                                                                                                                                                     |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity and origins      | `APP_ENV`, `APP_VERSION`, `APP_ORIGIN`, `WORKFLOWS_ORIGIN`, `WORKFLOWS_INTERNAL_BASE_URL`, `LOG_LEVEL`                                                    |
+| Identity and origins      | `APP_ENV`, `APP_VERSION`, `APP_ORIGIN`, `WORKFLOWS_ORIGIN`, `MCP_PUBLIC_ORIGIN` (web), `WORKFLOWS_INTERNAL_BASE_URL`, `LOG_LEVEL`                         |
 | Database                  | `DATABASE_URL` (web), `WORKER_DATABASE_URL` (workflows)                                                                                                   |
 | Browser public            | `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SENTRY_DSN`                                       |
 | Inngest                   | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, `INNGEST_SIGNING_KEY_FALLBACK`, `INNGEST_DEV`, `INNGEST_BASE_URL`                                             |

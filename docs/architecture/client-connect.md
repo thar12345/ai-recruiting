@@ -10,6 +10,26 @@ A Member invites one client contact to connect Provena to Claude through a seven
 4. The client opens the link with no Member session. `private.open_client_connect_invitation` is keyed by the token hash alone. The first open of a live link records `opened_at` and moves the row from `pending` to `opened`. A later open changes nothing.
 5. A Member can revoke a live invite with `private.revoke_client_connect_invitation`. Creating a new invite for the same contact and company key revokes the earlier one.
 
+The Member actions are `apps/web/src/features/client-connect/client-connect-actions.ts`. They take the actor from the session and refuse to create a link while `MCP_PUBLIC_ORIGIN` is unset. No Member screen calls them.
+
+## The public page
+
+- The page is `apps/web/src/app/connect/mcp/[token]/page.tsx`. It reads no Member session. `apps/web/src/features/client-connect/client-connect-data.ts` parses the token with `clientConnectTokenSchema`, hashes it with `hashClientConnectToken`, and calls the open door once per request.
+- The page shows the inviter, the client company, a static list of what Provena asks for, the connector address `MCP_PUBLIC_ORIGIN/mcp` in a read-only field, an Add to Claude button, numbered manual steps, and the statements that Provena never emails the client and needs no account. The inviter is the Member's display name, or the work email when there is none.
+- The Add to Claude button copies the connector address. If the browser blocks copying, it selects the address. No documented link prefills Claude's add-connector dialog, so the manual steps stay on the page.
+- An unavailable link shows a single message that names no Company or Member. The page receives no token, invitation id or Company id.
+- `apps/web/src/proxy.ts` lets the exact leaf `/connect/mcp/<43 base64url characters>` through without a Member session and sets `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex, nofollow`. Every other path under `/connect/mcp` goes through the normal Member redirect.
+- On GET and HEAD the proxy sets the `provena_client_connect` cookie (`apps/web/src/features/client-connect/client-connect-cookie.ts`). It is httpOnly, `SameSite=Lax`, scoped to `/connect/mcp`, `Secure` over https, and lasts seven days. Server Components cannot set cookies, so the proxy does. Lax lets the cookie travel on a cross-site redirect. It holds the raw token, so the consent step must re-validate it against the database. A cookie for a dead link grants nothing.
+- `packages/observability/src/url-scrub.ts` replaces the token segment of `/connect/mcp/<token>` with `[id]` in Sentry request URLs, transactions, breadcrumbs and spans.
+
+## Configuration
+
+| Name                | Read by | Effect                                                                                                                          |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `MCP_PUBLIC_ORIGIN` | web     | A bare origin. The page advertises `<origin>/mcp`. Unset, the page shows the unavailable message and the create action refuses. |
+
+`packages/config/src/internal/runtime-env.ts` validates it as an origin with no path, query or fragment. Hosted it must be https and not loopback. Locally it must be http on loopback port 3001 or 3103.
+
 ## Data
 
 | Table                            | Purpose                                                                                      | Status                                                                |
@@ -48,3 +68,5 @@ Only `provena_web` can execute them. The Member doors check the active `(member 
 
 - No Member screen calls the create and revoke doors.
 - Nothing writes `accepted` or `needs_review`. A proposed company is created by no code yet.
+- No code serves `/mcp`, signs the client in or records consent. The page advertises an address that nothing answers yet.
+- The ask list on the page is static copy, not read from a catalogue.
