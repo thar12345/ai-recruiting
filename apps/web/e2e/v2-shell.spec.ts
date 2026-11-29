@@ -176,7 +176,11 @@ test.describe("v2 shell on desktop", () => {
     await expect(link).toHaveCSS("color", "rgb(42, 59, 38)");
 
     await expect(
-      page.getByRole("columnheader", { name: v2.Roles.columns.role }),
+      page
+        .getByRole("list", {
+          name: englishMessages.Product.Roles.table.views.active.title,
+        })
+        .getByText("Founding Engineer"),
     ).toHaveCSS("font-family", /Figtree/iu);
   });
 

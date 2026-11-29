@@ -254,11 +254,9 @@ describe("the New role modal", () => {
       "aria-pressed",
       "true",
     );
-    const firstRow = screen.getAllByRole("row")[1];
-    expect(firstRow).toHaveTextContent("Growth Lead");
-    expect(firstRow).toHaveTextContent("Awaiting job description");
-    expect(firstRow).toHaveTextContent(
-      "Salary band · Hiring manager · Job description · Scheduling link",
+    const draftList = screen.getByRole("list", { name: "Draft roles" });
+    expect(within(draftList).getAllByRole("button")[0]).toHaveAccessibleName(
+      "Growth Lead, Northwind, Awaiting job description",
     );
   });
 
@@ -286,10 +284,10 @@ describe("the New role modal", () => {
     await finishRequest();
 
     await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
-    const firstRow = screen.getAllByRole("row")[1];
-    expect(firstRow).toHaveTextContent("Designer");
-    expect(firstRow).toHaveTextContent("Acme Labs");
-    expect(within(firstRow as HTMLElement).queryByRole("link")).toBeNull();
+    const draftList = screen.getByRole("list", { name: "Draft roles" });
+    expect(within(draftList).getAllByRole("button")[0]).toHaveAccessibleName(
+      "Designer, Acme Labs, Awaiting job description",
+    );
   });
 
   it.each([

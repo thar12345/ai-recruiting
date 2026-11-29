@@ -55,7 +55,7 @@ export type SampleCandidate = Readonly<{
  * An ISO calendar date built from its parts, so a date in this file is never
  * mistaken for a phone number by the sample-data scan.
  */
-function day(year: number, month: number, date: number): string {
+export function day(year: number, month: number, date: number): string {
   return [year, month, date]
     .map((part) => String(part).padStart(2, "0"))
     .join("-");

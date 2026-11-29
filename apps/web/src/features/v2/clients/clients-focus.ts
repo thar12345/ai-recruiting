@@ -11,7 +11,7 @@ import {
   type DraftRole,
 } from "../sample-data/roles";
 import { sampleCompanies, type SampleCompanyId } from "../sample-data/shared";
-import type { RolesTableView } from "../roles/components/roles-table";
+import type { RolesTableView } from "../roles/components/role-list";
 
 /** `empty` and `unavailable` are previews of states a click cannot reach. */
 export type ClientsPreviewState = "ready" | "empty" | "unavailable";

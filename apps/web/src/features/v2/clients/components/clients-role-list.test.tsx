@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import englishMessages from "../../../../../messages/en.json";
-import type { RolesTableView } from "../../roles/components/roles-table";
+import type { RolesTableView } from "../../roles/components/role-list";
 import {
   sampleActiveRoles,
   sampleArchivedRoles,
@@ -23,6 +23,7 @@ function renderList(
     drafts?: typeof sampleDraftRoles;
     archived?: typeof sampleArchivedRoles;
     view?: RolesTableView;
+    onOpenRole?: (roleKey: string) => void;
     onViewChange?: (view: RolesTableView) => void;
   } = {},
 ) {
@@ -32,16 +33,30 @@ function renderList(
       archived={options.archived ?? sampleArchivedRoles}
       companyName={options.companyName ?? null}
       drafts={options.drafts ?? sampleDraftRoles}
+      onOpenRole={options.onOpenRole ?? (() => undefined)}
       onViewChange={options.onViewChange ?? (() => undefined)}
       view={options.view ?? "active"}
     />,
   );
 }
 
-function columnHeaders(): string[] {
+function rowNames(): string[] {
   return screen
-    .getAllByRole("columnheader")
-    .map((header) => header.textContent ?? "");
+    .getAllByRole("listitem")
+    .map((row) => within(row).getByRole("button").getAttribute("aria-label"))
+    .map((name) => name ?? "");
+}
+
+function activeIn(companyId: string) {
+  return sampleActiveRoles.filter((role) => role.companyId === companyId);
+}
+
+function draftsIn(companyId: string) {
+  return sampleDraftRoles.filter((role) => role.companyId === companyId);
+}
+
+function archivedIn(companyId: string) {
+  return sampleArchivedRoles.filter((role) => role.companyId === companyId);
 }
 
 describe("ClientsRoleList", () => {
@@ -86,99 +101,111 @@ describe("ClientsRoleList", () => {
     );
   });
 
-  it("gives each tab its own columns", () => {
-    const view = renderList();
-    expect(columnHeaders()).toEqual([
-      "Role",
-      "Stage",
-      "Ready pool",
-      "Outreach",
-      "With client",
-      "CPL",
+  it("lists each tab's roles as rows of title, company and stage", () => {
+    const active = renderList();
+    expect(rowNames()).toEqual([
+      "Founding Engineer, String, Round 3 · sourcing",
+      "Product Engineer, String, Paused",
+      "Senior Account Executive, Northwind, Round 1 · outreach",
+      "Head of Design, Lumen, Interviewing",
     ]);
-    view.unmount();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("columnheader")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByText(/contacted|pending|overdue|CPL/iu)).toBeNull();
+    active.unmount();
 
     const draft = renderList({ view: "draft" });
-    expect(columnHeaders()).toEqual([
-      "Role",
-      "Setup",
-      "Missing before it can start",
-      "CPL",
+    expect(rowNames()).toEqual([
+      "Growth Marketer, Northwind, Role Brain building",
     ]);
     draft.unmount();
 
     renderList({ view: "archived" });
-    expect(columnHeaders()).toEqual(["Role", "Outcome", "Closed", "CPL"]);
+    expect(rowNames()).toEqual([
+      "Staff Engineer, Lumen, Hired · 12 Oct",
+      "Brand Designer, String, Cancelled · 28 Sep",
+    ]);
   });
 
-  it("states overdue, paused, unassigned and target reached in words", () => {
-    renderList();
+  it("counts the tabs from the rows of the focused company", () => {
+    const expected = [
+      { id: "string", name: "String", counts: [2, 0, 1] },
+      { id: "northwind", name: "Northwind", counts: [1, 1, 0] },
+      { id: "harbor", name: "Harbor", counts: [0, 0, 0] },
+    ];
 
-    expect(screen.getByText("Overdue · 4 business days")).toBeVisible();
-    expect(screen.getByText("1 business day")).toBeVisible();
-    expect(screen.getByText(productRoles.table.paused)).toBeVisible();
-    expect(screen.getByText(productRoles.table.unassigned)).toBeVisible();
-    expect(screen.getByText(roles.readyPool.targetReached)).toBeVisible();
-    expect(screen.getByText("14 of 20")).toBeVisible();
-    expect(screen.getByText("Round 3 · sourcing")).toBeVisible();
-    expect(screen.getByText("Round 1 · outreach")).toBeVisible();
-    expect(screen.getByText(roles.outreach.templateAwaiting)).toBeVisible();
+    for (const { counts, id, name } of expected) {
+      const view = renderList({
+        active: activeIn(id),
+        archived: archivedIn(id),
+        companyName: name,
+        drafts: draftsIn(id),
+      });
+      const [active, draft, archived] = counts;
+
+      expect(
+        screen.getByRole("button", { name: `Active ${active}` }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: `Draft ${draft}` }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: `Archived ${archived}` }),
+      ).toBeVisible();
+      expect(screen.queryAllByRole("listitem")).toHaveLength(active ?? -1);
+      view.unmount();
+    }
+  });
+
+  it("shows a draft made in this session as awaiting its job description", () => {
+    const [draft] = sampleDraftRoles;
+    if (draft === undefined) throw new Error("no sample draft");
+    renderList({
+      drafts: [
+        {
+          ...draft,
+          id: "created-1",
+          setup: "awaitingJobDescription",
+          title: "Data Engineer",
+        },
+        ...sampleDraftRoles,
+      ],
+      view: "draft",
+    });
+
+    expect(screen.getByRole("button", { name: "Draft 2" })).toBeVisible();
     expect(
-      screen.getByRole("progressbar", {
-        name: "Ready pool for Founding Engineer",
+      screen.getByRole("button", {
+        name: "Data Engineer, Northwind, Awaiting job description",
       }),
-    ).toHaveAttribute("aria-valuenow", "14");
+    ).toBeVisible();
   });
 
-  it("labels each table's scroll region and keeps it focusable", () => {
-    renderList();
+  it("asks to open the role a row names, whichever tab it is in", () => {
+    const onOpenRole = vi.fn();
+    const active = renderList({ onOpenRole });
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Founding Engineer, / }),
+    );
+    expect(onOpenRole).toHaveBeenLastCalledWith("fe");
+    active.unmount();
 
-    expect(
-      screen.getByRole("region", {
-        name: productRoles.table.views.active.title,
-      }),
-    ).toHaveAttribute("tabindex", "0");
-  });
-
-  it("links a role to its Sourcing queue and its company to the company queue", () => {
-    renderList();
-    const row = screen
-      .getByRole("link", { name: "Founding Engineer" })
-      .closest("tr");
-
-    expect(
-      screen.getByRole("link", { name: "Founding Engineer" }),
-    ).toHaveAttribute("href", "/v2/sourcing?company=string&role=fe");
-    expect(
-      within(row as HTMLElement).getByRole("link", { name: "String" }),
-    ).toHaveAttribute("href", "/v2/sourcing?company=string");
-    expect(
-      screen.getByRole("link", { name: "Head of Design" }),
-    ).toHaveAttribute("href", "/v2/sourcing?company=lumen&role=hod");
-  });
-
-  it("links draft and archived roles to their company only", () => {
-    const draft = renderList({ view: "draft" });
-    expect(
-      screen.getByRole("link", { name: "Growth Marketer" }),
-    ).toHaveAttribute("href", "/v2/sourcing?company=northwind");
-    expect(screen.getByText("Salary band · Hiring manager")).toBeVisible();
-    expect(screen.getByText(roles.draft.setup.roleBrainBuilding)).toBeVisible();
+    const draft = renderList({ onOpenRole, view: "draft" });
+    fireEvent.click(screen.getByRole("button", { name: /^Growth Marketer, / }));
+    expect(onOpenRole).toHaveBeenLastCalledWith("draft-growth-marketer");
     draft.unmount();
 
-    renderList({ view: "archived" });
-    expect(
-      screen.getByRole("link", { name: "Staff Engineer" }),
-    ).toHaveAttribute("href", "/v2/sourcing?company=lumen");
-    expect(screen.getByText("12 Oct 2026")).toBeVisible();
-    expect(screen.getByText(roles.archived.outcome.hired)).toBeVisible();
-    expect(screen.getByText(roles.archived.outcome.cancelled)).toBeVisible();
+    renderList({ onOpenRole, view: "archived" });
+    fireEvent.click(screen.getByRole("button", { name: /^Brand Designer, / }));
+    expect(onOpenRole).toHaveBeenLastCalledWith("archived-brand-designer");
+    expect(onOpenRole).toHaveBeenCalledTimes(3);
   });
 
   it("shows the register's empty copy for each tab when no company is focused", () => {
     const active = renderList({ active: [], view: "active" });
     expect(screen.getByText(productRoles.empty.active.title)).toBeVisible();
-    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
     active.unmount();
 
     const draft = renderList({ drafts: [], view: "draft" });

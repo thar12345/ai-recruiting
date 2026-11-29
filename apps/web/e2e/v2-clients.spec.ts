@@ -104,7 +104,11 @@ test.describe("v2 clients on desktop", () => {
     await expect(
       page.getByRole("button", { name: "Active 4" }),
     ).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("row")).toHaveCount(5);
+    await expect(
+      page
+        .getByRole("list", { name: productRoles.table.views.active.title })
+        .getByRole("button"),
+    ).toHaveCount(4);
   });
 
   test("v2 clients shows one company's card and only its roles", async ({
@@ -323,12 +327,19 @@ test.describe("v2 clients on desktop", () => {
     await expect(cards(page)).toHaveCount(4);
   });
 
-  test("v2 clients links a role in the list to its Sourcing queue", async ({
+  test("v2 clients reaches a role's Sourcing queue from its row through the role detail", async ({
     page,
   }) => {
     await page.goto("/v2/clients");
 
-    await page.getByRole("link", { name: "Founding Engineer" }).click();
+    await page.getByRole("button", { name: /^Founding Engineer, / }).click();
+    await expect(
+      page.getByRole("region", { name: "Founding Engineer" }),
+    ).toBeVisible();
+    await page
+      .getByRole("group", { name: clients.detail.openIn })
+      .getByRole("link", { name: "Sourcing" })
+      .click();
 
     await expect(page).toHaveURL(
       /\/v2\/sourcing\?company=string&role=fe(?:&|$)/u,
@@ -410,7 +421,11 @@ test.describe("v2 clients on desktop", () => {
       "aria-pressed",
       "true",
     );
-    await expect(page.getByRole("row", { name: /Growth Lead/u })).toContainText(
+    await expect(
+      page
+        .getByRole("list", { name: productRoles.table.views.draft.title })
+        .getByRole("button", { name: /^Growth Lead, / }),
+    ).toContainText(
       englishMessages.V2.Roles.draft.setup.awaitingJobDescription,
     );
     await expect(newRoleButton(page)).toBeFocused();
