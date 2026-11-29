@@ -77,7 +77,10 @@ describe("the needs-you digest sample data", () => {
       ({ roleId, stage }) => roleId === "fe" && stage === "withClient",
     );
     const overdue = sampleHomeDashboard.dueToday.find(
-      (item) => item.kind === "overdueChase" && item.roleId === "fe",
+      (item) =>
+        item.kind === "chaseDecision" &&
+        item.due === "overdue" &&
+        item.roleId === "fe",
     );
 
     expect(withClient?.name).toBe("Aiko Tanaka");

@@ -8413,71 +8413,71 @@
           "detail": "{strong, number} strong · {maybe, number} maybe · {secondLooks, plural, one {# second look} other {# second looks}}",
           "action": "Open review queue"
         },
-        "held": {
-          "label": "Replies held for you",
-          "detail": "Questions the Brains can't answer",
-          "action": "Open triage"
-        },
-        "decisions": {
-          "label": "Client decisions",
-          "detail": "{count, plural, one {# past its chase date} other {# past their chase date}}",
-          "action": "See submissions"
-        },
-        "approvals": {
-          "label": "Approvals",
-          "action": "Review approvals",
+        "messages": {
+          "label": "Messages to review",
+          "heldReplies": "{count, plural, one {# held reply} other {# held replies}}",
+          "heldOutreach": "{count, plural, one {# held outreach email} other {# held outreach emails}}",
           "separator": " · ",
-          "templates": "{count, plural, one {# outreach template} other {# outreach templates}}",
-          "heldMessages": "{count, plural, one {# held message} other {# held messages}}",
-          "briefChanges": "{count, plural, one {# brief change} other {# brief changes}}"
-        }
-      },
-      "roles": {
-        "title": "Active roles",
-        "allRoles": "All roles",
-        "scrollLabel": "Active roles table, scrolls sideways",
-        "empty": "No active roles",
-        "columns": {
-          "role": "Role",
-          "stage": "Stage",
-          "approvedThisWeek": "Approved this week",
-          "nextStep": "Next step"
-        },
-        "stage": {
-          "sourcing": "Round {round, number} · sourcing",
-          "outreach": "Round {round, number} · outreach",
-          "interviewing": "Interviewing"
-        },
-        "progress": {
-          "label": "{role}: {approved, number} of {target, number} approvals this week",
-          "value": "{approved, number} of {target, number}",
-          "reached": "Target reached"
-        },
-        "nextStep": {
-          "review": "Review {count, plural, one {# candidate} other {# candidates}}",
-          "approveTemplate": "Approve outreach template",
-          "chaseBooking": "Chase interview booking"
+          "action": "Open triage"
         }
       },
       "due": {
         "title": "Due today",
-        "overdue": "Overdue",
+        "count": "{count, plural, one {# task} other {# tasks}}",
         "empty": "Nothing due today",
-        "overdueChase": {
-          "title": "Chase client decision",
-          "detail": "{role} · {company} · {businessDays, plural, one {# business day} other {# business days}}"
+        "tags": {
+          "overdue": "Overdue",
+          "today": "Today"
         },
-        "noBooking": {
-          "title": "No interview booked",
-          "detail": "{role} · {company} · intro sent {days, plural, one {# day} other {# days}} ago"
+        "tasks": {
+          "chaseDecision": {
+            "title": "Chase client decision",
+            "detail": "{role} · {company} · {businessDays, plural, one {# business day} other {# business days}}"
+          },
+          "approveTemplate": {
+            "title": "Approve outreach template",
+            "detail": "{role} · {company} · drafted {days, plural, =1 {yesterday} other {# days ago}}"
+          },
+          "chaseBooking": {
+            "title": "Chase interview booking",
+            "detail": "{role} · {company} · intro sent {days, plural, one {# day} other {# days}} ago"
+          },
+          "reviewBrief": {
+            "title": "Review brief change",
+            "detail": "{role} · backed by {count, number} of your decisions"
+          }
+        }
+      },
+      "attention": {
+        "title": "Needs attention",
+        "count": "{count, plural, one {# alert} other {# alerts}}",
+        "empty": "Nothing needs your attention",
+        "tags": {
+          "error": "Error",
+          "warning": "Warning",
+          "info": "Info"
         },
-        "briefChange": {
-          "title": "Brief change suggested",
-          "detail": "{role} · backed by {count, number} of your decisions"
-        },
-        "roundReady": {
-          "title": "Round {round, number} ready to start",
-          "detail": "{role} · {share, number, percent} of round {previousRound, number} reviewed"
+        "alerts": {
+          "connectorDisconnected": {
+            "title": "{company} connector disconnected",
+            "detail": "Access was removed in Claude on {date}"
+          },
+          "enrichmentFailed": {
+            "title": "Contact enrichment failed",
+            "detail": "{name} · the provider timed out, nothing was charged"
+          },
+          "sourcingPaused": {
+            "title": "Sourcing paused",
+            "detail": "{role} · {company} · approvals stayed low for {rounds, plural, one {# round} other {# rounds}}"
+          },
+          "bounceRising": {
+            "title": "Bounce rate rising",
+            "detail": "{company} mailbox · sends slowed until it recovers"
+          },
+          "talentSignal": {
+            "title": "New signal: {company} layoffs",
+            "detail": "Openness {from, number} → {to, number} · moves up the {role} target list"
+          }
         }
       },
       "status": {
