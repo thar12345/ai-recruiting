@@ -909,6 +909,14 @@ export {
   type AutonomousSourcingJudgementProtectedAttributeFinding,
 } from "./autonomous-sourcing-judgement.ts";
 export {
+  autonomousSourcingFitJudgeJsonSchema,
+  autonomousSourcingFitJudgeLimits,
+  autonomousSourcingFitJudgeNiceToHaveIdPattern,
+  autonomousSourcingFitJudgeOutputSchema,
+  resolveAutonomousSourcingFitJudgeOutput,
+  type AutonomousSourcingFitJudgeOutput,
+} from "./autonomous-sourcing-fit-judge.ts";
+export {
   autonomousSourcingLearningAgentJsonSchema,
   autonomousSourcingLearningAgentLimits,
   autonomousSourcingLearningAgentOutputSchema,
