@@ -21,12 +21,21 @@ const sha256 = (value: string) =>
 const acceptSql =
   "select private.accept_context_item_part($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::text,$8::text,$9::text,$10::date,$11::text,$12::integer,$13::integer,$14::text,$15::text,$16::uuid) as value";
 
+const addMemberItemSql =
+  "select private.add_member_context_item($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::text,$8::text,$9::uuid,$10::uuid) as value";
+
 type Outcome = Readonly<Record<string, unknown>> & { outcome: string };
-type Statement = Readonly<{ args: readonly unknown[] }>;
+type Statement = Readonly<{
+  sql: string;
+  role: "provena_web" | "provena_worker";
+  args: readonly unknown[];
+}>;
 type NewClient = (name: string) => Client;
 type Company = Readonly<{
   companyId: string;
   connectionIds: readonly string[];
+  memberId: string;
+  authUserId: string;
 }>;
 type CreateCompany = (owner: Client, connections: number) => Promise<Company>;
 
@@ -72,6 +81,8 @@ function submission(
   }>,
 ): Statement {
   return {
+    sql: acceptSql,
+    role: "provena_worker",
     args: [
       connectionId,
       companyId,
@@ -93,11 +104,34 @@ function submission(
   };
 }
 
-async function asWorker(connection: Client, statement: Statement) {
+/** A Member's add of pasted text to the whole Company, through the web door. */
+function memberAdd(
+  company: Company,
+  options: Readonly<{ content: string; idempotencyKey: string }>,
+): Statement {
+  return {
+    sql: addMemberItemSql,
+    role: "provena_web",
+    args: [
+      company.memberId,
+      company.authUserId,
+      company.companyId,
+      null,
+      "document",
+      "member_paste",
+      "Synthetic item",
+      options.content,
+      options.idempotencyKey,
+      randomUUID(),
+    ],
+  };
+}
+
+async function asRuntime(connection: Client, statement: Statement) {
   await connection.query("begin");
   try {
-    await connection.query("set local role provena_worker");
-    const result = await connection.query<{ value: Outcome }>(acceptSql, [
+    await connection.query(`set local role ${statement.role}`);
+    const result = await connection.query<{ value: Outcome }>(statement.sql, [
       ...statement.args,
     ]);
     await connection.query("commit");
@@ -111,7 +145,7 @@ async function asWorker(connection: Client, statement: Statement) {
 }
 
 /**
- * The first session runs the door as the worker runtime and holds its
+ * The first session runs its door as its runtime and holds its
  * transaction open. The second runs its own call and is proven blocked before
  * the first commits, then sees what the first committed. Neither may fail, so
  * a deadlock (40P01) fails the lane.
@@ -125,14 +159,14 @@ async function race(
 ): Promise<Readonly<{ winner: Outcome; loser: Outcome }>> {
   const secondPid = await backendPid(second);
   await first.query("begin");
-  await first.query("set local role provena_worker");
-  const won = await first.query<{ value: Outcome }>(acceptSql, [
+  await first.query(`set local role ${firstCall.role}`);
+  const won = await first.query<{ value: Outcome }>(firstCall.sql, [
     ...firstCall.args,
   ]);
   await second.query("begin");
-  await second.query("set local role provena_worker");
+  await second.query(`set local role ${secondCall.role}`);
   const waiting = second
-    .query<{ value: Outcome }>(acceptSql, [...secondCall.args])
+    .query<{ value: Outcome }>(secondCall.sql, [...secondCall.args])
     .then(
       (result) => ({ result }),
       (error: unknown) => ({ error }),
@@ -243,7 +277,12 @@ export async function createLocalContextCompany(
     await owner.query("rollback");
     throw error;
   }
-  return { companyId: company, connectionIds };
+  return {
+    companyId: company,
+    connectionIds,
+    memberId: member,
+    authUserId: auth,
+  };
 }
 
 type State = Readonly<{
@@ -271,7 +310,10 @@ const stateSql = `select
  * the same text under two idempotency keys; the counter row lock orders them.
  * Case 3: one key sent twice answers identically and writes once. Case 4: the
  * last two parts of a three-part item arrive together and the item completes
- * exactly once.
+ * exactly once. Case 5: a Member adds text through the web door while a
+ * connector sends the same text for the same scope, in each order; both doors
+ * take the one content lock, so exactly one complete item holds the text and
+ * the second caller is blocked on that lock and then told it is a duplicate.
  */
 export async function verifyContextItemIntakeRaces(
   newClient: NewClient,
@@ -382,7 +424,7 @@ export async function verifyContextItemIntakeRaces(
           partIndex: index,
           partCount: 3,
         });
-      const opening = await asWorker(owner, part(1));
+      const opening = await asRuntime(owner, part(1));
       assert.equal(opening.outcome, "received");
       const result = await race(owner, first, second, part(2), part(3));
       assert.equal(result.winner.outcome, "received");
@@ -399,6 +441,61 @@ export async function verifyContextItemIntakeRaces(
         parts: 0,
         records: 3,
       });
+    }
+
+    // A Member add and a connector submission of the same text, in each order.
+    {
+      const company = await createCompany(owner, 1);
+      const [one] = company.connectionIds as [string];
+      const memberFirst = `Synthetic member text ${randomUUID()}`;
+      const result = await race(
+        owner,
+        first,
+        second,
+        memberAdd(company, {
+          content: memberFirst,
+          idempotencyKey: randomUUID(),
+        }),
+        submission(one, company.companyId, {
+          content: memberFirst,
+          idempotencyKey: "case-5-connector",
+        }),
+      );
+      assert.equal(result.winner.outcome, "added");
+      assert.equal(result.loser.outcome, "duplicate");
+      assert.equal(result.loser.itemId, result.winner.itemId);
+      const connectorFirst = `Synthetic connector text ${randomUUID()}`;
+      const reverse = await race(
+        owner,
+        first,
+        second,
+        submission(one, company.companyId, {
+          content: connectorFirst,
+          idempotencyKey: "case-5-connector-first",
+        }),
+        memberAdd(company, {
+          content: connectorFirst,
+          idempotencyKey: randomUUID(),
+        }),
+      );
+      assert.equal(reverse.winner.outcome, "accepted");
+      assert.equal(reverse.loser.outcome, "duplicate");
+      assert.equal(reverse.loser.itemId, reverse.winner.itemId);
+      const state = await snapshot<State>(owner, stateSql, [company.companyId]);
+      assert.deepEqual(state, {
+        complete: 2,
+        duplicate: 1,
+        receiving: 0,
+        outbox: 2,
+        parts: 0,
+        records: 2,
+      });
+      const provenance = await snapshot<{ provenances: string }>(
+        owner,
+        "select string_agg(provenance, ',' order by provenance) as provenances from app.context_items where company_id = $1 and status = 'complete'",
+        [company.companyId],
+      );
+      assert.equal(provenance.provenances, "assistant_reported,member");
     }
   } finally {
     for (const connection of [first, second, owner]) {
