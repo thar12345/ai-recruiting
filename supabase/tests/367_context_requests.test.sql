@@ -787,7 +787,7 @@ set local role provena_migrator;
 
 select is((select pg_catalog.array_agg(k order by k collate pg_catalog."C")
   from r, pg_catalog.jsonb_object_keys(v) k where name = 'load-a1'),
-  array['allowedSourceGroups', 'asks', 'outcome', 'truncated'], 'the read has exactly its keys');
+  array['allowedSourceGroups', 'asks', 'companyName', 'outcome', 'truncated'], 'the read has exactly its keys');
 select is((select v->'allowedSourceGroups' from r where name = 'load-a1'), '["google_drive", "slack"]'::jsonb,
   'the read lists only the source groups the connection allows, sorted by name');
 select is((select v->'allowedSourceGroups' from r where name = 'load-a2'), '["gmail"]'::jsonb,
@@ -800,7 +800,8 @@ select is((select v->'truncated' from r where name = 'load-a1'), 'false'::jsonb,
 select is((select pg_catalog.array_agg(distinct k collate pg_catalog."C" order by k collate pg_catalog."C")
   from r, pg_catalog.jsonb_array_elements(v->'asks') element, pg_catalog.jsonb_object_keys(element) k
   where name = 'load-a1'),
-  array['askCode', 'askId', 'expiresAt', 'fulfilledAt', 'requestId', 'requestKind', 'requestStatus', 'roleId', 'roleTitle'],
+  array['askCode', 'askId', 'expiresAt', 'fulfilledAt', 'requestId', 'requestKind', 'requestStatus', 'roleId',
+    'roleReference', 'roleTitle'],
   'every ask has exactly its documented keys');
 select is((select pg_catalog.count(*)::integer from r, pg_catalog.jsonb_array_elements(v->'asks') element
   join app.context_request_asks as ask_row on ask_row.id = (element->>'askId')::uuid
@@ -1274,7 +1275,8 @@ select is((select pg_catalog.array_agg(k order by k collate pg_catalog."C") from
   where name = 'a-company') distinct_keys),
   array['assistant', 'callsLast7Days', 'companyDomainMismatch', 'connectedAt', 'connectionId', 'contactEmail',
     'contactName', 'contactTitle', 'disconnectReason', 'endReason', 'endedAt', 'lastSeenAt', 'lockVersion',
-    'openRequest', 'pendingCodeExpiresAt', 'refreshExpiresAt', 'sourceGroups', 'status'],
+    'openRequest', 'pendingCodeExpiresAt', 'refreshExpiresAt', 'reportedSourceGroups', 'sourceGroups',
+    'sourcesReportedAt', 'status'],
   'the connection read keeps its exact keys');
 select is((select pg_catalog.jsonb_object_agg(element->>'connectionId', element->'openRequest')
   from r, pg_catalog.jsonb_array_elements(v->'connections') element where name = 'a-company'),

@@ -335,7 +335,8 @@ select is((select pg_catalog.array_agg(k order by k collate pg_catalog."C") from
   where name = 'acme') distinct_keys),
   array['assistant', 'callsLast7Days', 'companyDomainMismatch', 'connectedAt', 'connectionId', 'contactEmail',
     'contactName', 'contactTitle', 'disconnectReason', 'endReason', 'endedAt', 'lastSeenAt', 'lockVersion',
-    'openRequest', 'pendingCodeExpiresAt', 'refreshExpiresAt', 'sourceGroups', 'status'],
+    'openRequest', 'pendingCodeExpiresAt', 'refreshExpiresAt', 'reportedSourceGroups', 'sourceGroups',
+    'sourcesReportedAt', 'status'],
   'every connection has exactly its documented keys');
 select is((select pg_catalog.array_agg(k order by k collate pg_catalog."C") from (select distinct k
   from load_run, pg_catalog.jsonb_array_elements(v->'invitations') element, pg_catalog.jsonb_object_keys(element) k

@@ -19,7 +19,7 @@ const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
 const acceptSql =
-  "select private.accept_context_item_part($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text,$6::text,$7::text,$8::text,$9::date,$10::text,$11::integer,$12::integer,$13::text,$14::text,$15::uuid) as value";
+  "select private.accept_context_item_part($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::text,$8::text,$9::text,$10::date,$11::text,$12::integer,$13::integer,$14::text,$15::text,$16::uuid) as value";
 
 type Outcome = Readonly<Record<string, unknown>> & { outcome: string };
 type Statement = Readonly<{ args: readonly unknown[] }>;
@@ -75,6 +75,7 @@ function submission(
     args: [
       connectionId,
       companyId,
+      null,
       null,
       "document",
       "slack",

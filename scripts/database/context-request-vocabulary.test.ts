@@ -194,3 +194,49 @@ test("the report and read limits are the domain's", async () => {
     /p_limit not between 1 and 500/u,
   );
 });
+
+/**
+ * The newest migration that defines a function, whether it created it or replaced it, and the body
+ * of that definition.
+ */
+async function newestDefinition(name: string): Promise<string> {
+  const names = (await readdir(migrationsUrl)).filter((entry) =>
+    entry.endsWith(".sql"),
+  );
+  const pattern = new RegExp(
+    `create (?:or replace )?function private\\.${name}\\(`,
+    "u",
+  );
+  let body: string | null = null;
+  for (const file of names.sort()) {
+    const sql = await readFile(new URL(file, migrationsUrl), "utf8");
+    const found = pattern.exec(sql);
+    if (found === null) continue;
+    const end = sql.indexOf(
+      "$function$;",
+      sql.indexOf("$function$", found.index) + 1,
+    );
+    assert.notEqual(end, -1, `${name} ends in ${file}`);
+    body = sql.slice(found.index, end);
+  }
+  assert.ok(body, `a migration defines ${name}`);
+  return body;
+}
+
+test("the current read of open asks keeps the domain's limit after a replacement", async () => {
+  const load = await newestDefinition("load_open_context_asks");
+  assert.match(
+    load,
+    new RegExp(`limit ${String(contextOpenAsksMaximum)}\\) as page`, "u"),
+  );
+  assert.match(
+    load,
+    new RegExp(`probe_count > ${String(contextOpenAsksMaximum)}`, "u"),
+  );
+  assert.match(
+    load,
+    new RegExp(`limit ${String(contextOpenAsksMaximum + 1)}\\)`, "u"),
+  );
+  assert.match(load, /'companyName'/u);
+  assert.match(load, /'roleReference'/u);
+});

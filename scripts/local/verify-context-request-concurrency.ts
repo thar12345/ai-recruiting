@@ -52,6 +52,8 @@ const sweepSql =
   "select private.sweep_context_requests($1::integer,$2::uuid)::jsonb as value";
 const recordSql =
   "select private.record_context_ask_results($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::uuid)::jsonb as value";
+const acceptSql =
+  "select private.accept_context_item_part($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::text,$8::text,$9::text,$10::date,$11::text,$12::integer,$13::integer,$14::text,$15::text,$16::uuid)::jsonb as value";
 
 async function blocked(owner: Client, pid: number) {
   const deadline = Date.now() + 5_000;
@@ -279,6 +281,21 @@ const fulfilmentStateSql = `select
   (select count(distinct connection_id)::integer from app.context_ask_results where ask_id in (select id from app.context_request_asks where request_id = request_row.id)) as "distinctConnections"
 from app.context_requests as request_row where request_row.id = $1`;
 
+type LinkedItemState = Readonly<{
+  status: string;
+  fulfilledAtSet: boolean;
+  fulfilledAtIsFirstActivity: boolean;
+  linkedItems: number;
+}>;
+
+const linkedItemStateSql = `select
+  request_row.status,
+  request_row.fulfilled_at is not null as "fulfilledAtSet",
+  request_row.fulfilled_at = request_row.first_activity_at as "fulfilledAtIsFirstActivity",
+  (select count(*)::integer from app.context_items
+    where ask_id = $2::uuid and ask_linked and status = 'complete') as "linkedItems"
+from app.context_requests as request_row where request_row.id = $1::uuid`;
+
 function results(askIds: readonly string[], outcome: string): string {
   return JSON.stringify(askIds.map((askId) => ({ askId, outcome })));
 }
@@ -290,7 +307,10 @@ function results(askIds: readonly string[], outcome: string): string {
  * refresh. Case 3: two connections each report the last asks of one request
  * and the request is fulfilled once, with every result stored. Case 4: another path holds a scope's
  * lock and then records that scope's past-due request, while the sweep reaches the same Company;
- * the sweep waits on the lock without holding the request row, so the two never deadlock.
+ * the sweep waits on the lock without holding the request row, so the two never deadlock. Case 5:
+ * one connection reports every ask of a queued request and holds its transaction while another
+ * connection completes an item linked to an ask of that request; the item waits for the request
+ * row, then finishes without moving the request again.
  */
 export async function verifyContextRequestRaces(
   newClient: NewClient,
@@ -502,6 +522,82 @@ export async function verifyContextRequestRaces(
         refresh: 0,
         events: 2,
         audit: 0,
+      });
+    }
+
+    // A connection fulfils a queued request while another completes a linked item for it.
+    {
+      const fixture = await createFixture(owner);
+      const [one, two] = fixture.connectionIds;
+      await asOwner(
+        owner,
+        "select private.queue_initial_context_requests($1::uuid,'client_connect',$2::uuid,200)",
+        [fixture.companyId, randomUUID()],
+      );
+      const requestRows = await asOwner(
+        owner,
+        "select id from app.context_requests where company_id = $1::uuid and kind = 'company_initial'",
+        [fixture.companyId],
+      );
+      const requestId = (requestRows[0] as { id: string }).id;
+      const askRows = await asOwner(
+        owner,
+        "select id from app.context_request_asks where request_id = $1::uuid order by position",
+        [requestId],
+      );
+      const askIds = askRows.map((row) => (row as { id: string }).id);
+      assert.equal(askIds.length, 9);
+      const result = await race(
+        owner,
+        first,
+        second,
+        {
+          runtime: "provena_worker",
+          sql: recordSql,
+          args: [
+            two,
+            fixture.companyId,
+            requestId,
+            results(askIds, "found"),
+            randomUUID(),
+          ],
+        },
+        {
+          runtime: "provena_worker",
+          sql: acceptSql,
+          args: [
+            one,
+            fixture.companyId,
+            askIds[0],
+            null,
+            "document",
+            "slack",
+            "Slack · Synthetic",
+            "Synthetic item",
+            null,
+            null,
+            null,
+            1,
+            1,
+            `Synthetic linked item ${randomUUID()}`,
+            randomUUID(),
+            randomUUID(),
+          ],
+        },
+      );
+      assert.equal(result.winner.outcome, "recorded");
+      assert.equal(result.winner.status, "fulfilled");
+      assert.equal(result.loser.outcome, "accepted");
+      assert.equal(result.loser.askStatus, "linked");
+      const state = await snapshot<LinkedItemState>(owner, linkedItemStateSql, [
+        requestId,
+        askIds[0],
+      ]);
+      assert.deepEqual(state, {
+        status: "fulfilled",
+        fulfilledAtSet: true,
+        fulfilledAtIsFirstActivity: true,
+        linkedItems: 1,
       });
     }
   } finally {

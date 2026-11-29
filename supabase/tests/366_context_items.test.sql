@@ -57,9 +57,14 @@ create function pg_temp.sub(p_content text, p_idem text,
   p_kind text default 'note', p_group text default 'slack', p_origin text default 'Slack · Hiring',
   p_title text default 'Hiring note', p_url text default null, p_date date default null,
   p_key text default null, p_idx integer default 1, p_count integer default 1,
-  p_corr uuid default pg_temp.c(900)) returns jsonb language sql as $fn$
-  select private.accept_context_item_part(p_conn, p_company, p_role, p_kind, p_group, p_origin, p_title,
+  p_corr uuid default pg_temp.c(900), p_ask uuid default null) returns jsonb language sql as $fn$
+  select private.accept_context_item_part(p_conn, p_company, p_ask, p_role, p_kind, p_group, p_origin, p_title,
     p_url, p_date, p_key, p_idx, p_count, p_content, p_idem, p_corr);
+$fn$;
+
+-- The opaque reference of a fixture Role, as the assistant is shown it.
+create function pg_temp.ref(n integer) returns uuid language sql stable security definer as $fn$
+  select role_row.public_id from app.roles as role_row where role_row.id = pg_temp.c(n);
 $fn$;
 
 create temp table r (name text not null, v jsonb not null);
@@ -72,8 +77,8 @@ create function pg_temp.sub_into(p_name text, p_result jsonb) returns void langu
 $fn$;
 grant execute on function pg_temp.c(integer), pg_temp.h(text), pg_temp.sha(text), pg_temp.try_sql(text),
   pg_temp.item_json(jsonb), pg_temp.done(jsonb), pg_temp.try_item(jsonb), pg_temp.res(text),
-  pg_temp.sub_into(text, jsonb),
-  pg_temp.sub(text, text, uuid, uuid, uuid, text, text, text, text, text, date, text, integer, integer, uuid)
+  pg_temp.sub_into(text, jsonb), pg_temp.ref(integer),
+  pg_temp.sub(text, text, uuid, uuid, uuid, text, text, text, text, text, date, text, integer, integer, uuid, uuid)
   to provena_worker, provena_migrator;
 
 select ok(exists(select 1 from app.schema_revisions where revision = '20261129141801'
@@ -81,7 +86,7 @@ select ok(exists(select 1 from app.schema_revisions where revision = '2026112914
   'the context item revision is additive and keeps the runtime floor');
 
 select has_function('private', 'accept_context_item_part',
-  array['uuid','uuid','uuid','text','text','text','text','text','date','text','integer','integer','text','text','uuid'],
+  array['uuid','uuid','uuid','uuid','text','text','text','text','text','date','text','integer','integer','text','text','uuid'],
   'the accept door exists');
 select has_function('private', 'segment_context_item_text', array['text','text'], 'the segmenter exists');
 
@@ -89,11 +94,11 @@ select ok(not exists(
   select 1 from (values ('anon'), ('authenticated'), ('service_role'), ('authenticator'),
     ('supabase_auth_admin'), ('provena_web'), ('provena_release_operator'), ('provena_backup')) caller(name)
   where pg_catalog.has_function_privilege(caller.name,
-    'private.accept_context_item_part(uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)',
+    'private.accept_context_item_part(uuid,uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)',
     'EXECUTE')),
   'no role but the worker runtime can call the accept door');
 select ok(pg_catalog.has_function_privilege('provena_worker',
-  'private.accept_context_item_part(uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)',
+  'private.accept_context_item_part(uuid,uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)',
   'EXECUTE'), 'the worker runtime can call the accept door');
 select ok(not exists(
   select 1 from (values ('anon'), ('authenticated'), ('service_role'), ('authenticator'),
@@ -103,17 +108,17 @@ select ok(not exists(
   'no runtime role can call the segmenter');
 select is((select pg_catalog.array_agg(proc.provolatile::text order by proc.proname collate pg_catalog."C")
   from pg_catalog.pg_proc proc where proc.oid = any(array[
-    'private.accept_context_item_part(uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)'::regprocedure,
+    'private.accept_context_item_part(uuid,uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)'::regprocedure,
     'private.segment_context_item_text(text,text)'::regprocedure])),
   array['v', 'i'], 'the door is volatile and the segmenter immutable');
 select ok(not exists(select 1 from pg_catalog.pg_proc proc
   where proc.oid = any(array[
-    'private.accept_context_item_part(uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)'::regprocedure,
+    'private.accept_context_item_part(uuid,uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)'::regprocedure,
     'private.segment_context_item_text(text,text)'::regprocedure])
     and proc.proconfig is distinct from array['search_path=""']),
   'both functions have an empty search path');
 select ok((select proc.prosecdef from pg_catalog.pg_proc proc where proc.oid =
-  'private.accept_context_item_part(uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)'::regprocedure),
+  'private.accept_context_item_part(uuid,uuid,uuid,uuid,text,text,text,text,text,date,text,integer,integer,text,text,uuid)'::regprocedure),
   'the accept door is security definer');
 
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_class
@@ -349,11 +354,11 @@ select pg_temp.sub_into('provena-group', pg_temp.sub('Northwind Capital wants a 
 select pg_temp.sub_into('other-company', pg_temp.sub('Northwind Capital wants a Staff Platform Engineer.', 'other-company-1',
   p_company => pg_temp.c(22)));
 select pg_temp.sub_into('role-b', pg_temp.sub('Northwind Capital wants a Staff Platform Engineer.', 'role-b-1',
-  p_role => pg_temp.c(53)));
+  p_role => pg_temp.ref(53)));
 select pg_temp.sub_into('role-b-replay', pg_temp.sub('Northwind Capital wants a Staff Platform Engineer.', 'role-b-1',
-  p_role => pg_temp.c(53)));
+  p_role => pg_temp.ref(53)));
 select pg_temp.sub_into('role-archived', pg_temp.sub('Northwind Capital wants a Staff Platform Engineer.', 'role-archived-1',
-  p_role => pg_temp.c(52)));
+  p_role => pg_temp.ref(52)));
 select pg_temp.sub_into('role-unknown', pg_temp.sub('Northwind Capital wants a Staff Platform Engineer.', 'role-unknown-1',
   p_role => pg_catalog.gen_random_uuid()));
 select pg_temp.sub_into('inactive', pg_temp.sub('Northwind Capital wants a Staff Platform Engineer.', 'inactive-1',
@@ -400,7 +405,7 @@ insert into r (name, v) select 'before-shapes', pg_catalog.jsonb_build_array(
   (select pg_catalog.count(*) from app.context_item_daily_counters));
 set local role provena_worker;
 insert into r (name, v)
-select 'shape-' || shape.name, private.accept_context_item_part(pg_temp.c(31), pg_temp.c(21), null,
+select 'shape-' || shape.name, private.accept_context_item_part(pg_temp.c(31), pg_temp.c(21), null, null,
   shape.kind, shape.grp, shape.origin, shape.title, shape.url, shape.dated, shape.item_key, shape.idx,
   shape.cnt, shape.content, shape.idem, pg_temp.c(900))
 from (values
@@ -450,25 +455,25 @@ select is(pg_temp.res('before-shapes'),
 set local role provena_worker;
 select pg_temp.sub_into('happy', pg_temp.sub(
   E'Northwind Capital wants a Staff Platform Engineer.\r\nThe team is small.\r\n\r\nRemote in Europe.',
-  'happy-1', p_role => pg_temp.c(51), p_kind => 'chat_thread', p_title => 'Hiring thread',
+  'happy-1', p_role => pg_temp.ref(51), p_kind => 'chat_thread', p_title => 'Hiring thread',
   p_origin => 'Slack · Hiring', p_url => 'https://acme.slack.example.test/archives/C1/p1',
   p_date => date '2026-11-20', p_corr => pg_temp.c(901)));
 select pg_temp.sub_into('happy-replay', pg_temp.sub(
   E'Northwind Capital wants a Staff Platform Engineer.\r\nThe team is small.\r\n\r\nRemote in Europe.',
-  'happy-1', p_role => pg_temp.c(51), p_kind => 'chat_thread', p_title => 'Hiring thread',
+  'happy-1', p_role => pg_temp.ref(51), p_kind => 'chat_thread', p_title => 'Hiring thread',
   p_origin => 'Slack · Hiring', p_url => 'https://acme.slack.example.test/archives/C1/p1',
   p_date => date '2026-11-20', p_corr => pg_temp.c(902)));
 select pg_temp.sub_into('happy-conflict', pg_temp.sub(
   E'Northwind Capital wants a Staff Platform Engineer.\r\nThe team is small.\r\n\r\nRemote in Europe.',
-  'happy-1', p_role => pg_temp.c(51), p_kind => 'chat_thread', p_title => 'A different title',
+  'happy-1', p_role => pg_temp.ref(51), p_kind => 'chat_thread', p_title => 'A different title',
   p_origin => 'Slack · Hiring', p_url => 'https://acme.slack.example.test/archives/C1/p1',
   p_date => date '2026-11-20'));
 set local role provena_migrator;
 
 select is(pg_temp.res('happy')->>'outcome', 'accepted', 'a single-part item is accepted');
 select is((select pg_catalog.array_agg(k order by k collate pg_catalog."C")
-  from pg_catalog.jsonb_object_keys(pg_temp.res('happy')) k), array['itemId', 'outboxEventId', 'outcome'],
-  'an accepted result has exactly its three keys');
+  from pg_catalog.jsonb_object_keys(pg_temp.res('happy')) k), array['askStatus', 'itemId', 'outboxEventId', 'outcome'],
+  'an accepted result has exactly its four keys');
 select is(pg_temp.res('happy-replay'), pg_temp.res('happy'), 'the same key and request return the first result byte for byte');
 select is(pg_temp.res('happy-conflict'), '{"outcome":"idempotency_conflict"}'::jsonb,
   'the same key with another title is idempotency_conflict');
@@ -536,7 +541,8 @@ select is((select content from app.context_items where id = (pg_temp.res('bom')-
   'the byte-order mark is removed and CRLF becomes LF');
 select is((select content_sha256 from app.context_items where id = (pg_temp.res('bom')->>'itemId')::uuid),
   pg_temp.sha(E'alpha\nbeta'), 'CRLF and BOM input has the digest of the LF input');
-select is(pg_temp.res('bom-lf'), pg_catalog.jsonb_build_object('outcome', 'duplicate', 'itemId', pg_temp.res('bom')->>'itemId'),
+select is(pg_temp.res('bom-lf'), pg_catalog.jsonb_build_object('outcome', 'duplicate', 'itemId', pg_temp.res('bom')->>'itemId',
+    'askStatus', 'none'),
   'the LF copy of the same text is a duplicate of the first');
 select is(pg_temp.res('bom-lone-cr'), pg_temp.res('bom-lf'), 'a lone CR also becomes LF');
 select is((select pg_catalog.array_agg(text order by position) from app.context_item_segments
@@ -549,7 +555,7 @@ select pg_temp.sub_into('dup-first', pg_temp.sub('Northwind dedupe document, lin
 select pg_temp.sub_into('dup-second', pg_temp.sub('Northwind dedupe document, line one. Line two.', 'dup-2',
   p_conn => pg_temp.c(32), p_title => 'Another title', p_origin => 'Slack · Other'));
 select pg_temp.sub_into('dup-role', pg_temp.sub('Northwind dedupe document, line one. Line two.', 'dup-3',
-  p_role => pg_temp.c(51)));
+  p_role => pg_temp.ref(51)));
 select pg_temp.sub_into('dup-company-b', pg_temp.sub('Northwind dedupe document, line one. Line two.', 'dup-4',
   p_conn => pg_temp.c(33), p_company => pg_temp.c(22)));
 select pg_temp.sub_into('dup-second-replay', pg_temp.sub('Northwind dedupe document, line one. Line two.', 'dup-2',
@@ -557,7 +563,7 @@ select pg_temp.sub_into('dup-second-replay', pg_temp.sub('Northwind dedupe docum
 set local role provena_migrator;
 select is(pg_temp.res('dup-first')->>'outcome', 'accepted', 'the first copy is accepted');
 select is(pg_temp.res('dup-second'), pg_catalog.jsonb_build_object('outcome', 'duplicate',
-  'itemId', pg_temp.res('dup-first')->>'itemId'),
+  'itemId', pg_temp.res('dup-first')->>'itemId', 'askStatus', 'none'),
   'the same text from another connection of the Company is a duplicate carrying the first item''s id');
 select is(pg_temp.res('dup-second-replay'), pg_temp.res('dup-second'), 'the duplicate replays under its key');
 select is((select pg_catalog.jsonb_build_array(status, refusal_reason, duplicate_of_item_id, content, content_sha256 is not null,
@@ -595,8 +601,8 @@ select is(pg_temp.res('mp-3')->>'outcome', 'received', 'the third part first is 
 select is((pg_temp.res('mp-3')->>'receivedPartCount')::integer || '/' || (pg_temp.res('mp-3')->>'partCount'), '1/3',
   'one of three parts has arrived');
 select is((select pg_catalog.array_agg(k order by k collate pg_catalog."C")
-  from pg_catalog.jsonb_object_keys(pg_temp.res('mp-3')) k), array['itemId', 'outcome', 'partCount', 'receivedPartCount'],
-  'a received result has exactly its four keys');
+  from pg_catalog.jsonb_object_keys(pg_temp.res('mp-3')) k), array['askStatus', 'itemId', 'outcome', 'partCount', 'receivedPartCount'],
+  'a received result has exactly its five keys');
 select is(pg_temp.res('mp-1')->>'receivedPartCount', '2', 'the first part makes two of three');
 select is(pg_temp.res('mp-1')->>'itemId', pg_temp.res('mp-3')->>'itemId', 'every part of the item names the same item');
 select is(pg_temp.res('mp-1-retry')->>'outcome', 'received', 'a retried part is received');
@@ -614,7 +620,7 @@ select pg_temp.sub_into('mp-kind', pg_temp.sub(E'\nGamma line\r\n', 'mp-kind', p
 select pg_temp.sub_into('mp-count', pg_temp.sub(E'\nGamma line\r\n', 'mp-count', p_kind => 'chat_thread',
   p_key => 'thread-key', p_idx => 2, p_count => 4, p_title => 'Long thread'));
 select pg_temp.sub_into('mp-role', pg_temp.sub(E'\nGamma line\r\n', 'mp-role', p_kind => 'chat_thread',
-  p_key => 'thread-key', p_idx => 2, p_count => 3, p_title => 'Long thread', p_role => pg_temp.c(51)));
+  p_key => 'thread-key', p_idx => 2, p_count => 3, p_title => 'Long thread', p_role => pg_temp.ref(51)));
 select pg_temp.sub_into('mp-group', pg_temp.sub(E'\nGamma line\r\n', 'mp-group', p_kind => 'chat_thread',
   p_key => 'thread-key', p_idx => 2, p_count => 3, p_title => 'Long thread', p_group => 'google_drive'));
 set local role provena_migrator;
@@ -647,7 +653,7 @@ select is((select pg_catalog.count(*)::integer from app.context_item_parts), 0, 
 select is((select pg_catalog.count(*)::integer from app.outbox_events where aggregate_id = (pg_temp.res('mp-2')->>'itemId')::uuid), 1,
   'the item has one event');
 select is(pg_temp.res('mp-late'), pg_catalog.jsonb_build_object('outcome', 'accepted',
-  'itemId', pg_temp.res('mp-2')->>'itemId', 'outboxEventId', null),
+  'itemId', pg_temp.res('mp-2')->>'itemId', 'outboxEventId', null, 'askStatus', 'none'),
   'a late part of a complete item is accepted with no event');
 select is((select pg_catalog.count(*)::integer from app.outbox_events where aggregate_id = (pg_temp.res('mp-2')->>'itemId')::uuid), 1,
   'a late part wrote no second event');
@@ -691,7 +697,8 @@ select pg_temp.sub_into('mpd-retry', pg_temp.sub('Northwind dedupe document, lin
   p_key => 'dup-key', p_idx => 1, p_count => 2));
 set local role provena_migrator;
 select is(pg_temp.res('mpd-2')->>'outcome', 'received', 'the first part of a multipart duplicate is received');
-select is(pg_temp.res('mpd-1'), pg_catalog.jsonb_build_object('outcome', 'duplicate', 'itemId', pg_temp.res('dup-first')->>'itemId'),
+select is(pg_temp.res('mpd-1'), pg_catalog.jsonb_build_object('outcome', 'duplicate', 'itemId', pg_temp.res('dup-first')->>'itemId',
+    'askStatus', 'none'),
   'a multipart duplicate gives the same result');
 select is(pg_temp.res('mpd-retry'), pg_temp.res('mpd-1'), 'a later part under the item key repeats the duplicate');
 select is((select pg_catalog.count(*)::integer from app.context_item_parts where item_id in

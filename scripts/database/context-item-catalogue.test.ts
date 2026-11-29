@@ -30,20 +30,38 @@ import {
 
 const migrationsUrl = new URL("../../supabase/migrations/", import.meta.url);
 
-async function itemsMigration(): Promise<string> {
+/** The newest migration whose text contains an anchor, read whole. */
+async function newestMigrationWith(
+  anchor: string,
+  description: string,
+): Promise<string> {
   const names = (await readdir(migrationsUrl)).filter((entry) =>
     entry.endsWith(".sql"),
   );
   const creating: string[] = [];
   for (const name of names.sort()) {
     const sql = await readFile(new URL(name, migrationsUrl), "utf8");
-    if (sql.includes("create function private.accept_context_item_part(")) {
-      creating.push(name);
-    }
+    if (sql.includes(anchor)) creating.push(name);
   }
   const newest = creating.at(-1);
-  assert.ok(newest, "a migration creates the accept door");
+  assert.ok(newest, description);
   return readFile(new URL(newest, migrationsUrl), "utf8");
+}
+
+/** The migration that creates the item tables, the segmenter and the other helpers. */
+function tablesMigration(): Promise<string> {
+  return newestMigrationWith(
+    "create table app.context_items (",
+    "a migration creates the context item tables",
+  );
+}
+
+/** The migration that holds the accept door's current definition. */
+function doorMigration(): Promise<string> {
+  return newestMigrationWith(
+    "create function private.accept_context_item_part(",
+    "a migration creates the accept door",
+  );
 }
 
 /** The text of one `create table`, up to the `\n);` that closes it. */
@@ -99,7 +117,7 @@ function rangeAfter(text: string, anchor: string): [number, number] {
 }
 
 test("an item has exactly the domain's kinds, groups, states and refusal reasons", async () => {
-  const sql = await itemsMigration();
+  const sql = await tablesMigration();
   const items = tableBody(sql, "context_items");
   assert.deepEqual(wordsAfter(items, "context_items_kind_check check ("), [
     ...contextItemKinds,
@@ -135,7 +153,7 @@ test("an item has exactly the domain's kinds, groups, states and refusal reasons
 });
 
 test("a refusal row has exactly the domain's reasons and the six client groups", async () => {
-  const refusals = tableBody(await itemsMigration(), "context_item_refusals");
+  const refusals = tableBody(await tablesMigration(), "context_item_refusals");
   assert.deepEqual(
     wordsAfter(
       refusals,
@@ -153,7 +171,7 @@ test("a refusal row has exactly the domain's reasons and the six client groups",
 });
 
 test("the door accepts the domain's kinds and only the six client groups", async () => {
-  const body = functionBody(await itemsMigration(), "accept_context_item_part");
+  const body = functionBody(await doorMigration(), "accept_context_item_part");
   assert.deepEqual(wordsInArray(body, "p_kind <> all (array["), [
     ...contextItemKinds,
   ]);
@@ -163,7 +181,7 @@ test("the door accepts the domain's kinds and only the six client groups", async
 });
 
 test("the door splits by line exactly the kinds the domain maps to lines", async () => {
-  const body = functionBody(await itemsMigration(), "accept_context_item_part");
+  const body = functionBody(await doorMigration(), "accept_context_item_part");
   const lineKinds = Object.entries(contextItemSegmentModes)
     .filter(([, mode]) => mode === "lines")
     .map(([kind]) => kind);
@@ -175,7 +193,7 @@ test("the door splits by line exactly the kinds the domain maps to lines", async
 });
 
 test("the door's constants are the domain's limits", async () => {
-  const body = functionBody(await itemsMigration(), "accept_context_item_part");
+  const body = functionBody(await doorMigration(), "accept_context_item_part");
   assert.equal(
     declared(body, "part_max_characters"),
     contextItemPartMaximumCharacters,
@@ -193,7 +211,7 @@ test("the door's constants are the domain's limits", async () => {
 });
 
 test("the tables check the same limits the door enforces", async () => {
-  const sql = await itemsMigration();
+  const sql = await tablesMigration();
   const items = tableBody(sql, "context_items");
   assert.deepEqual(rangeAfter(items, "context_items_part_count_check"), [
     1,
@@ -234,7 +252,7 @@ test("the tables check the same limits the door enforces", async () => {
 
 test("the segmenter cuts at the domain's segment length", async () => {
   const body = functionBody(
-    await itemsMigration(),
+    await tablesMigration(),
     "segment_context_item_text",
   );
   const cuts = Array.from(body.matchAll(/\b(\d{4,6})(?:\.0)?\b/gu), (match) =>
@@ -248,7 +266,7 @@ test("the segmenter cuts at the domain's segment length", async () => {
 });
 
 test("the door's comment lists exactly the outcomes its body returns", async () => {
-  const sql = await itemsMigration();
+  const sql = await doorMigration();
   const body = functionBody(sql, "accept_context_item_part");
   const returned = new Set(
     Array.from(body.matchAll(/'outcome', '([a-z_]+)'/gu), (match) => match[1]!),
@@ -274,4 +292,14 @@ test("the door's comment lists exactly the outcomes its body returns", async () 
       "too_large",
     ].sort(),
   );
+});
+
+test("the door's idempotency hash covers the ask and the Role reference", async () => {
+  const body = functionBody(await doorMigration(), "accept_context_item_part");
+  const hash = body.slice(
+    body.indexOf("request_hash := "),
+    body.indexOf("select stored.* into existing_record"),
+  );
+  assert.ok(hash.includes("'askId', p_ask_id"));
+  assert.ok(hash.includes("'roleReference', p_role_reference"));
 });
