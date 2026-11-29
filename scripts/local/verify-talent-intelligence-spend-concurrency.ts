@@ -39,6 +39,8 @@ const settleCostSql = `select outcome
   from private.settle_talent_intelligence_spend($1::uuid, 'settled', $2::bigint, true)`;
 const sweepSql = `select outcome, released_count
   from private.release_stale_talent_intelligence_reservations(1000)`;
+const beginEnrichmentSql = `select outcome, fetch_id
+  from private.begin_market_company_enrichment($1::uuid, 'enrich', $2::text)`;
 
 function client(name: string): Client {
   return new Client({
@@ -87,6 +89,8 @@ async function main(): Promise<void> {
   const created: string[] = [];
   let step = "connect";
   let cleanupFailed = false;
+  // The synthetic company the enrichment scenario writes as the table owner, taken back at the end.
+  let enrichmentCompanyId: string | null = null;
   try {
     await waitOutUtcMidnight();
     await Promise.all([owner.connect(), first.connect(), second.connect()]);
@@ -418,6 +422,98 @@ async function main(): Promise<void> {
       spent: baseF.spent,
     });
 
+    // G. Two begins of one company's monthly enrichment race. The company's advisory key serializes
+    // them, so the first writes the fetch row and its reservation and the second, which waits behind
+    // the first's open transaction, finds the company already fetched this month and writes nothing.
+    step = "G setup";
+    const exaId = `tiv-${run}-enrich`;
+    const crustId = String(
+      900_000_000_000 + Math.floor(Math.random() * 99_000_000_000),
+    );
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const tracked = await owner.query<{ id: string }>(
+        `select market_company_id as id
+         from private.track_market_company($1::text, $2::text, $3::text, 'role_target')`,
+        [exaId, `Name of ${exaId}`, `${exaId}.example.test`],
+      );
+      enrichmentCompanyId = tracked.rows[0]?.id ?? null;
+      assert.ok(enrichmentCompanyId);
+      await owner.query(
+        `update app.market_companies
+         set crust_company_id = $2::text, crust_match_confidence = 0.9
+         where id = $1::uuid`,
+        [enrichmentCompanyId, crustId],
+      );
+      await owner.query(
+        `insert into app.crust_token_rate_gate (singleton) values (true)
+         on conflict (singleton) do nothing`,
+      );
+      await owner.query(
+        `update app.crust_token_rate_gate
+         set next_allowed_at = '-infinity', cooldown_until = null
+         where singleton`,
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback");
+      throw error;
+    }
+    const companyId = enrichmentCompanyId;
+    const beginEnrichment = async (
+      connection: Client,
+    ): Promise<{ outcome: string; fetch_id: string | null }> => {
+      const result = await connection.query<{
+        outcome: string;
+        fetch_id: string | null;
+      }>(beginEnrichmentSql, [companyId, crustId]);
+      const row = result.rows[0];
+      assert.ok(row);
+      return row;
+    };
+    step = "G race";
+    const raceG = await race(
+      () => beginEnrichment(first),
+      () => beginEnrichment(second),
+    );
+    assert.equal(raceG.held.outcome, "admitted");
+    assert.ok(raceG.held.fetch_id);
+    assert.equal(raceG.contended.outcome, "not_eligible");
+    assert.equal(raceG.contended.fetch_id, null);
+    step = "G rows";
+    const written = await ownerRead<{
+      fetches: string;
+      reservations: string;
+      reserved: string;
+      reservation_id: string;
+      held_amount: string;
+      reserve: string;
+    }>(
+      `select
+         (select count(*) from app.market_company_enrichment_fetches
+           where market_company_id = $1::uuid) as fetches,
+         (select count(*) from app.talent_intelligence_spend_reservations
+           where idempotency_key = 'market-company-enrichment:' || $2::text) as reservations,
+         (select reservation_row.status from app.talent_intelligence_spend_reservations
+           as reservation_row where reservation_row.idempotency_key
+             = 'market-company-enrichment:' || $2::text) as reserved,
+         (select fetch_row.reservation_id::text from app.market_company_enrichment_fetches
+           as fetch_row where fetch_row.id = $2::uuid) as reservation_id,
+         (select reservation_row.reserved_micro_usd::text
+           from app.talent_intelligence_spend_reservations as reservation_row
+           where reservation_row.idempotency_key = 'market-company-enrichment:' || $2::text)
+           as held_amount,
+         (select policy_row.company_enrichment_reserve_micro_usd::text
+           from private.current_talent_intelligence_policy() as policy_row) as reserve`,
+      [companyId, raceG.held.fetch_id],
+    );
+    assert.equal(written.fetches, "1");
+    assert.equal(written.reservations, "1");
+    assert.equal(written.reserved, "reserved");
+    assert.equal(written.held_amount, written.reserve);
+    created.push(written.reservation_id);
+
     step = "done";
     console.log("Talent intelligence spend concurrency passed.");
   } catch {
@@ -432,6 +528,25 @@ async function main(): Promise<void> {
       await first.query(settleSql, [reservationId]).catch(() => {
         cleanupFailed = true;
       });
+    }
+    // The synthetic company and its fetch row go too, the fetch first because it refers to the company.
+    if (enrichmentCompanyId !== null) {
+      try {
+        await owner.query("begin");
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          "delete from app.market_company_enrichment_fetches where market_company_id = $1::uuid",
+          [enrichmentCompanyId],
+        );
+        await owner.query(
+          "delete from app.market_companies where id = $1::uuid",
+          [enrichmentCompanyId],
+        );
+        await owner.query("commit");
+      } catch {
+        await owner.query("rollback").catch(() => undefined);
+        cleanupFailed = true;
+      }
     }
     if (cleanupFailed) {
       console.error(`${failureMessage} Step: cleanup.`);
