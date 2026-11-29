@@ -12,7 +12,16 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  *   company_not_plannable and write nothing;
  * - a save that commits first makes the Member's removal wait for the cycle row and then succeed, and
  *   the planned search of the removed company stays for the dispatch to settle.
- * Every block is proven with pg_blocking_pids, never with a sleep.
+ * PRO-788 adds the races of sending a planned search:
+ * - two dispatches of one search: the second waits for the cycle row, then answers already_dispatched with
+ *   no token, and one search is dispatched with one claim token;
+ * - a lapsed lease, in both orders: a claim that commits first settles the dispatched search ambiguous and
+ *   charges its reserve, so the persist that waited for it answers already_settled and stores nothing; a
+ *   persist that commits first leaves the claim, which waited for it, nothing to interrupt;
+ * - a persist against the redaction job: the persist waits for the profile the job holds, then counts the
+ *   redacted profile and stores no result.
+ * Every block is proven with pg_blocking_pids. The only wait that is not a proof is the one that lets a
+ * lease lapse between two transactions.
  */
 
 export function parseAutonomousSourcingPersonaSearchPlanConcurrencyArguments(
@@ -491,6 +500,421 @@ async function saveBeforeRemoval(
   );
 }
 
+// ---------------------------------------------------------------------------
+// PRO-788: sending a planned search
+// ---------------------------------------------------------------------------
+
+type Search = Readonly<{ id: string; queryText: string; target: string }>;
+
+/**
+ * A world whose plan is saved through the save door and whose cycle is searching, so the doors that
+ * send a search can be called, with the searches in plan order.
+ */
+async function searchingWorld(owner: Client) {
+  const world = await createWorld(owner);
+  const saved = await holdAs<SaveAnswer>(
+    owner,
+    "provena_worker",
+    saveSql,
+    saveValues(world, planFor(world)),
+  );
+  assert.equal(saved.rows[0]?.outcome, "planned");
+  await owner.query("commit");
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    "update app.autonomous_sourcing_cycles set status='searching' where id=$1::uuid",
+    [world.cycleId],
+  );
+  await owner.query("commit");
+  const rows = await owner.query<{
+    id: string;
+    queryText: string;
+    target: string;
+  }>(
+    `select id, query_text as "queryText", target_company_id as target
+     from app.autonomous_sourcing_persona_searches where cycle_id=$1::uuid order by plan_ordinal`,
+    [world.cycleId],
+  );
+  const searches: readonly Search[] = rows.rows;
+  assert.equal(searches.length, world.targets.length);
+  return { searches, world };
+}
+
+const markSql = `select outcome, claim_token as "claimToken", num_results as "numResults"
+  from private.mark_autonomous_sourcing_persona_search_dispatched($1::uuid, $2)`;
+const claimSql = `select outcome, search_json ->> 'searchId' as "searchId"
+  from private.claim_autonomous_sourcing_persona_search($1::uuid)`;
+const persistSql = `select outcome, persisted_count as "persisted", redacted_profile_count as "redacted"
+  from private.persist_autonomous_sourcing_persona_results($1::uuid, $2::uuid, $3::uuid, $4::jsonb, null,
+    false, $5::int,
+    '{"quarantined":0,"employer":0,"excludedEmployer":0,"title":0,"location":0,"experience":0,"tenure":0,"pastEmployer":0,"education":0}'::jsonb)`;
+
+type MarkAnswer = Readonly<{
+  claimToken: string | null;
+  numResults: number | null;
+  outcome: string;
+}>;
+type PersistAnswer = Readonly<{
+  outcome: string;
+  persisted: number | null;
+  redacted: number | null;
+}>;
+
+/** A profile whose current employer is the target company's provider company, matched to it. */
+function personRows(person: string, target: string): string {
+  return JSON.stringify([
+    {
+      contentChecksum: "a".repeat(64),
+      currentCompanyName: "Synthetic target",
+      currentTitle: "Payments Engineer",
+      firstName: null,
+      fullName: "Synthetic Racer",
+      headline: null,
+      lastName: null,
+      linkedinUrl: `https://www.linkedin.com/in/${person}`,
+      matchedTargetCompanyId: target,
+      photoUrl: null,
+      profileJson: {
+        currentEmployment: [
+          {
+            employerName: "Synthetic target",
+            endDate: null,
+            providerCompanyId: `provider-${target}`,
+            startDate: { precision: "month", value: "2022-01" },
+            title: "Payments Engineer",
+          },
+        ],
+        fullName: "Synthetic Racer",
+        pastEmployment: [],
+        schemaVersion: 5,
+        schools: [],
+      },
+      providerPersonId: person,
+      providerRank: 1,
+    },
+  ]);
+}
+
+async function exaConnection(owner: Client): Promise<string> {
+  const answer = await holdAs<{ id: string }>(
+    owner,
+    "provena_worker",
+    "select private.ensure_global_provider_connection_id('exa') as id",
+    [],
+  );
+  await owner.query("commit");
+  const id = answer.rows[0]?.id;
+  assert.ok(id);
+  return id;
+}
+
+/** Dispatches a search through the door, committed, and answers its claim token. */
+async function dispatch(owner: Client, search: Search): Promise<string> {
+  const answer = await holdAs<MarkAnswer>(owner, "provena_worker", markSql, [
+    search.id,
+    search.queryText,
+  ]);
+  await owner.query("commit");
+  assert.equal(answer.rows[0]?.outcome, "dispatched");
+  const token = answer.rows[0]?.claimToken;
+  assert.ok(token);
+  return token;
+}
+
+async function searchState(owner: Client, search: Search) {
+  const result = await owner.query<{
+    claimed: boolean;
+    cost: string;
+    reason: string | null;
+    status: string;
+  }>(
+    `select status, failure_reason as reason, cost_micro_usd::text as cost, claim_token is not null as claimed
+     from app.autonomous_sourcing_persona_searches where id=$1::uuid`,
+    [search.id],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0];
+}
+
+async function cycleState(owner: Client, world: World) {
+  const result = await owner.query<{
+    cost: string;
+    profiles: string;
+    searches: string;
+  }>(
+    `select cost_micro_usd::text as cost, searches_count::text as searches, profiles_found::text as profiles
+     from app.autonomous_sourcing_cycles where id=$1::uuid`,
+    [world.cycleId],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0];
+}
+
+async function resultCount(owner: Client, world: World): Promise<string> {
+  const result = await owner.query<{ results: string }>(
+    "select count(*)::text as results from app.autonomous_sourcing_results where role_id=$1::uuid",
+    [world.roleId],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0].results;
+}
+
+async function reserveOf(owner: Client, search: Search): Promise<string> {
+  const result = await owner.query<{ reserve: string }>(
+    "select reserve_micro_usd::text as reserve from app.autonomous_sourcing_persona_searches where id=$1::uuid",
+    [search.id],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0].reserve;
+}
+
+/** Two dispatches of one search: one wins and holds the only claim token. */
+async function twoDispatches(owner: Client, first: Client, second: Client) {
+  const { searches, world } = await searchingWorld(owner);
+  const search = searches[0]!;
+  const winner = await holdAs<MarkAnswer>(first, "provena_worker", markSql, [
+    search.id,
+    search.queryText,
+  ]);
+  assert.equal(winner.rows[0]?.outcome, "dispatched");
+  const token = winner.rows[0]?.claimToken;
+  assert.ok(token);
+  const contender = await startBlocked<MarkAnswer>(
+    owner,
+    second,
+    "provena_worker",
+    markSql,
+    [search.id, search.queryText],
+  ).catch(async (error: unknown) => {
+    await first.query("rollback");
+    throw error;
+  });
+  await first.query("commit");
+  const loser = await contender.pending;
+  await second.query("commit");
+  assert.equal(loser.rows[0]?.outcome, "already_dispatched");
+  assert.equal(loser.rows[0]?.claimToken, null);
+  const stored = await owner.query<{ dispatched: string; token: string }>(
+    `select count(*) filter (where status='dispatched')::text as dispatched,
+       max(claim_token::text) as token
+     from app.autonomous_sourcing_persona_searches where cycle_id=$1::uuid and id=$2::uuid`,
+    [world.cycleId, search.id],
+  );
+  assert.equal(stored.rows[0]?.dispatched, "1");
+  assert.equal(stored.rows[0]?.token, token);
+  const others = await owner.query<{ planned: string }>(
+    `select count(*) filter (where status='planned')::text as planned
+     from app.autonomous_sourcing_persona_searches where cycle_id=$1::uuid`,
+    [world.cycleId],
+  );
+  assert.equal(others.rows[0]?.planned, String(searches.length - 1));
+}
+
+/**
+ * A claim of the cycle after a dispatched search's lease lapsed settles it ambiguous and charges its
+ * reserve; the persist that waited behind the claim finds the search settled and stores nothing.
+ */
+async function lapsedLeaseClaimFirst(
+  owner: Client,
+  first: Client,
+  second: Client,
+  connectionId: string,
+) {
+  const { searches, world } = await searchingWorld(owner);
+  const search = searches[0]!;
+  const token = await dispatch(owner, search);
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    "update app.autonomous_sourcing_persona_searches set lease_expires_at=pg_catalog.now() - interval '1 minute' where id=$1::uuid",
+    [search.id],
+  );
+  await owner.query("commit");
+  const claim = await holdAs<{ outcome: string; searchId: string | null }>(
+    first,
+    "provena_worker",
+    claimSql,
+    [world.cycleId],
+  );
+  assert.equal(claim.rows[0]?.outcome, "claimed");
+  assert.equal(claim.rows[0]?.searchId, searches[1]!.id);
+  const contender = await startBlocked<PersistAnswer>(
+    owner,
+    second,
+    "provena_worker",
+    persistSql,
+    [search.id, token, connectionId, "[]", 0],
+  ).catch(async (error: unknown) => {
+    await first.query("rollback");
+    throw error;
+  });
+  await first.query("commit");
+  const late = await contender.pending;
+  await second.query("commit");
+  assert.equal(late.rows[0]?.outcome, "already_settled");
+  const state = await searchState(owner, search);
+  assert.deepEqual(
+    [state.status, state.reason, state.claimed, state.cost],
+    ["ambiguous", "search_interrupted", false, await reserveOf(owner, search)],
+  );
+  const cycle = await cycleState(owner, world);
+  assert.deepEqual(
+    [cycle.cost, cycle.searches, cycle.profiles],
+    [await reserveOf(owner, search), "1", "0"],
+  );
+  assert.equal(await resultCount(owner, world), "0");
+}
+
+/**
+ * A persist that commits before a claim, which waited behind it, runs leaves the claim nothing to
+ * interrupt even though the lease has lapsed by the time the claim runs. The short wait only lets the
+ * lease lapse between the two transactions; the proof of the lock is the blocked claim.
+ */
+async function lapsedLeasePersistFirst(
+  owner: Client,
+  first: Client,
+  second: Client,
+  connectionId: string,
+) {
+  const { searches, world } = await searchingWorld(owner);
+  const search = searches[0]!;
+  const token = await dispatch(owner, search);
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    "update app.autonomous_sourcing_persona_searches set lease_expires_at=pg_catalog.now() + interval '2 seconds' where id=$1::uuid",
+    [search.id],
+  );
+  await owner.query("commit");
+  const stored = await holdAs<PersistAnswer>(
+    first,
+    "provena_worker",
+    persistSql,
+    [
+      search.id,
+      token,
+      connectionId,
+      personRows(`exa-race-${randomUUID()}`, search.target),
+      1,
+    ],
+  );
+  assert.equal(stored.rows[0]?.outcome, "persisted");
+  await new Promise((resolve) => setTimeout(resolve, 2_500));
+  const contender = await startBlocked<{
+    outcome: string;
+    searchId: string | null;
+  }>(owner, second, "provena_worker", claimSql, [world.cycleId]).catch(
+    async (error: unknown) => {
+      await first.query("rollback");
+      throw error;
+    },
+  );
+  await first.query("commit");
+  const next = await contender.pending;
+  await second.query("commit");
+  assert.equal(next.rows[0]?.outcome, "claimed");
+  assert.equal(next.rows[0]?.searchId, searches[1]!.id);
+  const state = await searchState(owner, search);
+  assert.deepEqual(
+    [state.status, state.reason, state.claimed],
+    ["persisted", null, false],
+  );
+  const cycle = await cycleState(owner, world);
+  assert.deepEqual(
+    [cycle.cost, cycle.searches, cycle.profiles],
+    [await reserveOf(owner, search), "1", "1"],
+  );
+  assert.equal(await resultCount(owner, world), "1");
+}
+
+/** The redaction job holds a profile while a persist stores a result against it. */
+async function persistAgainstRedaction(
+  owner: Client,
+  first: Client,
+  second: Client,
+  connectionId: string,
+) {
+  const person = `exa-race-${randomUUID()}`;
+  const earlier = await searchingWorld(owner);
+  const earlierSearch = earlier.searches[0]!;
+  const earlierToken = await dispatch(owner, earlierSearch);
+  const stored = await holdAs<PersistAnswer>(
+    owner,
+    "provena_worker",
+    persistSql,
+    [
+      earlierSearch.id,
+      earlierToken,
+      connectionId,
+      personRows(person, earlierSearch.target),
+      1,
+    ],
+  );
+  await owner.query("commit");
+  assert.deepEqual(
+    [stored.rows[0]?.outcome, stored.rows[0]?.persisted],
+    ["persisted", 1],
+  );
+
+  const later = await searchingWorld(owner);
+  const laterSearch = later.searches[0]!;
+  const laterToken = await dispatch(owner, laterSearch);
+  const snapshot = await owner.query<{ id: string }>(
+    "select id from app.person_profile_snapshots where external_profile_id=$1",
+    [person],
+  );
+  const snapshotId = snapshot.rows[0]?.id;
+  assert.ok(snapshotId);
+  const pid = await second.query<{ pid: number }>(
+    "select pg_backend_pid() as pid",
+  );
+  assert.ok(pid.rows[0]);
+
+  // The redaction job's own claim: the profile locked for update, then blanked.
+  await first.query("begin");
+  await first.query("set local role provena_migrator");
+  await first.query(
+    "select id from app.person_profile_snapshots where id=$1::uuid for update",
+    [snapshotId],
+  );
+  await first.query(
+    "update app.person_profile_snapshots set profile_json='{\"redacted\":true}'::jsonb, profile_redacted_at=pg_catalog.now() where id=$1::uuid",
+    [snapshotId],
+  );
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<PersistAnswer>(persistSql, [
+    laterSearch.id,
+    laterToken,
+    connectionId,
+    personRows(person, laterSearch.target),
+    1,
+  ]);
+  waiting.catch(() => undefined);
+  try {
+    await blocked(owner, pid.rows[0].pid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const result = await waiting;
+  await second.query("commit");
+  assert.deepEqual(
+    [
+      result.rows[0]?.outcome,
+      result.rows[0]?.persisted,
+      result.rows[0]?.redacted,
+    ],
+    ["persisted", 0, 1],
+  );
+  assert.equal(await resultCount(owner, later.world), "0");
+  const state = await searchState(owner, laterSearch);
+  assert.deepEqual([state.status, state.claimed], ["persisted", false]);
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingPersonaSearchPlanConcurrencyArguments(
@@ -512,6 +936,11 @@ async function main() {
     await twoSaves(owner, first, second, await createWorld(owner));
     await removalBeforeSave(owner, first, second, await createWorld(owner));
     await saveBeforeRemoval(owner, first, second, await createWorld(owner));
+    const connectionId = await exaConnection(owner);
+    await twoDispatches(owner, first, second);
+    await lapsedLeaseClaimFirst(owner, first, second, connectionId);
+    await lapsedLeasePersistFirst(owner, first, second, connectionId);
+    await persistAgainstRedaction(owner, first, second, connectionId);
     console.log("Autonomous sourcing persona search plan concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {

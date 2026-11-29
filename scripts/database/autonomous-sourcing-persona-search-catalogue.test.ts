@@ -4,14 +4,21 @@ import test from "node:test";
 
 import {
   autonomousSourcingCycleRolePersonaPlanStatuses,
+  autonomousSourcingPersonaSearchClaimOutcomes,
+  autonomousSourcingPersonaSearchCodeCheckReasons,
   autonomousSourcingPersonaSearchCompanySkipReasons,
+  autonomousSourcingPersonaSearchDispatchOutcomes,
+  autonomousSourcingPersonaSearchDropCountKeys,
   autonomousSourcingPersonaSearchFailureReasons,
+  autonomousSourcingPersonaSearchFilterCountKeys,
   autonomousSourcingPersonaSearchPlanLimits,
   autonomousSourcingPersonaSearchPlanLoadOutcomes,
   autonomousSourcingPersonaSearchPlanRefusals,
   autonomousSourcingPersonaSearchPlanSaveOutcomes,
   autonomousSourcingPersonaSearchPlanStops,
+  autonomousSourcingPersonaSearchPersistOutcomes,
   autonomousSourcingPersonaSearchScopes,
+  autonomousSourcingPersonaSearchSettleOutcomes,
   autonomousSourcingPersonaSearchStatuses,
   autonomousSourcingPersonaSearchVariantKinds,
 } from "@provena/domain";
@@ -22,6 +29,10 @@ import {
  * the newest migration that defines each and fails when it differs from the domain value. A new status,
  * reason, refusal or outcome extends both together. It also fails when the Role's in-flight reserve,
  * which the migration replaces whole, loses a term the body before it had.
+ *
+ * PRO-788 adds the vocabulary of running a search: the failure reason it appends, the four doors'
+ * outcomes, the drop counts and the code check's reasons. It also fails when the cycle's spend helper,
+ * replaced whole again, loses a term of the body before it.
  */
 
 const migrationsUrl = new URL("../../supabase/migrations/", import.meta.url);
@@ -102,6 +113,12 @@ const migration = () =>
     "create table app.autonomous_sourcing_persona_searches",
   );
 
+/** The migration that lets a persona search be sent (PRO-788). */
+const runMigration = () =>
+  newestMigrationContaining(
+    "create function private.claim_autonomous_sourcing_persona_search(",
+  );
+
 const doors = {
   load: {
     name: "private.load_autonomous_sourcing_persona_search_plan_inputs",
@@ -132,13 +149,25 @@ test("a search has exactly the domain's scopes, variant kinds and statuses, in o
   );
 });
 
-test("a search's failure reasons are the per-company search's latest list and persona_retired", async () => {
+test("a search's failure reasons are the per-company search's latest list, persona_retired and company_dropped", async () => {
   const sql = await migration();
   const reasons = literalsAfter(
     sql,
     "autonomous_sourcing_persona_searches_failure_reason_check check (\n    failure_reason is null or failure_reason in (",
   );
-  assert.deepEqual(reasons, [...autonomousSourcingPersonaSearchFailureReasons]);
+  // The plan's own check stops at persona_retired; the run's check, which replaces it, ends with the
+  // company the stage rule dropped after the plan was saved.
+  assert.deepEqual(reasons, [
+    ...autonomousSourcingPersonaSearchFailureReasons.slice(0, -1),
+  ]);
+  const run = await runMigration();
+  assert.deepEqual(
+    literalsAfter(
+      run,
+      "add constraint autonomous_sourcing_persona_searches_failure_reason_check check (\n    failure_reason is null or failure_reason in (",
+    ),
+    [...autonomousSourcingPersonaSearchFailureReasons],
+  );
   const perCompany = await newestMigrationContaining(
     "add constraint autonomous_sourcing_searches_failure_reason_check check (",
   );
@@ -147,9 +176,12 @@ test("a search's failure reasons are the per-company search's latest list and pe
       perCompany,
       "add constraint autonomous_sourcing_searches_failure_reason_check check (\n    failure_reason is null or failure_reason in (",
     ),
-    reasons.slice(0, -1),
+    autonomousSourcingPersonaSearchFailureReasons.slice(0, -2),
   );
-  assert.equal(reasons.at(-1), "persona_retired");
+  assert.deepEqual(autonomousSourcingPersonaSearchFailureReasons.slice(-2), [
+    "persona_retired",
+    "company_dropped",
+  ]);
 });
 
 test("a persona of a plan has exactly the domain's plan statuses, in order", async () => {
@@ -296,5 +328,208 @@ test("the replaced in-flight reserve keeps every term of the body before it and 
   assert.ok(
     newest.includes("app.autonomous_sourcing_persona_runs"),
     "the persona writer's term is kept",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// PRO-788: running a search
+// ---------------------------------------------------------------------------
+
+const runDoors = {
+  claim: {
+    domain: autonomousSourcingPersonaSearchClaimOutcomes,
+    name: "private.claim_autonomous_sourcing_persona_search",
+    signature: "private.claim_autonomous_sourcing_persona_search(uuid)",
+  },
+  mark: {
+    domain: autonomousSourcingPersonaSearchDispatchOutcomes,
+    name: "private.mark_autonomous_sourcing_persona_search_dispatched",
+    signature:
+      "private.mark_autonomous_sourcing_persona_search_dispatched(uuid, text)",
+  },
+  persist: {
+    domain: autonomousSourcingPersonaSearchPersistOutcomes,
+    name: "private.persist_autonomous_sourcing_persona_results",
+    signature:
+      "private.persist_autonomous_sourcing_persona_results(uuid, uuid, uuid, jsonb, bigint, boolean, integer, jsonb)",
+  },
+  settle: {
+    domain: autonomousSourcingPersonaSearchSettleOutcomes,
+    name: "private.settle_autonomous_sourcing_persona_search",
+    signature:
+      "private.settle_autonomous_sourcing_persona_search(uuid, text, bigint, boolean, text)",
+  },
+} as const;
+
+/** Every quoted word of the first expression of each `return query select` of a door's body. */
+function answeredOutcomes(body: string): ReadonlySet<string> {
+  const outcomes = new Set<string>();
+  for (const statement of body.matchAll(
+    /return query select\s+([^;]*?)(?:,|;)/gu,
+  )) {
+    for (const word of statement[1]!.matchAll(/'([a-z_]+)'/gu)) {
+      outcomes.add(word[1]!);
+    }
+  }
+  return outcomes;
+}
+
+/** The words the blocker helper returns, which the claim and dispatch doors answer with. */
+function blockerOutcomes(sql: string): readonly string[] {
+  const body = functionBody(
+    sql,
+    "private.autonomous_sourcing_persona_search_blocker",
+  );
+  return Array.from(
+    new Set(Array.from(body.matchAll(/return '([a-z_]+)';/gu), (m) => m[1]!)),
+  );
+}
+
+test("each door that runs a search answers exactly the domain's outcomes, in its body and its comment", async () => {
+  const sql = await runMigration();
+  const blockers = blockerOutcomes(sql);
+  for (const door of Object.values(runDoors)) {
+    const body = functionBody(sql, door.name);
+    const answered = new Set(answeredOutcomes(body));
+    // The claim and dispatch doors hand a blocker's word on as a variable.
+    if (/return query select blocker,/u.test(body)) {
+      for (const word of blockers) answered.add(word);
+    }
+    assert.deepEqual(
+      [...answered].sort(),
+      [...door.domain].sort(),
+      `${door.name} answers its outcomes`,
+    );
+    assert.deepEqual(
+      [...commentedOutcomes(sql, door.signature)].sort(),
+      [...door.domain].sort(),
+      `${door.name} comments its outcomes`,
+    );
+  }
+});
+
+test("the blocker, the skip helper and the settle door only use reasons a search may hold", async () => {
+  const sql = await runMigration();
+  const reasons: ReadonlySet<string> = new Set(
+    autonomousSourcingPersonaSearchFailureReasons,
+  );
+  const blocked = blockerOutcomes(sql).filter((word) => word !== "waiting");
+  assert.deepEqual(blocked.sort(), [
+    "cycle_cap_reached",
+    "monthly_cap_reached",
+    "not_enabled",
+    "role_inactive",
+  ]);
+  for (const word of blocked) assert.ok(reasons.has(word), word);
+  const skip = functionBody(
+    sql,
+    "private.autonomous_sourcing_persona_search_skip_reason",
+  );
+  const skipped = Array.from(
+    new Set(
+      Array.from(
+        skip.matchAll(/(?:return|then) '([a-z_]+)'/gu),
+        (match) => match[1]!,
+      ),
+    ),
+  ).filter(
+    (word) =>
+      !autonomousSourcingPersonaSearchCompanySkipReasons.includes(
+        word as never,
+      ),
+  );
+  assert.deepEqual(skipped.sort(), [
+    "company_dropped",
+    "company_excluded",
+    "persona_retired",
+    "target_removed",
+  ]);
+  for (const word of skipped) assert.ok(reasons.has(word), word);
+  const settle = functionBody(sql, runDoors.settle.name);
+  const failed = literalsAfter(
+    settle,
+    "(p_outcome = 'failed' and p_failure_reason not in (",
+  );
+  for (const word of failed) assert.ok(reasons.has(word), word);
+  assert.ok(failed.includes("results_not_stored"));
+  assert.ok(failed.includes("configuration_unavailable"));
+});
+
+test("the drop counts of a persisted search are the domain's keys in the check and in the door", async () => {
+  const sql = await runMigration();
+  const keysIn = (text: string) =>
+    Array.from(text.matchAll(/'([A-Za-z]+)'/gu), (match) => match[1]!);
+  const check = sql.slice(
+    sql.indexOf(
+      "autonomous_sourcing_persona_searches_drop_counts_check check (",
+    ),
+    sql.indexOf("autonomous_sourcing_persona_searches_persisted_check"),
+  );
+  assert.deepEqual(keysIn(check.slice(check.indexOf("array["))), [
+    ...autonomousSourcingPersonaSearchDropCountKeys,
+  ]);
+  const persist = functionBody(sql, runDoors.persist.name);
+  const accepted = persist.slice(
+    persist.indexOf(
+      "private.autonomous_sourcing_counts_are_valid(p_filter_counts, array[",
+    ),
+  );
+  assert.deepEqual(
+    keysIn(accepted.slice(accepted.indexOf("array["), accepted.indexOf("]"))),
+    [...autonomousSourcingPersonaSearchFilterCountKeys],
+  );
+  const written = persist.slice(
+    persist.indexOf("drop_counts_json = pg_catalog.jsonb_build_object("),
+    persist.indexOf("profiles_found = persisted_delta"),
+  );
+  assert.deepEqual(
+    Array.from(written.matchAll(/'([A-Za-z]+)', /gu), (match) => match[1]!),
+    [...autonomousSourcingPersonaSearchDropCountKeys],
+  );
+});
+
+test("the code check's reasons are the domain's filter keys after the unreadable rows", () => {
+  assert.deepEqual(
+    [...autonomousSourcingPersonaSearchFilterCountKeys],
+    ["quarantined", ...autonomousSourcingPersonaSearchCodeCheckReasons],
+  );
+});
+
+test("the replaced cycle spend keeps every term of the body before it and adds the persona searches", async () => {
+  const definitions = await migrationsContaining(
+    "create or replace function private.autonomous_sourcing_cycle_spend(",
+  );
+  assert.ok(definitions.length >= 2, "the helper is replaced after the writer");
+  const bodyOf = (sql: string) => {
+    const start = sql.indexOf(
+      "create or replace function private.autonomous_sourcing_cycle_spend(",
+    );
+    return sql.slice(
+      start,
+      sql.indexOf("$function$;", sql.indexOf("as $function$", start)),
+    );
+  };
+  const newest = bodyOf(definitions[0]!);
+  const before = bodyOf(definitions[1]!);
+  const terms = (body: string) =>
+    new Set(
+      Array.from(
+        body.matchAll(/(?:app\.[a-z_]+|private\.[a-z_]+\()/gu),
+        (match) => match[0],
+      ),
+    );
+  assert.ok(terms(before).size >= 8, "the earlier body has its terms");
+  for (const term of terms(before)) {
+    assert.ok(newest.includes(term), `the newest body keeps ${term}`);
+  }
+  assert.ok(newest.includes("app.autonomous_sourcing_persona_searches"));
+  assert.ok(
+    newest.includes("persona_search.status = 'dispatched'"),
+    "a dispatched persona search is a call in flight",
+  );
+  assert.ok(
+    newest.includes("app.autonomous_sourcing_persona_runs") &&
+      newest.includes("app.autonomous_sourcing_stage_lookups"),
+    "the writer's and the stage lookups' terms are kept",
   );
 });
