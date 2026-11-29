@@ -241,7 +241,8 @@ every release.
   `packages/observability/src/url-scrub.ts` replaces UUID, numeric, long opaque
   and `%`, `@` or `=` containing path segments, such as an Instantly account
   addressed by its encoded email, with `[id]`. Email connection, email admin,
-  LinkedIn connection, client connect (MCP) and mailbox OAuth status capability
+  LinkedIn connection, client connect (MCP), the MCP authorize handle
+  (`/connect/mcp/authorize/<handle>`) and mailbox OAuth status capability
   segments are also explicitly templated, regardless of token length or
   character pattern. These
   route rules apply before the shape heuristics. The trace processor shares them.
