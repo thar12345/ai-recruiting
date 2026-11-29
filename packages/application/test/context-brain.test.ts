@@ -10,6 +10,7 @@ import {
   listContextBrainVersionsForMember,
   loadContextBrainForBuild,
   loadContextBrainForMember,
+  prepareComposedContextBrainVersion,
   publishComposedContextBrainVersion,
   type ComposedContextBrainItem,
   type ContextBrainPort,
@@ -536,6 +537,59 @@ describe("publishComposedContextBrainVersion", () => {
     );
 
     expect(JSON.stringify(result)).not.toMatch(/Synthetic private|mid-size/u);
+  });
+});
+
+describe("prepareComposedContextBrainVersion", () => {
+  it("returns what the store takes, with the counts of what was dropped, and calls nothing", async () => {
+    const prepared = await prepareComposedContextBrainVersion({
+      scope: "company",
+      items: [
+        item(),
+        item({ text: "Mentions a woman", evidence: [] }),
+        item({ text: "Has no evidence at all", evidence: [] }),
+      ],
+      seniorityBand: null,
+      segments,
+      currentVersion: null,
+    });
+
+    expect(prepared).toMatchObject({
+      outcome: "prepared",
+      seniorityBand: null,
+      dropped: { ungrounded: 1, duplicate: 0, invalid: 0, refused: 1 },
+    });
+    if (prepared.outcome !== "prepared") throw new Error("not prepared");
+    expect(prepared.items).toHaveLength(1);
+    expect(prepared.items[0]).toMatchObject({
+      sectionKey: "what_they_do",
+      position: 1,
+      text: "Sells to mid-size logistics firms",
+      stableKey: await deriveContextBrainStableKey(
+        "what_they_do",
+        "Sells to mid-size logistics firms",
+      ),
+    });
+    expect(prepared.sections).toHaveLength(8);
+    expect(prepared.sections[0]).toEqual({
+      sectionKey: "what_they_do",
+      coverage: "covered",
+    });
+  });
+
+  it("says nothing is left to publish when every item is dropped", async () => {
+    await expect(
+      prepareComposedContextBrainVersion({
+        scope: "company",
+        items: [item({ evidence: [] })],
+        seniorityBand: null,
+        segments,
+        currentVersion: null,
+      }),
+    ).resolves.toEqual({
+      outcome: "nothing_to_publish",
+      dropped: { ungrounded: 1, duplicate: 0, invalid: 0, refused: 0 },
+    });
   });
 });
 

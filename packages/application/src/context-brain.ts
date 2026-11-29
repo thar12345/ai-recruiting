@@ -309,15 +309,90 @@ async function withStableKey(
   };
 }
 
+export type PrepareComposedContextBrainCommand = Readonly<{
+  scope: ContextBrainScope;
+  items: readonly ComposedContextBrainItem[];
+  /** Anything the composition returned for a seniority band. */
+  seniorityBand: unknown;
+  /** The text of every segment the Brain may cite, by `contextBrainSegmentKey`. */
+  segments: ContextBrainSegmentTexts;
+  /**
+   * The Brain's current version, or null when nothing is current. A Member item stays only as this
+   * version holds it, unchanged.
+   */
+  currentVersion: ContextBrainVersionDocument | null;
+}>;
+
+/** What the store takes once everything it would refuse has been taken out. */
+export type PreparedContextBrainVersion = Readonly<{
+  sections: readonly ContextBrainSectionState[];
+  items: readonly GroundedContextBrainItem[];
+  seniorityBand: RoleBrainSeniorityBand | null;
+  dropped: ContextBrainDroppedCounts;
+}>;
+
+export type PrepareComposedContextBrainResult =
+  | (Readonly<{ outcome: "prepared" }> & PreparedContextBrainVersion)
+  | Readonly<{
+      /** Nothing grounded was left. */
+      outcome: "nothing_to_publish";
+      dropped: ContextBrainDroppedCounts;
+    }>;
+
+/**
+ * Take out of a composition everything the store would refuse. Each item loses a missing stable
+ * key (derived from its section and text), is dropped when its text mentions age or gender or holds
+ * contact details, and is grounded: only an item with evidence that is really in the cited segments
+ * stays. A Member item stays only when the current version holds it unchanged. The result holds the
+ * normalized text, keys and positions the store takes, and the counts of what was dropped; when
+ * nothing is left it says so.
+ */
+export async function prepareComposedContextBrainVersion(
+  command: PrepareComposedContextBrainCommand,
+): Promise<PrepareComposedContextBrainResult> {
+  let refused = 0;
+  const allowed: ContextBrainDraftItem[] = [];
+  for (const proposed of command.items) {
+    if (
+      typeof proposed.text === "string" &&
+      contextBrainItemTextRefusal(
+        normalizeContextBrainItemText(proposed.text),
+      ) !== null
+    ) {
+      refused += 1;
+      continue;
+    }
+    allowed.push(await withStableKey(command.scope, proposed));
+  }
+
+  const grounded = groundContextBrainDraft(
+    {
+      scope: command.scope,
+      items: allowed,
+      seniorityBand: command.seniorityBand,
+    },
+    command.segments,
+    carriedMemberItems(command.currentVersion),
+  );
+  const dropped = Object.freeze({ ...grounded.dropped, refused });
+  if (grounded.items.length === 0)
+    return Object.freeze({ outcome: "nothing_to_publish" as const, dropped });
+  return Object.freeze({
+    outcome: "prepared" as const,
+    sections: grounded.sections,
+    items: grounded.items,
+    seniorityBand: grounded.seniorityBand,
+    dropped,
+  });
+}
+
 /**
  * Publish what a build composed, after taking out everything the store would
  * refuse. Ids and shape that are wrong are refused without calling the port.
- * Each item then loses a missing stable key (derived from its section and text),
- * is dropped when its text mentions age or gender or holds contact details, and
- * is grounded: only an item with evidence that is really in the cited segments
- * stays. A Member item stays only when the current version holds it unchanged. When nothing is left the answer is `nothing_to_publish`; otherwise the
- * port gets the normalized text, keys and positions and its answer comes back
- * with the counts of what was dropped. The answer never carries text.
+ * The items are prepared by `prepareComposedContextBrainVersion`, which keeps a Member item only
+ * when the current version holds it unchanged. When nothing is left the answer is
+ * `nothing_to_publish`; otherwise the port gets the normalized text, keys and positions and its
+ * answer comes back with the counts of what was dropped. The answer never carries text.
  */
 export async function publishComposedContextBrainVersion(
   port: Pick<ContextBrainPort, "publishContextBrainVersion">,
@@ -340,30 +415,14 @@ export async function publishComposedContextBrainVersion(
   )
     return invalidRequest;
 
-  const scope: ContextBrainScope = command.roleId === null ? "company" : "role";
-  let refused = 0;
-  const allowed: ContextBrainDraftItem[] = [];
-  for (const proposed of command.items) {
-    if (
-      typeof proposed.text === "string" &&
-      contextBrainItemTextRefusal(
-        normalizeContextBrainItemText(proposed.text),
-      ) !== null
-    ) {
-      refused += 1;
-      continue;
-    }
-    allowed.push(await withStableKey(scope, proposed));
-  }
-
-  const grounded = groundContextBrainDraft(
-    { scope, items: allowed, seniorityBand: command.seniorityBand },
-    command.segments,
-    carriedMemberItems(command.currentVersion),
-  );
-  const dropped = Object.freeze({ ...grounded.dropped, refused });
-  if (grounded.items.length === 0)
-    return Object.freeze({ outcome: "nothing_to_publish" as const, dropped });
+  const prepared = await prepareComposedContextBrainVersion({
+    scope: command.roleId === null ? "company" : "role",
+    items: command.items,
+    seniorityBand: command.seniorityBand,
+    segments: command.segments,
+    currentVersion: command.currentVersion,
+  });
+  if (prepared.outcome === "nothing_to_publish") return prepared;
 
   const answer = await port.publishContextBrainVersion({
     companyId: command.companyId,
@@ -371,12 +430,12 @@ export async function publishComposedContextBrainVersion(
     expectedLockVersion: command.expectedLockVersion,
     aiRunId: command.aiRunId,
     buildId: command.buildId,
-    seniorityBand: grounded.seniorityBand,
-    sections: grounded.sections,
-    items: grounded.items,
+    seniorityBand: prepared.seniorityBand,
+    sections: prepared.sections,
+    items: prepared.items,
     correlationId: command.correlationId,
   });
-  return Object.freeze({ ...answer, dropped });
+  return Object.freeze({ ...answer, dropped: prepared.dropped });
 }
 
 export type LoadContextBrainForMemberCommand = Readonly<{
