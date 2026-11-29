@@ -183,6 +183,8 @@ import type {
   TalentIntelligencePolicyPort,
   TalentIntelligenceSpendLedgerPort,
   TalentIntelligenceSpendReadPort,
+  TalentRoleBriefMemberPort,
+  TalentRoleBriefSource,
   AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
@@ -360,6 +362,7 @@ import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-
 import {
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
+  createTalentRoleBriefRepository,
 } from "./talent-intelligence/index.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
 import { createAutonomousSourcingReviewRepository } from "./autonomous-sourcing-review-repository.ts";
@@ -637,6 +640,8 @@ export interface Database
     TalentIntelligencePolicyPort,
     TalentIntelligenceSpendLedgerPort,
     TalentIntelligenceSpendReadPort,
+    TalentRoleBriefMemberPort,
+    TalentRoleBriefSource,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
@@ -1336,6 +1341,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const talentIntelligenceSpend = createTalentIntelligenceSpendRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const talentRoleBrief = createTalentRoleBriefRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6160,6 +6169,32 @@ export function createDatabase(
       return talentIntelligenceSpend.releaseStaleTalentIntelligenceReservations(
         ...arguments_,
       );
+    },
+    readTalentRoleBriefInputs: async (
+      ...arguments_: Parameters<
+        TalentRoleBriefSource["readTalentRoleBriefInputs"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return talentRoleBrief.readTalentRoleBriefInputs(...arguments_);
+    },
+    readTalentRoleBriefInputsForMember: async (
+      ...arguments_: Parameters<
+        TalentRoleBriefMemberPort["readTalentRoleBriefInputsForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentRoleBrief.readTalentRoleBriefInputsForMember(...arguments_);
+    },
+    setTalentRoleFunction: async (
+      ...arguments_: Parameters<
+        TalentRoleBriefMemberPort["setTalentRoleFunction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentRoleBrief.setTalentRoleFunction(...arguments_);
     },
     enqueueDueAutonomousSourcingLearningRuns: async (
       ...arguments_: Parameters<
