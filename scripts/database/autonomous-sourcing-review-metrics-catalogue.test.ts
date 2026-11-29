@@ -18,6 +18,8 @@ import {
  * clamped to. Nothing generates one from the other, so this test reads the newest migration
  * that defines the door and fails when a literal differs from the domain's value. A new
  * split, window, group, signal kind or verdict extends the migration and the domain together.
+ * A later migration that patches the signal literal in place states the text it replaces and
+ * its replacement, and the literal in force is the defining one with those patches applied.
  */
 
 const migrationsUrl = new URL("../../supabase/migrations/", import.meta.url);
@@ -38,6 +40,28 @@ async function doorDefinition(): Promise<string> {
     }
   }
   throw new Error("No migration defines the review metrics door.");
+}
+
+/** The signal literal in force: the defining one, with every later patch of it applied in order. */
+async function signalsInForce(): Promise<readonly string[]> {
+  const defining = await doorDefinition();
+  let list = listLiteral(defining, "signals").join(",");
+  const names = (await readdir(migrationsUrl))
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  for (const name of names) {
+    const sql = await readFile(new URL(name, migrationsUrl), "utf8");
+    if (sql === defining) continue;
+    for (const patch of sql.matchAll(
+      /\$old\$([a-z_,]+)\$signals\$\$old\$,\s*\$new\$([a-z_,]+)\$signals\$\$new\$/gu,
+    )) {
+      const [, old, replacement] = patch;
+      if (list.endsWith(old!)) {
+        list = `${list.slice(0, list.length - old!.length)}${replacement!}`;
+      }
+    }
+  }
+  return list.split(",");
 }
 
 function listLiteral(sql: string, tag: string): readonly string[] {
@@ -81,9 +105,8 @@ test("the company group rows are the domain's source groups, in order", async ()
   ]);
 });
 
-test("the signal rows are the ten kinds and then none and untracked", async () => {
-  const sql = await doorDefinition();
-  assert.deepEqual(listLiteral(sql, "signals"), [
+test("the signal rows are the kinds and then none and untracked", async () => {
+  assert.deepEqual(await signalsInForce(), [
     ...autonomousSourcingSignalBuckets,
   ]);
 });
@@ -116,6 +139,6 @@ test("the search kinds check accepts the kinds the signal rows list", async () =
   assert.ok(found, "the kinds check is present");
   assert.deepEqual(
     Array.from(found[1]!.matchAll(/'([a-z_]+)'/gu), (match) => match[1]!),
-    autonomousSourcingSignalBuckets.slice(0, 10),
+    autonomousSourcingSignalBuckets.slice(0, -2),
   );
 });

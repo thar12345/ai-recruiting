@@ -129,14 +129,14 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
     }),
     Object.freeze({
       capability: "market_news_research",
-      id: "aa000000-0000-4000-8000-000000000001",
+      id: "aa000000-0000-4000-8000-000000000002",
       model: "gpt-6-sol",
       provider: "openai" as const,
       schemaHash:
-        "cec88f2a8c00de9e75e8bc7725192d3f6c256fc657f9547d95242f02beba7775",
+        "de001a2df33401533981d039593e66d4db177cb55fcf908bfd25e105c87b43e2",
       templateHash:
-        "0f775ea3a8fbece55fb1c3642f0312c3d9b909ed179971dbfe159a6d34fdeb37",
-      version: 1,
+        "6686db3093a34cdddb2ba1519fe333efc4e62904b126a2b5a51c019ac492d08e",
+      version: 2,
     }),
   ]);
 

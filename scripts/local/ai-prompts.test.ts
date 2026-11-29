@@ -37,7 +37,7 @@ const row = {
   template: "Reviewed template stays inside the repository boundary",
 };
 
-// The version 1 rows the persona and target company pins moved off. Their seeds and
+// The version 1 rows the persona, target company and market news pins moved off. Their seeds and
 // activation migrations still name them, so these digests are theirs, not the
 // pins': a version 2 replaces its capability's pin and never adds a second entry.
 const firstVersionPins = {
@@ -54,6 +54,13 @@ const firstVersionPins = {
       "aac2c56ab8e281cb51a0e306145eb29cda7c1142688d3fdde6492494acd1d7b5",
     templateHash:
       "1fe4b5ba4fcbfd57190a0090ec1d91caa0bce6a0b2a2ab759c24c8c4d9889d7a",
+  },
+  market_news_research: {
+    id: "aa000000-0000-4000-8000-000000000001",
+    schemaHash:
+      "cec88f2a8c00de9e75e8bc7725192d3f6c256fc657f9547d95242f02beba7775",
+    templateHash:
+      "0f775ea3a8fbece55fb1c3642f0312c3d9b909ed179971dbfe159a6d34fdeb37",
   },
 } as const;
 
@@ -460,10 +467,48 @@ test("the learning pin plans as an inactive row to activate and touches no other
 const marketNewsSeedFile = "20261123072852_market_news_research_prompt.sql";
 const marketNewsSeedTag = "$market_news_research_prompt_v1$";
 
-test("the market news research prompt is pinned to the reviewed inactive seed", () => {
-  const reviewed = reviewedLocalPrompts.find(
-    (item) => item.capability === "market_news_research",
-  )!;
+/**
+ * The output schema of version 1: today's contracts schema without the function and without the two
+ * kinds and four details version 2 added. A change to either version's schema fails the tests below.
+ */
+function marketNewsVersion1Schema() {
+  const schema = JSON.parse(JSON.stringify(marketNewsResearchJsonSchema)) as {
+    properties: {
+      events: {
+        items: {
+          properties: Record<string, { enum?: string[] }>;
+          required: string[];
+        };
+      };
+    };
+  };
+  const event = schema.properties.events.items;
+  delete event.properties.function;
+  event.required = event.required.filter((key) => key !== "function");
+  const added = [
+    "leadership_arrival",
+    "tender_offer",
+    "arrival_ceo",
+    "arrival_function_head",
+    "tender_announced",
+    "tender_completed",
+  ];
+  for (const key of ["kind", "detail"]) {
+    event.properties[key]!.enum = event.properties[key]!.enum!.filter(
+      (word) => !added.includes(word),
+    );
+  }
+  return schema;
+}
+
+test("the market news research prompt version 1 is the reviewed seed", () => {
+  const reviewed = {
+    ...reviewedLocalPrompts.find(
+      (item) => item.capability === "market_news_research",
+    )!,
+    ...firstVersionPins.market_news_research,
+    version: 1,
+  };
   assert.equal(reviewed.id, "aa000000-0000-4000-8000-000000000001");
   assert.equal(reviewed.version, 1);
   assert.equal(reviewed.provider, "openai");
@@ -480,12 +525,10 @@ test("the market news research prompt is pinned to the reviewed inactive seed", 
   const schema = block.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);
   assert.equal(hash(template), reviewed.templateHash);
-  // The stored schema is the contracts schema the adapter sends and the code
-  // reads against, and the lifecycle command compares its jsonb text hash.
-  assert.deepEqual(
-    JSON.parse(schema),
-    JSON.parse(JSON.stringify(marketNewsResearchJsonSchema)),
-  );
+  // The stored schema is the contracts schema the adapter sent and the code
+  // read against when version 1 shipped, which is today's without what version
+  // 2 added, and the lifecycle command compares its jsonb text hash.
+  assert.deepEqual(JSON.parse(schema), marketNewsVersion1Schema());
   assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
   assert.match(block, /model_default is distinct from 'gpt-6-sol'/u);
   assert.match(block, /reasoning_effort is distinct from 'medium'/u);
@@ -511,8 +554,11 @@ test("the market news research prompt is pinned to the reviewed inactive seed", 
   );
   assert.match(template, /Return only the JSON object the schema describes\./u);
   // The template names every kind and detail the schema allows, and no other.
-  const eventProperties =
-    marketNewsResearchJsonSchema.properties.events.items.properties;
+  const eventProperties = marketNewsVersion1Schema().properties.events.items
+    .properties as {
+    detail: { enum: string[] };
+    kind: { enum: string[] };
+  };
   const detailsInTemplate = [
     ...template.matchAll(
       /\b(?:scale|freeze|exit|deal|mandate|strategy)_[a-z_]+\b|\b(?:valuation_cut|share_price_fall)\b/gu,
@@ -585,6 +631,187 @@ test("the market news pin plans as an inactive row to activate and touches no ot
       capability: reviewed.capability,
       promptId: reviewed.id,
       retirePromptIds: [],
+    },
+  ]);
+});
+
+const marketNewsV2File =
+  "20261129125525_talent_intelligence_news_signal_kinds.sql";
+const marketNewsV2Tag = "$market_news_research_prompt_v2$";
+
+const marketNewsV2Block = () => {
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${marketNewsV2File}`, import.meta.url),
+    "utf8",
+  );
+  const start = migration.indexOf(`do ${marketNewsV2Tag}`);
+  const end =
+    migration.indexOf(`${marketNewsV2Tag};`, start) +
+    marketNewsV2Tag.length +
+    1;
+  assert.ok(start > 0 && end > start);
+  return migration.slice(start, end);
+};
+
+test("the market news research prompt version 2 is the reviewed row the migration retires version 1 for", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "market_news_research",
+  )!;
+  assert.equal(reviewed.id, "aa000000-0000-4000-8000-000000000002");
+  assert.equal(reviewed.version, 2);
+  assert.equal(reviewed.provider, "openai");
+  assert.equal(reviewed.model, "gpt-6-sol");
+  const block = marketNewsV2Block();
+  const template = block.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = block.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(hash(template), reviewed.templateHash);
+  // The stored schema is the contracts schema the adapter sends and the code reads against, and
+  // the lifecycle command compares its jsonb text hash.
+  assert.deepEqual(
+    JSON.parse(schema),
+    JSON.parse(JSON.stringify(marketNewsResearchJsonSchema)),
+  );
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(
+    block,
+    new RegExp(
+      `previous_id constant uuid := '${firstVersionPins.market_news_research.id}'`,
+      "u",
+    ),
+  );
+  assert.match(block, /previous_record\.model_default <> 'gpt-6-sol'/u);
+  assert.match(block, /prompt_row\.model_default = 'gpt-6-sol'/u);
+  assert.match(block, /prompt_row\.reasoning_effort = 'medium'/u);
+  // Retire first, then insert the new row active, in one transaction; a conflicting
+  // version 2 and a predecessor that is not the reviewed active one are refused.
+  assert.match(block, /errcode = '55000'/u);
+  assert.match(block, /errcode = '23514'/u);
+  assert.match(block, /previous_record\.activated_at is null/u);
+  assert.match(block, /previous_record\.retired_at is not null/u);
+  assert.ok(
+    block.indexOf("set retired_at = activated_value") <
+      block.indexOf("insert into app.ai_prompt_versions"),
+  );
+  assert.match(block, /activated_value\s*\);/u);
+  assert.match(block, /for update;/u);
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${marketNewsV2File}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(marketNewsV2File.slice(0, 14) <= MAX_SCHEMA_REVISION);
+  // The ledger floor stays where the previous head left it.
+  assert.match(
+    migration,
+    /values \('20261129125525', '20261127081500', null\);/u,
+  );
+});
+
+test("the market news version 2 template is its version 1 with the three reviewed edits and nothing else", () => {
+  const first = readFileSync(
+    new URL(`../../supabase/migrations/${marketNewsSeedFile}`, import.meta.url),
+    "utf8",
+  );
+  const firstTemplate = first.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const template = marketNewsV2Block().match(
+    /\$prompt\$([\s\S]*?)\$prompt\$/,
+  )?.[1];
+  assert.ok(firstTemplate && template);
+  assert.equal(
+    hash(firstTemplate),
+    firstVersionPins.market_news_research.templateHash,
+  );
+  const before = firstTemplate.split("\n");
+  const after = template.split("\n");
+  const kindLine = before.findIndex((line) => line.startsWith("- kind: "));
+  const detailLine = before.findIndex((line) => line.startsWith("- detail: "));
+  const listedLine = before.findIndex((line) =>
+    line.startsWith("- company_listed: "),
+  );
+  assert.ok(kindLine > 0 && detailLine > kindLine && listedLine > detailLine);
+  const expected = [
+    ...before.slice(0, kindLine),
+    "- kind: one of layoffs, hiring_freeze, down_round, leadership_exits, acquired, rto_mandate, strategy_change, leadership_arrival, tender_offer, company_listed or other.",
+    ...before.slice(kindLine + 1, detailLine + 1),
+    "- function: for the detail arrival_function_head, the function the new leader heads: one of sales, engineering, product, marketing, customer_success, operations, finance, people, design, legal, research or consulting. For every other detail, null.",
+    ...before.slice(detailLine + 1, listedLine),
+    "- leadership_arrival: a new leader joined. arrival_ceo is a new chief executive and arrival_function_head is a new head of a function such as engineering, sales or finance; report arrival_function_head only when a page says which function the leader heads. Write only the role of the leader, never the person. A leader who left is leadership_exits, and when one leader left and another joined, report both events.",
+    "- tender_offer: the company, or investors with its approval, offered to buy shares from its staff or other shareholders. tender_announced is a tender offer or company-run secondary sale that was announced and tender_completed is one that closed.",
+    ...before.slice(listedLine),
+  ];
+  assert.deepEqual(after, expected);
+  // The function line lists exactly the functions the contract asks for.
+  const functions =
+    /one of ([a-z_, ]+) or ([a-z_]+)\. For every other detail/u.exec(template);
+  assert.ok(functions);
+  assert.deepEqual(
+    [...functions[1]!.split(", "), functions[2]!],
+    marketNewsResearchJsonSchema.properties.events.items.properties.function
+      .anyOf[0].enum,
+  );
+});
+
+test("the news signal kinds pgTAP suite pins the version 2 digests and the activation order", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "market_news_research",
+  )!;
+  const suite = readFileSync(
+    new URL(
+      "../../supabase/tests/365_talent_intelligence_news_signal_kinds.test.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.ok(suite.includes(`'${reviewed.templateHash}'`));
+  assert.ok(suite.includes(`'${reviewed.schemaHash}'`));
+  assert.ok(suite.includes(`'${reviewed.id}'`));
+  // The older prompt suites rewind to version 1 before their stories, as the persona suites do.
+  for (const earlier of [
+    "344_market_news_research_prompt.test.sql",
+    "346_market_news_research_prompt_activation.test.sql",
+    "347_autonomous_sourcing_feedback_prompts_activation.test.sql",
+    "348_autonomous_sourcing_learning_prompt_activation.test.sql",
+  ]) {
+    const text = readFileSync(
+      new URL(`../../supabase/tests/${earlier}`, import.meta.url),
+      "utf8",
+    );
+    assert.ok(
+      text.includes(
+        "delete from app.ai_prompt_versions where id = 'aa000000-0000-4000-8000-000000000002';",
+      ),
+      earlier,
+    );
+  }
+});
+
+test("a version 2 news pin plans to retire the active version 1 and activate itself, and nothing else", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "market_news_research",
+  )!;
+  const first = firstVersionPins.market_news_research;
+  const stored = [
+    {
+      ...reviewed,
+      ...first,
+      lifecycle: "active" as const,
+      schemaJsonHash: first.schemaHash,
+      template: "Version 1 stays inside the repository boundary",
+      version: 1,
+    },
+    {
+      ...reviewed,
+      lifecycle: "inactive" as const,
+      schemaJsonHash: reviewed.schemaHash,
+      template: "Version 2 stays inside the repository boundary",
+    },
+  ];
+  assert.deepEqual(planReviewedPromptLifecycle(stored, [reviewed]), [
+    {
+      action: "activate",
+      capability: reviewed.capability,
+      promptId: reviewed.id,
+      retirePromptIds: [first.id],
     },
   ]);
 });

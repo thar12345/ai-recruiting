@@ -5,12 +5,14 @@ import test from "node:test";
 import { marketSignalRecomputeMaximumPageSize } from "@provena/application";
 import {
   defaultMarketSignalRules,
+  defaultMarketSignalRulesDocument,
   marketSignalApplyOutcomes,
   marketSignalChangeKinds,
   marketSignalChangeReasons,
   marketSignalDataRuleKinds,
   marketSignalDerivationSchemaVersion,
   marketSignalFadeMonthsRange,
+  marketSignalFunctionKinds,
   marketSignalGainReasons,
   marketSignalKinds,
   marketSignalLossReasons,
@@ -22,17 +24,24 @@ import {
   marketSignalRuleStates,
   marketSignalRulesVersion,
   marketSignalRuleVersionPattern,
+  marketSignalRulesDocumentKinds,
   marketSignalStrengths,
+  marketSignalTalentIntelligenceFadeKinds,
   marketSignalUnknownGraceDaysRange,
   marketSignalWeightRange,
   parseMarketSignalRules,
+  parseMarketSignalRulesDocument,
+  talentIntelligencePolicyDefaults,
+  talentIntelligencePolicySettings,
 } from "@provena/domain";
 
 /**
  * PRO-655. The market signal vocabulary, the rule ranges and the default rules are written
  * in the domain package and as literals in the market signals migration. Nothing generates
  * one from the other, so this test reads the migration and fails when a literal differs
- * from the domain value.
+ * from the domain value. PRO-756 widened the kind list and added the function column in a
+ * later migration, so the checks it changed are read from the newest migration that states
+ * them; the stored rules document keeps the ten fades and the validator of the original.
  */
 
 const migrationsUrl = new URL("../../supabase/migrations/", import.meta.url);
@@ -44,6 +53,63 @@ async function signalsMigration(): Promise<string> {
     .at(-1);
   assert.ok(name, "the market signals migration exists");
   return readFile(new URL(name, migrationsUrl), "utf8");
+}
+
+async function migrations(): Promise<
+  readonly { readonly name: string; readonly sql: string }[]
+> {
+  const names = (await readdir(migrationsUrl))
+    .filter((entry) => entry.endsWith(".sql"))
+    .sort();
+  return Promise.all(
+    names.map(async (name) => ({
+      name,
+      sql: await readFile(new URL(name, migrationsUrl), "utf8"),
+    })),
+  );
+}
+
+/** The text between the parenthesis that opens at `open` and its match. */
+function balanced(text: string, open: number): string {
+  assert.equal(text[open], "(");
+  let depth = 0;
+  let inQuote = false;
+  for (let index = open; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === "'") inQuote = !inQuote;
+    if (inQuote) continue;
+    if (character === "(") depth += 1;
+    if (character === ")") {
+      depth -= 1;
+      if (depth === 0) return text.slice(open + 1, index);
+    }
+  }
+  assert.fail("an unbalanced parenthesis");
+}
+
+/** The expression of a named check constraint in the newest migration that states it. */
+async function latestCheck(name: string): Promise<string> {
+  const pattern = new RegExp(`constraint ${name} check \\(`, "u");
+  const stating = (await migrations()).filter(({ sql }) => pattern.test(sql));
+  assert.ok(stating.length > 0, `${name} is stated`);
+  const sql = stating.at(-1)!.sql;
+  const match = pattern.exec(sql)!;
+  return balanced(sql, match.index + match[0].length - 1);
+}
+
+/** The body of the newest definition of one function, which is the one in force. */
+async function latestFunctionBody(name: string): Promise<string> {
+  const pattern = new RegExp(
+    `create (?:or replace )?function private\\.${name}\\(`,
+    "u",
+  );
+  const defining = (await migrations()).filter(({ sql }) => pattern.test(sql));
+  assert.ok(defining.length > 0, `${name} is created`);
+  const sql = defining.at(-1)!.sql;
+  const start = sql.search(pattern);
+  const end = sql.indexOf("$function$;", sql.indexOf("$function$", start) + 1);
+  assert.notEqual(end, -1, `${name} ends`);
+  return sql.slice(start, end);
 }
 
 /** The body of one function the migration creates, up to its closing `$function$`. */
@@ -74,11 +140,13 @@ function wordsAfter(text: string, anchor: string, keyword = " in "): string[] {
 const sorted = (values: Iterable<string>) => [...values].sort();
 const unique = (values: Iterable<string>) => sorted(new Set(values));
 
-test("a signal is one of the domain's ten kinds, from exactly its two origins and three strengths", async () => {
+test("a signal is one of the domain's twelve kinds, from exactly its two origins and three strengths", async () => {
+  const kinds = await latestCheck("market_signals_kind_check");
+  assert.deepEqual(
+    Array.from(kinds.matchAll(/'([a-z_]+)'/gu), (match) => match[1]!),
+    [...marketSignalKinds],
+  );
   const table = tableBody(await signalsMigration(), "market_signals");
-  assert.deepEqual(wordsAfter(table, "market_signals_kind_check"), [
-    ...marketSignalKinds,
-  ]);
   assert.deepEqual(wordsAfter(table, "market_signals_origin_check"), [
     ...marketSignalOrigins,
   ]);
@@ -224,7 +292,7 @@ test("a derivation is judged against the domain's rule states, version and schem
   );
 });
 
-test("the migration's default rules are the domain's default rules", async () => {
+test("the migration's default rules are the domain's default rules document", async () => {
   const sql = await signalsMigration();
   const at = sql.indexOf(
     "add column market_signal_rules_json jsonb not null default",
@@ -235,9 +303,17 @@ test("the migration's default rules are the domain's default rules", async () =>
   const literal = JSON.parse(sql.slice(start + 1, end)) as unknown;
   assert.deepEqual(
     literal,
-    JSON.parse(JSON.stringify(defaultMarketSignalRules)),
+    JSON.parse(JSON.stringify(defaultMarketSignalRulesDocument)),
   );
-  assert.deepEqual(parseMarketSignalRules(literal), defaultMarketSignalRules);
+  assert.deepEqual(
+    parseMarketSignalRulesDocument(literal),
+    defaultMarketSignalRulesDocument,
+  );
+  assert.equal(
+    parseMarketSignalRules(literal),
+    null,
+    "and the stored document is not the rules in force",
+  );
   assert.ok(
     sql.includes(
       "private.market_signal_rules_are_valid(market_signal_rules_json)",
@@ -292,7 +368,7 @@ test("the validator's ranges are the domain's ranges", async () => {
   );
 });
 
-test("the validator names exactly the domain's kinds in its fade table", async () => {
+test("the validator names exactly the stored document's kinds in its fade table", async () => {
   const validator = functionBody(
     await signalsMigration(),
     "market_signal_rules_are_valid",
@@ -304,7 +380,67 @@ test("the validator names exactly the domain's kinds in its fade table", async (
   );
   assert.equal(lists.length >= 2, true);
   for (const list of lists) {
-    assert.deepEqual(sorted(list), sorted(marketSignalKinds));
+    assert.deepEqual(sorted(list), sorted(marketSignalRulesDocumentKinds));
+  }
+});
+
+test("the rules in force merge exactly the two talent intelligence fades, each from its policy column", async () => {
+  const body = await latestFunctionBody("market_signal_rules_in_force");
+  const merged = Array.from(
+    body.matchAll(/'([a-z_]+)', talent_policy\.(market_[a-z_]+_fade_months)/gu),
+    (match) => [match[1]!, match[2]!] as const,
+  );
+  assert.deepEqual(
+    merged.map(([kind]) => kind),
+    [...marketSignalTalentIntelligenceFadeKinds],
+  );
+  for (const [kind, column] of merged) {
+    const setting = talentIntelligencePolicySettings.find(
+      (entry) => entry.key === column,
+    );
+    assert.ok(setting, `${column} is a talent intelligence setting`);
+    assert.equal(
+      setting.default,
+      defaultMarketSignalRules.fadeMonths[
+        kind as (typeof marketSignalTalentIntelligenceFadeKinds)[number]
+      ],
+      `${kind} defaults to its setting's default`,
+    );
+    assert.equal(
+      talentIntelligencePolicyDefaults[column],
+      setting.default,
+      column,
+    );
+    assert.deepEqual(
+      [setting.minimum, setting.maximum],
+      [...marketSignalFadeMonthsRange],
+      `${column} has the fade range`,
+    );
+  }
+  assert.deepEqual(
+    sorted([
+      ...marketSignalRulesDocumentKinds,
+      ...marketSignalTalentIntelligenceFadeKinds,
+    ]),
+    sorted(marketSignalKinds),
+    "and together with the document's kinds they are every kind",
+  );
+});
+
+test("only the domain's function kinds may carry a function, and never the other", async () => {
+  const check = await latestCheck("market_signals_function_check");
+  const kinds = /kind in \(([^)]*)\)/u.exec(check)?.[1];
+  assert.ok(kinds, "the check lists its kinds");
+  assert.deepEqual(
+    Array.from(kinds.matchAll(/'([a-z_]+)'/gu), (match) => match[1]!),
+    [...marketSignalFunctionKinds],
+  );
+  assert.ok(check.includes("function_key <> 'other'"));
+  assert.ok(
+    check.includes("private.talent_role_function_is_known(function_key)"),
+  );
+  for (const kind of marketSignalFunctionKinds) {
+    assert.ok((marketSignalKinds as readonly string[]).includes(kind));
   }
 });
 

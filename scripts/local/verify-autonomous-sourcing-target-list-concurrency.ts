@@ -4050,7 +4050,7 @@ async function applyAgainstARecordedAnswer(
 // lookup, which share the run row, the market rows and the signals with the doors above.
 // ---------------------------------------------------------------------------
 
-const newsPromptId = "aa000000-0000-4000-8000-000000000001";
+const newsPromptId = "aa000000-0000-4000-8000-000000000002";
 const enqueueNewsSql =
   "select outcome, run_date::text as run_date, industry_tasks, company_tasks from private.enqueue_market_news_research($1::uuid)";
 const claimNewsSql =
@@ -4072,7 +4072,8 @@ const noNewsDrops = JSON.stringify(
  * Every row a news scenario or an earlier run wrote, children before parents: the candidates
  * and tasks, the signals and change rows of the companies the scenarios named, those companies
  * and the reservations that point at them, the jobs, events and AI runs of the research, and
- * the prompt row back to active, stamped as the activation migration left it.
+ * the prompt row (version 2, which the news signal kinds migration activated) back to active,
+ * stamped as that migration left it.
  */
 async function newsCleanup(owner: Client) {
   await refreshRunCleanup(owner);
@@ -4123,7 +4124,7 @@ async function newsCleanup(owner: Client) {
   );
   await owner.query(
     `update app.ai_prompt_versions set activated_at=
-       (select applied_at from app.schema_revisions where revision='20261123113000')
+       (select applied_at from app.schema_revisions where revision='20261129125525')
      where id=$1::uuid`,
     [newsPromptId],
   );
@@ -4242,6 +4243,7 @@ async function newsEvent(
 ) {
   return {
     detail: "scale_major",
+    functionKey: null,
     kind: "layoffs",
     leaderRole: null,
     marketCompanyId: companyId,
