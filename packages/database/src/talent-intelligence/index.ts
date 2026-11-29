@@ -1,4 +1,8 @@
 export {
+  createPersonCareerFactsRepository,
+  type PersonCareerFactsQueryExecutor,
+} from "./career-facts-repository.ts";
+export {
   createMarketCompanyEnrichmentRepository,
   type MarketCompanyEnrichmentQueryExecutor,
 } from "./company-enrichment-repository.ts";

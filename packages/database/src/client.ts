@@ -174,6 +174,7 @@ import type {
   AutonomousSourcingStageWorkerPort,
   ClientCompanyStagePort,
   MarketCompanyEnrichmentWorkerPort,
+  PersonCareerFactsWorkerPort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
   MarketCompanyTrackingWebPort,
@@ -368,6 +369,7 @@ import {
   createMarketCompanyEnrichmentRepository,
   createMarketCompanyTrackingRepository,
   createMarketRefreshRepository,
+  createPersonCareerFactsRepository,
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
   createTalentRoleBriefRepository,
@@ -640,6 +642,7 @@ export interface Database
     ClientCompanyStagePort,
     MarketHeadcountBackfillWorkerPort,
     MarketCompanyEnrichmentWorkerPort,
+    PersonCareerFactsWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketCompanyTrackingWebPort,
     MarketCompanyTrackingWorkerPort,
@@ -1362,6 +1365,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const marketCompanyEnrichment = createMarketCompanyEnrichmentRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const personCareerFacts = createPersonCareerFactsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6384,6 +6391,51 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return marketCompanyEnrichment.readMarketCompanyEnrichment(...arguments_);
+    },
+    claimPeopleForCareerFacts: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["claimPeopleForCareerFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.claimPeopleForCareerFacts(...arguments_);
+    },
+    writePersonCareerFacts: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["writePersonCareerFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.writePersonCareerFacts(...arguments_);
+    },
+    deletePersonCareerFacts: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["deletePersonCareerFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.deletePersonCareerFacts(...arguments_);
+    },
+    relinkPersonEmploymentStints: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["relinkPersonEmploymentStints"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.relinkPersonEmploymentStints(...arguments_);
+    },
+    readUnlinkedEmployerCounts: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["readUnlinkedEmployerCounts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.readUnlinkedEmployerCounts(...arguments_);
     },
     estimateMarketRefresh: async (
       ...arguments_: Parameters<MarketRefreshWebPort["estimateMarketRefresh"]>
