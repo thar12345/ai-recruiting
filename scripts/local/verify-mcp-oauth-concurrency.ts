@@ -151,10 +151,12 @@ async function snapshot<T>(
 type Fixture = Readonly<{
   clientId: string;
   companyId: string;
+  memberId: string;
   connectionId: string;
 }>;
+type Company = Omit<Fixture, "connectionId">;
 
-async function createFixture(owner: Client): Promise<Fixture> {
+async function createCompany(owner: Client): Promise<Company> {
   const auth = randomUUID();
   const member = randomUUID();
   const company = randomUUID();
@@ -185,8 +187,24 @@ async function createFixture(owner: Client): Promise<Fixture> {
   });
   assert.equal(registered.outcome, "registered");
   assert.equal(typeof registered.clientId, "string");
-  // A grant names a real connection of its own Company, so the fixture holds
-  // an accepted invitation and its connection, as the consent step leaves them.
+  return {
+    clientId: registered.clientId as string,
+    companyId: company,
+    memberId: member,
+  };
+}
+
+/**
+ * A grant names a real connection of its own Company, so each race gets an
+ * accepted invitation and a connection of its own, as the consent step leaves
+ * them. Revoking a grant that issued tokens ends its connection, so a race
+ * that shared one would leave the next race on an ended connection and make
+ * its authentication checks pass for the wrong reason.
+ */
+async function createConnection(
+  owner: Client,
+  company: Company,
+): Promise<Fixture> {
   const connectionId = randomUUID();
   const contactEmail = `mcp-oauth-contact-${connectionId}@example.test`;
   await owner.query("begin");
@@ -196,27 +214,29 @@ async function createFixture(owner: Client): Promise<Fixture> {
       "insert into app.client_connect_invitations(id,company_id,contact_email,token_hash,status,opened_at,accepted_at,created_by_member_id,correlation_id) values($1::uuid,$2::uuid,$3,$4,'accepted',now(),now(),$5::uuid,$6::uuid)",
       [
         connectionId,
-        company,
+        company.companyId,
         contactEmail,
         sha256(connectionId),
-        member,
+        company.memberId,
         randomUUID(),
       ],
     );
     await owner.query(
       "insert into app.client_connections(id,company_id,invitation_id,oauth_client_id,contact_email,contact_name,contact_title,assistant,company_domain_mismatch,correlation_id) select $1::uuid,$2::uuid,$1::uuid,client.id,$3,'Synthetic Contact','Synthetic Title','other',false,$4::uuid from app.mcp_oauth_clients as client where client.client_id=$5",
-      [connectionId, company, contactEmail, randomUUID(), registered.clientId],
+      [
+        connectionId,
+        company.companyId,
+        contactEmail,
+        randomUUID(),
+        company.clientId,
+      ],
     );
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback");
     throw error;
   }
-  return {
-    clientId: registered.clientId as string,
-    companyId: company,
-    connectionId,
-  };
+  return { ...company, connectionId };
 }
 
 type Secrets = Readonly<{
@@ -326,6 +346,14 @@ type GrantState = Readonly<{
   reason: string | null;
   audits: number;
 }>;
+type ConnectionState = Readonly<{
+  status: string;
+  end_reason: string | null;
+  lock_version: string;
+}>;
+
+const connectionStateSql = `select status, end_reason, lock_version::text as lock_version
+  from app.client_connections where id = $1::uuid`;
 
 const grantStateSql = `select
   (select count(*)::integer from app.mcp_oauth_tokens where grant_id = $1::uuid) as tokens,
@@ -340,10 +368,11 @@ async function main() {
   const second = client("second");
   try {
     await Promise.all([owner.connect(), first.connect(), second.connect()]);
-    const fixture = await createFixture(owner);
+    const company = await createCompany(owner);
 
     // Two exchanges of one code: exactly one issues tokens, the replay revokes the grant.
     {
+      const fixture = await createConnection(owner, company);
       const { grantId, secrets } = await issueGrant(owner, fixture);
       const result = await race(
         owner,
@@ -375,16 +404,36 @@ async function main() {
         false,
         "the winner's access token must die with the revoked grant",
       );
+      // The winner issued tokens, so the replay ends the connection too.
+      assert.deepEqual(
+        await snapshot<ConnectionState>(owner, connectionStateSql, [
+          fixture.connectionId,
+        ]),
+        {
+          status: "inactive",
+          end_reason: "authorization_code_reuse",
+          lock_version: "1",
+        },
+      );
     }
 
     // Two refreshes of one refresh token: one rotates, the replay revokes the grant.
     {
+      const fixture = await createConnection(owner, company);
       const { grantId, secrets } = await issueGrant(owner, fixture);
       const exchanged = await asWorker(
         owner,
         exchange(fixture, secrets, secrets.access, secrets.refresh),
       );
       assert.equal(exchanged.outcome, "issued");
+      // Live before the race, so a refused token afterwards is the revocation's doing.
+      assert.equal(await authenticates(owner, secrets.access), true);
+      assert.deepEqual(
+        await snapshot<ConnectionState>(owner, connectionStateSql, [
+          fixture.connectionId,
+        ]),
+        { status: "active", end_reason: null, lock_version: "0" },
+      );
       const result = await race(
         owner,
         first,
@@ -412,10 +461,21 @@ async function main() {
       });
       assert.equal(await authenticates(owner, secrets.access), false);
       assert.equal(await authenticates(owner, `${secrets.access}-a`), false);
+      assert.deepEqual(
+        await snapshot<ConnectionState>(owner, connectionStateSql, [
+          fixture.connectionId,
+        ]),
+        {
+          status: "inactive",
+          end_reason: "refresh_token_reuse",
+          lock_version: "1",
+        },
+      );
     }
 
     // A revocation holds the grant lock first, so a concurrent refresh waits and then fails.
     {
+      const fixture = await createConnection(owner, company);
       const { grantId, secrets } = await issueGrant(owner, fixture);
       assert.equal(
         (
@@ -425,6 +485,13 @@ async function main() {
           )
         ).outcome,
         "issued",
+      );
+      assert.equal(await authenticates(owner, secrets.access), true);
+      assert.deepEqual(
+        await snapshot<ConnectionState>(owner, connectionStateSql, [
+          fixture.connectionId,
+        ]),
+        { status: "active", end_reason: null, lock_version: "0" },
       );
       const result = await race(
         owner,
@@ -449,6 +516,17 @@ async function main() {
         reason: "client_revocation",
         audits: 1,
       });
+      assert.equal(await authenticates(owner, secrets.access), false);
+      assert.deepEqual(
+        await snapshot<ConnectionState>(owner, connectionStateSql, [
+          fixture.connectionId,
+        ]),
+        {
+          status: "inactive",
+          end_reason: "client_revocation",
+          lock_version: "1",
+        },
+      );
     }
 
     // Two identical dynamic registrations share one client, whichever commits first.
