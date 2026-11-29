@@ -2351,6 +2351,7 @@ model context_items {
   content_sha256        String?
   byte_length           Int?
   segment_count         Int?
+  part_digests          String[]
   status                String                  @default("receiving")
   refusal_reason        String?
   duplicate_of_item_id  String?                 @db.Uuid
