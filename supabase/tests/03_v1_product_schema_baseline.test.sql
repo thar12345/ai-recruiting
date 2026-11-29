@@ -203,6 +203,8 @@ values
   ('outreach_contact_identity_keys'),
   ('outreach_person_reservations'),
   ('people'),
+  ('person_career_facts'),
+  ('person_employment_stints'),
   ('person_highlights'),
   ('person_identifiers'),
   ('person_profile_snapshots'),
