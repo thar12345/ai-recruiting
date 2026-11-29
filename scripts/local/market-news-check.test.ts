@@ -247,7 +247,7 @@ test("a preview calls nothing and spends nothing, in the command and in the plan
   let calls = 0;
   const lines: string[] = [];
   const dependencies: MarketNewsCheckDependencies = {
-    apiKey: () => "sk-synthetic",
+    apiKey: async () => "sk-synthetic",
     createSender: async () => {
       calls += 1;
       return async () => {
@@ -284,7 +284,7 @@ test("a refused file, a missing key and a prompt that is not the reviewed one en
   let sent = 0;
   const lines: string[] = [];
   const base: MarketNewsCheckDependencies = {
-    apiKey: () => "sk-synthetic",
+    apiKey: async () => "sk-synthetic",
     createSender: async () => async () => {
       sent += 1;
       return { errorCode: "provider_unavailable", outcome: "failed" };
@@ -308,11 +308,11 @@ test("a refused file, a missing key and a prompt that is not the reviewed one en
   assert.equal(
     await runMarketNewsCheckCli(["set.json", "--execute"], {
       ...base,
-      apiKey: () => null,
+      apiKey: async () => null,
     }),
     1,
   );
-  assert.match(lines.at(-1)!, /OPENAI_API_KEY is not set/u);
+  assert.match(lines.at(-1)!, /holds no usable OpenAI key/u);
   assert.equal(
     await runMarketNewsCheckCli(["set.json", "--execute"], {
       ...base,

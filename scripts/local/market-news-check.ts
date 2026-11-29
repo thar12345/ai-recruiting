@@ -6,6 +6,7 @@ import { Client } from "pg";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
+import { readLocalAiCanaryCredential } from "./ai-account-canary-system.js";
 import { reviewedLocalPrompts } from "./ai-prompts.js";
 import {
   formatMarketNewsCheckPreview,
@@ -85,7 +86,7 @@ async function loadActivePromptRow(): Promise<MarketNewsCheckPromptRow | null> {
 
 export interface MarketNewsCheckDependencies {
   /** The key of the provider, or null. Never printed. */
-  readonly apiKey: () => string | null;
+  readonly apiKey: () => Promise<string | null>;
   readonly createSender: (apiKey: string) => Promise<MarketNewsCheckSender>;
   readonly error: (line: string) => void;
   readonly loadPromptRow: () => Promise<MarketNewsCheckPromptRow | null>;
@@ -96,7 +97,7 @@ export interface MarketNewsCheckDependencies {
 }
 
 const systemDependencies: MarketNewsCheckDependencies = Object.freeze({
-  apiKey: () => process.env.OPENAI_API_KEY?.trim() || null,
+  apiKey: () => readLocalAiCanaryCredential().catch(() => null),
   createSender: async (apiKey: string) => {
     const { createOpenAIMarketNewsResearch } =
       await import("@provena/integrations/market-news/openai");
@@ -166,9 +167,11 @@ export async function runMarketNewsCheckCli(
     return 0;
   }
 
-  const apiKey = dependencies.apiKey();
+  const apiKey = await dependencies.apiKey();
   if (apiKey === null) {
-    dependencies.error("OPENAI_API_KEY is not set, so nothing was called.");
+    dependencies.error(
+      "The local AI configuration holds no usable OpenAI key, so nothing was called. Run pnpm local:ai:configure first.",
+    );
     return 1;
   }
   const pin = dependencies.pin();
