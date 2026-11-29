@@ -68,6 +68,7 @@ const estimateJson = (overrides: Record<string, unknown> = {}) => ({
   manualRunsToday: 0,
   newsTaskCount: 0,
   remainingMicroUsd: 50_000_000,
+  scheduledRunPending: false,
   spentMicroUsd: 0,
   today: "2026-11-29",
   ...overrides,
@@ -236,6 +237,24 @@ describe("the estimate", () => {
     });
   });
 
+  it("reads that the scheduled run is due and not yet opened", async () => {
+    const { port } = repository([
+      {
+        estimateJson: estimateJson({
+          decision: "scheduled_run_pending",
+          scheduledRunPending: true,
+        }),
+        outcome: "loaded",
+      },
+    ]);
+    expect(await port.estimateMarketRefresh(actor)).toMatchObject({
+      estimate: {
+        decision: "scheduled_run_pending",
+        scheduledRunPending: true,
+      },
+    });
+  });
+
   it("answers a refused actor with no document", async () => {
     const { port } = repository([
       { estimateJson: null, outcome: "actor_forbidden" },
@@ -257,6 +276,13 @@ describe("the estimate", () => {
     [
       "an extra key",
       { estimateJson: estimateJson({ extra: 1 }), outcome: "loaded" },
+    ],
+    [
+      "a pending flag that is not a boolean",
+      {
+        estimateJson: estimateJson({ scheduledRunPending: "yes" }),
+        outcome: "loaded",
+      },
     ],
     [
       "a missing key",
@@ -379,6 +405,7 @@ describe("requesting a refresh", () => {
 
   it.each([
     "already_running",
+    "scheduled_run_pending",
     "rate_limited",
     "nothing_to_refresh",
     "cap_too_low",
