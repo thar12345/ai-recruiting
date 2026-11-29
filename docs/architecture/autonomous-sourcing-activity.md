@@ -52,6 +52,9 @@ unknown.
 - Every paid door adds the same amount to its own row and to `cycles.cost_micro_usd` in one
   transaction, so the two kinds add up to the cycle's cost. The repository fails the read when they
   do not.
+- A Role's in-flight reserve also counts a dispatched role_personas search at its stored reserve
+  (`app.autonomous_sourcing_persona_searches`). See
+  [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md).
 - `callsInFlight` counts the dispatching lookups, dispatched searches, drafting personas,
   claimed batches and persona writer attempts that are processing, which are paid for and not yet
   recorded.
