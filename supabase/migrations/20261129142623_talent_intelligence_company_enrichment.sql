@@ -1199,8 +1199,9 @@ $function$;
 -- another Crustdata id, it writes an unresolved identity_conflict row and answers conflict. If another
 -- company holds the id, in the column or in an identifier, or the unique index says so when two identifies
 -- race, it writes an unresolved crust_company_duplicate row and answers duplicate. not_found (no confident
--- match, or a name that cannot be sent) and unresolved (ambiguous candidates) write the identify row and
--- answer recorded. No call is made, so no money moves.
+-- match, or a name that cannot be sent) and unresolved (ambiguous candidates, or a company whose ids already
+-- disagree and that the claim reported in conflict) write the identify row and answer recorded. No call is
+-- made, so no money moves.
 -- Outcomes: identified, conflict, duplicate, recorded, not_eligible, not_found, invalid_request.
 create function private.record_market_company_enrichment_identity(
   p_market_company_id uuid,
@@ -1241,7 +1242,7 @@ begin
       p_reason_code is null or p_reason_code not in ('no_confident_match', 'name_refused')
       or p_crust_company_id is not null or p_confidence is not null or p_industries is not null))
     or (p_outcome = 'unresolved' and (
-      p_reason_code is distinct from 'ambiguous_match'
+      p_reason_code is null or p_reason_code not in ('ambiguous_match', 'identity_conflict')
       or p_crust_company_id is not null or p_confidence is not null or p_industries is not null))
   then
     return query select 'invalid_request'::text;

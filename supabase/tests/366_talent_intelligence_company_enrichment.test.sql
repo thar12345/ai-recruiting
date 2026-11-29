@@ -10,7 +10,7 @@
 -- The whole suite is one transaction, so every row it writes has one creation time and is undone with it.
 -- Observation rows carry the clock's instant, so a later record is a newer observation.
 begin;
-select plan(346);
+select plan(349);
 
 create temporary table ce_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -1279,7 +1279,18 @@ select is(pg_temp.ident('exa-366-n1', 'not_found', null, null, null, 'ambiguous_
 select is(pg_temp.ident('exa-366-n1', 'not_found', '366601', null, null, 'no_confident_match'),
   'invalid_request', 'and no id');
 select is(pg_temp.ident('exa-366-n1', 'unresolved', null, null, null, 'no_confident_match'), 'invalid_request',
-  'unresolved takes ambiguous_match only');
+  'unresolved takes ambiguous_match or identity_conflict only');
+select pg_temp.mkco('exa-366-n11', '366511');
+select pg_temp.x(pg_catalog.format($q$insert into app.market_company_identifiers (market_company_id, kind,
+    value, source) values (%L, 'crust_id', '366512', 'repair')$q$, pg_temp.mc('exa-366-n11')));
+select is(pg_temp.ident('exa-366-n11', 'unresolved', null, null, null, 'identity_conflict'), 'recorded',
+  'a company the claim reported in conflict is recorded as such');
+select is(pg_temp.q(pg_catalog.format($q$select fetch_row.stage || '|' || fetch_row.status || '|'
+    || fetch_row.result_code from app.market_company_enrichment_fetches as fetch_row
+  where fetch_row.market_company_id = %L$q$, pg_temp.mc('exa-366-n11'))),
+  'identify|unresolved|identity_conflict', 'and the conflict blocks its month');
+select is(pg_temp.ident('exa-366-n11', 'unresolved', null, null, null, 'identity_conflict'), 'not_eligible',
+  'so it is not recorded twice');
 select is(pg_temp.ident('exa-366-n1', 'failed', null, null, null, null), 'invalid_request',
   'an outcome that is not one of the three is invalid');
 select is(pg_temp.wj(pg_catalog.format($q$select * from private.record_market_company_enrichment_identity(
