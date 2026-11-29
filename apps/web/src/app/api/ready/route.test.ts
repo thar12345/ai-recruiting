@@ -984,6 +984,7 @@ function databaseHandle(
     recordMarketCompanyEnrichmentIdentity: vi.fn(),
     recordMarketCompanyEnrichment: vi.fn(),
     readMarketCompanyEnrichment: vi.fn(),
+    loadMarketCompanyAsOfHistories: vi.fn(),
     claimPeopleForCareerFacts: vi.fn(),
     writePersonCareerFacts: vi.fn(),
     deletePersonCareerFacts: vi.fn(),

@@ -154,3 +154,14 @@ export {
   type TalentIntelligenceSpendSummary,
   type TalentIntelligenceStoredReservation,
 } from "./spend.ts";
+export {
+  answerMarketCompanyAsOfQuestions,
+  type AnswerMarketCompanyAsOfQuestionsResult,
+  type LoadMarketCompanyAsOfHistoriesCommand,
+  type LoadMarketCompanyAsOfHistoriesPortResult,
+  type MarketCompanyAsOfAnswer,
+  type MarketCompanyAsOfDependencies,
+  type MarketCompanyAsOfPair,
+  type MarketCompanyAsOfQuestion,
+  type MarketCompanyAsOfWorkerPort,
+} from "./company-as-of.ts";

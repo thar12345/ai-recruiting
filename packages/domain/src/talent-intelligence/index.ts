@@ -64,6 +64,7 @@ export {
   companySizeBands,
   companyStageOfRoundType,
   companyStageRank,
+  marketCompanyAsOfTrackingStatuses,
   type CompanyAsOf,
   type CompanyAsOfFunctionHeadcount,
   type CompanyAsOfFunctionKey,

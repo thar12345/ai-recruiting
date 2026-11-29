@@ -173,6 +173,7 @@ import type {
   AutonomousSourcingTargetConfirmationWorkerPort,
   AutonomousSourcingStageWorkerPort,
   ClientCompanyStagePort,
+  MarketCompanyAsOfWorkerPort,
   MarketCompanyEnrichmentWorkerPort,
   PersonCareerFactsWorkerPort,
   MarketHeadcountBackfillWorkerPort,
@@ -366,6 +367,7 @@ import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import {
+  createMarketCompanyAsOfRepository,
   createMarketCompanyEnrichmentRepository,
   createMarketCompanyTrackingRepository,
   createMarketRefreshRepository,
@@ -641,6 +643,7 @@ export interface Database
     AutonomousSourcingStageWorkerPort,
     ClientCompanyStagePort,
     MarketHeadcountBackfillWorkerPort,
+    MarketCompanyAsOfWorkerPort,
     MarketCompanyEnrichmentWorkerPort,
     PersonCareerFactsWorkerPort,
     MarketCompanyRefreshWorkerPort,
@@ -1369,6 +1372,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const personCareerFacts = createPersonCareerFactsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketCompanyAsOf = createMarketCompanyAsOfRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6391,6 +6398,15 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return marketCompanyEnrichment.readMarketCompanyEnrichment(...arguments_);
+    },
+    loadMarketCompanyAsOfHistories: async (
+      ...arguments_: Parameters<
+        MarketCompanyAsOfWorkerPort["loadMarketCompanyAsOfHistories"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyAsOf.loadMarketCompanyAsOfHistories(...arguments_);
     },
     claimPeopleForCareerFacts: async (
       ...arguments_: Parameters<

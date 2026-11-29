@@ -100,8 +100,13 @@ export const companyAsOfEarliestDay = "1900-01-01";
 export const companyAsOfOutcomes = ["loaded", "invalid_request"] as const;
 export type CompanyAsOfOutcome = (typeof companyAsOfOutcomes)[number];
 
+export const marketCompanyAsOfTrackingStatuses = [
+  "tracked",
+  "dormant",
+  "untracked",
+] as const;
 export type MarketCompanyAsOfTrackingStatus =
-  "tracked" | "dormant" | "untracked";
+  (typeof marketCompanyAsOfTrackingStatuses)[number];
 
 export type MarketCompanyAsOfHeadcountPoint = Readonly<{
   provider: MarketHeadcountProvider;
