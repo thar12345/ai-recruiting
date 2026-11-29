@@ -237,26 +237,27 @@ model agent_turns {
 }
 
 model ai_prompt_versions {
-  id                                                                                                                 String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  capability                                                                                                         String                                     @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
+  id                                                                                                                 String                                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  capability                                                                                                         String                                      @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
   version_number                                                                                                     Int
   provider                                                                                                           String
   model_default                                                                                                      String
   prompt_template                                                                                                    String
   output_schema_json                                                                                                 Json
   schema_hash                                                                                                        String
-  created_at                                                                                                         DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  activated_at                                                                                                       DateTime?                                  @db.Timestamptz(6)
-  retired_at                                                                                                         DateTime?                                  @db.Timestamptz(6)
+  created_at                                                                                                         DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  activated_at                                                                                                       DateTime?                                   @db.Timestamptz(6)
+  retired_at                                                                                                         DateTime?                                   @db.Timestamptz(6)
   reasoning_effort                                                                                                   String?
   agent_turns                                                                                                        agent_turns[]
   ai_runs                                                                                                            ai_runs[]
   autonomous_sourcing_cycles                                                                                         autonomous_sourcing_cycles[]
   autonomous_sourcing_judge_replay_results                                                                           autonomous_sourcing_judge_replay_results[]
-  autonomous_sourcing_judge_replays_autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions autonomous_sourcing_judge_replays[]        @relation("autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions")
+  autonomous_sourcing_judge_replays_autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions autonomous_sourcing_judge_replays[]         @relation("autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions")
   autonomous_sourcing_judge_replays                                                                                  autonomous_sourcing_judge_replays[]
   autonomous_sourcing_judgements                                                                                     autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs                                                                                  autonomous_sourcing_learning_runs[]
+  autonomous_sourcing_role_persona_versions                                                                          autonomous_sourcing_role_persona_versions[]
   autonomous_sourcing_target_list_builds                                                                             autonomous_sourcing_target_list_builds[]
   market_news_tasks                                                                                                  market_news_tasks[]
 
@@ -318,7 +319,9 @@ model ai_runs {
   autonomous_sourcing_judgements             autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs          autonomous_sourcing_learning_runs?
   autonomous_sourcing_learning_versions      autonomous_sourcing_learning_versions[]
+  autonomous_sourcing_persona_runs           autonomous_sourcing_persona_runs?
   autonomous_sourcing_persona_versions       autonomous_sourcing_persona_versions?
+  autonomous_sourcing_role_persona_versions  autonomous_sourcing_role_persona_versions[]
   autonomous_sourcing_target_company_sources autonomous_sourcing_target_company_sources[]
   autonomous_sourcing_target_list_builds     autonomous_sourcing_target_list_builds?
   campaign_copy_drafts                       campaign_copy_drafts?
@@ -389,23 +392,25 @@ model audit_events {
 }
 
 model autonomous_sourcing_briefs {
-  id                            String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                       String                       @db.Uuid
-  source_kind                   String
-  role_brain_version_id         String?                      @db.Uuid
-  company_brain_version_id      String?                      @db.Uuid
-  client_stage_lock_version     BigInt?
-  schema_version                Int                          @db.SmallInt
-  brief_json                    Json
-  fingerprint                   String
-  protected_items_dropped       Int                          @default(0) @db.SmallInt
-  career_stage_phrases_replaced Int                          @default(0) @db.SmallInt
-  items_over_limit              Int                          @default(0) @db.SmallInt
-  created_at                    DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  company_brain_versions        company_brain_versions?      @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_company_brain_version_fkey")
-  role_brain_versions           role_brain_versions?         @relation(fields: [role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_role_brain_version_fkey")
-  roles                         roles                        @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_role_fkey")
-  autonomous_sourcing_cycles    autonomous_sourcing_cycles[]
+  id                                        String                                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                   String                                      @db.Uuid
+  source_kind                               String
+  role_brain_version_id                     String?                                     @db.Uuid
+  company_brain_version_id                  String?                                     @db.Uuid
+  client_stage_lock_version                 BigInt?
+  schema_version                            Int                                         @db.SmallInt
+  brief_json                                Json
+  fingerprint                               String
+  protected_items_dropped                   Int                                         @default(0) @db.SmallInt
+  career_stage_phrases_replaced             Int                                         @default(0) @db.SmallInt
+  items_over_limit                          Int                                         @default(0) @db.SmallInt
+  created_at                                DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  company_brain_versions                    company_brain_versions?                     @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_company_brain_version_fkey")
+  role_brain_versions                       role_brain_versions?                        @relation(fields: [role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_role_brain_version_fkey")
+  roles                                     roles                                       @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_briefs_role_fkey")
+  autonomous_sourcing_cycles                autonomous_sourcing_cycles[]
+  autonomous_sourcing_persona_runs          autonomous_sourcing_persona_runs[]
+  autonomous_sourcing_role_persona_versions autonomous_sourcing_role_persona_versions[]
 
   @@unique([id, role_id], map: "autonomous_sourcing_briefs_id_role_key")
   @@unique([role_id, fingerprint], map: "autonomous_sourcing_briefs_role_fingerprint_key")
@@ -529,6 +534,7 @@ model autonomous_sourcing_cycles {
   autonomous_sourcing_judgement_batches                                                                                     autonomous_sourcing_judgement_batches[]
   autonomous_sourcing_judgements                                                                                            autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs                                                                                         autonomous_sourcing_learning_runs[]
+  autonomous_sourcing_persona_runs                                                                                          autonomous_sourcing_persona_runs[]
   autonomous_sourcing_persona_versions                                                                                      autonomous_sourcing_persona_versions[]
   autonomous_sourcing_results                                                                                               autonomous_sourcing_results[]
   autonomous_sourcing_review_decisions                                                                                      autonomous_sourcing_review_decisions[]
@@ -949,19 +955,19 @@ model autonomous_sourcing_learning_runs {
 }
 
 model autonomous_sourcing_learning_versions {
-  id                                                                                                                                   String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                                                                                                                              String                                     @db.Uuid
+  id                                                                                                                                   String                                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                                                                              String                                      @db.Uuid
   version_number                                                                                                                       Int
-  parent_version_id                                                                                                                    String?                                    @db.Uuid
+  parent_version_id                                                                                                                    String?                                     @db.Uuid
   source                                                                                                                               String
-  policy_version_id                                                                                                                    String                                     @db.Uuid
-  role_brain_version_id                                                                                                                String?                                    @db.Uuid
-  ai_run_id                                                                                                                            String?                                    @db.Uuid
-  created_by_member_id                                                                                                                 String?                                    @db.Uuid
-  decisions_through_id                                                                                                                 String?                                    @db.Uuid
-  decisions_through_at                                                                                                                 DateTime?                                  @db.Timestamptz(6)
-  line_count                                                                                                                           Int                                        @db.SmallInt
-  created_at                                                                                                                           DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  policy_version_id                                                                                                                    String                                      @db.Uuid
+  role_brain_version_id                                                                                                                String?                                     @db.Uuid
+  ai_run_id                                                                                                                            String?                                     @db.Uuid
+  created_by_member_id                                                                                                                 String?                                     @db.Uuid
+  decisions_through_id                                                                                                                 String?                                     @db.Uuid
+  decisions_through_at                                                                                                                 DateTime?                                   @db.Timestamptz(6)
+  line_count                                                                                                                           Int                                         @db.SmallInt
+  created_at                                                                                                                           DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   autonomous_sourcing_cycles                                                                                                           autonomous_sourcing_cycles[]
   autonomous_sourcing_judge_replay_batches                                                                                             autonomous_sourcing_judge_replay_batches[]
   autonomous_sourcing_judge_replay_results                                                                                             autonomous_sourcing_judge_replay_results[]
@@ -970,17 +976,19 @@ model autonomous_sourcing_learning_versions {
   autonomous_sourcing_learning_dismissals                                                                                              autonomous_sourcing_learning_dismissals[]
   autonomous_sourcing_learning_examples                                                                                                autonomous_sourcing_learning_examples[]
   autonomous_sourcing_learning_lines                                                                                                   autonomous_sourcing_learning_lines[]
-  autonomous_sourcing_learning_runs_autonomous_sourcing_learning_runs_base_version_id_role_idToautonomous_sourcing_learning_versions   autonomous_sourcing_learning_runs[]        @relation("autonomous_sourcing_learning_runs_base_version_id_role_idToautonomous_sourcing_learning_versions")
-  autonomous_sourcing_learning_runs_autonomous_sourcing_learning_runs_result_version_id_role_idToautonomous_sourcing_learning_versions autonomous_sourcing_learning_runs?         @relation("autonomous_sourcing_learning_runs_result_version_id_role_idToautonomous_sourcing_learning_versions")
-  ai_runs                                                                                                                              ai_runs?                                   @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_ai_run_fkey")
-  role_brain_versions                                                                                                                  role_brain_versions?                       @relation(fields: [role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_brain_fkey")
-  members                                                                                                                              members?                                   @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_member_fkey")
-  autonomous_sourcing_learning_versions                                                                                                autonomous_sourcing_learning_versions?     @relation("autonomous_sourcing_learning_versionsToautonomous_sourcing_learning_versions", fields: [parent_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_parent_fkey")
-  other_autonomous_sourcing_learning_versions                                                                                          autonomous_sourcing_learning_versions[]    @relation("autonomous_sourcing_learning_versionsToautonomous_sourcing_learning_versions")
-  autonomous_sourcing_policy_versions                                                                                                  autonomous_sourcing_policy_versions        @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_policy_fkey")
-  roles                                                                                                                                roles                                      @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_role_fkey")
-  autonomous_sourcing_review_decisions                                                                                                 autonomous_sourcing_review_decisions?      @relation(fields: [decisions_through_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_watermark_fkey")
+  autonomous_sourcing_learning_runs_autonomous_sourcing_learning_runs_base_version_id_role_idToautonomous_sourcing_learning_versions   autonomous_sourcing_learning_runs[]         @relation("autonomous_sourcing_learning_runs_base_version_id_role_idToautonomous_sourcing_learning_versions")
+  autonomous_sourcing_learning_runs_autonomous_sourcing_learning_runs_result_version_id_role_idToautonomous_sourcing_learning_versions autonomous_sourcing_learning_runs?          @relation("autonomous_sourcing_learning_runs_result_version_id_role_idToautonomous_sourcing_learning_versions")
+  ai_runs                                                                                                                              ai_runs?                                    @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_ai_run_fkey")
+  role_brain_versions                                                                                                                  role_brain_versions?                        @relation(fields: [role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_brain_fkey")
+  members                                                                                                                              members?                                    @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_member_fkey")
+  autonomous_sourcing_learning_versions                                                                                                autonomous_sourcing_learning_versions?      @relation("autonomous_sourcing_learning_versionsToautonomous_sourcing_learning_versions", fields: [parent_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_parent_fkey")
+  other_autonomous_sourcing_learning_versions                                                                                          autonomous_sourcing_learning_versions[]     @relation("autonomous_sourcing_learning_versionsToautonomous_sourcing_learning_versions")
+  autonomous_sourcing_policy_versions                                                                                                  autonomous_sourcing_policy_versions         @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_policy_fkey")
+  roles                                                                                                                                roles                                       @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_role_fkey")
+  autonomous_sourcing_review_decisions                                                                                                 autonomous_sourcing_review_decisions?       @relation(fields: [decisions_through_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learning_versions_watermark_fkey")
   autonomous_sourcing_learnings                                                                                                        autonomous_sourcing_learnings[]
+  autonomous_sourcing_persona_runs                                                                                                     autonomous_sourcing_persona_runs[]
+  autonomous_sourcing_role_persona_versions                                                                                            autonomous_sourcing_role_persona_versions[]
 
   @@unique([id, role_id], map: "autonomous_sourcing_learning_versions_id_role_key")
   @@unique([role_id, version_number], map: "autonomous_sourcing_learning_versions_number_key")
@@ -996,6 +1004,57 @@ model autonomous_sourcing_learnings {
   roles                                 roles                                  @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_learnings_role_fkey")
   autonomous_sourcing_learning_versions autonomous_sourcing_learning_versions? @relation(fields: [current_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learnings_version_fkey")
 
+  @@schema("app")
+}
+
+model autonomous_sourcing_persona_run_uncovered_companies {
+  run_id                               String                               @db.Uuid
+  role_id                              String                               @db.Uuid
+  target_company_id                    String                               @db.Uuid
+  autonomous_sourcing_persona_runs     autonomous_sourcing_persona_runs     @relation(fields: [run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_persona_run_uncovered_companies_run_fkey")
+  autonomous_sourcing_target_companies autonomous_sourcing_target_companies @relation(fields: [target_company_id, role_id], references: [id, role_id], onUpdate: NoAction)
+
+  @@id([run_id, target_company_id])
+  @@index([target_company_id], map: "autonomous_sourcing_persona_run_uncovered_companies_target_idx")
+  @@schema("app")
+}
+
+model autonomous_sourcing_persona_runs {
+  id                                                                                                                              String                                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                                                                         String                                                @db.Uuid
+  request_key                                                                                                                     String                                                @unique @db.Uuid
+  trigger                                                                                                                         String
+  status                                                                                                                          String                                                @default("writing")
+  cycle_id                                                                                                                        String?                                               @db.Uuid
+  brief_id                                                                                                                        String                                                @db.Uuid
+  learnings_version_id                                                                                                            String?                                               @db.Uuid
+  policy_version_id                                                                                                               String                                                @db.Uuid
+  requested_by_member_id                                                                                                          String?                                               @db.Uuid
+  result_ai_run_id                                                                                                                String?                                               @unique(map: "autonomous_sourcing_persona_runs_result_ai_run_key") @db.Uuid
+  ai_cost_micro_usd                                                                                                               BigInt                                                @default(0)
+  personas_written                                                                                                                Int                                                   @default(0) @db.SmallInt
+  personas_kept                                                                                                                   Int                                                   @default(0) @db.SmallInt
+  personas_retired                                                                                                                Int                                                   @default(0) @db.SmallInt
+  failure_reason                                                                                                                  String?
+  lock_version                                                                                                                    BigInt                                                @default(0)
+  created_at                                                                                                                      DateTime                                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                                                      DateTime                                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                                                                                                                    DateTime?                                             @db.Timestamptz(6)
+  active_role_id                                                                                                                  String?                                               @unique(map: "autonomous_sourcing_persona_runs_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (status = 'writing'::text) THEN role_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  autonomous_sourcing_persona_run_uncovered_companies                                                                             autonomous_sourcing_persona_run_uncovered_companies[]
+  autonomous_sourcing_briefs                                                                                                      autonomous_sourcing_briefs                            @relation(fields: [brief_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_persona_runs_brief_fkey")
+  autonomous_sourcing_cycles                                                                                                      autonomous_sourcing_cycles?                           @relation(fields: [cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_persona_runs_cycle_fkey")
+  autonomous_sourcing_learning_versions                                                                                           autonomous_sourcing_learning_versions?                @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_persona_runs_learnings_fkey")
+  members                                                                                                                         members?                                              @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_persona_runs_member_fkey")
+  autonomous_sourcing_policy_versions                                                                                             autonomous_sourcing_policy_versions                   @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_persona_runs_policy_fkey")
+  ai_runs                                                                                                                         ai_runs?                                              @relation(fields: [result_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_persona_runs_result_ai_run_fkey")
+  roles                                                                                                                           roles                                                 @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_persona_runs_role_fkey")
+  autonomous_sourcing_role_persona_versions                                                                                       autonomous_sourcing_role_persona_versions[]
+  autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_created_by_run_id_role_idToautonomous_sourcing_persona_runs autonomous_sourcing_role_personas[]                   @relation("autonomous_sourcing_role_personas_created_by_run_id_role_idToautonomous_sourcing_persona_runs")
+  autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_retired_by_run_id_role_idToautonomous_sourcing_persona_runs autonomous_sourcing_role_personas[]                   @relation("autonomous_sourcing_role_personas_retired_by_run_id_role_idToautonomous_sourcing_persona_runs")
+
+  @@unique([id, role_id], map: "autonomous_sourcing_persona_runs_id_role_key")
+  @@index([role_id, created_at(sort: Desc)], map: "autonomous_sourcing_persona_runs_role_idx")
   @@schema("app")
 }
 
@@ -1107,6 +1166,7 @@ model autonomous_sourcing_policy_versions {
   autonomous_sourcing_cycles                 autonomous_sourcing_cycles[]
   autonomous_sourcing_learning_runs          autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions      autonomous_sourcing_learning_versions[]
+  autonomous_sourcing_persona_runs           autonomous_sourcing_persona_runs[]
   members                                    members?                                     @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_policy_versions_creator_fkey")
   autonomous_sourcing_role_brain_suggestions autonomous_sourcing_role_brain_suggestions[]
   market_companies                           market_companies[]
@@ -1243,6 +1303,89 @@ model autonomous_sourcing_role_brain_suggestions {
   @@schema("app")
 }
 
+model autonomous_sourcing_role_persona_companies {
+  persona_version_id                        String                                    @db.Uuid
+  role_id                                   String                                    @db.Uuid
+  kind                                      String
+  ordinal                                   Int                                       @db.SmallInt
+  target_company_id                         String                                    @db.Uuid
+  autonomous_sourcing_target_companies      autonomous_sourcing_target_companies      @relation(fields: [target_company_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_companies_target_fkey")
+  autonomous_sourcing_role_persona_versions autonomous_sourcing_role_persona_versions @relation(fields: [persona_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_companies_version_fkey")
+
+  @@id([persona_version_id, kind, target_company_id])
+  @@unique([persona_version_id, kind, ordinal], map: "autonomous_sourcing_role_persona_companies_ordinal_key")
+  @@index([target_company_id], map: "autonomous_sourcing_role_persona_companies_target_idx")
+  @@schema("app")
+}
+
+model autonomous_sourcing_role_persona_versions {
+  id                                                                                                                                        String                                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                                                                                   String                                       @db.Uuid
+  persona_id                                                                                                                                String                                       @db.Uuid
+  version_number                                                                                                                            Int
+  origin                                                                                                                                    String
+  schema_version                                                                                                                            Int                                          @db.SmallInt
+  spec_json                                                                                                                                 Json
+  label                                                                                                                                     String
+  rationale                                                                                                                                 String
+  run_id                                                                                                                                    String?                                      @db.Uuid
+  ai_run_id                                                                                                                                 String?                                      @db.Uuid
+  prompt_version_id                                                                                                                         String?                                      @db.Uuid
+  brief_id                                                                                                                                  String?                                      @db.Uuid
+  learnings_version_id                                                                                                                      String?                                      @db.Uuid
+  created_by_member_id                                                                                                                      String?                                      @db.Uuid
+  created_at                                                                                                                                DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  autonomous_sourcing_role_persona_companies                                                                                                autonomous_sourcing_role_persona_companies[]
+  ai_runs                                                                                                                                   ai_runs?                                     @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_ai_run_fkey")
+  autonomous_sourcing_briefs                                                                                                                autonomous_sourcing_briefs?                  @relation(fields: [brief_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_brief_fkey")
+  autonomous_sourcing_learning_versions                                                                                                     autonomous_sourcing_learning_versions?       @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_learnings_fkey")
+  members                                                                                                                                   members?                                     @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_member_fkey")
+  autonomous_sourcing_role_personas_autonomous_sourcing_role_persona_versions_persona_id_role_idToautonomous_sourcing_role_personas         autonomous_sourcing_role_personas            @relation("autonomous_sourcing_role_persona_versions_persona_id_role_idToautonomous_sourcing_role_personas", fields: [persona_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_persona_fkey")
+  ai_prompt_versions                                                                                                                        ai_prompt_versions?                          @relation(fields: [prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_prompt_fkey")
+  autonomous_sourcing_persona_runs                                                                                                          autonomous_sourcing_persona_runs?            @relation(fields: [run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_run_fkey")
+  autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_current_version_id_role_idToautonomous_sourcing_role_persona_versions autonomous_sourcing_role_personas[]          @relation("autonomous_sourcing_role_personas_current_version_id_role_idToautonomous_sourcing_role_persona_versions")
+
+  @@unique([id, persona_id], map: "autonomous_sourcing_role_persona_versions_id_persona_key")
+  @@unique([id, role_id], map: "autonomous_sourcing_role_persona_versions_id_role_key")
+  @@unique([persona_id, version_number], map: "autonomous_sourcing_role_persona_versions_number_key")
+  @@schema("app")
+}
+
+model autonomous_sourcing_role_personas {
+  id                                                                                                                                                String                                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                                                                                           String                                      @db.Uuid
+  status                                                                                                                                            String                                      @default("active")
+  retired_reason                                                                                                                                    String?
+  retired_at                                                                                                                                        DateTime?                                   @db.Timestamptz(6)
+  retired_by_member_id                                                                                                                              String?                                     @db.Uuid
+  retired_by_run_id                                                                                                                                 String?                                     @db.Uuid
+  held_by_member_id                                                                                                                                 String?                                     @db.Uuid
+  held_at                                                                                                                                           DateTime?                                   @db.Timestamptz(6)
+  current_version_id                                                                                                                                String?                                     @db.Uuid
+  created_by_run_id                                                                                                                                 String?                                     @db.Uuid
+  found_count                                                                                                                                       Int                                         @default(0)
+  code_passed_count                                                                                                                                 Int                                         @default(0)
+  strong_count                                                                                                                                      Int                                         @default(0)
+  maybe_count                                                                                                                                       Int                                         @default(0)
+  no_count                                                                                                                                          Int                                         @default(0)
+  approved_count                                                                                                                                    Int                                         @default(0)
+  rejected_count                                                                                                                                    Int                                         @default(0)
+  lock_version                                                                                                                                      BigInt                                      @default(0)
+  created_at                                                                                                                                        DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                                                                        DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  autonomous_sourcing_role_persona_versions_autonomous_sourcing_role_persona_versions_persona_id_role_idToautonomous_sourcing_role_personas         autonomous_sourcing_role_persona_versions[] @relation("autonomous_sourcing_role_persona_versions_persona_id_role_idToautonomous_sourcing_role_personas")
+  autonomous_sourcing_persona_runs_autonomous_sourcing_role_personas_created_by_run_id_role_idToautonomous_sourcing_persona_runs                    autonomous_sourcing_persona_runs?           @relation("autonomous_sourcing_role_personas_created_by_run_id_role_idToautonomous_sourcing_persona_runs", fields: [created_by_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_personas_created_run_fkey")
+  autonomous_sourcing_role_persona_versions_autonomous_sourcing_role_personas_current_version_id_role_idToautonomous_sourcing_role_persona_versions autonomous_sourcing_role_persona_versions?  @relation("autonomous_sourcing_role_personas_current_version_id_role_idToautonomous_sourcing_role_persona_versions", fields: [current_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_personas_current_version_fkey")
+  members_autonomous_sourcing_role_personas_held_by_member_idTomembers                                                                              members?                                    @relation("autonomous_sourcing_role_personas_held_by_member_idTomembers", fields: [held_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_role_personas_held_member_fkey")
+  members_autonomous_sourcing_role_personas_retired_by_member_idTomembers                                                                           members?                                    @relation("autonomous_sourcing_role_personas_retired_by_member_idTomembers", fields: [retired_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_role_personas_retired_member_fkey")
+  autonomous_sourcing_persona_runs_autonomous_sourcing_role_personas_retired_by_run_id_role_idToautonomous_sourcing_persona_runs                    autonomous_sourcing_persona_runs?           @relation("autonomous_sourcing_role_personas_retired_by_run_id_role_idToautonomous_sourcing_persona_runs", fields: [retired_by_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_personas_retired_run_fkey")
+  roles                                                                                                                                             roles                                       @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_role_personas_role_fkey")
+
+  @@unique([id, role_id], map: "autonomous_sourcing_role_personas_id_role_key")
+  @@index([role_id, status, created_at], map: "autonomous_sourcing_role_personas_role_idx")
+  @@schema("app")
+}
+
 model autonomous_sourcing_searches {
   id                                                                                                                                           String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   role_id                                                                                                                                      String                               @db.Uuid
@@ -1328,43 +1471,45 @@ model autonomous_sourcing_stage_lookups {
 }
 
 model autonomous_sourcing_target_companies {
-  id                                                                         String                                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                                                                    String                                       @db.Uuid
-  provider                                                                   String                                       @default("exa")
+  id                                                                         String                                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                    String                                                @db.Uuid
+  provider                                                                   String                                                @default("exa")
   provider_company_id                                                        String?
   name                                                                       String
   domain                                                                     String?
   source_group                                                               String
   reason                                                                     String?
   rank                                                                       Int?
-  pinned                                                                     Boolean                                      @default(false)
-  excluded                                                                   Boolean                                      @default(false)
-  status                                                                     String                                       @default("pending_lookup")
-  approved_count                                                             Int                                          @default(0)
-  rejected_count                                                             Int                                          @default(0)
-  added_by_member_id                                                         String?                                      @db.Uuid
-  created_at                                                                 DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                 DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  lock_version                                                               BigInt                                       @default(0)
+  pinned                                                                     Boolean                                               @default(false)
+  excluded                                                                   Boolean                                               @default(false)
+  status                                                                     String                                                @default("pending_lookup")
+  approved_count                                                             Int                                                   @default(0)
+  rejected_count                                                             Int                                                   @default(0)
+  added_by_member_id                                                         String?                                               @db.Uuid
+  created_at                                                                 DateTime                                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                 DateTime                                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                                                               BigInt                                                @default(0)
   source_text                                                                String?
   source_key                                                                 String?
-  mentioned_in_role_brain_version_id                                         String?                                      @db.Uuid
+  mentioned_in_role_brain_version_id                                         String?                                               @db.Uuid
   status_reason                                                              String?
-  pinned_at                                                                  DateTime?                                    @db.Timestamptz(6)
-  pinned_by_member_id                                                        String?                                      @db.Uuid
-  removed_at                                                                 DateTime?                                    @db.Timestamptz(6)
-  removed_by_member_id                                                       String?                                      @db.Uuid
+  pinned_at                                                                  DateTime?                                             @db.Timestamptz(6)
+  pinned_by_member_id                                                        String?                                               @db.Uuid
+  removed_at                                                                 DateTime?                                             @db.Timestamptz(6)
+  removed_by_member_id                                                       String?                                               @db.Uuid
   autonomous_sourcing_company_lookups                                        autonomous_sourcing_company_lookups?
   autonomous_sourcing_cycle_personas                                         autonomous_sourcing_cycle_personas[]
   autonomous_sourcing_exclusions                                             autonomous_sourcing_exclusions[]
+  autonomous_sourcing_persona_run_uncovered_companies                        autonomous_sourcing_persona_run_uncovered_companies[]
   autonomous_sourcing_persona_versions                                       autonomous_sourcing_persona_versions[]
   autonomous_sourcing_results                                                autonomous_sourcing_results[]
+  autonomous_sourcing_role_persona_companies                                 autonomous_sourcing_role_persona_companies[]
   autonomous_sourcing_searches                                               autonomous_sourcing_searches[]
-  members_autonomous_sourcing_target_companies_added_by_member_idTomembers   members?                                     @relation("autonomous_sourcing_target_companies_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_member_fkey")
-  role_brain_versions                                                        role_brain_versions?                         @relation(fields: [mentioned_in_role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_mentioned_version_fkey")
-  members_autonomous_sourcing_target_companies_pinned_by_member_idTomembers  members?                                     @relation("autonomous_sourcing_target_companies_pinned_by_member_idTomembers", fields: [pinned_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_pinned_by_fkey")
-  members_autonomous_sourcing_target_companies_removed_by_member_idTomembers members?                                     @relation("autonomous_sourcing_target_companies_removed_by_member_idTomembers", fields: [removed_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_removed_by_fkey")
-  roles                                                                      roles                                        @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_target_companies_role_fkey")
+  members_autonomous_sourcing_target_companies_added_by_member_idTomembers   members?                                              @relation("autonomous_sourcing_target_companies_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_member_fkey")
+  role_brain_versions                                                        role_brain_versions?                                  @relation(fields: [mentioned_in_role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_mentioned_version_fkey")
+  members_autonomous_sourcing_target_companies_pinned_by_member_idTomembers  members?                                              @relation("autonomous_sourcing_target_companies_pinned_by_member_idTomembers", fields: [pinned_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_pinned_by_fkey")
+  members_autonomous_sourcing_target_companies_removed_by_member_idTomembers members?                                              @relation("autonomous_sourcing_target_companies_removed_by_member_idTomembers", fields: [removed_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_removed_by_fkey")
+  roles                                                                      roles                                                 @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_target_companies_role_fkey")
   autonomous_sourcing_target_company_sources                                 autonomous_sourcing_target_company_sources[]
   autonomous_sourcing_target_proposals                                       autonomous_sourcing_target_proposals[]
 
@@ -3446,11 +3591,15 @@ model members {
   autonomous_sourcing_learning_dismissals                                                                 autonomous_sourcing_learning_dismissals[]
   autonomous_sourcing_learning_lines                                                                      autonomous_sourcing_learning_lines[]
   autonomous_sourcing_learning_versions                                                                   autonomous_sourcing_learning_versions[]
+  autonomous_sourcing_persona_runs                                                                        autonomous_sourcing_persona_runs[]
   autonomous_sourcing_persona_versions                                                                    autonomous_sourcing_persona_versions[]
   autonomous_sourcing_policy_changes                                                                      autonomous_sourcing_policy_changes[]
   autonomous_sourcing_policy_versions                                                                     autonomous_sourcing_policy_versions[]
   autonomous_sourcing_review_decisions                                                                    autonomous_sourcing_review_decisions[]
   autonomous_sourcing_role_brain_suggestions                                                              autonomous_sourcing_role_brain_suggestions[]
+  autonomous_sourcing_role_persona_versions                                                               autonomous_sourcing_role_persona_versions[]
+  autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_held_by_member_idTomembers          autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_held_by_member_idTomembers")
+  autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_retired_by_member_idTomembers       autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_retired_by_member_idTomembers")
   autonomous_sourcing_settings                                                                            autonomous_sourcing_settings[]
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_added_by_member_idTomembers   autonomous_sourcing_target_companies[]        @relation("autonomous_sourcing_target_companies_added_by_member_idTomembers")
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_pinned_by_member_idTomembers  autonomous_sourcing_target_companies[]        @relation("autonomous_sourcing_target_companies_pinned_by_member_idTomembers")
@@ -4541,8 +4690,10 @@ model roles {
   autonomous_sourcing_learning_runs                                                      autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions                                                  autonomous_sourcing_learning_versions[]
   autonomous_sourcing_learnings                                                          autonomous_sourcing_learnings?
+  autonomous_sourcing_persona_runs                                                       autonomous_sourcing_persona_runs[]
   autonomous_sourcing_role_brain_suggestion_checks                                       autonomous_sourcing_role_brain_suggestion_checks?
   autonomous_sourcing_role_brain_suggestions                                             autonomous_sourcing_role_brain_suggestions[]
+  autonomous_sourcing_role_personas                                                      autonomous_sourcing_role_personas[]
   autonomous_sourcing_settings                                                           autonomous_sourcing_settings?
   autonomous_sourcing_target_companies                                                   autonomous_sourcing_target_companies[]
   autonomous_sourcing_target_company_sources                                             autonomous_sourcing_target_company_sources[]
