@@ -569,7 +569,7 @@ export async function runMarketCompanyEnrichmentStep(
       // The answer was paid for but cannot be recorded as it is: the call ends uncertain at the reserve
       // price instead of staying dispatching.
       settlement = {
-        creditsUsedMilli: null,
+        creditsUsedMilli: settlement.creditsUsedMilli,
         errorCode: "provider_response_malformed",
         fetchId,
         outcome: "ambiguous",
