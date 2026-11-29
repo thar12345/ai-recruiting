@@ -3375,7 +3375,7 @@ const inventory: readonly MigrationFile[] = Object.freeze([
   Object.freeze({
     filename: "20261129162814_autonomous_sourcing_persona_search_plan.sql",
     name: "autonomous_sourcing_persona_search_plan",
-    statements: Object.freeze(["select 512"]),
+    statements: Object.freeze(["select 513"]),
     version: "20261129162814",
   }),
 ]);
