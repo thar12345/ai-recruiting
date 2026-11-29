@@ -126,6 +126,10 @@ async function main() {
     true,
   );
   assert.equal("./market-news/openai" in integrationsManifest.exports, true);
+  assert.equal(
+    "./context-brain/openai-extraction" in integrationsManifest.exports,
+    true,
+  );
   assert.equal("." in integrationsManifest.exports, false);
 
   const packageEslint = new ESLint({

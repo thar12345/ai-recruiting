@@ -15,6 +15,7 @@
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
+    "./context-brain/openai-extraction": "./src/context-brain/openai-context-extraction.ts",
     "./jd-extraction": {
       "types": "./src/jd-extraction/index.ts",
       "default": "./src/jd-extraction/index.ts"
