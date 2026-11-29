@@ -1123,10 +1123,16 @@ model autonomous_sourcing_persona_searches {
   settled_at                                DateTime?                                 @db.Timestamptz(6)
   created_at                                DateTime                                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                              BigInt                                    @default(0)
+  claim_token                               String?                                   @db.Uuid
+  lease_expires_at                          DateTime?                                 @db.Timestamptz(6)
+  returned_count                            Int?
+  drop_counts_json                          Json?
+  profiles_found                            Int                                       @default(0)
   autonomous_sourcing_cycles                autonomous_sourcing_cycles                @relation(fields: [cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_persona_searches_cycle_fkey")
   autonomous_sourcing_cycle_role_personas   autonomous_sourcing_cycle_role_personas   @relation(fields: [cycle_id, persona_id, persona_version_id], references: [cycle_id, persona_id, persona_version_id], onUpdate: NoAction, map: "autonomous_sourcing_persona_searches_pin_fkey")
   autonomous_sourcing_target_companies      autonomous_sourcing_target_companies?     @relation(fields: [target_company_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_persona_searches_target_fkey")
   autonomous_sourcing_role_persona_versions autonomous_sourcing_role_persona_versions @relation(fields: [persona_version_id, persona_id], references: [id, persona_id], onUpdate: NoAction, map: "autonomous_sourcing_persona_searches_version_fkey")
+  autonomous_sourcing_results               autonomous_sourcing_results[]
   autonomous_sourcing_search_yields         autonomous_sourcing_search_yields[]
 
   @@unique([cycle_id, fingerprint], map: "autonomous_sourcing_persona_searches_fingerprint_key")
@@ -1134,6 +1140,7 @@ model autonomous_sourcing_persona_searches {
   @@unique([cycle_id, persona_version_id, target_company_id], map: "autonomous_sourcing_persona_searches_one_pair_key", where: raw("((scope = 'company'::text) AND (status <> 'not_sent'::text))"))
   @@unique([cycle_id, plan_ordinal], map: "autonomous_sourcing_persona_searches_ordinal_key")
   @@index([cycle_id, status], map: "autonomous_sourcing_persona_searches_cycle_status_idx")
+  @@index([cycle_id, lease_expires_at], map: "autonomous_sourcing_persona_searches_lease_idx", where: raw("(status = 'dispatched'::text)"))
   @@index([role_id, fingerprint], map: "autonomous_sourcing_persona_searches_role_fingerprint_idx")
   @@index([target_company_id], map: "autonomous_sourcing_persona_searches_target_idx")
   @@schema("app")
@@ -1264,21 +1271,25 @@ model autonomous_sourcing_results {
   person_id                                                                                                                  String                                     @db.Uuid
   profile_snapshot_id                                                                                                        String?                                    @db.Uuid
   first_cycle_id                                                                                                             String                                     @db.Uuid
-  search_id                                                                                                                  String                                     @db.Uuid
-  target_company_id                                                                                                          String                                     @db.Uuid
+  search_id                                                                                                                  String?                                    @db.Uuid
+  target_company_id                                                                                                          String?                                    @db.Uuid
   status                                                                                                                     String                                     @default("awaiting_judgement")
   reject_sample                                                                                                              Boolean                                    @default(false)
   created_at                                                                                                                 DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                                                                                 DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                                                                                                               BigInt                                     @default(0)
   shown_at                                                                                                                   DateTime?                                  @db.Timestamptz(6)
+  persona_search_id                                                                                                          String?                                    @db.Uuid
+  role_persona_version_id                                                                                                    String?                                    @db.Uuid
   autonomous_sourcing_judge_replay_results                                                                                   autonomous_sourcing_judge_replay_results[]
   autonomous_sourcing_judgements                                                                                             autonomous_sourcing_judgements[]
   autonomous_sourcing_cycles                                                                                                 autonomous_sourcing_cycles                 @relation(fields: [first_cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_cycle_fkey")
   people                                                                                                                     people                                     @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_results_person_fkey")
-  autonomous_sourcing_searches                                                                                               autonomous_sourcing_searches               @relation(fields: [search_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_search_fkey")
+  autonomous_sourcing_persona_searches                                                                                       autonomous_sourcing_persona_searches?      @relation(fields: [persona_search_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_persona_search_fkey")
+  autonomous_sourcing_role_persona_versions                                                                                  autonomous_sourcing_role_persona_versions? @relation(fields: [role_persona_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_persona_version_fkey")
+  autonomous_sourcing_searches                                                                                               autonomous_sourcing_searches?              @relation(fields: [search_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_search_fkey")
   person_profile_snapshots                                                                                                   person_profile_snapshots?                  @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "autonomous_sourcing_results_snapshot_fkey")
-  autonomous_sourcing_target_companies                                                                                       autonomous_sourcing_target_companies       @relation(fields: [target_company_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_target_fkey")
+  autonomous_sourcing_target_companies                                                                                       autonomous_sourcing_target_companies?      @relation(fields: [target_company_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_target_fkey")
   autonomous_sourcing_review_decisions_autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results   autonomous_sourcing_review_decisions[]     @relation("autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results")
   autonomous_sourcing_review_decisions_autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results autonomous_sourcing_review_decisions[]     @relation("autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results")
 
@@ -1286,6 +1297,7 @@ model autonomous_sourcing_results {
   @@unique([id, role_id], map: "autonomous_sourcing_results_id_role_key")
   @@unique([role_id, person_id], map: "autonomous_sourcing_results_role_person_key")
   @@index([role_id, status], map: "autonomous_sourcing_results_role_status_idx")
+  @@index([persona_search_id], map: "autonomous_sourcing_results_persona_search_idx", where: raw("(persona_search_id IS NOT NULL)"))
   @@index([search_id], map: "autonomous_sourcing_results_search_idx")
   @@index([profile_snapshot_id], map: "autonomous_sourcing_results_snapshot_idx", where: raw("(profile_snapshot_id IS NOT NULL)"))
   @@schema("app")
@@ -1438,6 +1450,7 @@ model autonomous_sourcing_role_persona_versions {
   created_at                                                                                                                                DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   autonomous_sourcing_cycle_role_personas                                                                                                   autonomous_sourcing_cycle_role_personas[]
   autonomous_sourcing_persona_searches                                                                                                      autonomous_sourcing_persona_searches[]
+  autonomous_sourcing_results                                                                                                               autonomous_sourcing_results[]
   autonomous_sourcing_role_persona_actions                                                                                                  autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_persona_companies                                                                                                autonomous_sourcing_role_persona_companies[]
   ai_runs                                                                                                                                   ai_runs?                                     @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_ai_run_fkey")
