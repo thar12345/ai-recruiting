@@ -87,7 +87,7 @@ saved brief whose role is another Role or whose fingerprint is not the hash of i
 | `private.save_autonomous_sourcing_brief`          | `provena_worker` | Saves a brief once, or returns the row that holds equal content.                                                  |
 | `private.load_autonomous_sourcing_brief`          | `provena_worker` | Reads a saved brief of a Role with its fingerprint and source pointers.                                           |
 | `private.autonomous_sourcing_brief_json_is_valid` | none             | SQL twin of the domain validator, run by the table check.                                                         |
-| `private.pin_autonomous_sourcing_cycle_brief`     | none             | Trigger that raises `55000` when a cycle's `brief_id` changes.                                                    |
+| `private.pin_autonomous_sourcing_cycle_brief`     | none             | Trigger that raises `55000` when a cycle's `brief_id` changes and `23514` when the brief is of another Role.      |
 
 The inputs door answers `loaded`, `role_not_found` or `invalid_request`. It reads only an approved Role Brain
 version, the first 50 non-blank items of the seven sections the brief uses, each cut to 5,000 characters, and
@@ -110,7 +110,7 @@ No application login holds a privilege on the table. Row-level security is on, a
 - `(role_id, fingerprint)` is unique, so equal content saved twice is one row.
 - `autonomous_sourcing_cycles_brief_mode_check` holds that `persona_mode` is `role_personas` exactly when
   `brief_id` is set.
-- `autonomous_sourcing_cycles_brief_fkey` is on `(brief_id, role_id)`, so a cycle's brief is of its own Role.
+- `autonomous_sourcing_cycles_brief_fkey` names the brief only. The trigger `autonomous_sourcing_cycles_brief_pin` raises `23514` when the brief is not of the cycle's own Role, because a composite key on `role_id` would be read by Prisma as one-to-one through the unique index of the one open cycle.
 - The fingerprint is computed by the application. SQL stores and compares it and does not recompute it.
 - The inputs door and the adapter write nothing to the Brain tables.
 
