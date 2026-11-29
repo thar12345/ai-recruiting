@@ -1209,7 +1209,10 @@ describe("schema compatibility", () => {
     // Member connection reads. Both runtimes' readers require the new shape,
     // and no released build ever called the old shapes, so the ledger floor
     // stays and the web and worker minimums move with the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129161622");
+    // The manual path adds a worker import the sweep calls and Member doors
+    // nothing calls yet, so only the worker minimum moves. The segment text
+    // column only loosens, and no released build reads a redacted item.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129171833");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1383,7 +1386,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129161622");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129161622");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129171833");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

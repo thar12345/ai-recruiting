@@ -102,6 +102,7 @@ values
   ('contact_safety_subjects'),
   ('context_ask_results'),
   ('context_item_daily_counters'),
+  ('context_item_imports'),
   ('context_item_parts'),
   ('context_item_refusals'),
   ('context_item_segments'),
