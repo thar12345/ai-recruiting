@@ -1,5 +1,7 @@
 import {
+  importRoleInputsAsContext,
   sweepContextRequests,
+  type ClientContextManualPort,
   type ClientContextRequestPort,
 } from "@provena/application";
 import { randomUUID } from "node:crypto";
@@ -7,17 +9,23 @@ import { cron, type Inngest } from "inngest";
 
 export const contextRequestSweepSchedule = "*/5 * * * *";
 export const contextRequestSweepBatchSize = 200;
+export const roleInputImportBatchSize = 25;
 
 /**
  * Records expired and cancelled context requests and queues the first request of every connected
- * Company and Role that has none, which catches Roles made by the current screens or by chat. One
- * sweep runs at a time, and a failed sweep retries: each door re-reads its own rows, so the next tick
- * covers whatever a sweep left. The step output holds counts and a flag, never an identifier. It runs
- * only while MCP Connect is on, because no connection can be served otherwise.
+ * Company and Role that has none, which catches Roles made by the current screens or by chat. Then
+ * it mirrors up to 25 job descriptions and intake transcripts that have no context item yet, which
+ * is how Roles made before and outside the connector get the same items a connector would send, and
+ * each source is recorded so it is handled once. One run happens at a time, and a failed run
+ * retries: each door re-reads its own rows, so the next tick covers whatever a run left, and the
+ * import is a second step so a failure there never repeats the sweep. The step outputs hold counts
+ * and a flag, never an identifier. It runs only while MCP Connect is on, because no connection can
+ * be served otherwise and nothing reads the copied text until it is.
  */
 export function createSweepContextRequests(
   inngest: Inngest,
-  database: Pick<ClientContextRequestPort, "sweepContextRequests">,
+  database: Pick<ClientContextRequestPort, "sweepContextRequests"> &
+    Pick<ClientContextManualPort, "importRoleInputsAsContext">,
   enabled: boolean,
   newCorrelationId: () => string = randomUUID,
 ) {
@@ -36,9 +44,15 @@ export function createSweepContextRequests(
           queuedCount: 0,
           expiredCount: 0,
           cancelledCount: 0,
+          roleInputs: {
+            importedCount: 0,
+            duplicateCount: 0,
+            refusedCount: 0,
+            hasMore: false,
+          },
         };
       }
-      return step.run("sweep-context-requests", async () => {
+      const swept = await step.run("sweep-context-requests", async () => {
         const result = await sweepContextRequests(database, {
           limit: contextRequestSweepBatchSize,
           correlationId: newCorrelationId(),
@@ -53,6 +67,21 @@ export function createSweepContextRequests(
           hasMore: result.hasMore,
         };
       });
+      const roleInputs = await step.run("import-role-inputs", async () => {
+        const result = await importRoleInputsAsContext(database, {
+          limit: roleInputImportBatchSize,
+          correlationId: newCorrelationId(),
+        });
+        if (result.outcome !== "imported")
+          throw new Error("The role input import was refused.");
+        return {
+          importedCount: result.importedCount,
+          duplicateCount: result.duplicateCount,
+          refusedCount: result.refusedCount,
+          hasMore: result.hasMore,
+        };
+      });
+      return { ...swept, roleInputs };
     },
   );
 }
