@@ -126,7 +126,9 @@ export type ReserveTalentIntelligenceSpendDependencies = Readonly<{
 /**
  * Holds room under the day's cap before a paid call. While the gate is closed it answers
  * `gate_closed` without calling the ledger, so no talent intelligence job can make a paid call:
- * this is the one place the gate is enforced. A `cap_reached` answer is how a job learns to stop
+ * this is the one place the gate is enforced. A job whose begin door reserves in SQL, in the same
+ * transaction as its own state (the company tracking lookup), does not pass here: its step is gated by
+ * its `available` flag instead, and ends without a claim on the ledger when the flag is false. A `cap_reached` answer is how a job learns to stop
  * for the day, and it is not a failure.
  */
 export async function reserveTalentIntelligenceSpend(
