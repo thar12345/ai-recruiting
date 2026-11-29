@@ -1,6 +1,6 @@
 # Talent intelligence
 
-The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
+The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
 
 ## Flow
 
@@ -27,19 +27,39 @@ The talent intelligence module has a policy a Member can change with a reason, a
 3. It checks the whole new document, inserts one row of `app.talent_intelligence_policy_changes`, and writes one `talent_intelligence.policy_changed` audit row.
 4. An after-insert constraint trigger writes the matching row of `app.talent_intelligence_policy_versions` with the same id and version number. The current policy is the highest version number.
 
+### Role brief
+
+1. A job calls `loadTalentRoleBrief` with a Role id. The use case is `packages/application/src/talent-intelligence/role-brief.ts` and it reads the Role through the `TalentRoleBriefSource` port.
+2. The adapter calls the worker door `private.load_talent_role_brief_inputs`. It returns the Role and its Company, a Member's function correction, the approved Role Brain version and the client's stage, or `role_not_found`.
+3. `decideTalentRoleBrief` in `packages/domain/src/talent-intelligence/role-brief.ts` answers `ready` with the brief, or `not_ready` with the missing parts.
+4. A ready brief gets its fingerprint from `talentRoleBriefFingerprint`.
+5. A Member reads the same brief through `loadTalentRoleBriefForMember`, which also returns the function the title rules give and the correction in force with its version.
+
+### Function correction
+
+1. A Member calls `private.set_talent_role_function` with the Role, a function key or null to clear, and the correction version they read, 0 when there was none.
+2. The door checks the active Member pair, the request shape, and the Role's scope. It then takes the Role's advisory lock and reads the correction row for update.
+3. It answers `unchanged` when the Role already has the requested state, whatever the expected version, and `version_conflict` when the expected version is not the current one.
+4. Otherwise it inserts, updates or deletes the row and writes one `talent_intelligence.role_function_set` or `talent_intelligence.role_function_cleared` audit row with the function and version before and after.
+
 ## Components
 
-| Layer              | File                                                             |
-| ------------------ | ---------------------------------------------------------------- |
-| Domain policy      | `packages/domain/src/talent-intelligence/policy.ts`              |
-| Domain spend       | `packages/domain/src/talent-intelligence/spend.ts`               |
-| Application spend  | `packages/application/src/talent-intelligence/spend.ts`          |
-| Application policy | `packages/application/src/talent-intelligence/policy.ts`         |
-| Spend adapter      | `packages/database/src/talent-intelligence/spend-repository.ts`  |
-| Policy adapter     | `packages/database/src/talent-intelligence/policy-repository.ts` |
-| Gate helper        | `apps/workflows/src/lib/talent-intelligence.ts`                  |
-| Catalogue test     | `scripts/database/talent-intelligence-policy-catalogue.test.ts`  |
-| Concurrency lane   | `scripts/local/verify-talent-intelligence-spend-concurrency.ts`  |
+| Layer              | File                                                                   |
+| ------------------ | ---------------------------------------------------------------------- |
+| Domain policy      | `packages/domain/src/talent-intelligence/policy.ts`                    |
+| Domain spend       | `packages/domain/src/talent-intelligence/spend.ts`                     |
+| Domain function    | `packages/domain/src/talent-intelligence/role-function.ts`             |
+| Domain brief       | `packages/domain/src/talent-intelligence/role-brief.ts`                |
+| Application spend  | `packages/application/src/talent-intelligence/spend.ts`                |
+| Application policy | `packages/application/src/talent-intelligence/policy.ts`               |
+| Application brief  | `packages/application/src/talent-intelligence/role-brief.ts`           |
+| Spend adapter      | `packages/database/src/talent-intelligence/spend-repository.ts`        |
+| Policy adapter     | `packages/database/src/talent-intelligence/policy-repository.ts`       |
+| Role brief adapter | `packages/database/src/talent-intelligence/role-brief-repository.ts`   |
+| Gate helper        | `apps/workflows/src/lib/talent-intelligence.ts`                        |
+| Catalogue test     | `scripts/database/talent-intelligence-policy-catalogue.test.ts`        |
+| Function test      | `scripts/database/talent-intelligence-role-function-catalogue.test.ts` |
+| Concurrency lane   | `scripts/local/verify-talent-intelligence-spend-concurrency.ts`        |
 
 Each package exports the folder through one `export *` line in its main barrel. The domain functions are pure and take the time as an argument. The database applies the same rules under its transaction time.
 
@@ -52,7 +72,9 @@ Each package exports the folder through one `export *` line in its main barrel. 
 | `app.talent_intelligence_spend_days`         | One row per UTC day: the cap copied from the policy, the held total, the spent total and a lock version.                            | none                                          | `exported`            |
 | `app.talent_intelligence_spend_reservations` | One row per paid call, with a key that is unique for all time, a purpose, the held amount, the settled cost and the release time.   | `reserved`, `settled`, `not_sent`, `released` | `exported`            |
 
-No table holds personal data except `change_reason`, which is free text a Member types. No runtime role holds a privilege on any of them. The backup role reads them through a `backup_select` policy.
+| `app.talent_role_function_assignments` | One row per Role a Member corrected: the function key, the Member who set it and a lock version. The brief is never stored. | none | `exported` |
+
+No table holds personal data except `change_reason`, which is free text a Member types, and the id of the Member on a correction. No runtime role holds a privilege on any of them. The backup role reads them through a `backup_select` policy.
 
 A reservation moves from `reserved` to `settled`, `not_sent` or `released`. A `released` reservation moves to `settled` when its cost arrives late, and keeps its `released_at`.
 
@@ -62,20 +84,23 @@ A reservation moves from `reserved` to `settled`, `not_sent` or `released`. A `r
 | ----------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `TALENT_INTELLIGENCE_ENABLED` | `reserveTalentIntelligenceSpend` and `isTalentIntelligenceProviderAvailable` | Workflows only, exact `1`. Anything else answers `gate_closed` and makes no database call. |
 | Provider key                  | `isTalentIntelligenceProviderAvailable`                                      | A provider needs the gate and its own key. Neither alone selects it.                       |
-| Active Member pair            | The three web doors                                                          | A wrong or inactive pair answers `actor_forbidden`.                                        |
+| Active Member pair            | Every web door                                                               | A wrong or inactive pair answers `actor_forbidden`.                                        |
 
 The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off.
 
-| Door                                                     | Caller           | Outcomes                                                                                             |
-| -------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `private.reserve_talent_intelligence_spend`              | `provena_worker` | `admitted`, `cap_reached`, `already_settled`, `released`, `idempotency_conflict`, `invalid_request`. |
-| `private.settle_talent_intelligence_spend`               | `provena_worker` | `settled`, `not_sent`, `late_settled`, `unchanged`, `not_found`, `invalid_request`.                  |
-| `private.release_stale_talent_intelligence_reservations` | `provena_worker` | `released` with a count, `invalid_request`. The limit is 1 to 1000.                                  |
-| `private.load_talent_intelligence_policy`                | `provena_web`    | `loaded`, `actor_forbidden`. It never returns the Member who made the version.                       |
-| `private.save_talent_intelligence_policy`                | `provena_web`    | `changed`, `unchanged`, `version_conflict`, `invalid_request` with problems, `actor_forbidden`.      |
-| `private.load_talent_intelligence_spend`                 | `provena_web`    | `loaded`, `actor_forbidden`.                                                                         |
+| Door                                                     | Caller           | Outcomes                                                                                                   |
+| -------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `private.reserve_talent_intelligence_spend`              | `provena_worker` | `admitted`, `cap_reached`, `already_settled`, `released`, `idempotency_conflict`, `invalid_request`.       |
+| `private.settle_talent_intelligence_spend`               | `provena_worker` | `settled`, `not_sent`, `late_settled`, `unchanged`, `not_found`, `invalid_request`.                        |
+| `private.release_stale_talent_intelligence_reservations` | `provena_worker` | `released` with a count, `invalid_request`. The limit is 1 to 1000.                                        |
+| `private.load_talent_intelligence_policy`                | `provena_web`    | `loaded`, `actor_forbidden`. It never returns the Member who made the version.                             |
+| `private.save_talent_intelligence_policy`                | `provena_web`    | `changed`, `unchanged`, `version_conflict`, `invalid_request` with problems, `actor_forbidden`.            |
+| `private.load_talent_intelligence_spend`                 | `provena_web`    | `loaded`, `actor_forbidden`.                                                                               |
+| `private.load_talent_role_brief_inputs`                  | `provena_worker` | `loaded`, `role_not_found`.                                                                                |
+| `private.load_talent_role_brief_inputs_for_member`       | `provena_web`    | `loaded`, `role_not_found`, `actor_forbidden`.                                                             |
+| `private.set_talent_role_function`                       | `provena_web`    | `set`, `cleared`, `unchanged`, `version_conflict`, `invalid_request`, `role_not_found`, `actor_forbidden`. |
 
-Any active Member may save the policy. There is no role model, and the Member and the reason are audited. A business refusal is an outcome. The doors raise only for a broken invariant. `packages/database/src/client.ts` refuses a web method on the worker runtime and the reverse.
+Any active Member may save the policy or correct a Role's function. There is no role model, and the Member is audited. A business refusal is an outcome. The doors raise only for a broken invariant. `packages/database/src/client.ts` refuses a web method on the worker runtime and the reverse.
 
 ## The spend ledger
 
@@ -96,6 +121,63 @@ Any active Member may save the policy. There is no role model, and the Member an
 
 `private.talent_intelligence_policy_limits` and `packages/domain/src/talent-intelligence/policy.ts` hold the same table. The catalogue test fails when a column, a default or a limit differs, or when a limit lies outside its column's own check. The purposes `company_enrichment`, `role_study` and `profile_refresh` are one helper, `private.talent_intelligence_spend_purpose_is_known`, which the table check and the reserve door both read. The same test checks it against the domain list.
 
+## Role brief
+
+The brief is computed on every read and never stored. `private.talent_role_brief_inputs` is the one place that reads the Role Brain tables for it, and the two read doors are thin wrappers over it.
+
+### What a brief holds
+
+| Part             | Source                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------- |
+| Role and Company | `app.roles` and `app.companies`: the title as written, the Company name and primary domain.         |
+| Function         | A Member's correction, else the title rules in `role-function.ts`.                                  |
+| Seniority        | The approved version's band, as its minimum and maximum level. The years are not part of the brief. |
+| Must-haves       | The approved version's `must_have` items, with text and stable key, in ordinal order.               |
+| Target companies | The approved version's `target_company` items, as text. Nothing resolves them to a company.         |
+| Location rules   | The approved version's `location_rule` items, as text.                                              |
+| Client stage     | `app.client_company_stages` for the Role's Company, or null while no stage is known.                |
+| Source           | The approved version's id, number and approval time.                                                |
+
+The approved version is `app.role_brains.latest_approved_version_id` joined to its approval row. A current draft is never read. Items from any other section are not returned, so salary, selling points and nice-to-haves never leave the database through this door. No door returns a Member id.
+
+### Not ready
+
+A Role is in scope when it is not archived and its Company is active. Any other Role is `role_not_found`. In scope, the brief is `not_ready` and names every missing part, in this order and once each:
+
+| Missing part          | When                                                      |
+| --------------------- | --------------------------------------------------------- |
+| `approved_role_brain` | The Role has no approved Role Brain version.              |
+| `seniority_band`      | There is no approved version, or its band is null.        |
+| `function`            | No correction exists and no title rule matches the title. |
+
+A missing client stage is not a reason. The brief is ready with a null stage and the reader decides. Nothing guesses a missing part, and no model is called to classify a title.
+
+### Function
+
+The list is closed. `packages/domain/src/talent-intelligence/role-function.ts` holds the keys, the ordered title rules and the mapping to the Crustdata `function_category` labels. The title is normalised first, and the first matching rule wins. A rule never gives `other`. A Member's correction beats the rule, and a Member can choose `other`.
+
+| Key                | Crustdata label              |
+| ------------------ | ---------------------------- |
+| `sales`            | Sales                        |
+| `engineering`      | Engineering                  |
+| `product`          | Product Management           |
+| `marketing`        | Marketing                    |
+| `customer_success` | Customer Success and Support |
+| `operations`       | Operations                   |
+| `finance`          | Finance                      |
+| `people`           | Human Resources              |
+| `design`           | Arts and Design              |
+| `legal`            | Legal                        |
+| `research`         | Research                     |
+| `consulting`       | Consulting                   |
+| `other`            | none                         |
+
+The labels are the ones in `sourcingFunctionVocabulary` in `packages/contracts/src/sourcing-field-catalog.ts`, and a test in `packages/application/test/talent-intelligence/role-brief.test.ts` checks that each is mapped once. The keys are also listed in `private.talent_role_function_is_known`, which the correction table's check reads, and `scripts/database/talent-intelligence-role-function-catalogue.test.ts` fails when the two lists differ.
+
+### Fingerprint
+
+`talentRoleBriefFingerprint` is a SHA-256 over a canonical JSON array of the brief's content in a fixed field order, led by a version number. It covers the Role, the Company, the title, the function key, both levels, the three item lists as text in order, and the stage figures. It leaves out the source version, the approval time, whether the function came from a rule or a Member, the item keys, the stage's source and the band's years. The same content gives the same fingerprint, so a job can compare it with the one it stored to see whether the brief changed. Nothing stores it yet.
+
 ## Restore
 
 The change table is exported and the version table is rebuilt. Both triggers that keep the versions whole are constraint triggers, so a snapshot restore keeps them enabled. The after-insert trigger on `app.talent_intelligence_policy_changes` writes the version rows from the exported change rows. The guard on `app.talent_intelligence_policy_versions` refuses a Member version without its change row.
@@ -107,9 +189,17 @@ The change table is exported and the version table is rebuilt. Both triggers tha
 - An admitted reservation never takes spent plus held over the day's cap.
 - Every Member version has a change row with the same id and version number. Version 1 is never written again.
 - The ledger reads and writes no `market_` or `autonomous_sourcing_` object, and the tracker's cap is separate from this one.
+- The brief doors write nothing and never read a draft, a section the brief does not carry, or a Member id. Only `private.set_talent_role_function` writes, and only the correction row and its audit row.
+- A Role has at most one correction, and its version rises by one on each change. A cleared correction has no row, so the next one starts at version 1.
+- Brief text (must-haves, location rules, target companies) is never logged, put in an event or sent to Sentry.
 
 ## Known gaps
 
 - No screen calls the web doors.
 - No job calls the worker doors, and nothing calls the release door on a schedule.
 - The worker runtime has no read door for the policy.
+- No screen calls the brief doors and no job reads the brief yet.
+- A title no rule matches has no function until a Member corrects it. No model classifies it.
+- The brief reads the current Role Brain only. A second source implements `TalentRoleBriefSource`.
+- The company-enrich headcount-by-function keys are not mapped to the function list.
+- A correction cleared and set again restarts at version 1, so a reader that held an older version 1 is not told.
