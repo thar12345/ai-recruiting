@@ -1912,16 +1912,20 @@ model client_connections {
   correlation_id                  String                            @db.Uuid
   created_at                      DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                    BigInt                            @default(0)
+  ended_by_member_id              String?                           @db.Uuid
+  disconnect_reason               String?
   client_connection_call_counters client_connection_call_counters?
   client_connection_calls         client_connection_calls[]
   client_connection_source_grants client_connection_source_grants[]
   companies                       companies                         @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "client_connections_company_fkey")
+  members                         members?                          @relation(fields: [ended_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_connections_ended_by_member_fkey")
   client_connect_invitations      client_connect_invitations        @relation(fields: [invitation_id], references: [id], onUpdate: NoAction, map: "client_connections_invitation_fkey")
   mcp_oauth_clients               mcp_oauth_clients                 @relation(fields: [oauth_client_id], references: [id], onUpdate: NoAction, map: "client_connections_oauth_client_fkey")
   mcp_oauth_grants                mcp_oauth_grants[]
 
   @@unique([id, company_id], map: "client_connections_id_company_key")
   @@index([company_id, connected_at(sort: Desc)], map: "client_connections_company_idx")
+  @@index([ended_by_member_id], map: "client_connections_ended_by_member_idx", where: raw("(ended_by_member_id IS NOT NULL)"))
   @@index([oauth_client_id], map: "client_connections_oauth_client_idx")
   @@schema("app")
 }
@@ -3615,6 +3619,7 @@ model members {
   client_company_stages                                                                                   client_company_stages[]
   client_connect_invitations                                                                              client_connect_invitations[]
   client_connection_source_grants                                                                         client_connection_source_grants[]
+  client_connections                                                                                      client_connections[]
   client_linkedin_invitations                                                                             client_linkedin_invitations[]
   client_mailbox_assignments                                                                              client_mailbox_assignments[]
   client_mailbox_invitations                                                                              client_mailbox_invitations[]
