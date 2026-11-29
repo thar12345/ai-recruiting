@@ -1837,7 +1837,7 @@ model client_connect_invitations {
   created_by_member_id  String     @db.Uuid
   correlation_id        String     @db.Uuid
   lock_version          BigInt     @default(0)
-  companies             companies? @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "client_connect_invitations_company_fkey")
+  companies             companies? @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_connect_invitations_company_fkey")
   members               members    @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "client_connect_invitations_member_fkey")
 
   @@index([company_id, created_at(sort: Desc)], map: "client_connect_invitations_company_idx")
