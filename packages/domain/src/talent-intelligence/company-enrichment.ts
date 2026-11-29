@@ -314,8 +314,13 @@ export type MarketCompanyEnrichmentOpenJobsPointInput = Readonly<{
   openJobs: number;
 }>;
 
-/** What the adapter read from one answer, before any bound is applied. */
+/**
+ * What the adapter read from one answer, before any bound is applied. `droppedCount` is how many items the
+ * adapter itself left out because they were not in a shape it reads (a milestone with no day, a point with
+ * no count); it is carried into the count of what was dropped.
+ */
 export type MarketCompanyEnrichmentAnswer = Readonly<{
+  droppedCount: number;
   fundingStatus: MarketCompanyEnrichmentSeriesStatus;
   fundingRounds: readonly MarketCompanyEnrichmentRoundInput[];
   functionHeadcountStatus: MarketCompanyEnrichmentSeriesStatus;
@@ -393,7 +398,9 @@ export function selectStorableEnrichment(
   answer: MarketCompanyEnrichmentAnswer,
   today: Date,
 ): MarketCompanyEnrichmentRecordPayload {
-  let droppedCount = 0;
+  let droppedCount = Number.isSafeInteger(answer.droppedCount)
+    ? Math.max(answer.droppedCount, 0)
+    : 0;
   const tomorrow = utcTomorrow(today);
 
   const rounds: MarketCompanyEnrichmentRoundRecord[] = [];

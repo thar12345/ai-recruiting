@@ -163,6 +163,7 @@ describe("monthly bucketing", () => {
 });
 
 const emptyAnswer: MarketCompanyEnrichmentAnswer = {
+  droppedCount: 0,
   functionHeadcount: [],
   functionHeadcountStatus: "stored",
   fundingRounds: [],
@@ -369,9 +370,27 @@ describe("what an answer may store", () => {
     expect(payload.droppedCount).toBe(1);
   });
 
+  it("adds what the adapter left out to what it counts", () => {
+    expect(
+      selectStorableEnrichment({ ...emptyAnswer, droppedCount: 4 }, today)
+        .droppedCount,
+    ).toBe(4);
+    expect(
+      selectStorableEnrichment(
+        {
+          ...emptyAnswer,
+          droppedCount: 4,
+          openJobs: [{ observedOn: "2027-01-01", openJobs: 1 }],
+        },
+        today,
+      ).droppedCount,
+    ).toBe(5);
+  });
+
   it("stores no rows of a series that is not stored, and keeps its status", () => {
     const payload = selectStorableEnrichment(
       {
+        droppedCount: 0,
         functionHeadcount: [
           { headcount: 1, observedOn: "2026-10-05", providerLabel: "Sales" },
         ],

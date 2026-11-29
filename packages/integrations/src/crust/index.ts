@@ -131,6 +131,13 @@ export {
   type CrustCompanyEnrichResult,
 } from "./company-enrich.ts";
 export {
+  createCrustMarketCompanyEnrichment,
+  crustFirmInvestorTypes,
+  selectFirmLeadInvestors,
+  unavailableMarketCompanyEnrichment,
+  type CrustMarketCompanyEnrichmentOptions,
+} from "./market-company-enrichment.ts";
+export {
   createCrustMarketHeadcountHistory,
   unavailableMarketHeadcountHistory,
   type CrustMarketHeadcountHistoryOptions,

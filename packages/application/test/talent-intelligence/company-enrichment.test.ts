@@ -86,6 +86,7 @@ const refusedBegin = (
 });
 
 const emptyAnswer: MarketCompanyEnrichmentAnswer = {
+  droppedCount: 0,
   functionHeadcount: [],
   functionHeadcountStatus: "stored",
   fundingRounds: [],
@@ -705,6 +706,7 @@ describe("runMarketCompanyEnrichmentStep", () => {
     const port = provider({
       fetch: () =>
         accepted({
+          droppedCount: 0,
           functionHeadcount: [
             { headcount: 10, observedOn: "2026-10-05", providerLabel: "Sales" },
             { headcount: 12, observedOn: "2026-10-26", providerLabel: "Sales" },

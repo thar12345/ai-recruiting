@@ -28,6 +28,7 @@ export const unscriptedMarketCompanyEnrichmentFetch: MarketCompanyEnrichmentFetc
     matched: true,
     creditsUsedMilli: 2_000,
     answer: Object.freeze({
+      droppedCount: 0,
       fundingRounds: Object.freeze([]),
       fundingStatus: "stored",
       functionHeadcount: Object.freeze([]),
