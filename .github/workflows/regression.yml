@@ -96,6 +96,9 @@ jobs:
       - name: Verify MCP call admission concurrency
         run: pnpm test:mcp-call-admission-concurrency
 
+      - name: Verify client connection control concurrency
+        run: pnpm test:client-connection-control-concurrency
+
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 
