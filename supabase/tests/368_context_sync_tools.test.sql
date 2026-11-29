@@ -195,7 +195,8 @@ insert into app.roles(id, company_id, title, status, time_zone, archived_at, cre
   (pg_temp.c(55), pg_temp.c(21), 'Acme Cancelled Role', 'draft', null, null, pg_temp.c(11)),
   (pg_temp.c(56), pg_temp.c(21), 'Acme Fulfilled Role', 'draft', null, null, pg_temp.c(11)),
   (pg_temp.c(57), pg_temp.c(21), 'Acme Slow Role', 'draft', null, null, pg_temp.c(11)),
-  (pg_temp.c(58), pg_temp.c(21), 'Acme Duplicate Role', 'draft', null, null, pg_temp.c(11));
+  (pg_temp.c(58), pg_temp.c(21), 'Acme Duplicate Role', 'draft', null, null, pg_temp.c(11)),
+  (pg_temp.c(59), pg_temp.c(21), 'Acme Superseded Role', 'draft', null, null, pg_temp.c(11));
 insert into app.mcp_oauth_clients (id, client_id, kind, client_name, redirect_uris_json, metadata_checksum, metadata_fetched_at)
 values (pg_temp.c(101), 'https://sync.example.test/meta', 'cimd', 'Sync Client',
   '["https://claude.ai/api/mcp/auth_callback"]'::jsonb, pg_temp.hash('client-101'), pg_catalog.now());
@@ -237,9 +238,9 @@ set status = 'inactive', ended_at = pg_catalog.now() - interval '1 day', end_rea
 where id = pg_temp.c(303);
 
 select ok((select pg_catalog.count(*) = pg_catalog.count(distinct public_id) and pg_catalog.bool_and(public_id is not null)
-  from app.roles where id in (select pg_temp.c(n) from generate_series(51, 58) n)),
+  from app.roles where id in (select pg_temp.c(n) from generate_series(51, 59) n)),
   'every Role has its own non-null public id, none of them its row id');
-select ok((select pg_catalog.bool_and(public_id <> id) from app.roles where id in (select pg_temp.c(n) from generate_series(51, 58) n)),
+select ok((select pg_catalog.bool_and(public_id <> id) from app.roles where id in (select pg_temp.c(n) from generate_series(51, 59) n)),
   'a Role reference is never the row id');
 
 -- Constraints, by direct update as the owner.
@@ -275,6 +276,8 @@ select private.queue_context_request(pg_temp.c(21), pg_temp.c(55), 'role_initial
 select private.queue_context_request(pg_temp.c(21), pg_temp.c(56), 'role_initial', 'client_connect', null, pg_temp.c(900)) as queued_5
 \gset
 select private.queue_context_request(pg_temp.c(21), pg_temp.c(57), 'role_initial', 'client_connect', null, pg_temp.c(900)) as queued_6
+\gset
+select private.queue_context_request(pg_temp.c(21), pg_temp.c(59), 'role_initial', 'client_connect', null, pg_temp.c(900)) as queued_x
 \gset
 select private.queue_context_request(pg_temp.c(21), pg_temp.c(58), 'role_initial', 'client_connect', null, pg_temp.c(900)) as queued_7
 \gset
@@ -427,6 +430,7 @@ select pg_temp.req_of('company_initial', pg_temp.c(21)) as company_request,
   pg_temp.req_of('role_initial', pg_temp.c(21), pg_temp.c(56)) as fulfilled_request,
   pg_temp.req_of('role_initial', pg_temp.c(21), pg_temp.c(57)) as slow_request,
   pg_temp.req_of('role_initial', pg_temp.c(21), pg_temp.c(58)) as duplicate_request,
+  pg_temp.req_of('role_initial', pg_temp.c(21), pg_temp.c(59)) as superseded_request,
   pg_temp.req_of('company_initial', pg_temp.c(22)) as beta_request
 \gset
 select is(pg_temp.request_state(:'company_request'::uuid), 'queued:false', 'the Company request starts queued');
@@ -527,6 +531,10 @@ where id = :'cancelled_request'::uuid;
 update app.context_requests
 set status = 'fulfilled', first_activity_at = pg_catalog.now(), fulfilled_at = pg_catalog.now()
 where id = :'fulfilled_request'::uuid;
+update app.context_requests
+set status = 'fulfilled', first_activity_at = pg_catalog.now() - interval '2 days',
+  fulfilled_at = pg_catalog.now() - interval '2 days', superseded_at = pg_catalog.now() - interval '1 day'
+where id = :'superseded_request'::uuid;
 set local role provena_worker;
 select pg_temp.keep('closed-expired', pg_temp.sub('Late context for an expired request.', 'closed-expired',
   p_ask => pg_temp.ask_at(:'expired_request'::uuid, 1)));
@@ -534,6 +542,8 @@ select pg_temp.keep('closed-expired-ref', pg_temp.sub('A mismatching reference o
   p_ask => pg_temp.ask_at(:'expired_request'::uuid, 2), p_ref => pg_temp.ref(51)));
 select pg_temp.keep('closed-cancelled', pg_temp.sub('Late context for a cancelled request.', 'closed-cancelled',
   p_ask => pg_temp.ask_at(:'cancelled_request'::uuid, 1)));
+select pg_temp.keep('closed-superseded', pg_temp.sub('Context for a request a newer one superseded.', 'closed-superseded',
+  p_ask => pg_temp.ask_at(:'superseded_request'::uuid, 1)));
 select pg_temp.keep('closed-fulfilled', pg_temp.sub('Context for a fulfilled request inside its week.', 'closed-fulfilled',
   p_ask => pg_temp.ask_at(:'fulfilled_request'::uuid, 1)));
 set local role provena_migrator;
@@ -550,6 +560,9 @@ select is((select ask_linked from pg_temp.item_of('closed-cancelled')), false, '
 select is(pg_temp.request_state(:'cancelled_request'::uuid), 'cancelled:false', 'a cancelled request is not moved');
 select is(pg_temp.res('closed-fulfilled')->>'askStatus', 'linked', 'a fulfilled request inside its week still links');
 select is(pg_temp.request_state(:'fulfilled_request'::uuid), 'fulfilled:true', 'and stays fulfilled');
+select is(pg_temp.res('closed-superseded')->>'askStatus', 'closed',
+  'a fulfilled request a newer request superseded no longer links, though it is inside its week');
+select is((select ask_linked from pg_temp.item_of('closed-superseded')), false, 'and its item is stored unlinked');
 
 -- A duplicate links a second ask to the earlier item through the refused row.
 set local role provena_worker;

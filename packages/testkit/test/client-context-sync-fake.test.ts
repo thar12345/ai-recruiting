@@ -237,6 +237,36 @@ describe("the sync half of FakeMcpConnectionStore", () => {
     });
   });
 
+  it("stops listing and accepting a fulfilled request once a newer request superseded it", async () => {
+    const fake = store();
+    const request = fake.addRequest({
+      companyId: acme.companyId,
+      scope: "company",
+      askCount: 1,
+    });
+    fake.closeRequest(request.requestId, "fulfilled");
+    await expect(fake.loadOpenContextAsks(scope)).resolves.toMatchObject({
+      asks: [expect.objectContaining({ askId: request.asks[0]!.askId })],
+    });
+    fake.supersedeRequest(request.requestId);
+    await expect(fake.loadOpenContextAsks(scope)).resolves.toMatchObject({
+      asks: [],
+    });
+    await expect(
+      fake.recordContextAskResults(scope, {
+        requestId: request.requestId,
+        results: [{ askId: request.asks[0]!.askId, outcome: "found" }],
+        correlationId,
+      }),
+    ).resolves.toMatchObject({
+      outcome: "request_closed",
+      status: "fulfilled",
+    });
+    await expect(
+      fake.acceptContextItemPart(part({ askId: request.asks[0]!.askId })),
+    ).resolves.toMatchObject({ outcome: "accepted", askStatus: "closed" });
+  });
+
   it("marks an item for a closed ask and replays an idempotency key", async () => {
     const fake = store();
     const request = fake.addRequest({

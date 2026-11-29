@@ -50,6 +50,8 @@ export type FakeContextRequest = Readonly<{
   status: ContextRequestStatus;
   expiresAt: string;
   fulfilledAt: string | null;
+  /** When a newer request for the scope ended this fulfilled request's answer window. */
+  supersededAt: string | null;
   roleId: string | null;
   roleTitle: string | null;
   roleReference: string | null;
@@ -153,6 +155,7 @@ export class FakeClientContextSync {
       status: input.status ?? "queued",
       expiresAt: input.expiresAt ?? "2026-12-13T12:00:00.000Z",
       fulfilledAt: input.fulfilledAt ?? null,
+      supersededAt: null,
       roleId,
       roleTitle:
         input.scope === "role" ? (input.roleTitle ?? "Staff Engineer") : null,
@@ -177,6 +180,17 @@ export class FakeClientContextSync {
     return this;
   }
 
+  /** End the answer window of a fulfilled request, as queueing a newer request of its scope does. */
+  supersedeRequest(requestId: string): this {
+    const request = this.requests.find(
+      (entry) => entry.requestId === requestId,
+    );
+    if (request === undefined) throw new Error("unknown request");
+    if (request.status !== "fulfilled") throw new Error("not fulfilled");
+    request.supersededAt = this.clock.toISOString();
+    return this;
+  }
+
   request(requestId: string): FakeContextRequest | null {
     return this.requests.find((entry) => entry.requestId === requestId) ?? null;
   }
@@ -186,14 +200,18 @@ export class FakeClientContextSync {
   }
 
   private answerable(request: FakeContextRequest): boolean {
-    return isContextRequestAnswerable(
-      {
-        status: request.status,
-        expiresAt: new Date(request.expiresAt),
-        fulfilledAt:
-          request.fulfilledAt === null ? null : new Date(request.fulfilledAt),
-      },
-      this.clock,
+    return (
+      isContextRequestAnswerable(
+        {
+          status: request.status,
+          expiresAt: new Date(request.expiresAt),
+          fulfilledAt:
+            request.fulfilledAt === null ? null : new Date(request.fulfilledAt),
+        },
+        this.clock,
+      ) &&
+      (request.supersededAt === null ||
+        this.clock.getTime() < new Date(request.supersededAt).getTime())
     );
   }
 

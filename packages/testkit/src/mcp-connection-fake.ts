@@ -110,6 +110,11 @@ export class FakeMcpConnectionStore
     return this;
   }
 
+  supersedeRequest(requestId: string): this {
+    this.sync.supersedeRequest(requestId);
+    return this;
+  }
+
   deactivate(connectionId: string): this {
     this.inactive.add(connectionId);
     return this;
