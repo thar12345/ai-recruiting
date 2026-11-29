@@ -4208,6 +4208,31 @@ export {
 } from "./client-connection-calls.ts";
 
 export {
+  ContextAskCatalogueDriftError,
+  contextRequestSweepLimitMaximum,
+  listOpenContextAsks,
+  recordContextAskResults,
+  requestContextRefresh,
+  requestRoleContext,
+  sweepContextRequests,
+  type ClientContextRequestPort,
+  type ContextAskForConnection,
+  type ContextRequestReference,
+  type ListOpenContextAsksResult,
+  type LoadOpenContextAsksPortResult,
+  type OpenContextAskRecord,
+  type RecordContextAskResultsCommand,
+  type RecordContextAskResultsInput,
+  type RecordContextAskResultsResult,
+  type RequestContextRefreshCommand,
+  type RequestContextRefreshResult,
+  type RequestRoleContextCommand,
+  type RequestRoleContextResult,
+  type SweepContextRequestsCommand,
+  type SweepContextRequestsResult,
+} from "./client-context-requests.ts";
+
+export {
   acceptClientContextItemPart,
   type AcceptClientContextItemPartInput,
   type ClientContextIntakePort,
