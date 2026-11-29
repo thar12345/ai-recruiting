@@ -30,7 +30,7 @@ import {
   type MarketRefreshNewsOutcome,
   type MarketRefreshNewsQueueOutcome,
   type MarketRefreshProgress,
-  type MarketRefreshSettleOutcome,
+  type MarketRefreshRunSettleOutcome,
   type MarketRefreshSnapshotQueueOutcome,
   type MarketRefreshStatus,
   type MarketRefreshTrigger,
@@ -271,12 +271,12 @@ export type ReadMarketRefreshRequestProgressResult =
 
 export type SettleMarketRefreshRequestResult =
   | Readonly<{
-      outcome: Extract<MarketRefreshSettleOutcome, "settled" | "unchanged">;
+      outcome: Extract<MarketRefreshRunSettleOutcome, "settled" | "unchanged">;
       status: MarketRefreshStatus;
     }>
   | Readonly<{
       outcome: Extract<
-        MarketRefreshSettleOutcome,
+        MarketRefreshRunSettleOutcome,
         "not_found" | "invalid_request"
       >;
     }>;

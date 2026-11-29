@@ -129,14 +129,14 @@ export const marketRefreshProgressOutcomes = ["read", "not_found"] as const;
 export type MarketRefreshProgressOutcome =
   (typeof marketRefreshProgressOutcomes)[number];
 
-export const marketRefreshSettleOutcomes = [
+export const marketRefreshRunSettleOutcomes = [
   "settled",
   "unchanged",
   "not_found",
   "invalid_request",
 ] as const;
-export type MarketRefreshSettleOutcome =
-  (typeof marketRefreshSettleOutcomes)[number];
+export type MarketRefreshRunSettleOutcome =
+  (typeof marketRefreshRunSettleOutcomes)[number];
 
 export const marketRefreshDeadLetterOutcomes = [
   "dead_lettered",
