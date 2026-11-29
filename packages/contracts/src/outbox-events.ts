@@ -580,6 +580,30 @@ export type AutonomousSourcingLearningsUpdateRequestedEnvelope = z.infer<
   typeof autonomousSourcingLearningsUpdateRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingRolePersonasWriteRequestedEventName =
+  "provena/autonomous-sourcing-role-personas.write.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_persona_writing` is the producer for this event, for a
+ * round that needs its Role's personas written. `recordId` is the
+ * `app.autonomous_sourcing_persona_runs.id`; the brief, the companies, the lessons and the
+ * personas stay off this envelope and are reloaded from the pinned run in the claim.
+ */
+export const autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingRolePersonasWriteRequestedEnvelope = z.infer<
+  typeof autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema
+>;
+
 export const marketHeadcountBackfillRequestedEventName =
   "provena/market-headcount.backfill.requested.v1" as const;
 
@@ -934,6 +958,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingLearningsUpdateRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingRolePersonasWriteRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [autonomousSourcingTargetCompanyConfirmRequestedEventName]: Object.freeze({

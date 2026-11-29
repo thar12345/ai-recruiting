@@ -70,6 +70,9 @@ export {
   autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
   autonomousSourcingLearningsUpdateRequestedEventName,
   type AutonomousSourcingLearningsUpdateRequestedEnvelope,
+  autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema,
+  autonomousSourcingRolePersonasWriteRequestedEventName,
+  type AutonomousSourcingRolePersonasWriteRequestedEnvelope,
   autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
   autonomousSourcingTargetCompanyConfirmRequestedEventName,
   type AutonomousSourcingTargetCompanyConfirmRequestedEnvelope,
@@ -885,6 +888,14 @@ export {
   type AutonomousSourcingSearchFailureReason,
   type AutonomousSourcingStoredPersonaJson,
 } from "./autonomous-sourcing-persona.ts";
+export {
+  autonomousSourcingRolePersonaWriterAnswerSchema,
+  autonomousSourcingRolePersonaWriterCompanyRefPattern,
+  autonomousSourcingRolePersonaWriterJsonSchema,
+  autonomousSourcingRolePersonaWriterLimits,
+  autonomousSourcingRolePersonaWriterPersonaRefPattern,
+  type AutonomousSourcingRolePersonaWriterAnswer,
+} from "./autonomous-sourcing-role-persona-writer.ts";
 export {
   autonomousSourcingRolePersonaSchema,
   autonomousSourcingRolePersonaSpecSchema,
