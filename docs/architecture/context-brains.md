@@ -4,6 +4,8 @@ A Context Brain is what Provena knows about a Company or one of its Roles, built
 
 ## Flow
 
+The Company Brain build described in [context-brain-builds.md](context-brain-builds.md) reads the live version in its own begin door and publishes from `private.settle_context_brain_build`, which calls `private.publish_context_brain_version`. It shares `prepareComposedContextBrainVersion` with the commands below.
+
 1. A build reads the current version and its lock version with `loadContextBrainForBuild` in `packages/application/src/context-brain.ts`. The door is `private.load_context_brain_for_build`.
 2. The build proposes items with quotes and sources. `publishComposedContextBrainVersion` in the same file drops what the store would refuse. An item whose text fails `contextBrainItemTextRefusal` in `packages/contracts/src/context-brain.ts` is dropped. A missing stable key is derived. `groundContextBrainDraft` in `packages/domain/src/context-brain.ts` keeps only items with evidence that holds up.
 3. With no item left the answer is `nothing_to_publish` and no door is called. Otherwise the worker calls `private.publish_context_brain_version`, which calls `private.store_context_brain_version`.
@@ -124,8 +126,8 @@ Item text, quotes and web titles are client or public text and count as personal
 
 ## Known gaps
 
-- No build writes a version. The doors have no caller, and no table records builds, so `app.context_brain_versions.build_id` has no foreign key.
+- `app.context_brain_versions.build_id` has no foreign key. `app.context_brain_builds` points at its versions, and the version column is checked against it only by the settle door.
 - Nothing removes quotes from a version when a context item is deleted. `private.withdraw_context_brain_versions` has no caller.
 - Member edit, pin and rollback have no door. `private.store_context_brain_version` accepts their sources.
-- No web page or workflow function calls a Brain door.
-- No concurrency test covers two first publishes of one Brain, or a publish against a withdrawal. The lock order above is the design.
+- No web page calls a Brain door. No workflow function calls `loadContextBrainForBuild` or `publishComposedContextBrainVersion`. Only the Company Brain build publishes, through its settle door.
+- No concurrency test covers a publish against a withdrawal. `scripts/local/verify-context-brain-build-concurrency.ts` races builds, but nothing calls `private.withdraw_context_brain_versions`. The lock order above is the design.

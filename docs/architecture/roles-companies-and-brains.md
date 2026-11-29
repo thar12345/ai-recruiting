@@ -407,6 +407,11 @@ an unrelated edit preserves its saved contents.
 - Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
+- Context Brain: a second, separate store for a Company's knowledge. `build-context-brain-v1`
+  reads the current version, items and sources of these tables without locking or changing
+  them and composes a new Context Brain version from them and from client context.
+  Nothing in the current app reads that store. See
+  [context-brain-builds.md](context-brain-builds.md).
 - Client stage: a Company's headcount, growth, funding round and total funding are
   structured data in `app.client_company_stages`, read after a Brain job by the step
   `capture-client-stage` or entered by a Member on the Company page. Autonomous

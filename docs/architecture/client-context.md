@@ -185,7 +185,7 @@ A Member add takes an advisory lock named for the Member and key, the scope row 
 
 ### The removal event
 
-`provena/context-item.removed.v1` is registered in lane `interactive`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the item's Role or null, and `recordId` the item. It holds no text or title. Nothing consumes it yet.
+`provena/context-item.removed.v1` is registered in lane `interactive`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the item's Role or null, and `recordId` the item. It holds no text or title. `build-context-brain-v1` consumes it as an `item_removed` build trigger. See [context-brain-builds.md](context-brain-builds.md).
 
 ## Context requests
 
@@ -261,7 +261,7 @@ The application applies the allowed sources. `listOpenContextAsks` in `packages/
 
 ### The sweep
 
-`sweep-context-requests-v1` runs every five minutes, one at a time, and only while MCP Connect is configured. It calls `private.sweep_context_requests` with a limit of 200: it queues the missing `company_initial` and `role_initial` requests of connected Companies, lowest Company id first, then records the expiry of open requests past their window, then cancels requests of archived Roles and Companies. Queueing comes first because it takes each scope's advisory lock before that scope's request rows, like every other path. The expiry and cancel steps skip rows another transaction holds and never wait, and the next sweep finds them. Queueing a scope also records the expiry of that scope's own past-due open request, which the sweep's expired count then omits. A second step, `import-role-inputs`, calls the import with a batch of 25, so a failed import retries without repeating the sweep. A third step, `requeue-context-item-extractions`, calls `private.requeue_context_item_extractions` with a batch of 100 to queue or redispatch extractions that never ran or stalled, as described in [context-extraction.md](context-extraction.md). The output holds counts and `hasMore` for each step, no identifier.
+`sweep-context-requests-v1` runs every five minutes, one at a time, and only while MCP Connect is configured. It calls `private.sweep_context_requests` with a limit of 200: it queues the missing `company_initial` and `role_initial` requests of connected Companies, lowest Company id first, then records the expiry of open requests past their window, then cancels requests of archived Roles and Companies. Queueing comes first because it takes each scope's advisory lock before that scope's request rows, like every other path. The expiry and cancel steps skip rows another transaction holds and never wait, and the next sweep finds them. Queueing a scope also records the expiry of that scope's own past-due open request, which the sweep's expired count then omits. A second step, `import-role-inputs`, calls the import with a batch of 25, so a failed import retries without repeating the sweep. A third step, `requeue-context-item-extractions`, calls `private.requeue_context_item_extractions` with a batch of 100 to queue or redispatch extractions that never ran or stalled, as described in [context-extraction.md](context-extraction.md). A fourth step, `queue-due-context-brain-builds`, calls `private.queue_due_context_brain_builds` with a batch of 25 to queue the Company Brain builds that are due, as described in [context-brain-builds.md](context-brain-builds.md). The output holds counts and `hasMore` for each step, no identifier.
 
 ### Locks
 

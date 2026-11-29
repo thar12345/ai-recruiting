@@ -8,7 +8,7 @@ Context extraction reads each complete context item once and keeps the facts a m
 2. `extract-context-item-v1` in `apps/workflows/src/inngest/extract-context-item.ts` takes the event. With MCP Connect off it returns `disabled` before any step.
 3. Step `start-context-item-extraction` calls `private.start_context_item_extraction`. The first delivery queues attempt 1 on the delivered event, plans the windows and claims the attempt for the Inngest run. The answer is ids and counts.
 4. One step per window, `extract-context-window-<n>`, runs `runContextExtractionWindow` in `packages/application/src/context-item-extraction.ts`. It opens the window with `private.begin_context_extraction_window`, calls the model, grounds the answer and records it with `private.record_context_extraction_window`. The window text stays inside the step.
-5. Step `complete-context-item-extraction` calls `private.complete_context_item_extraction`. The attempt becomes `extracted` and one `provena/context-brain.build.requested.v1` event is written for the Company Brain when a Company fact exists and for each Role Brain with a Role fact.
+5. Step `complete-context-item-extraction` calls `private.complete_context_item_extraction`. The attempt becomes `extracted` and one `provena/context-brain.build.requested.v1` event is written for the Company Brain when a Company fact exists and for each Role Brain with a Role fact. `build-context-brain-v1` consumes the Company event and returns `role_scope_unsupported` for a Role event. See [context-brain-builds.md](context-brain-builds.md).
 6. After the retries are used, the failure handler calls `private.dead_letter_context_item_extraction` under the failed run's id.
 
 ## Components
@@ -100,7 +100,6 @@ Facts, quotes and item text are client text and count as personal data. They are
 
 ## Known gaps
 
-- Nothing consumes `provena/context-brain.build.requested.v1`. The dispatcher publishes it and no function listens.
 - A Member's removal deletes the facts and quotes of an item, but no door redacts a connector item, so a connector item's facts stay until the retention flow (MC-11) removes the item.
 - No page or action calls the retry door, and no read door returns facts.
 - No recorded evaluation measures how often a real model paraphrases a quote or follows text planted in an item.

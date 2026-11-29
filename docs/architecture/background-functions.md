@@ -12,17 +12,18 @@ Schedules are in each function definition.
 
 ## Platform and Brains
 
-| Id                                       | Trigger                                | Purpose                                                                                                            |
-| ---------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `dispatch-outbox-v1`                     | scan event, cron                       | Publish generic outbox rows.                                                                                       |
-| `dispatch-a2-outbox-v1`                  | scan event, cron                       | Publish Role Brain rows.                                                                                           |
-| `dispatch-a3-company-brain-outbox-v1`    | scan event, cron                       | Recover stale Company Brain jobs, then publish.                                                                    |
-| `infrastructure-canary`                  | none, invoked manually                 | One `confirm-runtime` step for smoke tests.                                                                        |
-| `generate-role-brain-v1` F               | `role-brain.generate.requested.v1`     | Extract a Role Brain from a transcript.                                                                            |
-| `generate-role-brain-diff-v1` F          | `role-brain.diff.requested.v1`         | Weekly Role Brain diff.                                                                                            |
-| `generate-company-brain-v1` F            | `company-brain.generate.requested.v1`  | Research and persist a grounded Company Brain.                                                                     |
-| `extract-context-item-v1` F              | `context-item.extraction.requested.v1` | Read a context item in windows and keep the facts with word-for-word quotes. Runs only with `MCP_CONNECT_ENABLED`. |
-| `enqueue-due-company-brain-refreshes-v1` | cron                                   | Produce refresh intents through the outbox.                                                                        |
+| Id                                       | Trigger                                                                                             | Purpose                                                                                                                                     |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dispatch-outbox-v1`                     | scan event, cron                                                                                    | Publish generic outbox rows.                                                                                                                |
+| `dispatch-a2-outbox-v1`                  | scan event, cron                                                                                    | Publish Role Brain rows.                                                                                                                    |
+| `dispatch-a3-company-brain-outbox-v1`    | scan event, cron                                                                                    | Recover stale Company Brain jobs, then publish.                                                                                             |
+| `infrastructure-canary`                  | none, invoked manually                                                                              | One `confirm-runtime` step for smoke tests.                                                                                                 |
+| `generate-role-brain-v1` F               | `role-brain.generate.requested.v1`                                                                  | Extract a Role Brain from a transcript.                                                                                                     |
+| `generate-role-brain-diff-v1` F          | `role-brain.diff.requested.v1`                                                                      | Weekly Role Brain diff.                                                                                                                     |
+| `generate-company-brain-v1` F            | `company-brain.generate.requested.v1`                                                               | Research and persist a grounded Company Brain.                                                                                              |
+| `extract-context-item-v1` F              | `context-item.extraction.requested.v1`                                                              | Read a context item in windows and keep the facts with word-for-word quotes. Runs only with `MCP_CONNECT_ENABLED`.                          |
+| `build-context-brain-v1` F               | `context-brain.build.requested.v1`, `context-item.removed.v1`, `context-brain.compose.requested.v1` | Compose a Company Brain version from client facts, web research and the live version, and publish it. Runs only with `MCP_CONNECT_ENABLED`. |
+| `enqueue-due-company-brain-refreshes-v1` | cron                                                                                                | Produce refresh intents through the outbox.                                                                                                 |
 
 ## Sourcing
 
@@ -112,9 +113,9 @@ See [booking-sync.md](booking-sync.md).
 
 See [client-context.md](client-context.md#the-sweep).
 
-| Id                          | Trigger               | Purpose                                                                                                                                                                                                                                                                             |
-| --------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sweep-context-requests-v1` | cron, every 5 minutes | Expire and cancel context requests, queue the missing initial requests of connected Companies, then mirror Role job descriptions and intake transcripts as context items, then queue or redispatch the extractions that never ran or stalled. Runs only with `MCP_CONNECT_ENABLED`. |
+| Id                          | Trigger               | Purpose                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sweep-context-requests-v1` | cron, every 5 minutes | Expire and cancel context requests, queue the missing initial requests of connected Companies, then mirror Role job descriptions and intake transcripts as context items, then queue or redispatch the extractions that never ran or stalled, then queue the Company Brain builds that are due and redispatch the ones that stalled. Runs only with `MCP_CONNECT_ENABLED`. |
 
 ## Agent chat
 
