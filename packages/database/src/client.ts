@@ -45,6 +45,8 @@ import {
   createClientMailboxWorkerRepository,
 } from "./client-mailbox-repository.ts";
 import type {
+  LandingSearchDeliveryPort,
+  LandingSearchIntakePort,
   CalcomConnectionPort,
   CalcomConnectionWorkerPort,
   CalcomBookingAlertStore,
@@ -68,6 +70,7 @@ import {
   createCalcomBookingAlertRepository,
   createCalcomBookingReviewRepository,
 } from "./calcom-booking-review-repository.ts";
+import { createLandingSearchRequestRepository } from "./landing-search-request-repository.ts";
 import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
@@ -740,6 +743,8 @@ export interface Database
     CalcomReconcileStore,
     CalcomBookingReviewPort,
     CalcomBookingAlertStore,
+    LandingSearchIntakePort,
+    LandingSearchDeliveryPort,
     CalcomRetentionStore,
     UnbookedCandidateSweepStore,
     UnmatchedReplyStorePort,
@@ -1667,6 +1672,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const calcomBookingAlerts = createCalcomBookingAlertRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const landingSearchRequests = createLandingSearchRequestRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3114,6 +3123,32 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return calcomBookingAlerts.settleCalcomBookingAlert(...args);
+    },
+    enqueueLandingSearchRequest: async (
+      ...args: Parameters<
+        LandingSearchIntakePort["enqueueLandingSearchRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return landingSearchRequests.enqueueLandingSearchRequest(...args);
+    },
+    claimLandingSearchRequest: async (
+      ...args: Parameters<
+        LandingSearchDeliveryPort["claimLandingSearchRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return landingSearchRequests.claimLandingSearchRequest(...args);
+    },
+    settleLandingSearchRequest: async (
+      ...args: Parameters<
+        LandingSearchDeliveryPort["settleLandingSearchRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return landingSearchRequests.settleLandingSearchRequest(...args);
     },
     redactDismissedCalcomBookings: async () => {
       if (closed || options.runtime !== "worker")
