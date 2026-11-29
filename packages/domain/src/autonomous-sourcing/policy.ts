@@ -1,7 +1,7 @@
 import {
-  defaultMarketSignalRules,
-  parseMarketSignalRules,
-  type MarketSignalRules,
+  defaultMarketSignalRulesDocument,
+  parseMarketSignalRulesDocument,
+  type MarketSignalRulesDocument,
 } from "../market-signals/signal-kinds.ts";
 
 /**
@@ -71,7 +71,7 @@ export type AutonomousSourcingPolicyIntegerSetting = Readonly<{
 export type AutonomousSourcingPolicyRulesSetting = Readonly<{
   key: "market_signal_rules_json";
   kind: "rules";
-  default: MarketSignalRules;
+  default: MarketSignalRulesDocument;
   group: "signal_fades";
   appliesAt: AutonomousSourcingPolicyAppliesAt;
   ticket: string;
@@ -378,7 +378,7 @@ export const autonomousSourcingPolicySettings: readonly AutonomousSourcingPolicy
     Object.freeze({
       key: "market_signal_rules_json",
       kind: "rules",
-      default: defaultMarketSignalRules,
+      default: defaultMarketSignalRulesDocument,
       group: "signal_fades",
       appliesAt: "next_recompute",
       ticket: "PRO-655",
@@ -623,7 +623,7 @@ export function checkAutonomousSourcingPolicySettings(
     }
     const value = values[setting.key];
     if (setting.kind === "rules") {
-      if (parseMarketSignalRules(value) === null) {
+      if (parseMarketSignalRulesDocument(value) === null) {
         problem(setting.key, "invalid_rules", null, null);
       } else {
         valid.add(setting.key);

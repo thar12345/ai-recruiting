@@ -31,6 +31,7 @@ export const talentIntelligencePolicyUnits = [
   "percent",
   "people",
   "points",
+  "months",
 ] as const;
 export type TalentIntelligencePolicyUnit =
   (typeof talentIntelligencePolicyUnits)[number];
@@ -149,6 +150,24 @@ export const talentIntelligencePolicySettings: readonly TalentIntelligencePolicy
       100,
       "next_read",
       "PRO-753",
+    ),
+    integer(
+      "market_leadership_arrival_fade_months",
+      "months",
+      9,
+      1,
+      120,
+      "next_read",
+      "PRO-756",
+    ),
+    integer(
+      "market_tender_offer_fade_months",
+      "months",
+      6,
+      1,
+      120,
+      "next_read",
+      "PRO-756",
     ),
   ]);
 

@@ -1203,6 +1203,42 @@
       "asOf": "2026-11-20",
       "fadeMonths": 6,
       "expected": false
+    },
+    {
+      "name": "a leadership arrival 8 months 30 days old is live under the 9 month policy fade",
+      "kind": "leadership_arrival",
+      "occurredOn": "2026-02-21",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "a leadership arrival at 9 whole months has faded",
+      "kind": "leadership_arrival",
+      "occurredOn": "2026-02-20",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": false
+    },
+    {
+      "name": "a tender offer 5 months 30 days old is live under the 6 month policy fade",
+      "kind": "tender_offer",
+      "occurredOn": "2026-05-21",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "a tender offer at 6 whole months has faded",
+      "kind": "tender_offer",
+      "occurredOn": "2026-05-20",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": false
     }
   ],
   "scoreCases": [
@@ -1325,6 +1361,22 @@
         }
       ],
       "expected": 60
+    },
+    {
+      "name": "a chief executive arrival and a completed tender offer add their weights",
+      "signals": [
+        {
+          "kind": "leadership_arrival",
+          "strength": "high",
+          "occurredOn": "2026-10-01"
+        },
+        {
+          "kind": "tender_offer",
+          "strength": "medium",
+          "occurredOn": "2026-10-01"
+        }
+      ],
+      "expected": 50
     },
     {
       "name": "no signal scores zero",

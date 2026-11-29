@@ -28,6 +28,8 @@ describe("talent intelligence policy catalogue", () => {
       "refresh_headcount_move_min_percent",
       "refresh_headcount_move_min_people",
       "refresh_openness_move_min_points",
+      "market_leadership_arrival_fade_months",
+      "market_tender_offer_fade_months",
     ]);
   });
 
@@ -41,7 +43,7 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers and 3 manual refreshes a day", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, and 9 and 6 month fades", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
@@ -52,6 +54,8 @@ describe("talent intelligence policy catalogue", () => {
       refresh_headcount_move_min_percent: 10,
       refresh_headcount_move_min_people: 5,
       refresh_openness_move_min_points: 10,
+      market_leadership_arrival_fade_months: 9,
+      market_tender_offer_fade_months: 6,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -163,6 +167,8 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "refresh_headcount_move_min_percent",
         "refresh_headcount_move_min_people",
         "refresh_openness_move_min_points",
+        "market_leadership_arrival_fade_months",
+        "market_tender_offer_fade_months",
       ].map((setting) => ({
         setting,
         code: "missing_setting",

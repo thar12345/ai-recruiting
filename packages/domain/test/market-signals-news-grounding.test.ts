@@ -17,6 +17,8 @@ import {
   marketNewsEvidenceKeys,
   marketNewsFailOutcomes,
   marketNewsFailResultCodes,
+  marketNewsFunctionDetails,
+  marketNewsFunctionKeys,
   marketNewsLeaderRoleOf,
   marketNewsLeaderRoles,
   marketNewsListingDetail,
@@ -54,6 +56,7 @@ function modelEvent(event: VectorEvent): MarketNewsModelEvent {
   return {
     company: { domain: event.company.domain, name: event.company.name },
     detail: event.detail,
+    function: event.function,
     kind: event.kind,
     occurredOn: event.occurredOn,
     sourceUrl: event.sourceUrl,
@@ -91,7 +94,7 @@ function inputOf(
 }
 
 describe("market news vocabulary", () => {
-  it("makes a signal of the seven kinds the data rules do not write", () => {
+  it("makes a signal of the nine kinds the data rules do not write", () => {
     expect([...marketNewsSignalKinds]).toEqual([
       "layoffs",
       "hiring_freeze",
@@ -100,6 +103,8 @@ describe("market news vocabulary", () => {
       "acquired",
       "rto_mandate",
       "strategy_change",
+      "leadership_arrival",
+      "tender_offer",
     ]);
     expect(marketNewsSignalKinds.length).toBe(
       marketSignalKinds.length - marketSignalDataRuleKinds.length,
@@ -130,6 +135,10 @@ describe("market news vocabulary", () => {
         scale_notable: "medium",
         scale_small: "low",
       },
+      leadership_arrival: {
+        arrival_ceo: "high",
+        arrival_function_head: "medium",
+      },
       leadership_exits: {
         exit_ceo: "high",
         exit_founder: "high",
@@ -144,6 +153,10 @@ describe("market news vocabulary", () => {
         strategy_pivot: "medium",
         strategy_restructuring: "low",
         strategy_scandal: "medium",
+      },
+      tender_offer: {
+        tender_announced: "low",
+        tender_completed: "medium",
       },
     });
     expect(Object.keys(marketNewsDetailStrengths).sort()).toEqual(
@@ -171,6 +184,10 @@ describe("market news vocabulary", () => {
       "strategy_pivot",
       "strategy_restructuring",
       "strategy_scandal",
+      "arrival_ceo",
+      "arrival_function_head",
+      "tender_announced",
+      "tender_completed",
       "listing",
       "none",
     ]);
@@ -224,9 +241,50 @@ describe("market news vocabulary", () => {
   });
 
   it("keys a stored news signal by kind and day, with the prefix data rules lack", () => {
-    expect(marketNewsDedupeKey("layoffs", "2026-11-10")).toBe(
+    expect(marketNewsDedupeKey("layoffs", "2026-11-10", null)).toBe(
       "news:layoffs:2026-11-10",
     );
+  });
+
+  it("puts the function in the key of a signal that has one", () => {
+    expect(
+      marketNewsDedupeKey("leadership_arrival", "2026-11-10", "sales"),
+    ).toBe("news:leadership_arrival:sales:2026-11-10");
+    expect(marketNewsDedupeKey("leadership_arrival", "2026-11-10", null)).toBe(
+      "news:leadership_arrival:2026-11-10",
+    );
+  });
+
+  it("names the functions a new function head may lead: the role-function list without other", () => {
+    expect([...marketNewsFunctionKeys]).toEqual([
+      "sales",
+      "engineering",
+      "product",
+      "marketing",
+      "customer_success",
+      "operations",
+      "finance",
+      "people",
+      "design",
+      "legal",
+      "research",
+      "consulting",
+    ]);
+    expect([...marketNewsFunctionDetails]).toEqual(["arrival_function_head"]);
+  });
+
+  it("gives no detail that arms a candidate a function", () => {
+    for (const kind of marketNewsSignalKinds) {
+      for (const [detail, strength] of Object.entries(
+        marketNewsDetailStrengths[kind],
+      )) {
+        if (strength === "high") {
+          expect(marketNewsFunctionDetails as readonly string[]).not.toContain(
+            detail,
+          );
+        }
+      }
+    }
   });
 });
 
@@ -389,10 +447,14 @@ describe("market news task vocabulary", () => {
     ]);
   });
 
-  it("reads a leader role from an exit detail alone", () => {
+  it("reads a leader role from an exit or arrival detail alone", () => {
     expect(marketNewsLeaderRoleOf("exit_ceo")).toBe("ceo");
     expect(marketNewsLeaderRoleOf("exit_founder")).toBe("founder");
     expect(marketNewsLeaderRoleOf("exit_function_head")).toBe("function_head");
+    expect(marketNewsLeaderRoleOf("arrival_ceo")).toBe("ceo");
+    expect(marketNewsLeaderRoleOf("arrival_function_head")).toBe(
+      "function_head",
+    );
     expect(marketNewsLeaderRoleOf("scale_major")).toBeNull();
     expect(marketNewsLeaderRoleOf("toString")).toBeNull();
     expect(marketNewsLeaderRoleOf("__proto__")).toBeNull();
@@ -455,9 +517,12 @@ describe("market news grounding vectors", () => {
 
 describe("market news grounding", () => {
   const northwind = vectors.companies[0]!;
-  const strong = (overrides: Partial<MarketNewsModelEvent> = {}) => ({
+  const strong = (
+    overrides: Partial<MarketNewsModelEvent> = {},
+  ): MarketNewsModelEvent => ({
     company: { domain: northwind.domain, name: northwind.name },
     detail: "scale_major",
+    function: null,
     kind: "layoffs",
     occurredOn: "2026-11-10",
     sourceUrl: vectors.returnedSourceUrls[0]!,
@@ -542,6 +607,7 @@ describe("market news grounding", () => {
     expect(result.events).toEqual([
       {
         detail: "exit_ceo",
+        functionKey: null,
         kind: "leadership_exits",
         leaderRole: "ceo",
         marketCompanyId: northwind.id,

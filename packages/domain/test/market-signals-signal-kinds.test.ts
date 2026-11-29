@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest";
 import vectors from "../src/market-signals/market-signals.vectors.json" with { type: "json" };
 import {
   defaultMarketSignalRules,
+  defaultMarketSignalRulesDocument,
   isMarketSignalLive,
+  marketSignalFadeMonthsRange,
+  marketSignalFunctionKinds,
+  marketSignalRulesDocumentKinds,
+  marketSignalTalentIntelligenceFadeKinds,
+  parseMarketSignalRulesDocument,
+  talentIntelligencePolicyDefaults,
   marketSignalApplyOutcomes,
   marketSignalChangeKinds,
   marketSignalChangeReasons,
@@ -29,7 +36,7 @@ function clone(): Record<string, unknown> {
 }
 
 describe("market signal vocabulary", () => {
-  it("names the ten kinds and the three a rule writes", () => {
+  it("names the twelve kinds and the three a rule writes", () => {
     expect([...marketSignalKinds]).toEqual([
       "layoffs",
       "stalled_funding",
@@ -41,6 +48,8 @@ describe("market signal vocabulary", () => {
       "rto_mandate",
       "vesting_cohort",
       "strategy_change",
+      "leadership_arrival",
+      "tender_offer",
     ]);
     expect([...marketSignalDataRuleKinds]).toEqual([
       "stalled_funding",
@@ -52,6 +61,23 @@ describe("market signal vocabulary", () => {
         marketSignalKinds.includes(kind),
       ),
     ).toBe(true);
+  });
+
+  it("splits the kinds between the stored document and the talent intelligence policy", () => {
+    expect([...marketSignalRulesDocumentKinds]).toEqual(
+      marketSignalKinds.slice(0, 10),
+    );
+    expect([...marketSignalTalentIntelligenceFadeKinds]).toEqual([
+      "leadership_arrival",
+      "tender_offer",
+    ]);
+    expect(
+      [
+        ...marketSignalRulesDocumentKinds,
+        ...marketSignalTalentIntelligenceFadeKinds,
+      ].sort(),
+    ).toEqual([...marketSignalKinds].sort());
+    expect([...marketSignalFunctionKinds]).toEqual(["leadership_arrival"]);
   });
 
   it("names the origins, strengths and the closed change vocabulary", () => {
@@ -114,7 +140,7 @@ describe("market signal rules", () => {
   });
 
   it("seeds the three data kinds without a fade and the others with one", () => {
-    expect(defaultMarketSignalRules.fadeMonths).toEqual({
+    expect(defaultMarketSignalRulesDocument.fadeMonths).toEqual({
       acquired: 24,
       down_round: 12,
       headcount_shrinking: null,
@@ -126,6 +152,17 @@ describe("market signal rules", () => {
       strategy_change: 6,
       vesting_cohort: null,
     });
+    expect(defaultMarketSignalRules.fadeMonths).toEqual({
+      ...defaultMarketSignalRulesDocument.fadeMonths,
+      leadership_arrival: 9,
+      tender_offer: 6,
+    });
+    expect(defaultMarketSignalRules.fadeMonths.leadership_arrival).toBe(
+      talentIntelligencePolicyDefaults.market_leadership_arrival_fade_months,
+    );
+    expect(defaultMarketSignalRules.fadeMonths.tender_offer).toBe(
+      talentIntelligencePolicyDefaults.market_tender_offer_fade_months,
+    );
     expect(defaultMarketSignalRules.weights).toEqual({
       high: 30,
       low: 10,
@@ -314,6 +351,55 @@ describe("market signal rules", () => {
       expect(parseMarketSignalRules(value)).toBeNull();
     },
   );
+
+  it.each(["leadership_arrival", "tender_offer"] as const)(
+    "refuses a missing %s fade",
+    (kind) => {
+      const rules = clone();
+      delete (rules.fadeMonths as Record<string, unknown>)[kind];
+      expect(parseMarketSignalRules(rules)).toBeNull();
+    },
+  );
+
+  it.each(["leadership_arrival", "tender_offer"] as const)(
+    "holds the %s fade to whole months in the fade range",
+    (kind) => {
+      for (const bad of [
+        null,
+        0,
+        marketSignalFadeMonthsRange[1] + 1,
+        4.5,
+        "9",
+      ]) {
+        const rules = clone();
+        (rules.fadeMonths as Record<string, unknown>)[kind] = bad;
+        expect(parseMarketSignalRules(rules)).toBeNull();
+      }
+      for (const good of marketSignalFadeMonthsRange) {
+        const rules = clone();
+        (rules.fadeMonths as Record<string, unknown>)[kind] = good;
+        expect(parseMarketSignalRules(rules)?.fadeMonths[kind]).toBe(good);
+      }
+    },
+  );
+
+  it("refuses the stored ten-fade document as rules in force", () => {
+    expect(
+      parseMarketSignalRules(
+        JSON.parse(JSON.stringify(defaultMarketSignalRulesDocument)),
+      ),
+    ).toBeNull();
+  });
+
+  it("reads the stored document and refuses the twelve-fade rules in force as a document", () => {
+    const document = JSON.parse(
+      JSON.stringify(defaultMarketSignalRulesDocument),
+    );
+    expect(parseMarketSignalRulesDocument(document)).toEqual(
+      defaultMarketSignalRulesDocument,
+    );
+    expect(parseMarketSignalRulesDocument(clone())).toBeNull();
+  });
 
   it("accepts a changed fade and keeps the rest", () => {
     const rules = clone();

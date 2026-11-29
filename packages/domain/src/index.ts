@@ -1369,6 +1369,8 @@ export {
   marketNewsEvidenceKeys,
   marketNewsFailOutcomes,
   marketNewsFailResultCodes,
+  marketNewsFunctionDetails,
+  marketNewsFunctionKeys,
   marketNewsLeaderRoleOf,
   marketNewsLeaderRoles,
   marketNewsListingDetail,
@@ -1470,6 +1472,7 @@ export {
 } from "./market-signals/signal-rules.ts";
 export {
   defaultMarketSignalRules,
+  defaultMarketSignalRulesDocument,
   isMarketSignalLive,
   marketSignalApplyOutcomes,
   marketSignalChangeKinds,
@@ -1477,6 +1480,7 @@ export {
   marketSignalDataRuleKinds,
   marketSignalDerivationSchemaVersion,
   marketSignalFadeMonthsRange,
+  marketSignalFunctionKinds,
   marketSignalGainReasons,
   marketSignalKinds,
   marketSignalLossReasons,
@@ -1488,10 +1492,13 @@ export {
   marketSignalRuleStates,
   marketSignalRulesVersion,
   marketSignalRuleVersionPattern,
+  marketSignalRulesDocumentKinds,
   marketSignalStrengths,
+  marketSignalTalentIntelligenceFadeKinds,
   marketSignalUnknownGraceDaysRange,
   marketSignalWeightRange,
   parseMarketSignalRules,
+  parseMarketSignalRulesDocument,
   type MarketSignalApplyOutcome,
   type MarketSignalChangeKind,
   type MarketSignalChangeReason,
@@ -1502,7 +1509,10 @@ export {
   type MarketSignalReadOutcome,
   type MarketSignalRuleState,
   type MarketSignalRules,
+  type MarketSignalRulesDocument,
+  type MarketSignalRulesDocumentKind,
   type MarketSignalStrength,
+  type MarketSignalTalentIntelligenceFadeKind,
 } from "./market-signals/signal-kinds.ts";
 export * from "./talent-intelligence/index.ts";
 export {
