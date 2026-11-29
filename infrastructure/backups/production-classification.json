@@ -642,6 +642,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_company_identifier_conflicts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_identifiers",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_company_snapshots",
       "disposition": "exported"
     },
@@ -675,6 +683,10 @@
     },
     {
       "name": "app.market_signals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_tracking_requests",
       "disposition": "exported"
     },
     {
