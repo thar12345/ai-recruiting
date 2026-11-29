@@ -219,9 +219,12 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
   where constraint_row.conname = 'job_runs_market_refresh_request_shape_check'
     and constraint_row.conrelid = 'app.job_runs'::pg_catalog.regclass
     and constraint_row.convalidated), 1, 'the job run shape check exists and is validated');
-select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
-    - 'daily_cap_micro_usd' - 'reservation_timeout_minutes' - 'company_lookup_reserve_micro_usd'
-    - 'peer_tracking_daily_limit'
+select is((select pg_catalog.jsonb_build_object(
+    'manual_refresh_daily_limit', policy_row.manual_refresh_daily_limit,
+    'manual_refresh_max_companies', policy_row.manual_refresh_max_companies,
+    'refresh_headcount_move_min_percent', policy_row.refresh_headcount_move_min_percent,
+    'refresh_headcount_move_min_people', policy_row.refresh_headcount_move_min_people,
+    'refresh_openness_move_min_points', policy_row.refresh_openness_move_min_points)
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,
@@ -879,6 +882,8 @@ select is((select pg_catalog.jsonb_array_length(doc -> 'estimate') from mr_vecto
   'the estimate vectors are the eight of the domain file');
 select is((select pg_catalog.jsonb_array_length(doc -> 'decision') from mr_vectors), 13,
   'the decision vectors are the thirteen of the domain file');
+-- The helpers are granted to no role, so the table owner runs them.
+set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer
   from mr_vectors
   cross join lateral pg_catalog.jsonb_to_recordset(mr_vectors.doc -> 'estimate') as vector(
@@ -905,6 +910,7 @@ select is((select pg_catalog.string_agg(distinct vector ->> 'expected', ',' orde
   'and the vectors reach every decision');
 select is(private.market_refresh_request_decision(null, 0, 3, 1, 1, 1, 1), null,
   'a null input answers null and never admissible');
+reset role;
 
 -- ---------------------------------------------------------------------------
 -- The estimate door
@@ -972,6 +978,7 @@ select is(pg_temp.estj(), pg_temp.expect_est(3, 0, 21000),
   'the scope counts the pointed and Member-tracked companies that have no job today, with the cap whole');
 select is(pg_temp.n($q$select pg_catalog.count(*)::text from app.market_refresh_runs
     where run_date = pg_temp.today()$q$), 0, 'and reading it created no run row');
+set local role provena_migrator;
 select is((select pg_catalog.string_agg(scope_row.scope_position || ':' || company_row.exa_company_id,
     ',' order by scope_row.scope_position)
   from private.market_refresh_scope_companies(pg_temp.today(), null) as scope_row
@@ -982,6 +989,7 @@ select is((select pg_catalog.count(*)::integer
 select is((select pg_catalog.count(*)::integer
   from private.market_refresh_scope_companies(pg_temp.today() + 1, null)), 4,
   'and another day has no jobs, so j1 is in its scope');
+reset role;
 
 select is(pg_temp.set('{"manual_refresh_max_companies": 2}'), 'changed',
   'the Member sets the manual company maximum to two');
@@ -1360,10 +1368,12 @@ select is(pg_temp.jline(pg_temp.jobof(pg_temp.rid(2, 13))), 'processing|-|true|t
 
 -- m1 has an older snapshot, so its turn comes after the two that have never been looked up.
 select pg_temp.snap(pg_temp.job('exa-364-m1', pg_temp.today() - 3), pg_temp.today() - 3);
+set local role provena_migrator;
 select is((select pg_catalog.string_agg(company_row.exa_company_id, ',' order by scope_row.scope_position)
   from private.market_refresh_scope_companies(pg_temp.today(), null) as scope_row
   join app.market_companies as company_row on company_row.id = scope_row.market_company_id),
   'exa-364-p1,exa-364-p2,exa-364-m1', 'so the scope runs p1, p2, m1');
+reset role;
 
 select is(pg_temp.qs(pg_temp.jobof(pg_temp.rid(2, 13)), 0) ->> 'outcome', 'invalid_request',
   'a batch of zero is invalid');
