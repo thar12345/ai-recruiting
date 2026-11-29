@@ -1173,7 +1173,9 @@ describe("schema compatibility", () => {
     // floor stays at the authority migration.
     // The company workspace link adds one operator-only door that no runtime
     // role calls, so every runtime minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127081700");
+    // The talent intelligence foundation raises the head alone: new tables and doors no deployed
+    // runtime calls.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129045138");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits

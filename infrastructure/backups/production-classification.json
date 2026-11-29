@@ -1142,6 +1142,22 @@
       "disposition": "exported"
     },
     {
+      "name": "app.talent_intelligence_policy_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_policy_versions",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_intelligence_spend_days",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_spend_reservations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.training_dataset_releases",
       "disposition": "exported"
     },

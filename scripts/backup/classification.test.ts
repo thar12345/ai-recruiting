@@ -74,8 +74,12 @@ test("loads the checked production classification", () => {
       disposition: "migration-recreated",
       name: "app.slack_client_policy",
     },
+    {
+      disposition: "migration-recreated",
+      name: "app.talent_intelligence_policy_versions",
+    },
   ]);
-  assert.equal(exported.length, 285);
+  assert.equal(exported.length, 288);
   for (const name of [
     "app.candidacy_booking_refs",
     "app.calcom_accounts",
