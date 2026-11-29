@@ -57,6 +57,7 @@ import {
   unavailableSourcingChatAgent,
 } from "@provena/integrations/sourcing-chat/openai";
 import {
+  noAutonomousSourcingPersonaSearchHints,
   unavailableSourcingCompanyLookup,
   unavailableSourcingProfileJudge,
   type SourcingEvidenceWarningSink,
@@ -78,6 +79,10 @@ import {
   createOpenAIAutonomousSourcingLearningAgent,
   unavailableAutonomousSourcingLearningAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-learning-agent";
+import {
+  createOpenAIAutonomousSourcingRolePersonaWriter,
+  unavailableAutonomousSourcingRolePersonaWriter,
+} from "@provena/integrations/autonomous-sourcing/openai-role-persona-writer";
 import {
   createOpenAIMarketNewsResearch,
   unavailableMarketNewsResearch,
@@ -109,6 +114,7 @@ import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomou
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
+import { createWriteAutonomousSourcingPersonas } from "../../../inngest/write-autonomous-sourcing-personas";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
@@ -279,6 +285,13 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingLearningAgent
       : createOpenAIAutonomousSourcingLearningAgent(config.openAiApiKey);
+  // The persona writer prompt ships inactive and the gate off, and nothing queues a run yet, so no
+  // run exists to reach this adapter. Without the key a run that does end ends
+  // configuration_unavailable at no cost. The hints are none until a source of them is chosen.
+  const autonomousSourcingRolePersonaWriter =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingRolePersonaWriter
+      : createOpenAIAutonomousSourcingRolePersonaWriter(config.openAiApiKey);
   // The market news prompt ships inactive, so the daily function queues no task and no task
   // reaches this adapter until the prompt is activated.
   const marketNewsResearch =
@@ -709,6 +722,13 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           autonomousSourcingLearningAgent,
+        ),
+        createWriteAutonomousSourcingPersonas(
+          client,
+          database,
+          autonomousSourcingRolePersonaWriter,
+          noAutonomousSourcingPersonaSearchHints,
+          config.autonomousSourcingRolePersonasEnabled,
         ),
         createReplayAutonomousSourcingJudgement(
           client,

@@ -304,3 +304,36 @@ test("the request door writes the registered event with exactly the envelope's k
     ].sort(),
   );
 });
+
+test("the job type the doors write is the id of the function that works it", async () => {
+  const sql = await migration();
+  const source = await readFile(
+    new URL(
+      "../../apps/workflows/src/inngest/write-autonomous-sourcing-personas.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const functionId = /\n\s+id: "([a-z0-9-]+)",/u.exec(source)?.[1];
+  assert.equal(functionId, "write-autonomous-sourcing-personas-v1");
+  const jobTypes = new Set(
+    Array.from(
+      sql.matchAll(/'(write-autonomous-sourcing-personas-v1)'/gu),
+      (match) => match[1],
+    ),
+  );
+  assert.deepEqual([...jobTypes], [functionId]);
+  const request = functionBody(sql, doors.request.name);
+  assert.ok(
+    request.includes(
+      "created_job_run_id, 'write-autonomous-sourcing-personas-v1', 'bulk',\n    'autonomous_sourcing_persona_run'",
+    ),
+    "the request door writes the job run of the function",
+  );
+  assert.ok(
+    functionBody(sql, doors.claim.name).includes(
+      "job_row.job_type = 'write-autonomous-sourcing-personas-v1'",
+    ),
+    "the claim finds the job run of the function and no other",
+  );
+});
