@@ -44,18 +44,6 @@ export function CountCardSkeleton({ label }: Readonly<{ label: string }>) {
   );
 }
 
-export function TableSkeleton() {
-  return (
-    <Busy>
-      <div className="flex flex-col gap-4 border-t border-v2-border px-5 py-4">
-        {[0, 1, 2].map((row) => (
-          <Bar key={row} className="h-10 w-full" />
-        ))}
-      </div>
-    </Busy>
-  );
-}
-
 export function ListSkeleton() {
   return (
     <Busy>
