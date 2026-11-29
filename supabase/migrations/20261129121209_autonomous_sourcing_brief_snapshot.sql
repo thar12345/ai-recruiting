@@ -346,19 +346,21 @@ $tables$;
 -- 3. The brief of a cycle
 -- ---------------------------------------------------------------------------
 
--- Every existing cycle is per_company with no brief, which the check accepts. The composite key
--- keeps a cycle to a brief of its own Role.
+-- Every existing cycle is per_company with no brief, which the check accepts. The foreign key names the
+-- brief only: a composite key on (brief_id, role_id) would name role_id, which carries the partial
+-- unique index of the one open cycle, and Prisma reads a unique index as total and infers the relation
+-- one-to-one, which is false (PRO-92). The trigger below keeps a cycle to a brief of its own Role.
 alter table app.autonomous_sourcing_cycles
   add column brief_id uuid,
   add constraint autonomous_sourcing_cycles_brief_fkey
-    foreign key (brief_id, role_id) references app.autonomous_sourcing_briefs (id, role_id)
+    foreign key (brief_id) references app.autonomous_sourcing_briefs (id)
     on delete restrict,
   add constraint autonomous_sourcing_cycles_brief_mode_check check (
     (persona_mode = 'per_company' and brief_id is null)
     or (persona_mode = 'role_personas' and brief_id is not null));
 
 comment on column app.autonomous_sourcing_cycles.brief_id is
-  'PRO-781. The brief snapshot a role_personas cycle reads, pinned when the cycle opens and never changed (a trigger raises 55000). Null exactly for a per_company cycle. The brief is of the cycle''s own Role.';
+  'PRO-781. The brief snapshot a role_personas cycle reads, pinned when the cycle opens and never changed (a trigger raises 55000). Null exactly for a per_company cycle. The brief is of the cycle''s own Role, which the same trigger checks.';
 
 create index autonomous_sourcing_cycles_brief_idx
   on app.autonomous_sourcing_cycles (brief_id) where brief_id is not null;
@@ -370,16 +372,25 @@ security definer
 set search_path = ''
 as $function$
 begin
-  if new.brief_id is distinct from old.brief_id then
+  if tg_op = 'UPDATE' and new.brief_id is distinct from old.brief_id then
     raise exception using errcode = '55000',
       message = 'An autonomous sourcing cycle keeps the brief it opened with.';
+  end if;
+  -- A brief is never updated or deleted, so a brief of this Role stays one.
+  if new.brief_id is not null and not exists (
+    select 1 from app.autonomous_sourcing_briefs as brief_row
+    where brief_row.id = new.brief_id and brief_row.role_id = new.role_id)
+  then
+    raise exception using errcode = '23514',
+      constraint = 'autonomous_sourcing_cycles_brief_role_check',
+      message = 'An autonomous sourcing cycle reads a brief of its own Role.';
   end if;
   return new;
 end
 $function$;
 
 create trigger autonomous_sourcing_cycles_brief_pin
-  before update of brief_id on app.autonomous_sourcing_cycles
+  before insert or update of brief_id on app.autonomous_sourcing_cycles
   for each row execute function private.pin_autonomous_sourcing_cycle_brief();
 
 -- ---------------------------------------------------------------------------
@@ -651,7 +662,7 @@ comment on function private.autonomous_sourcing_brief_key_count(jsonb) is
 comment on function private.autonomous_sourcing_brief_json_is_valid(jsonb) is
   'PRO-781. Whether a document is a brief of schema version 1: exactly the keys of the domain''s isAutonomousSourcingBrief at every level, at most 20 items in a list, item text of 1 to 1,000 characters, source keys of 1 to 200, ids m1, n1 and a1 equal to their position, a valid seniority band, and a stage of typed values or nulls. Immutable helper, granted to no runtime.';
 comment on function private.pin_autonomous_sourcing_cycle_brief() is
-  'PRO-781. Before-update trigger of app.autonomous_sourcing_cycles.brief_id: raises 55000 when the brief changes, so a cycle keeps the brief it opened with. The persona mode pin of PRO-780 is separate and unchanged. Trigger function, granted to no runtime.';
+  'PRO-781. Trigger of app.autonomous_sourcing_cycles.brief_id, before an insert or an update of the column: raises 55000 when the brief changes, so a cycle keeps the brief it opened with, and 23514 when the brief is not of the cycle''s own Role. The persona mode pin of PRO-780 is separate and unchanged. Trigger function, granted to no runtime.';
 comment on function private.load_autonomous_sourcing_brief_inputs(uuid) is
   'PRO-781. Worker only. The raw inputs of a Role''s brief, for the application builder: the Role, the Role Brain state (missing, not_approved or approved; the items and the seniority band only when approved: must_have, nice_to_have, anti_pattern, target_background, seniority, location_rule and target_company, non-blank, the first 50 of a section by ordinal, cut at 5,000 characters), the Company Brain of the Role''s Company (the first 20 non-blank items of what_they_do, customers_and_business_model, stage_and_funding and growth_and_momentum) or null, and the client stage or null. Salary, selling points, competitors, technology, founders and talent sources are never read. Takes no lock and writes nothing. Outcomes: loaded, role_not_found, invalid_request.';
 comment on function private.save_autonomous_sourcing_brief(
@@ -781,7 +792,7 @@ $check$;
 -- meets, and three worker doors nothing calls yet, so only the head moves. The ledger floor stays
 -- where the revision before it left it.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129092303', '20261127081500', null);
+values ('20261129121209', '20261127081500', null);
 
 reset search_path;
 reset role;
