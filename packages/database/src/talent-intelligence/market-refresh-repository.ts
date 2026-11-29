@@ -101,6 +101,7 @@ const estimateJsonKeys = [
   "remainingMicroUsd",
   "manualRunsToday",
   "manualDailyLimit",
+  "scheduledRunPending",
   "activeRun",
   "decision",
 ] as const;
@@ -347,6 +348,7 @@ function readEstimateDocument(value: unknown): MarketRefreshEstimate {
     manualRunsToday: readCount(record.manualRunsToday),
     newsTaskCount: readCount(record.newsTaskCount),
     remainingMicroUsd: readMicroUsd(record.remainingMicroUsd),
+    scheduledRunPending: readBoolean(record.scheduledRunPending),
     spentMicroUsd: readMicroUsd(record.spentMicroUsd),
     today: readDay(record.today),
   });

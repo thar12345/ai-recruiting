@@ -1597,10 +1597,10 @@ select is((select (begun.result -> 'context_json') - 'rules'
     'researchFrom', pg_temp.dayt(90), 'researchTo', pg_temp.dayt(0), 'lookbackDays', 90,
     'dedupeDays', 14, 'confirmationsPerTask', 5, 'knownCompanies', '[]'::jsonb),
   'a company task is given its own company, the ninety day window, the limits and no company list');
-select is((select begun.result -> 'context_json' -> 'rules'
-      = private.market_signal_rules_in_force(policy_row)
+select is(pg_temp.q(pg_catalog.format($q$select (begun.result -> 'context_json' -> 'rules'
+      = private.market_signal_rules_in_force(policy_row))::text
     from nr_begun as begun, app.autonomous_sourcing_policy_versions as policy_row
-    where begun.job_id = pg_temp.j('a') and policy_row.version_number = 1), true,
+    where begun.job_id = %L and policy_row.version_number = 1$q$, pg_temp.j('a'))), 'true',
   'and the rules in force: the run row''s policy rules with the talent intelligence fades');
 select is(pg_temp.ts(pg_temp.j('a')) || '|' || pg_temp.tl(pg_temp.j('a')) || '|' || pg_temp.js(pg_temp.j('a')),
   'researching:-:0:0:0:0:0|true:true:true|processing:-:-:true',
