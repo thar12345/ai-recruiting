@@ -7,7 +7,7 @@ The talent intelligence module has a policy a Member can change with a reason, a
 ### Reserve, call and settle
 
 1. A job calls `reserveTalentIntelligenceSpend` with its own idempotency key, a purpose and an amount. The use case is `packages/application/src/talent-intelligence/spend.ts`.
-2. While `TALENT_INTELLIGENCE_ENABLED` is not exactly `1`, the use case answers `gate_closed` and never calls the ledger. Settle and release are not gated, so a cost admitted before the gate closed is still recorded.
+2. While `TALENT_INTELLIGENCE_ENABLED` is blank or absent, the use case answers `gate_closed` and never calls the ledger. Any other value than `1` fails workflows config parsing. Settle and release are not gated, so a cost admitted before the gate closed is still recorded.
 3. The worker door `private.reserve_talent_intelligence_spend` takes the lock of today's UTC day, reads the key again under it, releases the day's stale reservations, and compares spent plus held plus the amount with the day's cap.
 4. Within the cap, the door inserts the reservation with `release_after` set and adds the amount to the day's held total. Over the cap, it answers `cap_reached` and writes nothing. A job that gets `cap_reached` stops for the day. It does not fail.
 5. The job makes its provider call outside any database transaction.
@@ -80,11 +80,11 @@ A reservation moves from `reserved` to `settled`, `not_sent` or `released`. A `r
 
 ## Gates and authority
 
-| Gate or rule                  | What it guards                                                               | Fail-closed behaviour                                                                      |
-| ----------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `TALENT_INTELLIGENCE_ENABLED` | `reserveTalentIntelligenceSpend` and `isTalentIntelligenceProviderAvailable` | Workflows only, exact `1`. Anything else answers `gate_closed` and makes no database call. |
-| Provider key                  | `isTalentIntelligenceProviderAvailable`                                      | A provider needs the gate and its own key. Neither alone selects it.                       |
-| Active Member pair            | Every web door                                                               | A wrong or inactive pair answers `actor_forbidden`.                                        |
+| Gate or rule                  | What it guards                                                               | Fail-closed behaviour                                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TALENT_INTELLIGENCE_ENABLED` | `reserveTalentIntelligenceSpend` and `isTalentIntelligenceProviderAvailable` | Workflows only, exact `1`. Blank or absent answers `gate_closed` and makes no database call. Any other value fails config parsing by name. |
+| Provider key                  | `isTalentIntelligenceProviderAvailable`                                      | A provider needs the gate and its own key. Neither alone selects it.                                                                       |
+| Active Member pair            | Every web door                                                               | A wrong or inactive pair answers `actor_forbidden`.                                                                                        |
 
 The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off.
 
@@ -107,7 +107,7 @@ Any active Member may save the policy or correct a Role's function. There is no 
 - The day is the UTC date of the transaction. A reservation belongs to the day it was admitted on, and a settle after midnight updates that earlier day.
 - The cap is copied onto the day row when the first request of the day creates it. A policy change applies from the next day.
 - The caller chooses the amount, from 1 to 1e9 micro-dollars. The ledger does not price calls.
-- A key is unique for all time. A replay of a reserved key answers `admitted` with `wasReplayed`. A replay with another purpose or amount is `idempotency_conflict`.
+- A key is unique for all time. A replay of a reserved key answers `admitted` with `wasReplayed`, unless the reservation is past its release time: the replay locks the day, releases the stale holds and answers `released`, so a call that outlived its hold is never admitted again. A replay with another purpose or amount is `idempotency_conflict`.
 - Lock order is the day row, then the reservation. A reserve, a settle and a release of one day queue behind each other, so two reservations for the last dollar admit exactly one.
 - Reaching the cap exactly is admitted. A late settle can take spent over the cap, because it records money already spent, and what is left never goes below zero.
 - `private.load_talent_intelligence_spend` leaves stale reservations out of today's held figure. It returns today's cap, spent, held and remaining, and the day rows from today minus 29 through today by purpose over settled reservations.

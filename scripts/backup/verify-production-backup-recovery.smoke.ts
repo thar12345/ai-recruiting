@@ -41,6 +41,12 @@ import {
   type AutonomousSourcingPolicyRecoveryExpectation,
 } from "./autonomous-sourcing-policy-recovery-fixture.js";
 import {
+  cleanTalentIntelligencePolicyRecoveryFixture,
+  seedTalentIntelligencePolicyRecoveryFixture,
+  talentIntelligencePolicyRecoveryFixture,
+  type TalentIntelligencePolicyRecoveryExpectation,
+} from "./talent-intelligence-policy-recovery-fixture.js";
+import {
   linkedInRecoveryFixture,
   linkedInRecoveryRowIncrements,
   seedLinkedInRecoveryFixture,
@@ -66,8 +72,10 @@ const smokeFailure = "Local production backup recovery smoke test failed.";
 // Member carrying its enriched Person, Candidacy, campaign membership and provider connection.
 // Autonomous sourcing settings: the same Member changes one setting, and a market refresh run pins
 // the new version, which the restore has to write again because the version table is not backed up.
+// Talent intelligence policy: the same Member saves one change, and a spend day pins the new version,
+// which the restore writes again for the same reason.
 const enrichmentRowIncrements = Object.freeze({
-  "app.audit_events": 2n,
+  "app.audit_events": 3n,
   "app.autonomous_sourcing_policy_changes": 1n,
   "app.campaigns": 1n,
   "app.campaign_versions": 1n,
@@ -89,6 +97,8 @@ const enrichmentRowIncrements = Object.freeze({
   "app.members": 1n,
   "app.outbox_events": 1n,
   "app.roles": 1n,
+  "app.talent_intelligence_policy_changes": 1n,
+  "app.talent_intelligence_spend_days": 1n,
 });
 const fixtureRowIncrements = Object.freeze(
   Object.fromEntries(
@@ -173,6 +183,9 @@ async function runSmoke(): Promise<void> {
   let policyExpectation:
     AutonomousSourcingPolicyRecoveryExpectation | undefined;
   let policySeeded = false;
+  let talentIntelligenceExpectation:
+    TalentIntelligencePolicyRecoveryExpectation | undefined;
+  let talentIntelligenceSeeded = false;
   let linkedInExpectation: LinkedInRecoveryExpectation | undefined;
   const linkedInFixture = linkedInRecoveryFixture(
     syntheticCompanyId,
@@ -185,6 +198,10 @@ async function runSmoke(): Promise<void> {
   );
   const policyFixture =
     autonomousSourcingPolicyRecoveryFixture(syntheticMemberId);
+  const talentIntelligenceFixture = talentIntelligencePolicyRecoveryFixture(
+    syntheticAuthUserId,
+    syntheticMemberId,
+  );
   try {
     await source.connect();
     sourceConnected = true;
@@ -286,12 +303,31 @@ async function runSmoke(): Promise<void> {
       await source.query("rollback").catch(() => undefined);
       throw error;
     }
+    await source.query("begin");
+    try {
+      talentIntelligenceSeeded = true;
+      talentIntelligenceExpectation =
+        await seedTalentIntelligencePolicyRecoveryFixture(
+          source,
+          talentIntelligenceFixture,
+        );
+      await source.query("commit");
+    } catch (error) {
+      await source.query("rollback").catch(() => undefined);
+      throw error;
+    }
     if (
       !database.excludedTables.includes(
         "app.autonomous_sourcing_policy_versions",
       ) ||
       !database.exportedTables.includes(
         "app.autonomous_sourcing_policy_changes",
+      ) ||
+      !database.excludedTables.includes(
+        "app.talent_intelligence_policy_versions",
+      ) ||
+      !database.exportedTables.includes(
+        "app.talent_intelligence_policy_changes",
       )
     ) {
       fail();
@@ -402,6 +438,7 @@ async function runSmoke(): Promise<void> {
         enrichment: enrichmentExpectation,
         linkedin: linkedInExpectation,
         policy: policyExpectation,
+        talentIntelligence: talentIntelligenceExpectation,
       },
     );
     const restoredFixtureCountsAreExact = Object.entries(
@@ -451,6 +488,11 @@ async function runSmoke(): Promise<void> {
               await cleanAutonomousSourcingPolicyRecoveryFixture(
                 source,
                 policyFixture,
+              );
+            if (talentIntelligenceSeeded)
+              await cleanTalentIntelligencePolicyRecoveryFixture(
+                source,
+                talentIntelligenceFixture,
               );
             await source.query(
               "delete from app.crust_token_rate_gate where singleton",
