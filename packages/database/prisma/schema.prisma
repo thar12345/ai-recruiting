@@ -3100,6 +3100,7 @@ model market_companies {
   market_signals_market_signals_market_company_idTomarket_companies                                                    market_signals[]                      @relation("market_signals_market_company_idTomarket_companies")
   market_tracking_requests                                                                                             market_tracking_requests[]
   person_employment_stints                                                                                             person_employment_stints[]
+  tenure_baselines                                                                                                     tenure_baselines[]
 
   @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
   @@schema("app")
@@ -5987,6 +5988,12 @@ model talent_intelligence_policy_versions {
   company_as_of_headcount_tolerance_months Int                              @default(3) @db.SmallInt
   company_early_joiner_headcount_under     Int                              @default(50)
   company_early_joiner_before_stage_rank   Int                              @default(5) @db.SmallInt
+  tenure_baseline_min_company_stints       Int                              @default(10) @db.SmallInt
+  tenure_baseline_min_size_band_stints     Int                              @default(30) @db.SmallInt
+  tenure_baseline_max_age_years            Int                              @default(6) @db.SmallInt
+  tenure_typical_from_percent              Int                              @default(75) @db.SmallInt
+  tenure_longer_from_percent               Int                              @default(125) @db.SmallInt
+  tenure_much_longer_from_percent          Int                              @default(200) @db.SmallInt
   members                                  members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
   talent_intelligence_spend_days           talent_intelligence_spend_days[]
 
@@ -6041,6 +6048,27 @@ model talent_role_function_assignments {
   members               members  @relation(fields: [assigned_by_member_id], references: [id], onUpdate: NoAction, map: "talent_role_function_assignments_member_fkey")
   roles                 roles    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "talent_role_function_assignments_role_fkey")
 
+  @@schema("app")
+}
+
+model tenure_baselines {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  level             String
+  market_company_id String?           @db.Uuid
+  size_band         String?
+  function_key      String
+  status            String
+  median_months     Int?              @db.SmallInt
+  stint_count       Int
+  input_fingerprint String
+  rule_version      Int               @db.SmallInt
+  policy_version    Int
+  computed_on       DateTime          @db.Date
+  computed_at       DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies  market_companies? @relation(fields: [market_company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "tenure_baselines_company_fkey")
+
+  @@unique([market_company_id, function_key], map: "tenure_baselines_company_key", where: raw("(level = 'company'::text)"))
+  @@unique([size_band, function_key], map: "tenure_baselines_size_band_key", where: raw("(level = 'size_band'::text)"))
   @@schema("app")
 }
 

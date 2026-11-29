@@ -1210,6 +1210,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.tenure_baselines",
+      "disposition": "exported"
+    },
+    {
       "name": "app.training_dataset_releases",
       "disposition": "exported"
     },
