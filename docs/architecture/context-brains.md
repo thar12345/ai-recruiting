@@ -1,6 +1,6 @@
 # Context Brains
 
-A Context Brain is what Provena knows about a Company or one of its Roles, built from client context items and public web sources. Each Brain is a chain of immutable versions. Every item in a version cites evidence that code checked, and a version is live as soon as it is written. The Brain is separate from the current Company Brain and Role Brain, which are described in [roles-companies-and-brains.md](roles-companies-and-brains.md). Nothing reads, changes or references the tables of those two.
+A Context Brain is what Provena knows about a Company or one of its Roles, built from client context items and public web sources. Each Brain is a chain of immutable versions. Every item in a version cites evidence that code checked, and a version is live as soon as it is written. The Brain is separate from the current Company Brain and Role Brain, which are described in [roles-companies-and-brains.md](roles-companies-and-brains.md). Nothing reads, changes or references the tables of those two. The facts a build composes from are extracted from each context item first, as described in [context-extraction.md](context-extraction.md).
 
 ## Flow
 

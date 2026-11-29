@@ -232,10 +232,10 @@ dispatch and provider reconcile. See
 - `provena/outbox.scan.requested.v1` is registered in lane `recovery` and
   listed in `genericOutboxEventNames`. No SQL door writes it as an outbox row.
   It is only sent directly as a wake.
-- `provena/context-item.extraction.requested.v1` is registered in lane `bulk`
-  and listed in `genericOutboxEventNames`. `private.accept_context_item_part`
-  writes it. No Inngest function consumes it, so the dispatcher publishes it and
-  nothing listens. See [client-context.md](client-context.md).
+- `provena/context-brain.build.requested.v1` is registered in lane `bulk` and
+  listed in `genericOutboxEventNames`. `private.complete_context_item_extraction`
+  writes it with ids only. No Inngest function consumes it, so the dispatcher
+  publishes it and nothing listens. See [context-extraction.md](context-extraction.md).
 - `provena/context-item.removed.v1` is registered in lane `interactive` and
   listed in `genericOutboxEventNames`. `private.remove_member_context_item`
   writes it with ids only. No Inngest function consumes it, so the dispatcher

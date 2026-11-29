@@ -134,7 +134,7 @@ An assistant names the ask an item answers and, for a Role, the Role's opaque re
 
 ## The event
 
-`provena/context-item.extraction.requested.v1` is registered in lane `bulk`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the Role the item resolved to or null, and `recordId` the item. It holds no text, title or label. The consumer reads the item inside its own step.
+`provena/context-item.extraction.requested.v1` is registered in lane `bulk`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the Role the item resolved to or null, and `recordId` the item. It holds no text, title or label. `extract-context-item-v1` consumes it and reads the item inside its own step. See [context-extraction.md](context-extraction.md).
 
 ## Member items and the import
 
@@ -261,7 +261,7 @@ The application applies the allowed sources. `listOpenContextAsks` in `packages/
 
 ### The sweep
 
-`sweep-context-requests-v1` runs every five minutes, one at a time, and only while MCP Connect is configured. It calls `private.sweep_context_requests` with a limit of 200: it queues the missing `company_initial` and `role_initial` requests of connected Companies, lowest Company id first, then records the expiry of open requests past their window, then cancels requests of archived Roles and Companies. Queueing comes first because it takes each scope's advisory lock before that scope's request rows, like every other path. The expiry and cancel steps skip rows another transaction holds and never wait, and the next sweep finds them. Queueing a scope also records the expiry of that scope's own past-due open request, which the sweep's expired count then omits. A second step, `import-role-inputs`, calls the import with a batch of 25, so a failed import retries without repeating the sweep. The output holds counts and `hasMore` for each step, no identifier.
+`sweep-context-requests-v1` runs every five minutes, one at a time, and only while MCP Connect is configured. It calls `private.sweep_context_requests` with a limit of 200: it queues the missing `company_initial` and `role_initial` requests of connected Companies, lowest Company id first, then records the expiry of open requests past their window, then cancels requests of archived Roles and Companies. Queueing comes first because it takes each scope's advisory lock before that scope's request rows, like every other path. The expiry and cancel steps skip rows another transaction holds and never wait, and the next sweep finds them. Queueing a scope also records the expiry of that scope's own past-due open request, which the sweep's expired count then omits. A second step, `import-role-inputs`, calls the import with a batch of 25, so a failed import retries without repeating the sweep. A third step, `requeue-context-item-extractions`, calls `private.requeue_context_item_extractions` with a batch of 100 to queue or redispatch extractions that never ran or stalled, as described in [context-extraction.md](context-extraction.md). The output holds counts and `hasMore` for each step, no identifier.
 
 ### Locks
 
@@ -293,7 +293,7 @@ Every writer of requests takes the scope's advisory lock before any request row 
 ## Known gaps
 
 - No screen calls `private.add_member_context_item` or `private.remove_member_context_item`. The `provena_submit_context` tool calls the accept door and the sweep calls the import.
-- No function consumes the extraction or the removal event. The outbox dispatcher publishes them and nothing listens, and nothing re-drives a complete item that was never extracted.
+- No function consumes the removal event. The outbox dispatcher publishes it and nothing listens, so a removal does not delete the facts and quotes already extracted from the item.
 - No sweep deletes expired `receiving` items, refusal rows or expired idempotency records.
 - No door redacts a connector item, and nothing redacts on a timer. `private.remove_member_context_item` answers `connector_item`.
 - Member and imported items keep their text until a Member removes it, because no retention sweep exists. Once MCP Connect is on, the import copies the current job description and every intake transcript of each unarchived Role of every active Company into `app.context_items`, and no retention exists yet to bound those copies.

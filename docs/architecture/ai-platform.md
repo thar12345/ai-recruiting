@@ -20,6 +20,7 @@ effort. See each adapter for its limits.
 | `role_brain_generation`                | `role-brain/openai-role-brain.ts`                     | `runRoleBrainGeneration` in `role-brain-generation.ts`                                                                        | `role-brain-generation.ts`                             | `generate-role-brain-v1` (`role-brain.generate.requested.v1`)                                     | Key.                                                   |
 | `role_brain_weekly_diff`               | `role-brain/openai-role-brain-diff.ts`                | `runRoleBrainDiff` in `role-brain-diff.ts`                                                                                    | `role-brain-diff.ts`                                   | `generate-role-brain-diff-v1` (`role-brain.diff.requested.v1`)                                    | Key.                                                   |
 | `company_brain_generation`             | `company-brain/openai-company-brain.ts`               | `runCompanyBrainGeneration` in `company-brain-generation.ts`                                                                  | `company-brain-research.ts`                            | `generate-company-brain-v1` (`company-brain.generate.requested.v1`)                               | Key.                                                   |
+| `context_item_extraction`              | `context-brain/openai-context-extraction.ts`          | `runContextExtractionWindow` in `context-item-extraction.ts`                                                                  | `context-item-extraction.ts`                           | `extract-context-item-v1` (`context-item.extraction.requested.v1`)                                | Key and `MCP_CONNECT_ENABLED`.                         |
 | `campaign_copy_generation`             | `campaign-copy/openai-campaign-copy.ts`               | `runCampaignCopyDraft` in `campaign-copy-draft.ts`                                                                            | `campaign-copy-draft.ts`                               | `draft-campaign-copy-v1` (`campaign-copy.draft.requested.v1`)                                     | Key.                                                   |
 | `reply_classification`                 | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`                                                                        | `triage-classification.ts`                             | `classify-reply-v1` (`triage-classification.run.requested.v1`)                                    | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
 | `autonomous_sourcing_persona`          | `autonomous-sourcing/openai-persona-agent.ts`         | `runAutonomousSourcingPersonaStep` in `autonomous-sourcing-persona.ts`                                                        | `autonomous-sourcing-persona.ts`                       | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`)                     | Key and an active row. Activated by migration.         |
@@ -528,6 +529,15 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   `scripts/local/ai-prompts.ts`. The daily door queues no task when no row is active,
   and retirement is one-way, so that is also where a rollback ends. The flow is in
   [market-news-research.md](market-news-research.md).
+- `context_item_extraction` has one version, on `gpt-5.6-luna` at low effort, shipped
+  active by the migration that creates the extraction tables, which checks the template
+  hash and the schema hash and refuses a version 1 that differs. The stored schema is the
+  contract's `contextItemExtractionJsonSchema`, and the row is pinned in
+  `localAiPromptExpectations` in `scripts/local/ai-status.ts`. The model, effort, template
+  and schema come from the row. Nothing runs without `MCP_CONNECT_ENABLED`. The claim door
+  ends an attempt as `prompt_unavailable` when no row is active. Each call is an AI run
+  priced by `priceOpenAiRun`, and the daily call ceiling per Company bounds the spend. The
+  flow is in [context-extraction.md](context-extraction.md).
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.
