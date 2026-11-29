@@ -4245,6 +4245,23 @@ export {
 } from "./client-context-sync.ts";
 
 export {
+  addMemberContextItem,
+  importRoleInputsAsContext,
+  removeMemberContextItem,
+  roleInputImportLimitMaximum,
+  type AddMemberContextItemCommand,
+  type AddMemberContextItemPortCommand,
+  type AddMemberContextItemPortResult,
+  type AddMemberContextItemResult,
+  type ClientContextManualPort,
+  type ImportRoleInputsAsContextCommand,
+  type ImportRoleInputsAsContextResult,
+  type MemberContextItemSource,
+  type RemoveMemberContextItemCommand,
+  type RemoveMemberContextItemResult,
+} from "./client-context-manual.ts";
+
+export {
   acceptClientContextItemPart,
   contextItemAskStatuses,
   type AcceptClientContextItemPartInput,
