@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 10;
 
 export const POST = createSearchRequestHandler({
-  loadAppOrigin: () => loadWebServerConfig().appOrigin,
+  loadOriginConfig: loadWebServerConfig,
   enqueue: async (...args) => {
     const database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",

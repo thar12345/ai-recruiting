@@ -20,15 +20,24 @@ const fields = {
   notes: "",
 };
 
-function post(body: string, requestOrigin = origin) {
-  return new Request("http://localhost:3000/api/search-requests", {
+function post(
+  body: string,
+  requestOrigin = origin,
+  url = "http://localhost:3000",
+  host = new URL(url).host,
+) {
+  return new Request(url + "/api/search-requests", {
     method: "POST",
-    headers: { origin: requestOrigin, "content-type": "application/json" },
+    headers: {
+      host,
+      origin: requestOrigin,
+      "content-type": "application/json",
+    },
     body,
   });
 }
 
-function rig() {
+function rig(appEnv: "local" | "test" = "test") {
   const enqueue = vi
     .fn()
     .mockResolvedValue({ outcome: "accepted", outboxEventId });
@@ -39,7 +48,7 @@ function rig() {
     wake,
     reportUnavailable,
     handle: createSearchRequestHandler({
-      loadAppOrigin: () => origin,
+      loadOriginConfig: () => ({ appEnv, appOrigin: origin }),
       enqueue,
       wake,
       reportUnavailable,
@@ -86,6 +95,21 @@ describe("public search intake", () => {
       ).status,
     ).toBe(400);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("accepts same-origin submissions on a loopback development preview", async () => {
+    const { enqueue, handle } = rig("local");
+    const preview = "http://127.0.0.1:3217";
+    const input = JSON.stringify({ requestId, request: fields });
+    expect((await handle(post(input, origin, preview))).status).toBe(403);
+    expect(
+      (
+        await handle(
+          post(input, preview, "http://localhost:3217", "127.0.0.1:3217"),
+        )
+      ).status,
+    ).toBe(201);
+    expect(enqueue).toHaveBeenCalledOnce();
   });
 
   it.each([

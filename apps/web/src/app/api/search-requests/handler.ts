@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
 import type { LandingSearchIntakePort } from "@provena/application";
+import type { WebServerConfig } from "@provena/config/web-server";
 import { landingSearchSubmissionSchema } from "@provena/contracts";
 import { readBoundedBody } from "@provena/integrations/slack/ingress";
 
 type SearchRequestHandlerDependencies = Readonly<{
-  loadAppOrigin: () => string;
+  loadOriginConfig: () => Pick<WebServerConfig, "appEnv" | "appOrigin">;
   enqueue: LandingSearchIntakePort["enqueueLandingSearchRequest"];
   wake: (input: { correlationId: string; outboxEventId: string }) => void;
   reportUnavailable: (correlationId: string) => void;
@@ -31,7 +32,14 @@ export function createSearchRequestHandler(
     const correlationId = randomUUID();
     let appOrigin: string;
     try {
-      appOrigin = dependencies.loadAppOrigin();
+      const config = dependencies.loadOriginConfig();
+      const host = request.headers.get("host");
+      appOrigin =
+        config.appEnv === "local" &&
+        host !== null &&
+        /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/u.test(host)
+          ? `${new URL(request.url).protocol}//${host}`
+          : config.appOrigin;
     } catch {
       dependencies.reportUnavailable(correlationId);
       return respond(503, "unavailable");
