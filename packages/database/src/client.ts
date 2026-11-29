@@ -55,6 +55,7 @@ import type {
   ClientContextManualPort,
   ClientContextRequestPort,
   ContextBrainPort,
+  ContextItemExtractionPort,
   McpOAuthStore,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
@@ -76,6 +77,7 @@ import { createClientContextItemRepository } from "./client-context-item-reposit
 import { createClientContextManualRepository } from "./client-context-manual-repository.ts";
 import { createClientContextRequestRepository } from "./client-context-request-repository.ts";
 import { createContextBrainRepository } from "./context-brain-repository.ts";
+import { createContextItemExtractionRepository } from "./context-item-extraction-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
@@ -767,6 +769,7 @@ export interface Database
     ClientContextManualPort,
     ClientContextRequestPort,
     ContextBrainPort,
+    ContextItemExtractionPort,
     McpOAuthStore,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
@@ -1738,6 +1741,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const contextBrains = createContextBrainRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const contextItemExtractions = createContextItemExtractionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3283,6 +3290,68 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return contextBrains.listContextBrainVersions(...args);
+    },
+    startContextItemExtraction: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["startContextItemExtraction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.startContextItemExtraction(...args);
+    },
+    beginContextExtractionWindow: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["beginContextExtractionWindow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.beginContextExtractionWindow(...args);
+    },
+    recordContextExtractionWindow: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["recordContextExtractionWindow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.recordContextExtractionWindow(...args);
+    },
+    completeContextItemExtraction: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["completeContextItemExtraction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.completeContextItemExtraction(...args);
+    },
+    deadLetterContextItemExtraction: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["deadLetterContextItemExtraction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.deadLetterContextItemExtraction(...args);
+    },
+    requeueContextItemExtractions: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["requeueContextItemExtractions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.requeueContextItemExtractions(...args);
+    },
+    retryContextItemExtraction: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["retryContextItemExtraction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return contextItemExtractions.retryContextItemExtraction(...args);
     },
     requestRoleContext: async (
       ...args: Parameters<ClientContextRequestPort["requestRoleContext"]>
