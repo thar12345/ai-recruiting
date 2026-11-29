@@ -561,6 +561,11 @@ select is(pg_temp.r('provena_web', $q$select door.outcome
 -- Reserving
 -- ---------------------------------------------------------------------------
 
+-- A concurrency lane that ran before this suite leaves a day row and its reservations behind. Clear the
+-- ledger, inside this transaction, so the stories start from a day with no row.
+select pg_temp.x('delete from app.talent_intelligence_spend_reservations');
+select pg_temp.x('delete from app.talent_intelligence_spend_days');
+
 select is(pg_temp.reserve('', 'role_study', 1000000), 'invalid_request|-|-|-|false',
   'an empty key is invalid');
 select is(pg_temp.reserve(pg_catalog.repeat('k', 201), 'role_study', 1000000),

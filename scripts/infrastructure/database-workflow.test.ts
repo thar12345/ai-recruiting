@@ -69,6 +69,7 @@ test("the fast Database workflow and local core script run the same stateful seq
     "test:linkedin-control-concurrency-foundation",
     "test:linkedin-remote-control-concurrency-foundation",
     "test:linkedin-sender-incident-concurrency-foundation",
+    "test:talent-intelligence-spend-concurrency",
   ]);
   assert.doesNotMatch(
     databaseWorkflow.slice(0, databaseWorkflow.indexOf("  recovery:")),
@@ -103,6 +104,7 @@ test("the full regression retains recovery, integration and later concurrency in
     "test:linkedin-control-concurrency-foundation",
     "test:linkedin-remote-control-concurrency-foundation",
     "test:linkedin-sender-incident-concurrency-foundation",
+    "test:talent-intelligence-spend-concurrency",
   ]);
   assert.match(regressionWorkflow, /schedule:[\s\S]*workflow_dispatch:/u);
 });

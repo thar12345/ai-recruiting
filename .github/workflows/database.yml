@@ -212,6 +212,9 @@ jobs:
       - name: Verify LinkedIn sender incident concurrency
         run: pnpm test:linkedin-sender-incident-concurrency-foundation
 
+      - name: Verify talent intelligence spend concurrency
+        run: pnpm test:talent-intelligence-spend-concurrency
+
       - name: Verify repository stayed clean
         run: |
           status_file="${RUNNER_TEMP}/provena-git-status"
