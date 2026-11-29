@@ -455,6 +455,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-talent-intelligence-spend-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-agent-turn-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
