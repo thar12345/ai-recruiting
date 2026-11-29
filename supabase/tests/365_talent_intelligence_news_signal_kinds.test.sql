@@ -205,9 +205,9 @@ select is((select pg_catalog.count(*)::integer from (values
 -- Talent intelligence policy: the two fades
 -- ---------------------------------------------------------------------------
 
-select is((select (private.talent_intelligence_policy_settings(policy_row) ->> 'market_leadership_arrival_fade_months')
+select is(pg_temp.q($q$select (private.talent_intelligence_policy_settings(policy_row) ->> 'market_leadership_arrival_fade_months')
     || ':' || (private.talent_intelligence_policy_settings(policy_row) ->> 'market_tender_offer_fade_months')
-  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
+  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1$q$),
   '9:6', 'the seeded version holds the arrival fade at 9 months and the tender offer fade at 6');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conname in ('talent_intelligence_policy_versions_arrival_fade_check',
@@ -234,23 +234,23 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   || 'd_tender_121=talent_intelligence_policy_versions_tender_fade_check,'
   || 'e_arrival_1=ok,f_arrival_120=ok,g_tender_1=ok,h_tender_120=ok',
   'a fade is one to 120 whole months');
-select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.kind || ':' || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 9),
+  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 9$q$),
   '10:market_leadership_arrival_fade_months:integer:1:120,11:market_tender_offer_fade_months:integer:1:120',
   'the limits list the two fades after the nine of the earlier tickets');
-select is((select pg_catalog.string_agg(problem.setting_key || ':' || problem.problem || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(problem.setting_key || ':' || problem.problem || ':'
     || coalesce(problem.minimum::text, '-') || ':' || coalesce(problem.maximum::text, '-'), ',')
   from private.talent_intelligence_policy_setting_problems(
     '{"market_leadership_arrival_fade_months": 0, "market_tender_offer_fade_months": 121}', false)
-    as problem),
+    as problem$q$),
   'market_leadership_arrival_fade_months:below_minimum:1:120,market_tender_offer_fade_months:above_maximum:1:120',
   'the checker refuses a fade of 0 and of 121');
-select is((select pg_catalog.count(*)::integer
+select is(pg_temp.q($q$select pg_catalog.count(*)::text
   from private.talent_intelligence_policy_setting_problems(
     '{"market_leadership_arrival_fade_months": 1, "market_tender_offer_fade_months": 120}', false)
-    as problem),
-  0, 'and accepts 1 and 120');
+    as problem$q$),
+  '0', 'and accepts 1 and 120');
 
 -- ---------------------------------------------------------------------------
 -- Market signals: twelve kinds and the function of an arrival
