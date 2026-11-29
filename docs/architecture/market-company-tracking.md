@@ -66,6 +66,7 @@ The domain tuples are also literals in the migration. The catalogue test fails w
 - A request's status and result code are paired by a check. `tracked` holds `identifier_match` or `confirmed`, `not_confirmed` holds `not_matched` or `ambiguous`, `conflict` holds `identifier_conflict`, and `failed` holds `provider_failed` or `lookup_interrupted`. `not_sent` holds every code for a request that sent nothing, `retries_exhausted` included.
 - A request keeps its company text after it settles. The text never enters an event, a log or an audit row.
 - The identifiers and the conflicts are deleted with their company. A request is deleted with the company it tracked.
+- The employment stints of [career-facts.md](career-facts.md) link to a company through these identifiers and nothing else. An exact Crustdata id, Exa id or domain links, two companies make a conflict, and a name never links. A stint holds a company with a restricting key, so a company a stint links to cannot be deleted.
 - No runtime holds a privilege on a table. Row-level security is on and the only policy is `backup_select`. All three tables are exported.
 
 ## Identifiers

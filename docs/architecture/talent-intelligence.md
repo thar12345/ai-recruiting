@@ -1,6 +1,6 @@
 # Talent intelligence
 
-The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. It enriches each tracked company from Crustdata once a month and pays for that call from this ledger, as described in [market-company-enrichment.md](market-company-enrichment.md). The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
+The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. It enriches each tracked company from Crustdata once a month and pays for that call from this ledger, as described in [market-company-enrichment.md](market-company-enrichment.md). It turns each person's stored work history into dated stints linked to tracked companies, without a provider call, as described in [career-facts.md](career-facts.md). The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
 
 ## Flow
 
@@ -55,12 +55,15 @@ The talent intelligence module has a policy a Member can change with a reason, a
 | Application brief            | `packages/application/src/talent-intelligence/role-brief.ts`                 |
 | Application company tracking | `packages/application/src/talent-intelligence/company-tracking.ts`           |
 | Application enrichment       | `packages/application/src/talent-intelligence/company-enrichment.ts`         |
+| Application career facts     | `packages/application/src/talent-intelligence/career-facts.ts`               |
 | Spend adapter                | `packages/database/src/talent-intelligence/spend-repository.ts`              |
 | Policy adapter               | `packages/database/src/talent-intelligence/policy-repository.ts`             |
 | Role brief adapter           | `packages/database/src/talent-intelligence/role-brief-repository.ts`         |
 | Company tracking adapter     | `packages/database/src/talent-intelligence/company-tracking-repository.ts`   |
 | Company enrichment adapter   | `packages/database/src/talent-intelligence/company-enrichment-repository.ts` |
+| Career facts adapter         | `packages/database/src/talent-intelligence/career-facts-repository.ts`       |
 | Domain company enrichment    | `packages/domain/src/talent-intelligence/company-enrichment.ts`              |
+| Domain career facts          | `packages/domain/src/talent-intelligence/career-facts.ts`                    |
 | Domain company identity      | `packages/domain/src/talent-intelligence/company-identity.ts`                |
 | Domain company tracking      | `packages/domain/src/talent-intelligence/company-tracking.ts`                |
 | Gate helper                  | `apps/workflows/src/lib/talent-intelligence.ts`                              |
@@ -95,7 +98,7 @@ A reservation moves from `reserved` to `settled`, `not_sent` or `released`. A `r
 | Company enrichment availability | `refresh-market-company-enrichment-v1`, through `isTalentIntelligenceProviderAvailable(config, "crustdata")` | Without the gate and the Crustdata key the function answers `configuration_unavailable` and claims no company.                             |
 | Active Member pair              | Every web door                                                                                               | A wrong or inactive pair answers `actor_forbidden`.                                                                                        |
 
-The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off.
+The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off. The career facts derive run and the talent intelligence sweep are such jobs.
 
 | Door                                                     | Caller           | Outcomes                                                                                                   |
 | -------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
