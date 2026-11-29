@@ -258,6 +258,7 @@ model ai_prompt_versions {
   autonomous_sourcing_judgements                                                                                     autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs                                                                                  autonomous_sourcing_learning_runs[]
   autonomous_sourcing_target_list_builds                                                                             autonomous_sourcing_target_list_builds[]
+  context_item_extractions                                                                                           context_item_extractions[]
   market_news_tasks                                                                                                  market_news_tasks[]
 
   @@unique([capability, version_number], map: "ai_prompt_versions_capability_version_key")
@@ -327,6 +328,8 @@ model ai_runs {
   candidate_evaluations                      candidate_evaluations[]
   company_brain_versions                     company_brain_versions?
   context_brain_versions                     context_brain_versions[]
+  context_facts                              context_facts[]
+  context_item_extraction_windows            context_item_extraction_windows?
   interested_reply_notifications             interested_reply_notifications[]
   market_companies                           market_companies[]
   market_news_tasks                          market_news_tasks?
@@ -1974,6 +1977,7 @@ model companies {
   contact_safety_checks                                                                     contact_safety_checks[]
   contact_safety_subjects                                                                   contact_safety_subjects[]
   context_brains                                                                            context_brains[]
+  context_extraction_daily_counters                                                         context_extraction_daily_counters?
   context_items                                                                             context_items[]
   context_requests                                                                          context_requests?
   conversations                                                                             conversations[]
@@ -2421,6 +2425,61 @@ model context_brains {
   @@schema("app")
 }
 
+model context_extraction_daily_counters {
+  company_id     String    @id @db.Uuid
+  day_started_on DateTime  @db.Date
+  call_count     Int
+  updated_at     DateTime  @db.Timestamptz(6)
+  companies      companies @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_extraction_daily_counters_company_fkey")
+
+  @@schema("app")
+}
+
+model context_fact_quotes {
+  id                                                                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fact_id                                                             String                @db.Uuid
+  item_id                                                             String                @db.Uuid
+  company_id                                                          String                @db.Uuid
+  segment_position                                                    Int
+  quote                                                               String
+  context_facts_context_fact_quotes_fact_id_company_idTocontext_facts context_facts         @relation("context_fact_quotes_fact_id_company_idTocontext_facts", fields: [fact_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_fact_quotes_fact_company_fkey")
+  context_facts_context_fact_quotes_fact_id_item_idTocontext_facts    context_facts         @relation("context_fact_quotes_fact_id_item_idTocontext_facts", fields: [fact_id, item_id], references: [id, item_id], onUpdate: NoAction, map: "context_fact_quotes_fact_item_fkey")
+  context_item_segments                                               context_item_segments @relation(fields: [item_id, segment_position], references: [item_id, position], onUpdate: NoAction, map: "context_fact_quotes_segment_fkey")
+
+  @@unique([fact_id, segment_position, quote], map: "context_fact_quotes_quote_key")
+  @@schema("app")
+}
+
+model context_facts {
+  id                                                                                        String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  extraction_id                                                                             String                          @db.Uuid
+  item_id                                                                                   String                          @db.Uuid
+  company_id                                                                                String                          @db.Uuid
+  role_id                                                                                   String?                         @db.Uuid
+  scope                                                                                     String
+  section_key                                                                               String
+  subject                                                                                   String
+  statement                                                                                 String
+  statement_key                                                                             String
+  ai_run_id                                                                                 String                          @db.Uuid
+  window_number                                                                             Int                             @db.SmallInt
+  created_at                                                                                DateTime                        @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  context_fact_quotes_context_fact_quotes_fact_id_company_idTocontext_facts                 context_fact_quotes[]           @relation("context_fact_quotes_fact_id_company_idTocontext_facts")
+  context_fact_quotes_context_fact_quotes_fact_id_item_idTocontext_facts                    context_fact_quotes[]           @relation("context_fact_quotes_fact_id_item_idTocontext_facts")
+  context_item_extractions_context_facts_extraction_id_company_idTocontext_item_extractions context_item_extractions        @relation("context_facts_extraction_id_company_idTocontext_item_extractions", fields: [extraction_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_facts_extraction_company_fkey")
+  context_item_extractions_context_facts_extraction_id_item_idTocontext_item_extractions    context_item_extractions        @relation("context_facts_extraction_id_item_idTocontext_item_extractions", fields: [extraction_id, item_id], references: [id, item_id], onUpdate: NoAction, map: "context_facts_extraction_item_fkey")
+  roles                                                                                     roles?                          @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_facts_role_fkey")
+  ai_runs                                                                                   ai_runs                         @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "context_facts_run_fkey")
+  context_item_extraction_windows                                                           context_item_extraction_windows @relation(fields: [extraction_id, window_number], references: [extraction_id, window_number], onUpdate: NoAction, map: "context_facts_window_fkey")
+
+  @@unique([id, company_id], map: "context_facts_id_company_key")
+  @@unique([id, item_id], map: "context_facts_id_item_key")
+  @@unique([extraction_id, role_id, section_key, statement_key], map: "context_facts_merge_key")
+  @@index([company_id, role_id], map: "context_facts_company_role_idx")
+  @@index([item_id], map: "context_facts_item_idx")
+  @@schema("app")
+}
+
 model context_item_daily_counters {
   connection_id      String             @id @db.Uuid
   day_started_on     DateTime           @db.Date
@@ -2429,6 +2488,69 @@ model context_item_daily_counters {
   updated_at         DateTime           @db.Timestamptz(6)
   client_connections client_connections @relation(fields: [connection_id], references: [id], onUpdate: NoAction, map: "context_item_daily_counters_connection_fkey")
 
+  @@schema("app")
+}
+
+model context_item_extraction_windows {
+  id                       String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  extraction_id            String                   @db.Uuid
+  company_id               String                   @db.Uuid
+  window_number            Int                      @db.SmallInt
+  first_position           Int
+  last_position            Int
+  status                   String                   @default("pending")
+  ai_run_id                String?                  @unique(map: "context_item_extraction_windows_run_key") @db.Uuid
+  attempt_count            Int                      @default(0) @db.SmallInt
+  facts_returned           Int                      @default(0)
+  facts_kept               Int                      @default(0)
+  begun_at                 DateTime?                @db.Timestamptz(6)
+  recorded_at              DateTime?                @db.Timestamptz(6)
+  context_facts            context_facts[]
+  context_item_extractions context_item_extractions @relation(fields: [extraction_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_item_extraction_windows_extraction_fkey")
+  ai_runs                  ai_runs?                 @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_item_extraction_windows_run_fkey")
+
+  @@unique([extraction_id, window_number], map: "context_item_extraction_windows_number_key")
+  @@schema("app")
+}
+
+model context_item_extractions {
+  id                                                                             String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  item_id                                                                        String                            @unique(map: "context_item_extractions_extracted_key", where: raw("(status = 'extracted'::text)")) @db.Uuid
+  company_id                                                                     String                            @db.Uuid
+  role_id                                                                        String?                           @db.Uuid
+  attempt_number                                                                 Int
+  job_run_id                                                                     String                            @unique(map: "context_item_extractions_job_run_key") @db.Uuid
+  prompt_version_id                                                              String?                           @db.Uuid
+  status                                                                         String                            @default("queued")
+  error_code                                                                     String?
+  window_count                                                                   Int?
+  facts_returned                                                                 Int                               @default(0)
+  facts_kept                                                                     Int                               @default(0)
+  dropped_unquoted_count                                                         Int                               @default(0)
+  dropped_scope_count                                                            Int                               @default(0)
+  dropped_refused_count                                                          Int                               @default(0)
+  dropped_private_individual_count                                               Int                               @default(0)
+  merged_duplicate_count                                                         Int                               @default(0)
+  requested_by_member_id                                                         String?                           @db.Uuid
+  created_at                                                                     DateTime                          @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  started_at                                                                     DateTime?                         @db.Timestamptz(6)
+  completed_at                                                                   DateTime?                         @db.Timestamptz(6)
+  updated_at                                                                     DateTime                          @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  correlation_id                                                                 String                            @db.Uuid
+  context_facts_context_facts_extraction_id_company_idTocontext_item_extractions context_facts[]                   @relation("context_facts_extraction_id_company_idTocontext_item_extractions")
+  context_facts_context_facts_extraction_id_item_idTocontext_item_extractions    context_facts[]                   @relation("context_facts_extraction_id_item_idTocontext_item_extractions")
+  context_item_extraction_windows                                                context_item_extraction_windows[]
+  context_items                                                                  context_items                     @relation(fields: [item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_item_extractions_item_fkey")
+  job_runs                                                                       job_runs                          @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "context_item_extractions_job_run_fkey")
+  members                                                                        members?                          @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_item_extractions_member_fkey")
+  ai_prompt_versions                                                             ai_prompt_versions?               @relation(fields: [prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_item_extractions_prompt_fkey")
+  roles                                                                          roles?                            @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_item_extractions_role_fkey")
+
+  @@unique([item_id, attempt_number], map: "context_item_extractions_attempt_key")
+  @@unique([id, company_id], map: "context_item_extractions_id_company_key")
+  @@unique([id, item_id], map: "context_item_extractions_id_item_key")
+  @@index([company_id, created_at(sort: Desc)], map: "context_item_extractions_company_idx")
+  @@index([status, updated_at], map: "context_item_extractions_sweep_idx", where: raw("(status = ANY (ARRAY['queued'::text, 'extracting'::text]))"))
   @@schema("app")
 }
 
@@ -2482,6 +2604,7 @@ model context_item_segments {
   position                    Int
   text                        String?
   context_brain_item_evidence context_brain_item_evidence[]
+  context_fact_quotes         context_fact_quotes[]
   context_items               context_items                 @relation(fields: [item_id], references: [id], onUpdate: NoAction, map: "context_item_segments_item_fkey")
 
   @@id([item_id, position])
@@ -2521,6 +2644,7 @@ model context_items {
   ask_id                      String?                       @db.Uuid
   ask_linked                  Boolean?
   context_brain_item_evidence context_brain_item_evidence[]
+  context_item_extractions    context_item_extractions[]
   context_item_imports        context_item_imports[]
   context_item_parts          context_item_parts[]
   context_item_segments       context_item_segments[]
@@ -3278,6 +3402,7 @@ model job_runs {
   campaign_copy_drafts                                              campaign_copy_drafts?
   company_facts_company_facts_history_reserved_by_job_idTojob_runs  company_facts[]                         @relation("company_facts_history_reserved_by_job_idTojob_runs")
   company_facts_company_facts_snapshot_reserved_by_job_idTojob_runs company_facts[]                         @relation("company_facts_snapshot_reserved_by_job_idTojob_runs")
+  context_item_extractions                                          context_item_extractions?
   company_brain_versions                                            company_brain_versions?                 @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
   outbox_events                                                     outbox_events?                          @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
   market_company_snapshots                                          market_company_snapshots[]
@@ -3946,6 +4071,7 @@ model members {
   contact_safety_checks                                                                                   contact_safety_checks[]
   context_brain_item_evidence                                                                             context_brain_item_evidence[]
   context_brain_versions                                                                                  context_brain_versions[]
+  context_item_extractions                                                                                context_item_extractions[]
   context_items                                                                                           context_items[]
   context_requests                                                                                        context_requests[]
   conversations_conversations_first_opened_by_member_idTomembers                                          conversations[]                               @relation("conversations_first_opened_by_member_idTomembers")
@@ -5020,6 +5146,8 @@ model roles {
   client_mailbox_invitations                                                             client_mailbox_invitations[]
   contact_safety_checks                                                                  contact_safety_checks[]
   context_brains                                                                         context_brains?
+  context_facts                                                                          context_facts[]
+  context_item_extractions                                                               context_item_extractions[]
   context_item_imports                                                                   context_item_imports[]
   context_items                                                                          context_items[]
   context_requests                                                                       context_requests?

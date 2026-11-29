@@ -66,6 +66,9 @@ const inferredManyRelationCorrections = Object.freeze([
     "context_brains_context_brains_current_version_id_idTocontext_brain_versions",
     "context_brains",
   ],
+  // An item is extracted again after a failure, so it has many attempts; the partial unique keys on
+  // item_id (one live and one extracted attempt) make Prisma infer a 1:1 inverse it cannot validate.
+  ["context_items", "context_item_extractions", "context_item_extractions"],
   [
     "role_brain_versions",
     "role_brains_role_brains_current_version_id_idTorole_brain_versions",

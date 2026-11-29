@@ -174,6 +174,12 @@ model context_brain_versions {
   @@schema("app")
 }
 
+model context_items {
+  context_item_extractions context_item_extractions?
+
+  @@schema("app")
+}
+
 model person_profile_snapshots {
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people?
 
@@ -400,9 +406,13 @@ test("normalizes every reviewed many-side relation including historical sourcing
     sanitized,
     /context_brains_context_brains_current_version_id_idTocontext_brain_versions\s+context_brains\[\]/u,
   );
+  assert.match(
+    sanitized,
+    /context_item_extractions\s+context_item_extractions\[\]/u,
+  );
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    33,
+    34,
   );
   const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
   assert.doesNotThrow(() => verify(checked, sanitized, sanitized));
