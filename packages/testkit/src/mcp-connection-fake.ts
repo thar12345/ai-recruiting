@@ -1,14 +1,29 @@
 import type {
   AdmitClientConnectionCallResult,
   ClientConnectionCallPort,
+  ClientContextIntakePort,
+  ClientContextRequestPort,
+  ContextItemPartCommand,
+  ContextItemPartResult,
   LoadClientConnectionStatusResult,
+  LoadOpenContextAsksPortResult,
   McpAuthenticateTokenResult,
   McpConnectionScope,
   McpOAuthStore,
   RecordClientConnectionCallCommand,
   RecordClientConnectionCallResult,
+  RecordContextAskResultsCommand,
+  RecordContextAskResultsResult,
+  RecordReportedContextSourcesCommand,
+  RecordReportedContextSourcesResult,
 } from "@provena/application";
 import type { ClientContextSourceGroup, McpOAuthScope } from "@provena/domain";
+
+import {
+  FakeClientContextSync,
+  type FakeContextRequest,
+  type FakeContextRequestInput,
+} from "./client-context-sync-fake.ts";
 
 export type FakeMcpConnection = Readonly<{
   connectionId: string;
@@ -42,12 +57,24 @@ type Grant = Readonly<{
 export class FakeMcpConnectionStore
   implements
     ClientConnectionCallPort,
+    ClientContextIntakePort,
+    Pick<
+      ClientContextRequestPort,
+      "loadOpenContextAsks" | "recordContextAskResults"
+    >,
     Pick<McpOAuthStore, "authenticateMcpToken">
 {
   readonly calls: FakeMcpCallRow[] = [];
   readonly authenticated: string[] = [];
-  /** Set to make the named door throw, once per assignment, to prove a failure is contained. */
+  /**
+   * Set to make the named door throw, once per assignment, to prove a failure is contained. The
+   * doors of a sync are named on `sync.failure`.
+   */
   failure: "authenticate" | "admit" | "record" | "status" | null = null;
+  /** The requests, asks, results and items of a sync, for the Companies of every grant. */
+  readonly sync = new FakeClientContextSync((scope) =>
+    this.activeConnection(scope),
+  );
   perMinute = 30;
   private readonly grants = new Map<string, Grant>();
   private readonly admitted = new Map<string, number>();
@@ -62,6 +89,24 @@ export class FakeMcpConnectionStore
     scopes: readonly McpOAuthScope[] = ["context:write"],
   ): this {
     this.grants.set(accessHash, { connection, scopes });
+    return this;
+  }
+
+  /** Queue a request with its asks for a Company. Read it back through `sync.request`. */
+  withAsks(input: FakeContextRequestInput): this {
+    this.sync.addRequest(input);
+    return this;
+  }
+
+  addRequest(input: FakeContextRequestInput): FakeContextRequest {
+    return this.sync.addRequest(input);
+  }
+
+  closeRequest(
+    requestId: string,
+    status: "expired" | "cancelled" | "fulfilled",
+  ): this {
+    this.sync.closeRequest(requestId, status);
     return this;
   }
 
@@ -96,6 +141,15 @@ export class FakeMcpConnectionStore
       }
     }
     return null;
+  }
+
+  private activeConnection(
+    scope: McpConnectionScope,
+  ): FakeMcpConnection | null {
+    const connection = this.find(scope);
+    return connection === null || this.inactive.has(scope.connectionId)
+      ? null
+      : connection;
   }
 
   async authenticateMcpToken(
@@ -175,7 +229,32 @@ export class FakeMcpConnectionStore
       companyName: connection.companyName,
       contactName: connection.contactName,
       sourceGroups: [...connection.sourceGroups].sort(),
-      openRequest: false,
+      openRequest: this.sync.hasOpenAsks(command),
     };
+  }
+
+  recordReportedContextSources(
+    command: RecordReportedContextSourcesCommand,
+  ): Promise<RecordReportedContextSourcesResult> {
+    return this.sync.recordReportedContextSources(command);
+  }
+
+  loadOpenContextAsks(
+    scope: McpConnectionScope,
+  ): Promise<LoadOpenContextAsksPortResult> {
+    return this.sync.loadOpenContextAsks(scope);
+  }
+
+  recordContextAskResults(
+    scope: McpConnectionScope,
+    command: RecordContextAskResultsCommand,
+  ): Promise<RecordContextAskResultsResult> {
+    return this.sync.recordContextAskResults(scope, command);
+  }
+
+  acceptContextItemPart(
+    command: ContextItemPartCommand,
+  ): Promise<ContextItemPartResult> {
+    return this.sync.acceptContextItemPart(command);
   }
 }

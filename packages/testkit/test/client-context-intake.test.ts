@@ -22,7 +22,8 @@ function input(content: string) {
       connectionId: "11111111-1111-4111-8111-111111111111",
       companyId: "22222222-2222-4222-8222-222222222222",
     },
-    roleId: null,
+    askId: null,
+    roleReference: null,
     correlationId: "33333333-3333-4333-8333-333333333333",
     part: {
       kind: "email_thread",
@@ -38,10 +39,16 @@ function input(content: string) {
 }
 
 const outcomes: readonly ContextItemPartResult[] = [
-  { outcome: "accepted", itemId, outboxEventId: itemId },
-  { outcome: "accepted", itemId, outboxEventId: null },
-  { outcome: "received", itemId, receivedPartCount: 1, partCount: 2 },
-  { outcome: "duplicate", itemId },
+  { outcome: "accepted", itemId, outboxEventId: itemId, askStatus: "linked" },
+  { outcome: "accepted", itemId, outboxEventId: null, askStatus: "none" },
+  {
+    outcome: "received",
+    itemId,
+    receivedPartCount: 1,
+    partCount: 2,
+    askStatus: "closed",
+  },
+  { outcome: "duplicate", itemId, askStatus: "none" },
   { outcome: "source_not_allowed" },
   { outcome: "too_large" },
   { outcome: "limit_reached" },
