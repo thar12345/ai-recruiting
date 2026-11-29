@@ -96,7 +96,7 @@ select is((select pg_catalog.string_agg(attribute_row.attname || ':'
   from pg_catalog.pg_attribute as attribute_row
   where attribute_row.attrelid = 'app.autonomous_sourcing_persona_searches'::pg_catalog.regclass
     and attribute_row.attnum > 0 and not attribute_row.attisdropped),
-  'id:uuid:true,role_id:uuid:true,cycle_id:uuid:true,persona_id:uuid:true,persona_version_id:uuid:true,plan_ordinal:smallint:true,scope:text:true,target_company_id:uuid:false,variant_kind:text:true,variant_index:smallint:true,fingerprint:text:true,query_text:text:false,num_results:smallint:true,reserve_micro_usd:bigint:true,status:text:true,failure_reason:text:false,cost_micro_usd:bigint:true,cost_reported:boolean:false,dispatched_at:timestamp with time zone:false,settled_at:timestamp with time zone:false,created_at:timestamp with time zone:true,lock_version:bigint:true',
+  'id:uuid:true,role_id:uuid:true,cycle_id:uuid:true,persona_id:uuid:true,persona_version_id:uuid:true,plan_ordinal:smallint:true,scope:text:true,target_company_id:uuid:false,variant_kind:text:true,variant_index:smallint:true,fingerprint:text:true,query_text:text:false,num_results:smallint:true,reserve_micro_usd:bigint:true,status:text:true,failure_reason:text:false,cost_micro_usd:bigint:true,cost_reported:boolean:false,dispatched_at:timestamp with time zone:false,settled_at:timestamp with time zone:false,created_at:timestamp with time zone:true,lock_version:bigint:true,claim_token:uuid:false,lease_expires_at:timestamp with time zone:false,returned_count:integer:false,drop_counts_json:jsonb:false,profiles_found:integer:true',
   'the search table has the columns the door writes');
 select is((select pg_catalog.string_agg(attribute_row.attname || ':'
     || pg_catalog.format_type(attribute_row.atttypid, attribute_row.atttypmod) || ':'
@@ -118,7 +118,7 @@ select is((select pg_catalog.string_agg(constraint_row.conname || ':' || constra
   from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.autonomous_sourcing_persona_searches'::pg_catalog.regclass
     and constraint_row.convalidated and pg_catalog.char_length(constraint_row.conname) <= 63),
-  'autonomous_sourcing_persona_searches_cost_reported_check:c,autonomous_sourcing_persona_searches_counts_check:c,autonomous_sourcing_persona_searches_cycle_fkey:f,autonomous_sourcing_persona_searches_dispatched_check:c,autonomous_sourcing_persona_searches_failure_reason_check:c,autonomous_sourcing_persona_searches_fingerprint_check:c,autonomous_sourcing_persona_searches_fingerprint_key:u,autonomous_sourcing_persona_searches_id_role_key:u,autonomous_sourcing_persona_searches_not_sent_check:c,autonomous_sourcing_persona_searches_num_results_check:c,autonomous_sourcing_persona_searches_ordinal_key:u,autonomous_sourcing_persona_searches_pin_fkey:f,autonomous_sourcing_persona_searches_pkey:p,autonomous_sourcing_persona_searches_planned_check:c,autonomous_sourcing_persona_searches_query_check:c,autonomous_sourcing_persona_searches_query_present_check:c,autonomous_sourcing_persona_searches_reason_status_check:c,autonomous_sourcing_persona_searches_scope_check:c,autonomous_sourcing_persona_searches_sent_check:c,autonomous_sourcing_persona_searches_settled_check:c,autonomous_sourcing_persona_searches_status_check:c,autonomous_sourcing_persona_searches_target_fkey:f,autonomous_sourcing_persona_searches_variant_check:c,autonomous_sourcing_persona_searches_version_fkey:f',
+  'autonomous_sourcing_persona_searches_claim_check:c,autonomous_sourcing_persona_searches_cost_reported_check:c,autonomous_sourcing_persona_searches_counts_check:c,autonomous_sourcing_persona_searches_cycle_fkey:f,autonomous_sourcing_persona_searches_dispatched_check:c,autonomous_sourcing_persona_searches_drop_counts_check:c,autonomous_sourcing_persona_searches_failure_reason_check:c,autonomous_sourcing_persona_searches_fingerprint_check:c,autonomous_sourcing_persona_searches_fingerprint_key:u,autonomous_sourcing_persona_searches_id_role_key:u,autonomous_sourcing_persona_searches_not_sent_check:c,autonomous_sourcing_persona_searches_num_results_check:c,autonomous_sourcing_persona_searches_ordinal_key:u,autonomous_sourcing_persona_searches_persisted_check:c,autonomous_sourcing_persona_searches_pin_fkey:f,autonomous_sourcing_persona_searches_pkey:p,autonomous_sourcing_persona_searches_planned_check:c,autonomous_sourcing_persona_searches_profiles_found_check:c,autonomous_sourcing_persona_searches_query_check:c,autonomous_sourcing_persona_searches_query_present_check:c,autonomous_sourcing_persona_searches_reason_status_check:c,autonomous_sourcing_persona_searches_returned_check:c,autonomous_sourcing_persona_searches_scope_check:c,autonomous_sourcing_persona_searches_sent_check:c,autonomous_sourcing_persona_searches_settled_check:c,autonomous_sourcing_persona_searches_status_check:c,autonomous_sourcing_persona_searches_target_fkey:f,autonomous_sourcing_persona_searches_variant_check:c,autonomous_sourcing_persona_searches_version_fkey:f',
   'the search table has its named, validated constraints');
 select is((select pg_catalog.string_agg(constraint_row.conname || ':' || constraint_row.contype::text,
     ',' order by constraint_row.conname collate pg_catalog."C")
@@ -130,7 +130,7 @@ select is((select pg_catalog.string_agg(constraint_row.conname || ':' || constra
 select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_row.indexname collate pg_catalog."C")
   from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'autonomous_sourcing_persona_searches'),
-  'autonomous_sourcing_persona_searches_cycle_status_idx,autonomous_sourcing_persona_searches_fingerprint_key,autonomous_sourcing_persona_searches_id_role_key,autonomous_sourcing_persona_searches_one_pair_key,autonomous_sourcing_persona_searches_ordinal_key,autonomous_sourcing_persona_searches_pkey,autonomous_sourcing_persona_searches_role_fingerprint_idx,autonomous_sourcing_persona_searches_target_idx',
+  'autonomous_sourcing_persona_searches_cycle_status_idx,autonomous_sourcing_persona_searches_fingerprint_key,autonomous_sourcing_persona_searches_id_role_key,autonomous_sourcing_persona_searches_lease_idx,autonomous_sourcing_persona_searches_one_pair_key,autonomous_sourcing_persona_searches_ordinal_key,autonomous_sourcing_persona_searches_pkey,autonomous_sourcing_persona_searches_role_fingerprint_idx,autonomous_sourcing_persona_searches_target_idx',
   'the search table has its indexes');
 select is((select pg_catalog.pg_get_indexdef(index_row.indexrelid)
   from pg_catalog.pg_index as index_row
@@ -424,13 +424,16 @@ insert into app.autonomous_sourcing_cycle_role_personas (cycle_id, role_id, pers
   (pg_temp.tid(511), pg_temp.tid(500), pg_temp.pid(5), pg_temp.vid(5), 0, 'planned', 1);
 insert into app.autonomous_sourcing_persona_searches (id, role_id, cycle_id, persona_id, persona_version_id,
   plan_ordinal, scope, target_company_id, variant_kind, variant_index, fingerprint, query_text, num_results,
-  reserve_micro_usd, status, cost_micro_usd, cost_reported, dispatched_at, settled_at) values
+  reserve_micro_usd, status, cost_micro_usd, cost_reported, dispatched_at, settled_at, returned_count,
+  drop_counts_json) values
   (pg_temp.tid(8001), pg_temp.tid(100), pg_temp.tid(111), pg_temp.pid(1), pg_temp.vid(1), 0, 'company',
     pg_temp.tid(1101), 'all_titles', 0, pg_temp.fp(200), 'history query', 50, 47000, 'persisted', 47000,
-    true, pg_catalog.now(), pg_catalog.now()),
+    true, pg_catalog.now(), pg_catalog.now(), 0,
+    '{"quarantined":0,"employer":0,"excludedEmployer":0,"title":0,"location":0,"experience":0,"tenure":0,"pastEmployer":0,"education":0,"suppressed":0,"pipeline":0,"duplicate":0,"identityConflict":0,"redactedProfile":0}'::jsonb),
   (pg_temp.tid(8002), pg_temp.tid(500), pg_temp.tid(511), pg_temp.pid(5), pg_temp.vid(5), 0, 'company',
     pg_temp.tid(5101), 'all_titles', 0, pg_temp.fp(300), 'history query', 20, 17000, 'persisted', 17000,
-    true, pg_catalog.now(), pg_catalog.now());
+    true, pg_catalog.now(), pg_catalog.now(), 0,
+    '{"quarantined":0,"employer":0,"excludedEmployer":0,"title":0,"location":0,"experience":0,"tenure":0,"pastEmployer":0,"education":0,"suppressed":0,"pipeline":0,"duplicate":0,"identityConflict":0,"redactedProfile":0}'::jsonb);
 -- What the history found. Role 1 (9 percent in the cool-down, 10 percent, 9 percent after it, and
 -- nothing returned a day ago), Role 5 (nine of ten in each, sent at different ages).
 insert into app.autonomous_sourcing_search_yields (role_id, fingerprint, last_persona_search_id, last_sent_at,
@@ -859,8 +862,10 @@ select is(pg_temp.save(pg_temp.tid(112), pg_temp.plan1(pg_catalog.jsonb_build_ar
     insert into app.autonomous_sourcing_cycle_role_personas (cycle_id, role_id, persona_id, persona_version_id, plan_rank, plan_status, company_searches_planned)
     values (%L, %L, %L, %L, 9, 'planned', 1);
     insert into app.autonomous_sourcing_persona_searches (role_id, cycle_id, persona_id, persona_version_id, plan_ordinal, scope,
-      target_company_id, variant_kind, variant_index, fingerprint, query_text, num_results, reserve_micro_usd, status, dispatched_at)
-    values (%L, %L, %L, %L, 90, 'company', %L, 'all_titles', 0, %L, 'in the air', 50, 47000, 'dispatched', now())$q$,
+      target_company_id, variant_kind, variant_index, fingerprint, query_text, num_results, reserve_micro_usd, status, dispatched_at,
+      claim_token, lease_expires_at)
+    values (%L, %L, %L, %L, 90, 'company', %L, 'all_titles', 0, %L, 'in the air', 50, 47000, 'dispatched', now(),
+      pg_catalog.gen_random_uuid(), now() + interval '10 minutes')$q$,
     pg_temp.tid(112), pg_temp.tid(112), pg_temp.tid(100), pg_temp.pid(1), pg_temp.vid(1),
     pg_temp.tid(100), pg_temp.tid(112), pg_temp.pid(1), pg_temp.vid(1), pg_temp.tid(1103), pg_temp.fp(900))),
   'refused:cycle_cap:-:-:-:-:1:1', 'a search the cycle has dispatched holds its reserve against the cap');
@@ -874,8 +879,10 @@ select is(pg_temp.save(pg_temp.tid(112), pg_temp.plan1(pg_catalog.jsonb_build_ar
 select is(pg_temp.save(pg_temp.tid(112), pg_temp.plan1(pg_catalog.jsonb_build_array(pg_temp.sr(0, 1, 1101, 'all_titles', 0, 1))),
   pg_catalog.format($q$update app.autonomous_sourcing_settings set monthly_cap_micro_usd = 90000 where role_id = %L;
     insert into app.autonomous_sourcing_persona_searches (role_id, cycle_id, persona_id, persona_version_id, plan_ordinal, scope,
-      target_company_id, variant_kind, variant_index, fingerprint, query_text, num_results, reserve_micro_usd, status, dispatched_at)
-    values (%L, %L, %L, %L, 90, 'company', %L, 'all_titles', 0, %L, 'in the air', 50, 47000, 'dispatched', now())$q$,
+      target_company_id, variant_kind, variant_index, fingerprint, query_text, num_results, reserve_micro_usd, status, dispatched_at,
+      claim_token, lease_expires_at)
+    values (%L, %L, %L, %L, 90, 'company', %L, 'all_titles', 0, %L, 'in the air', 50, 47000, 'dispatched', now(),
+      pg_catalog.gen_random_uuid(), now() + interval '10 minutes')$q$,
     pg_temp.tid(100),
     pg_temp.tid(100), pg_temp.tid(111), pg_temp.pid(1), pg_temp.vid(1), pg_temp.tid(1103), pg_temp.fp(900))),
   'refused:monthly_cap:-:-:-:-:0:0', 'a search in flight in any cycle of the Role holds its reserve against the month');
@@ -948,15 +955,15 @@ select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_perso
   'a planned search cannot jump to persisted');
 select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'planned', failure_reason = null,
   settled_at = null where cycle_id = %L and plan_ordinal = 5$q$, pg_temp.tid(112))), '55000', 'a search that was not sent never goes back to planned');
-select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'dispatched', dispatched_at = now()
+select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'dispatched', dispatched_at = now(), claim_token = pg_catalog.gen_random_uuid(), lease_expires_at = now() + interval '10 minutes'
   where cycle_id = %L and plan_ordinal = 0$q$, pg_temp.tid(112))), 'ok', 'a planned search can be dispatched');
-select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'dispatched', dispatched_at = now();
+select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'dispatched', dispatched_at = now(), claim_token = pg_catalog.gen_random_uuid(), lease_expires_at = now() + interval '10 minutes';
   update app.autonomous_sourcing_persona_searches set status = 'planned', dispatched_at = null
   where cycle_id = %L and plan_ordinal = 0$q$, pg_temp.tid(112))), '55000', 'and a dispatched one never goes back');
-select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'dispatched', dispatched_at = now()
+select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'dispatched', dispatched_at = now(), claim_token = pg_catalog.gen_random_uuid(), lease_expires_at = now() + interval '10 minutes'
   where cycle_id = %L and plan_ordinal = 0;
   update app.autonomous_sourcing_persona_searches set status = 'ambiguous', failure_reason = 'search_outcome_unknown', cost_reported = false,
-    cost_micro_usd = 47000, settled_at = now() where cycle_id = %L and plan_ordinal = 0$q$, pg_temp.tid(112), pg_temp.tid(112))), 'ok',
+    cost_micro_usd = 47000, settled_at = now(), claim_token = null, lease_expires_at = null where cycle_id = %L and plan_ordinal = 0$q$, pg_temp.tid(112), pg_temp.tid(112))), 'ok',
   'and can end ambiguous');
 select is(pg_temp.trap(pg_catalog.format($q$update app.autonomous_sourcing_cycle_role_personas set plan_status = 'not_reached'
   where cycle_id = %L$q$, pg_temp.tid(112))), '55000', 'a persona row of a plan cannot change');
@@ -1084,7 +1091,7 @@ select is(pg_temp.q(pg_catalog.format($q$select private.not_send_autonomous_sour
   select search_row.status || ':' || search_row.lock_version::text from app.autonomous_sourcing_persona_searches as search_row
   where search_row.cycle_id = %L and search_row.plan_ordinal = 0$q$, pg_temp.tid(112), pg_temp.tid(112))),
   'not_sent:1', 'a search already settled is left as it is');
-select is(pg_temp.q(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'dispatched', dispatched_at = now()
+select is(pg_temp.q(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'dispatched', dispatched_at = now(), claim_token = pg_catalog.gen_random_uuid(), lease_expires_at = now() + interval '10 minutes'
   where cycle_id = %L and plan_ordinal = 1;
   select private.not_send_autonomous_sourcing_persona_search(search_row.id, 'persona_retired')
   from app.autonomous_sourcing_persona_searches as search_row where search_row.cycle_id = %L and search_row.plan_ordinal = 1;
@@ -1111,7 +1118,8 @@ select is(pg_temp.q(pg_catalog.format($q$insert into app.autonomous_sourcing_rol
 select is(pg_temp.q(pg_catalog.format($q$select private.autonomous_sourcing_role_inflight_micro_usd(%L)::text$q$, pg_temp.tid(100))),
   '47000', 'a Role''s in-flight reserve is that of its one dispatched persona search');
 select is(pg_temp.q(pg_catalog.format($q$update app.autonomous_sourcing_persona_searches set status = 'persisted', cost_reported = true, cost_micro_usd = 47000,
-    settled_at = now() where cycle_id = %L and plan_ordinal = 1;
+    settled_at = now(), claim_token = null, lease_expires_at = null, returned_count = 0,
+    drop_counts_json = '{"quarantined":0,"employer":0,"excludedEmployer":0,"title":0,"location":0,"experience":0,"tenure":0,"pastEmployer":0,"education":0,"suppressed":0,"pipeline":0,"duplicate":0,"identityConflict":0,"redactedProfile":0}'::jsonb where cycle_id = %L and plan_ordinal = 1;
   select private.autonomous_sourcing_role_inflight_micro_usd(%L)::text$q$, pg_temp.tid(112), pg_temp.tid(100))),
   '0', 'a persisted search holds nothing, and a planned or refused one never did');
 select is(pg_temp.q(pg_catalog.format($q$select private.autonomous_sourcing_role_inflight_micro_usd(%L)::text$q$, pg_temp.tid(300))),

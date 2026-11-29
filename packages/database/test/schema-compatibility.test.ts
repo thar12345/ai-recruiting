@@ -1196,7 +1196,10 @@ describe("schema compatibility", () => {
     // The persona search plan adds three tables, two nullable cycle columns, helpers, one replaced
     // helper with the same signature and shape and two worker doors nothing calls yet, so only the
     // head moves and every minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129162814");
+    // Running the persona searches adds nullable columns, relaxes two result columns to nullable,
+    // adds helpers, replaces one helper with the same signature and shape and adds four worker doors
+    // nothing calls yet, so only the head moves and every minimum stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129175350");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
