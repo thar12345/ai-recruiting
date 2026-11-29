@@ -49,6 +49,12 @@ describe("talent intelligence policy catalogue", () => {
       "company_as_of_headcount_tolerance_months",
       "company_early_joiner_headcount_under",
       "company_early_joiner_before_stage_rank",
+      "tenure_baseline_min_company_stints",
+      "tenure_baseline_min_size_band_stints",
+      "tenure_baseline_max_age_years",
+      "tenure_typical_from_percent",
+      "tenure_longer_from_percent",
+      "tenure_much_longer_from_percent",
     ]);
   });
 
@@ -62,7 +68,7 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C, and a tenure baseline of at least 10 stays at a company or 30 in a size band from the last 6 years, read as typical from 75%, longer from 125% and much longer from 200% of the usual stay", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
@@ -94,6 +100,12 @@ describe("talent intelligence policy catalogue", () => {
       company_as_of_headcount_tolerance_months: 3,
       company_early_joiner_headcount_under: 50,
       company_early_joiner_before_stage_rank: 5,
+      tenure_baseline_min_company_stints: 10,
+      tenure_baseline_min_size_band_stints: 30,
+      tenure_baseline_max_age_years: 6,
+      tenure_typical_from_percent: 75,
+      tenure_longer_from_percent: 125,
+      tenure_much_longer_from_percent: 200,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -226,6 +238,12 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "company_as_of_headcount_tolerance_months",
         "company_early_joiner_headcount_under",
         "company_early_joiner_before_stage_rank",
+        "tenure_baseline_min_company_stints",
+        "tenure_baseline_min_size_band_stints",
+        "tenure_baseline_max_age_years",
+        "tenure_typical_from_percent",
+        "tenure_longer_from_percent",
+        "tenure_much_longer_from_percent",
       ].map((setting) => ({
         setting,
         code: "missing_setting",
