@@ -1314,6 +1314,26 @@ model autonomous_sourcing_role_brain_suggestions {
   @@schema("app")
 }
 
+model autonomous_sourcing_role_persona_actions {
+  id                                        String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                   String                                     @db.Uuid
+  persona_id                                String                                     @db.Uuid
+  action                                    String
+  member_id                                 String                                     @db.Uuid
+  version_id                                String?                                    @db.Uuid
+  note                                      String?
+  lock_version_after                        BigInt
+  created_at                                DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members                                   members                                    @relation(fields: [member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_actions_member_fkey")
+  autonomous_sourcing_role_personas         autonomous_sourcing_role_personas          @relation(fields: [persona_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_actions_persona_fkey")
+  roles                                     roles                                      @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_actions_role_fkey")
+  autonomous_sourcing_role_persona_versions autonomous_sourcing_role_persona_versions? @relation(fields: [version_id, persona_id], references: [id, persona_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_actions_version_fkey")
+
+  @@unique([persona_id, lock_version_after], map: "autonomous_sourcing_role_persona_actions_lock_key")
+  @@index([role_id, created_at(sort: Desc)], map: "autonomous_sourcing_role_persona_actions_role_idx")
+  @@schema("app")
+}
+
 model autonomous_sourcing_role_persona_companies {
   persona_version_id                        String                                    @db.Uuid
   role_id                                   String                                    @db.Uuid
@@ -1346,6 +1366,7 @@ model autonomous_sourcing_role_persona_versions {
   learnings_version_id                                                                                                                      String?                                      @db.Uuid
   created_by_member_id                                                                                                                      String?                                      @db.Uuid
   created_at                                                                                                                                DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  autonomous_sourcing_role_persona_actions                                                                                                  autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_persona_companies                                                                                                autonomous_sourcing_role_persona_companies[]
   ai_runs                                                                                                                                   ai_runs?                                     @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_ai_run_fkey")
   autonomous_sourcing_briefs                                                                                                                autonomous_sourcing_briefs?                  @relation(fields: [brief_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_persona_versions_brief_fkey")
@@ -1384,6 +1405,7 @@ model autonomous_sourcing_role_personas {
   lock_version                                                                                                                                      BigInt                                      @default(0)
   created_at                                                                                                                                        DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                                                                                                        DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  autonomous_sourcing_role_persona_actions                                                                                                          autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_persona_versions_autonomous_sourcing_role_persona_versions_persona_id_role_idToautonomous_sourcing_role_personas         autonomous_sourcing_role_persona_versions[] @relation("autonomous_sourcing_role_persona_versions_persona_id_role_idToautonomous_sourcing_role_personas")
   autonomous_sourcing_persona_runs_autonomous_sourcing_role_personas_created_by_run_id_role_idToautonomous_sourcing_persona_runs                    autonomous_sourcing_persona_runs?           @relation("autonomous_sourcing_role_personas_created_by_run_id_role_idToautonomous_sourcing_persona_runs", fields: [created_by_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_personas_created_run_fkey")
   autonomous_sourcing_role_persona_versions_autonomous_sourcing_role_personas_current_version_id_role_idToautonomous_sourcing_role_persona_versions autonomous_sourcing_role_persona_versions?  @relation("autonomous_sourcing_role_personas_current_version_id_role_idToautonomous_sourcing_role_persona_versions", fields: [current_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_personas_current_version_fkey")
@@ -3609,6 +3631,7 @@ model members {
   autonomous_sourcing_policy_versions                                                                     autonomous_sourcing_policy_versions[]
   autonomous_sourcing_review_decisions                                                                    autonomous_sourcing_review_decisions[]
   autonomous_sourcing_role_brain_suggestions                                                              autonomous_sourcing_role_brain_suggestions[]
+  autonomous_sourcing_role_persona_actions                                                                autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_persona_versions                                                               autonomous_sourcing_role_persona_versions[]
   autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_held_by_member_idTomembers          autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_held_by_member_idTomembers")
   autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_retired_by_member_idTomembers       autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_retired_by_member_idTomembers")
@@ -4705,6 +4728,7 @@ model roles {
   autonomous_sourcing_persona_runs                                                       autonomous_sourcing_persona_runs[]
   autonomous_sourcing_role_brain_suggestion_checks                                       autonomous_sourcing_role_brain_suggestion_checks?
   autonomous_sourcing_role_brain_suggestions                                             autonomous_sourcing_role_brain_suggestions[]
+  autonomous_sourcing_role_persona_actions                                               autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_personas                                                      autonomous_sourcing_role_personas[]
   autonomous_sourcing_settings                                                           autonomous_sourcing_settings?
   autonomous_sourcing_target_companies                                                   autonomous_sourcing_target_companies[]
