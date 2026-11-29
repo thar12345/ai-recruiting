@@ -11,6 +11,9 @@ Which signals are live and what the score is are worked out in one place, the Ty
 stores the event day, the day a data rule stopped holding, and the result of the last evaluation. SQL never
 evaluates a fade or a rule, and no fade day is stored.
 
+The score counts company-wide signals only. A signal that names a function is about one team: it is live and
+listed, and it does not change the score, arm the queue-first stamp or count in a search's kinds.
+
 ## Flow
 
 1. `enqueue-market-data-refresh-v1` queues the day's lookups when the Exa refresh is on. It then evaluates
@@ -19,8 +22,9 @@ evaluates a fade or a rule, and no fade day is stored.
    it, matched or a miss. A retry of that step never repeats the paid lookup.
 3. `private.read_market_signal_inputs` reads, without a lock, the day, the current policy and the rules in force
    (described below), and for each company the headcount points of the last 62 months, the latest matched snapshot's funding, the listing
-   day and the signals that are open, live or within 121 months. It returns a fingerprint of everything it read.
-4. `deriveMarketCompanySignals` in the domain works out each data rule's state, the live signals and the score.
+   day, the signals that are open, live or within 121 months, with their function, and the stored company enrichment. It returns a
+   fingerprint of everything it read.
+4. `deriveMarketCompanySignals` in the domain works out the state of each of seventeen rule slots, the live signals and the score.
 5. `private.apply_market_company_signals` writes the signals, the change log and the score in one transaction,
    or refuses with nothing written.
 
@@ -30,27 +34,28 @@ picks it up, and the function reports how many are left.
 
 ## Components
 
-| Layer              | File                                                                                                              |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| Domain kinds       | `packages/domain/src/market-signals/signal-kinds.ts`                                                              |
-| Domain rules       | `packages/domain/src/market-signals/signal-rules.ts`                                                              |
-| Domain score       | `packages/domain/src/market-signals/openness-score.ts`                                                            |
-| Golden vectors     | `packages/domain/src/market-signals/market-signals.vectors.json`                                                  |
-| Migration          | `supabase/migrations/20261123043434_market_signals.sql`                                                           |
-| Kinds migration    | `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`                                    |
-| Database tests     | `supabase/tests/343_market_signals.test.sql`, `supabase/tests/365_talent_intelligence_news_signal_kinds.test.sql` |
-| Catalogue test     | `scripts/database/market-signals-catalogue.test.ts`                                                               |
-| Concurrency lane   | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                             |
-| Use cases          | `packages/application/src/market-signal-recompute.ts`                                                             |
-| Repository         | `packages/database/src/market-signal-repository.ts`                                                               |
-| Provider-free port | `packages/testkit/src/market-signal-fake.ts`                                                                      |
+| Layer              | File                                                                                                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain kinds       | `packages/domain/src/market-signals/signal-kinds.ts`                                                                                                                                   |
+| Domain rules       | `packages/domain/src/market-signals/signal-rules.ts`                                                                                                                                   |
+| Domain score       | `packages/domain/src/market-signals/openness-score.ts`                                                                                                                                 |
+| Golden vectors     | `packages/domain/src/market-signals/market-signals.vectors.json`                                                                                                                       |
+| Migration          | `supabase/migrations/20261123043434_market_signals.sql`                                                                                                                                |
+| Kinds migration    | `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`                                                                                                         |
+| Data rules         | `supabase/migrations/20261129184629_talent_intelligence_data_signal_kinds.sql`                                                                                                         |
+| Database tests     | `supabase/tests/343_market_signals.test.sql`, `supabase/tests/365_talent_intelligence_news_signal_kinds.test.sql`, `supabase/tests/368_talent_intelligence_data_signal_kinds.test.sql` |
+| Catalogue test     | `scripts/database/market-signals-catalogue.test.ts`                                                                                                                                    |
+| Concurrency lane   | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                                                                                  |
+| Use cases          | `packages/application/src/market-signal-recompute.ts`                                                                                                                                  |
+| Repository         | `packages/database/src/market-signal-repository.ts`                                                                                                                                    |
+| Provider-free port | `packages/testkit/src/market-signal-fake.ts`                                                                                                                                           |
 
 The catalogue test fails when a literal in a migration differs from a list, a range or the default rules
 in the domain.
 
 ## Kinds
 
-There are twelve kinds. Three are data rules over stored figures. Nine come from news research, which
+There are fifteen kinds. Six are data rules over stored figures. Nine come from news research, which
 [market-news-research.md](market-news-research.md) writes, and each fades.
 
 | Kind                  | Origin        | Default fade in months           |
@@ -67,9 +72,14 @@ There are twelve kinds. Three are data rules over stored figures. Nine come from
 | `strategy_change`     | news research | 6                                |
 | `leadership_arrival`  | news research | 9, a talent intelligence setting |
 | `tender_offer`        | news research | 6, a talent intelligence setting |
+| `recent_raise`        | data rule     | while the rule is true           |
+| `function_shrinking`  | data rule     | while the rule is true           |
+| `hiring_slowdown`     | data rule     | while the rule is true           |
 
-A leadership arrival stores a role and, for a new head of a function, that function in `market_signals.function_key`. It
-counts in the company's score like any other signal. A tender offer is company-wide and is found only when the press reports it.
+A leadership arrival stores a role and, for a new head of a function, that function in `market_signals.function_key`. A
+`function_shrinking` signal always has a function, one of the twelve role functions without `other`
+(`market_signals_function_required_check`). A signal with a function is a team signal and does not count in the company's score.
+A tender offer is company-wide and is found only when the press reports it.
 
 A strength is `low`, `medium` or `high`, with the weights 10, 20 and 30. An `acquired` signal builds up from
 half its weight at month 0 to the full weight at month 12 and fades back toward half by month 24.
@@ -78,8 +88,8 @@ half its weight at month 0 to the full weight at month 12 and fades back toward 
 
 A signal is live on a day when its event day is not later, no rule ended it on or before the day, and, for a
 kind that fades, fewer whole months have passed since the event than the policy's fade for the kind. The
-score is the sum of the weights of the live signals, each at least 1, capped at 10,000. A dormant company
-scores 0 and holds no live signal.
+score is the sum of the weights of the live company-wide signals, each at least 1, capped at 10,000. A dormant company
+scores 0 and holds no live signal. A company whose only live signals are team signals scores 0.
 
 - `market_signals.is_live` and `market_companies.openness_score` are a projection, as of
   `openness_scored_on`. Every evaluation rewrites both, so the signals shown always add up to the score shown.
@@ -92,38 +102,59 @@ scores 0 and holds no live signal.
 
 ## The rules in force
 
-The rules are two sources, merged into one document of twelve fades.
+The rules are three sources, merged into one document of fifteen fades and four groups.
 
 - `market_signal_rules_json` on the autonomous sourcing policy version holds the weights, every data rule number and the
   fades of the first ten kinds. It keeps ten fades, so every stored version and every change snapshot a restore replays
   stays valid.
 - `market_leadership_arrival_fade_months` and `market_tender_offer_fade_months` on the talent intelligence policy version hold
   the other two fades. They are Member settings of 1 to 120 whole months, applied at the next read.
-- `private.market_signal_rules_in_force` merges the two. The read door returns the merged document, the news begin door sends
+- Twelve more settings of the talent intelligence policy hold the thresholds of `recent_raise`, `function_shrinking` and
+  `hiring_slowdown` and the days a stored enrichment stays fresh, described under the data rules below. The merged document holds
+  them as the groups `recentRaise`, `functionShrinking`, `hiringSlowdown` and `enrichment`, and a null fade for each of the
+  three kinds.
+- `private.market_signal_rules_in_force` merges the three. The read door returns the merged document, the news begin door sends
   it to grounding, and the apply door compares the worker's rules with it. `parseMarketSignalRules` reads the merged document
   and refuses the stored one, and `parseMarketSignalRulesDocument` reads the stored one.
-- A Member's change of either fade therefore answers an apply in flight `policy_changed`, and the next evaluation and the next
-  grounding use the new fade. `openness_policy_version_id` names the autonomous sourcing version only.
+- A Member's change of any of these settings therefore answers an apply in flight `policy_changed`, and the next evaluation and
+  the next grounding use the new value. `openness_policy_version_id` names the autonomous sourcing version only.
 
 ## Data rules
 
-Every number is a key in `market_signal_rules_json` on the policy version. Arithmetic is in integers, a
-change is `floor((a - b) * 10000 / b)` in basis points, and every threshold is inclusive.
+The numbers of the first three rules are keys in `market_signal_rules_json` on the policy version, and those of the other three are
+talent intelligence settings. Arithmetic is in integers, a change is `floor((a - b) * 10000 / b)` in basis points, and every
+threshold is inclusive.
 
-| Rule                  | True when                                                                                                                                                                                    |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `headcount_shrinking` | The headcount now is at least 10% below that of 6 or 12 months ago, from a base of at least 20 people. High at 20%, else medium.                                                             |
-| `stalled_funding`     | The last round was a private venture round 24 to 60 months ago and the company grew at least 20% after it. A listed or acquired company, and any other kind of round, make it false. Medium. |
-| `vesting_cohort`      | The headcount grew at least 30% between 54 and 42 months ago, from a base of at least 20 people. Medium at 60%, else low. History that does not reach back that far is unknown.              |
+| Rule                  | True when                                                                                                                                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `headcount_shrinking` | The headcount now is at least 10% below that of 6 or 12 months ago, from a base of at least 20 people. High at 20%, else medium.                                                                                |
+| `stalled_funding`     | The last round was a private venture round 24 to 60 months ago and the company grew at least 20% after it. A listed or acquired company, and any other kind of round, make it false. Medium.                    |
+| `vesting_cohort`      | The headcount grew at least 30% between 54 and 42 months ago, from a base of at least 20 people. Medium at 60%, else low. History that does not reach back that far is unknown.                                 |
+| `recent_raise`        | The newest stored funding round announced by today is fewer than 6 whole months old. Any round type counts. Medium, a setting.                                                                                  |
+| `function_shrinking`  | For one function: its headcount is at least 15% below that of 6 months before the newest stored month, from at least 10 people, and at least 5 points further below than the company. High at 30%, else medium. |
+| `hiring_slowdown`     | Open jobs in the newest stored month are at least 50% below the average of the 6 months before, and that average is at least 10. Low, a setting. False while a company-wide `hiring_freeze` is live.            |
 
 - A rule answers `true`, `false` or `unknown`. An `unknown` never gains a signal and never ends one until the
   grace days have passed since the signal was last confirmed. It then ends as `data_stale`.
 - A comparison across providers needs a scale factor: the median of Exa over Crustdata, in basis points, over
   the 4 most recent days both observed the company. No pair, or a factor outside 7,500 to 13,333, makes the
   comparison unknown. The factor is never clamped.
-- A signal's event day is the first day its rule held, or for stalled funding the round day plus 24 months.
-  Its dedupe key is the kind and that day, so a new round gives stalled funding a new key and ends the old
-  signal.
+- A signal's event day is the first day its rule held, for stalled funding the round day plus 24 months, and for a recent
+  raise the round day. Its dedupe key is the kind and that day, and for a team signal the kind, the function and that day, so a new
+  round gives stalled funding or a recent raise a new key and ends the old signal.
+- The last three rules read what the monthly company enrichment stored, as described in
+  [market-company-enrichment.md](market-company-enrichment.md), and not the headcount points. A series last stored more than
+  `market_enrichment_fresh_days` (62) before the day is `unknown`, so its open signal survives the grace days and then ends as
+  `data_stale`. A rule whose series has not been stored yet is `unknown` too, which is every company until a stored answer
+  carries the series.
+- `function_shrinking` is evaluated for each of the twelve functions. A function's labels are summed over those with a point in
+  both months. The company figure is the sum of every label of the same series, `other` included, so no scale between providers is
+  needed. A function with no point in the newest month is `unknown`. The comparison is `market_function_shrinking_months`
+  months before the newest stored month, from a base of at least `market_function_shrinking_min_team_headcount` people. A
+  high threshold set below the minimum makes every team signal high.
+- The settings are `market_recent_raise_months` and `market_recent_raise_strength_level`, the six `market_function_shrinking_*`
+  settings, the four `market_hiring_slowdown_*` settings and `market_enrichment_fresh_days`. A strength is a level, 1 low, 2
+  medium or 3 high.
 
 ## Tables
 
@@ -133,7 +164,8 @@ change is `floor((a - b) * 10000 / b)` in basis points, and every threshold is i
 | `app.market_signal_changes`           | The append-only change log. One `gained` or `lost` row for every change in liveness, with its reason and day.      |
 | `app.market_company_openness_changes` | A company's score before and after. One row each time the apply door changes the score, including its first score. |
 
-- At most one data rule signal of a kind is open for a company.
+- At most one data rule signal of a kind and function is open for a company (`market_signals_one_open_rule_key`, over the
+  company, kind and function with a missing function counted as one value), so two teams can be open at once.
 - A signal's changes alternate, starting with `gained`, and its latest change is `gained` exactly when it is live.
 - `market_companies` gains `openness_policy_version_id`, `openness_rule_version` and `listed_on`. The score,
   its day and the two versions are null together. The listing day has an origin, described in
@@ -150,22 +182,28 @@ no other lock. It answers `expired` when the day is not the UTC day, `stale` whe
 derivation that is not consistent. Closed outcomes: `applied`, `stale`, `policy_changed`, `expired`,
 `not_found`, `invalid_request`.
 
-- A rule found true restates an open signal with the same key, ends one with another key and inserts or
+- A derivation is schema 2 with exactly seventeen slots: the five company-wide data rules and `function_shrinking` once for each of
+  the twelve functions, each with its `functionKey` (null for a company-wide rule). A slot twice, a function on the wrong kind or
+  a dedupe key that does not name the function is `invalid_request`.
+- A rule found true restates an open signal with the same key and function, ends one with another key and inserts or
   reopens the new one. One found false ends its signal as `no_longer_true`, one found stale as `data_stale`.
+- A score above zero is consistent exactly when a company-wide signal is live, so a company with only team signals live is
+  applied with a score of 0. A signal that names a function never arms the queue-first stamp.
 - A dormant company ends every open data signal as `company_dormant`.
 - A changed score also appends one openness change row with the score it replaced, null for a first score. A dormant company that
   goes to zero writes one too, and a score that does not change writes none.
 - Every flip writes one change row: `faded` for a news signal whose fade passed, `fade_extended` for one that
   came back, `recorded` for a news signal counted for the first time.
 - The fingerprint covers the company's lock version, status, listing day and the origin of that day, its points, its
-  latest observed snapshot and its signals, so two applies from one read cannot both land, and an apply that read
-  its inputs before a Member set the listing day answers `stale`.
+  latest observed snapshot, its signals, its newest completed enrichment and the count of the observations enrichment stored, so two
+  applies from one read cannot both land, an apply that read its inputs before a Member set the listing day answers `stale`, and so
+  does one that read them before a new enrichment was stored.
 
 ## Who reads the score
 
 The score and the signals feed the target list. `private.autonomous_sourcing_target_order` orders the market group by the
 score when it is at most two days old, and a company the apply door counted a `high` signal for as gained is stamped so
-the order puts it first on each Role that listed it earlier. A search keeps the kinds of the live signals when it is
+the order puts it first on each Role that listed it earlier. A search keeps the kinds of the live company-wide signals when it is
 dispatched. A rule and the judge never read them. See [market-signals.md](market-signals.md).
 
 ## Locks
@@ -188,5 +226,10 @@ read, an apply against the dormancy pass and an apply against the record of an a
   daily function reports how many.
 - A fade change reaches the signals at the next daily evaluation, up to a day later.
 - The score names the autonomous sourcing policy version it was worked out under and not the talent intelligence version whose fades it used.
-- A leadership arrival of a function counts in the company's score, the queue-first stamp and the search kinds like a company-wide signal.
-  The function is stored and nothing reads it yet.
+- A signal that names a function is excluded from the company's score, the queue-first stamp and the search kinds, and nothing
+  scores it for a Role on that team yet.
+- The shapes of the stored team headcount and open jobs series have not been seen in a recorded answer, so those series may be
+  `unrecognized` and `function_shrinking` and `hiring_slowdown` stay `unknown` until a stored answer carries them. Only
+  `recent_raise` can fire from the series proven so far.
+- The read door keeps the newest 100 rounds of the last 37 months and the points of the last 38 months, so a series stored more than
+  a year ago, with a longest comparison window, may lack its anchor and read as `unknown`.

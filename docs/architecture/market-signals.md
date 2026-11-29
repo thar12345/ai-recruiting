@@ -60,9 +60,12 @@ that records what it did and changed, and a manual run reuses the doors above un
 
 The signals and the score are in [market-openness-score.md](market-openness-score.md). The domain file
 holds the closed lists only. The numbers are in the policy rows: the stored rules document of the autonomous sourcing
-policy and the two fades of the talent intelligence policy. A signal is one of twelve kinds, and a news signal of an
-arrival may name its function in `app.market_signals.function_key`, checked by `market_signals_function_check` against the role functions without
-`other`. The catalogue test fails when a literal in a migration differs from a list in the domain file.
+policy and the fourteen settings of the talent intelligence policy that are merged into the rules in force. A signal is one of fifteen
+kinds. A signal that names a function (a news arrival of a function head, and `function_shrinking`, which always does) holds it in
+`app.market_signals.function_key`, checked by `market_signals_function_check` against the role functions without `other`. Such a
+signal is about one team: it does not count in the company's score and does not arm the queue-first stamp, and a search does not record it.
+A company holds at most one open data rule signal of each kind and function. The catalogue test fails when a literal in a migration
+differs from a list in the domain file.
 
 ## Data
 
@@ -148,15 +151,15 @@ in TypeScript calls them, and no provider is called.
   mentioned group, queue-first companies, the group, the smoothed approval, inside the market group the fresh score,
   then the place in the group and the id. With no market data it is the approval order.
 - **Queue-first.** When `private.apply_market_company_signals` counts a `high` signal as gained, by a rule (`rule_true`) or
-  as news counted for the first time (`recorded`), it stamps the company's `queue_first_signal_at` and
-  `queue_first_signal_id` on the row it already holds. A longer fade and a strength change on a live signal do not. A
+  as news counted for the first time (`recorded`), and the signal names no function, it stamps the company's `queue_first_signal_at` and
+  `queue_first_signal_id` on the row it already holds. A longer fade, a strength change on a live signal and a signal that names a function do not. A
   target is queue-first while the stamp is later than the target's creation, the engine's last switch and the
   Role's latest dispatched search of it, the signal is live and the score fresh. The stamp is derived, never written
   to a target, so a dispatched search clears it and a later signal arms it again. A stamp writes no outbox row, job
   run or cycle, and no function reads it to start one.
 - **Search snapshot.** `private.mark_autonomous_sourcing_search_dispatched` copies the sorted kinds of the company's
-  live signals to `market_signal_kinds` on the search. The value is null when the company is not tracked or its score
-  is missing or stale, and an empty array when it is scored with nothing live. No persona, request or judge input
+  live company-wide signals to `market_signal_kinds` on the search. The value is null when the company is not tracked or its score
+  is missing or stale, and an empty array when it is scored with nothing company-wide live. A signal that names a function is left out. No persona, request or judge input
   reads it. The judge's begin doors name no market table, and the repository reader accepts exactly the keys of a
   row, so the judge never receives a signal or a score.
 - **Gate.** `private.autonomous_sourcing_cycle_blocker` and `private.autonomous_sourcing_targets_exhausted` count a

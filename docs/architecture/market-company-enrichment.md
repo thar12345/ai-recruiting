@@ -108,4 +108,9 @@ The lock order of begin is the company's advisory key, the pacing gate, the day 
 ## Known gaps
 
 - The shapes of `headcount.by_function_timeseries`, of `hiring.open_jobs_timeseries` and of a firm in `investors_detailed`, the existence of a valuation field and the real price of a credit are not recorded from a real answer. Each fails closed until a recorded answer settles it.
-- No screen or signal reads the history yet.
+- Three market signals read the stored history. `recent_raise` reads the funding rounds, `function_shrinking` the headcount by
+  function and `hiring_slowdown` the open jobs, as described in [market-openness-score.md](market-openness-score.md). `private.read_market_signal_inputs`
+  returns them through `private.market_signal_enrichment_json`, which reads the newest observation of each key through the three
+  latest helpers and, for each series, the UTC day of the newest completed answer whose status for that series was `stored`. A
+  `payload_refused` answer, an `absent` series and an `unrecognized` one give a series no day, and a rule over such a series is
+  `unknown`. No screen reads the history yet.

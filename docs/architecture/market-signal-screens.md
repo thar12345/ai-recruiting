@@ -57,11 +57,16 @@ write and no fade; a catalogue check in the migration refuses a body that does.
   hides the score and links to the company page.
 - The view model keeps a score only while it is current, every live signal is listed and there is at least one.
 - A signal shows its kind and strength as words with an icon, its day and its source: the publisher's page for news,
-  in a new tab with the host as the link text, or the history a data rule reads. No evidence figure leaves the database.
+  in a new tab with the host as the link text, or the history a data rule reads (the funding and headcount history, the
+  funding rounds, the team's headcount history or the open jobs over recent months). No evidence figure leaves the database.
+- A signal that names a function also shows `Team: <function>` and a line saying it counts for roles on that team only and does not
+  change the company's openness score, in words and not in colour. A change that names a team reads `<kind> (<team>), <strength>`.
+  The twelve function names are `Product.MarketSignals.functions` in `apps/web/messages/en.json`.
 - A tender offer, on the signal list, in a change and on its row of the review metrics table, also says it appears only when it is
   reported publicly. The sentence is `Product.MarketSignals.coverage.tender_offer` in `apps/web/messages/en.json`.
 - The repository reads exact keys and refuses a news signal without an https page and a publisher, a data rule with
-  either, a score that breaks its state, and a target id that was not asked for.
+  either, a function on a kind that is company-wide, a `function_shrinking` signal with none, a score that breaks its state, and a
+  target id that was not asked for.
 - The Companies list and the review queue read the market apart from the list or the queue. A failed read leaves every
   row and card whole and says once that signals could not be loaded; it is never drawn as not tracked.
 

@@ -126,25 +126,39 @@ Any active Member may save the policy or correct a Role's function. There is no 
 
 ## Policy settings
 
-| Setting                                    | Default    | Member limits            | Takes effect         |
-| ------------------------------------------ | ---------- | ------------------------ | -------------------- |
-| `daily_cap_micro_usd`                      | 50,000,000 | 1,000,000 to 500,000,000 | the next UTC day     |
-| `reservation_timeout_minutes`              | 30         | 5 to 1,440               | the next reservation |
-| `company_lookup_reserve_micro_usd`         | 7,000      | 1,000 to 100,000         | the next reservation |
-| `peer_tracking_daily_limit`                | 25         | 0 to 200                 | the next request     |
-| `manual_refresh_daily_limit`               | 3          | 0 to 10                  | the next request     |
-| `manual_refresh_max_companies`             | 500        | 1 to 2,000               | the next request     |
-| `refresh_headcount_move_min_percent`       | 10         | 1 to 100                 | the next load        |
-| `refresh_headcount_move_min_people`        | 5          | 1 to 10,000              | the next load        |
-| `refresh_openness_move_min_points`         | 10         | 1 to 100                 | the next load        |
-| `market_leadership_arrival_fade_months`    | 9          | 1 to 120                 | the next read        |
-| `market_tender_offer_fade_months`          | 6          | 1 to 120                 | the next read        |
-| `company_enrichment_reserve_micro_usd`     | 600,000    | 100,000 to 5,000,000     | the next reservation |
-| `crustdata_credit_price_micro_usd`         | 300,000    | 10,000 to 2,000,000      | the next reservation |
-| `company_enrichment_daily_limit_micro_usd` | 40,000,000 | 0 to 500,000,000         | the next reservation |
-| `company_enrichment_not_found_retry_days`  | 90         | 30 to 365                | the next run         |
+| Setting                                          | Default    | Member limits            | Takes effect         |
+| ------------------------------------------------ | ---------- | ------------------------ | -------------------- |
+| `daily_cap_micro_usd`                            | 50,000,000 | 1,000,000 to 500,000,000 | the next UTC day     |
+| `reservation_timeout_minutes`                    | 30         | 5 to 1,440               | the next reservation |
+| `company_lookup_reserve_micro_usd`               | 7,000      | 1,000 to 100,000         | the next reservation |
+| `peer_tracking_daily_limit`                      | 25         | 0 to 200                 | the next request     |
+| `manual_refresh_daily_limit`                     | 3          | 0 to 10                  | the next request     |
+| `manual_refresh_max_companies`                   | 500        | 1 to 2,000               | the next request     |
+| `refresh_headcount_move_min_percent`             | 10         | 1 to 100                 | the next load        |
+| `refresh_headcount_move_min_people`              | 5          | 1 to 10,000              | the next load        |
+| `refresh_openness_move_min_points`               | 10         | 1 to 100                 | the next load        |
+| `market_leadership_arrival_fade_months`          | 9          | 1 to 120                 | the next read        |
+| `market_tender_offer_fade_months`                | 6          | 1 to 120                 | the next read        |
+| `company_enrichment_reserve_micro_usd`           | 600,000    | 100,000 to 5,000,000     | the next reservation |
+| `crustdata_credit_price_micro_usd`               | 300,000    | 10,000 to 2,000,000      | the next reservation |
+| `company_enrichment_daily_limit_micro_usd`       | 40,000,000 | 0 to 500,000,000         | the next reservation |
+| `company_enrichment_not_found_retry_days`        | 90         | 30 to 365                | the next run         |
+| `market_recent_raise_months`                     | 6          | 1 to 36                  | the next read        |
+| `market_recent_raise_strength_level`             | 2          | 1 to 3                   | the next read        |
+| `market_function_shrinking_months`               | 6          | 3 to 24                  | the next read        |
+| `market_function_shrinking_min_decline_percent`  | 15         | 1 to 100                 | the next read        |
+| `market_function_shrinking_high_decline_percent` | 30         | 1 to 100                 | the next read        |
+| `market_function_shrinking_min_team_headcount`   | 10         | 1 to 10,000              | the next read        |
+| `market_function_shrinking_min_gap_percent`      | 5          | 1 to 100                 | the next read        |
+| `market_hiring_slowdown_average_months`          | 6          | 3 to 12                  | the next read        |
+| `market_hiring_slowdown_min_drop_percent`        | 50         | 1 to 100                 | the next read        |
+| `market_hiring_slowdown_min_average_open_jobs`   | 10         | 1 to 100,000             | the next read        |
+| `market_hiring_slowdown_strength_level`          | 1          | 1 to 3                   | the next read        |
+| `market_enrichment_fresh_days`                   | 62         | 31 to 365                | the next read        |
 
 The four enrichment settings are the money one monthly Crustdata call holds, the price of a credit that turns the reported credits into money, the most enrichment may hold and spend in one UTC day (0 pauses it), and the days a company Crustdata does not know waits. A call fixes the reserve and the price on its fetch row when it is admitted. They are read as described in [market-company-enrichment.md](market-company-enrichment.md).
+
+The twelve data rule settings are the thresholds of the market signals `recent_raise`, `function_shrinking` and `hiring_slowdown`: the months a raise counts, the team window, the declines, the smallest team and the gap to the company, the hiring average window, the drop and the smallest average, the strengths as levels (1 low, 2 medium, 3 high) and the days a stored enrichment stays fresh. They are merged into the same rules in force, so a change answers an evaluation in flight `policy_changed`.
 
 The two fade settings feed market scoring. `private.market_signal_rules_in_force` merges them into the market rules the evaluation and the news grounding read, as described in [market-openness-score.md](market-openness-score.md), so a change answers an evaluation in flight `policy_changed`.
 

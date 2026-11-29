@@ -45,7 +45,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [market-refresh-runs.md](market-refresh-runs.md)                                               | Manual and scheduled refresh runs, the estimate and decision, the record of what a run changed.             |
 | [market-company-snapshots.md](market-company-snapshots.md)                                     | Daily Exa snapshot per tracked company: the queue, one lookup a day, the cap, the answer.                   |
 | [market-news-research.md](market-news-research.md)                                             | Daily news research per industry and top company: tasks, grounded events, Exa confirmation.                 |
-| [market-openness-score.md](market-openness-score.md)                                           | Market signals: the twelve kinds, fades, three data rules, liveness, score, change log.                     |
+| [market-openness-score.md](market-openness-score.md)                                           | Market signals: the fifteen kinds, fades, six data rules, liveness, score, change log.                      |
 | [market-signal-screens.md](market-signal-screens.md)                                           | Beta screens that read the signals, the score rule, and the Member's listing day.                           |
 | [talent-intelligence.md](talent-intelligence.md)                                               | Policy a Member saves, the daily spend ledger, reserve, settle and release, the gate, and the role brief.   |
 | [career-facts.md](career-facts.md)                                                             | Career facts: dated stints from stored work histories, links to tracked companies, redaction and merge.     |
