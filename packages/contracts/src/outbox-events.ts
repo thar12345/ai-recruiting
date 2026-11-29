@@ -612,7 +612,9 @@ export const marketCompanyRefreshRequestedEventName =
 
 /**
  * `private.enqueue_market_data_refresh` is the producer for this event, once for each
- * tracked market company the day's cap pays for. `recordId` is the pending
+ * tracked market company the day's cap pays for, and `private.queue_market_refresh_snapshots`
+ * is a second producer with the identical payload, once for each company a manual run
+ * queues. `recordId` is the pending
  * `refresh-market-company-v1` job run id. The company is the job's subject, so its name,
  * domain, Exa id and every figure Exa returns stay off this envelope and are reloaded
  * from the market tables in the claim.
@@ -681,6 +683,31 @@ export const marketNewsResearchRequestedEnvelopeSchema =
 
 export type MarketNewsResearchRequestedEnvelope = z.infer<
   typeof marketNewsResearchRequestedEnvelopeSchema
+>;
+
+export const marketRefreshRequestedEventName =
+  "provena/market-refresh.requested.v1" as const;
+
+/**
+ * `private.queue_market_refresh_request_job` is the producer for this event, called by
+ * `private.request_market_refresh` for a Member's manual run and by
+ * `private.open_scheduled_market_refresh` for the day's scheduled run. `recordId` is the
+ * pending `run-market-refresh-request-v1` job run id. The run is the job's subject, so the
+ * Member who asked, the estimate, the counts and every company stay off this envelope and are
+ * reloaded from the market refresh request in the claim.
+ */
+export const marketRefreshRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.null(),
+    outboxEventId: z.uuid(),
+    roleId: z.null(),
+  })
+  .strict();
+
+export type MarketRefreshRequestedEnvelope = z.infer<
+  typeof marketRefreshRequestedEnvelopeSchema
 >;
 
 export const triageClassificationRunRequestedEventName =
@@ -1050,6 +1077,11 @@ const outboxEventRegistrySource = {
   [marketNewsResearchRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: marketNewsResearchRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketRefreshRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: marketRefreshRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [messageDraftGenerateRequestedEventName]: Object.freeze({
