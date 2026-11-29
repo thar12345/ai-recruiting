@@ -71,6 +71,19 @@ export {
   type FailAutonomousSourcingPersonaRunResult,
 } from "./role-personas.ts";
 export {
+  planAutonomousSourcingPersonaSearches,
+  type AutonomousSourcingPersonaSearchPlanInputs,
+  type AutonomousSourcingPersonaSearchPlanPersonaInputs,
+  type AutonomousSourcingPersonaSearchPlanPort,
+  type AutonomousSourcingPersonaSearchPlanSourceCompany,
+  type AutonomousSourcingPersonaSearchPlanSummary,
+  type LoadAutonomousSourcingPersonaSearchPlanInputsResult,
+  type PlanAutonomousSourcingPersonaSearchesCommand,
+  type PlanAutonomousSourcingPersonaSearchesResult,
+  type SaveAutonomousSourcingPersonaSearchPlanCommand,
+  type SaveAutonomousSourcingPersonaSearchPlanResult,
+} from "./persona-search-plan.ts";
+export {
   emptyAutonomousSourcingPersonaSearchHints,
   noAutonomousSourcingPersonaSearchHints,
   type AutonomousSourcingPersonaSearchHints,
