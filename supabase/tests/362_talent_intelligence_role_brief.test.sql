@@ -6,7 +6,7 @@
 -- A statement of this suite is one transaction, so every row it writes has one creation time and is
 -- undone with it.
 begin;
-select plan(118);
+select plan(126);
 
 create temporary table rb_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -356,6 +356,9 @@ select pg_temp.mk_item(103, 1, 'must_have', 0, 'DRAFT-ONLY-MARKER');
 -- Role 104: approved without a band.
 select pg_temp.mk_version(104, 1, null, true);
 select pg_temp.mk_item(104, 1, 'must_have', 0, 'Growth experience');
+-- More than 50 items in a section, as a weekly diff can leave.
+select pg_temp.mk_item(104, 1, 'must_have', item_number, 'Extra ' || item_number::text)
+from generate_series(1, 69) as item_number;
 -- Role 107: a Member's correction at version 3, set by the active Member.
 insert into app.talent_role_function_assignments (role_id, function_key, assigned_by_member_id,
   lock_version) values (pg_temp.rid(107), 'product', pg_temp.tid(11), 3);
@@ -377,6 +380,9 @@ grant select on rb_before to public;
 select is(pg_temp.trap(pg_catalog.format($q$insert into app.talent_role_function_assignments
     (role_id, function_key, assigned_by_member_id) values (%L, 'sales', %L)$q$,
     pg_temp.rid(102), pg_temp.tid(11))), 'ok', 'a correction with a known function is accepted');
+select is(pg_temp.trap(pg_catalog.format($q$insert into app.talent_role_function_assignments
+    (role_id, function_key, assigned_by_member_id) values (%L, null, %L)$q$,
+    pg_temp.rid(102), pg_temp.tid(11))), 'ok', 'a cleared correction has no function');
 select is(pg_temp.trap(pg_catalog.format($q$insert into app.talent_role_function_assignments
     (role_id, function_key, assigned_by_member_id) values (%L, 'data', %L)$q$,
     pg_temp.rid(102), pg_temp.tid(11))), 'talent_role_function_assignments_function_check',
@@ -408,7 +414,7 @@ select is(pg_temp.trap(pg_catalog.format($q$delete from app.roles where id = %L$
 select is(pg_temp.wout(pg_temp.rid(101)), 'loaded', 'a Role in scope is loaded');
 select is((select pg_catalog.string_agg(key_row.key, ',' order by key_row.key)
   from pg_catalog.jsonb_object_keys(pg_temp.wj(pg_temp.rid(101))) as key_row(key)),
-  'approved,clientStage,companyDomain,companyId,companyName,functionCorrection,roleId,roleTitle',
+  'approved,clientStage,companyDomain,companyId,companyName,correctionLockVersion,functionCorrection,roleId,roleTitle',
   'the document has exactly these keys');
 select is((select pg_catalog.string_agg(key_row.key, ',' order by key_row.key)
   from pg_catalog.jsonb_object_keys(pg_temp.wj(pg_temp.rid(101)) -> 'approved') as key_row(key)),
@@ -438,6 +444,8 @@ select is(pg_temp.wj(pg_temp.rid(101)) -> 'clientStage',
   'the stage figures are the client Company''s');
 select is(pg_temp.wj(pg_temp.rid(101)) -> 'functionCorrection', 'null'::jsonb,
   'there is no correction');
+select is(pg_temp.wj(pg_temp.rid(101)) -> 'correctionLockVersion', '0'::jsonb,
+  'and its version is 0');
 select is((select pg_catalog.count(*)::integer
   from (values ('SALARY-MARKER'), ('SELLING-MARKER'), ('NICE-MARKER'), ('ANTI-MARKER'),
     ('BACKGROUND-MARKER'), ('SENIORITY-MARKER'), ('DRAFT-MARKER')) as marker(text)
@@ -461,12 +469,16 @@ select is(pg_catalog.jsonb_typeof(pg_temp.wj(pg_temp.rid(104)) #> '{approved,sen
   'an approved version with no band has a null band');
 select is(pg_temp.wj(pg_temp.rid(104)) #>> '{approved,mustHaves,0,text}', 'Growth experience',
   'and still lists its items');
+select is(pg_catalog.jsonb_array_length(pg_temp.wj(pg_temp.rid(104)) #> '{approved,mustHaves}'), 70,
+  'in full, with no cap on how many a section holds');
 select is(pg_catalog.jsonb_typeof(pg_temp.wj(pg_temp.rid(104)) -> 'clientStage'), 'null',
   'a Company with no stage has a null stage');
 select is(pg_catalog.jsonb_typeof(pg_temp.wj(pg_temp.rid(102)) -> 'clientStage'), 'object',
   'while a Company with one has it');
-select is(pg_temp.wj(pg_temp.rid(107)) -> 'functionCorrection',
-  '{"functionKey": "product", "lockVersion": 3}'::jsonb, 'a Member''s correction is returned with its version');
+select is(pg_temp.wj(pg_temp.rid(107)) -> 'functionCorrection', '"product"'::jsonb,
+  'a Member''s correction is returned');
+select is(pg_temp.wj(pg_temp.rid(107)) -> 'correctionLockVersion', '3'::jsonb,
+  'with its version');
 select is(pg_catalog.strpos(pg_temp.wj(pg_temp.rid(107))::text, pg_temp.tid(11)::text), 0,
   'and not the Member who made it');
 select is(pg_temp.wo(pg_temp.rid(105)), 'role_not_found|-', 'an archived Role is not found');
@@ -549,6 +561,8 @@ select is(pg_temp.setf('sales', 0, p_role => pg_temp.rid(106)), 'role_not_found|
   'a Role of an archived Company is not found');
 select is(pg_temp.setf('sales', 0, p_role => '00000000-0000-4000-8000-000000036297'),
   'role_not_found|-|-', 'an unknown Role is not found');
+select is(pg_temp.setf(null, 0, p_role => pg_temp.rid(102)), 'unchanged|-|0',
+  'clearing a Role that was never corrected is unchanged and writes no row');
 select is((select row(current_row.*)::text from (select
     (select pg_catalog.count(*) from app.audit_events) as audits,
     (select pg_catalog.count(*) from app.talent_role_function_assignments) as assignments) as current_row),
@@ -582,8 +596,9 @@ select is(pg_temp.setf('finance', 0), 'version_conflict|sales|1',
   'a stale version is a conflict that names the current function and version');
 select is(pg_temp.setf('finance', 2), 'version_conflict|sales|1', 'so is a version ahead of the row');
 select is(pg_temp.setf('finance', 1), 'set|finance|2', 'a change at the current version raises it');
-select is(pg_temp.wj(pg_temp.rid(108)) -> 'functionCorrection',
-  '{"functionKey": "finance", "lockVersion": 2}'::jsonb, 'the worker door shows the correction');
+select is(pg_temp.wj(pg_temp.rid(108)) -> 'functionCorrection', '"finance"'::jsonb,
+  'the worker door shows the correction');
+select is(pg_temp.wj(pg_temp.rid(108)) -> 'correctionLockVersion', '2'::jsonb, 'and its version');
 select is(pg_temp.setf('other', 2), 'set|other|3', 'other is a function a Member may choose');
 select is(pg_temp.q(pg_catalog.format($q$select audit_row.before_json::text || '>' || audit_row.after_json::text
   from app.audit_events as audit_row
@@ -592,25 +607,32 @@ select is(pg_temp.q(pg_catalog.format($q$select audit_row.before_json::text || '
   '{"functionKey": "finance", "lockVersion": 2}>{"functionKey": "other", "lockVersion": 3}',
   'a change records the state before and after');
 select is(pg_temp.setf(null, 2), 'version_conflict|other|3', 'clearing at a stale version is a conflict');
-select is(pg_temp.setf(null, 3), 'cleared|-|0', 'clearing at the current version removes the correction');
-select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text
-  from app.talent_role_function_assignments where role_id = %L$q$, pg_temp.rid(108))), '0',
-  'the row is gone');
+select is(pg_temp.setf(null, 3), 'cleared|-|4',
+  'clearing at the current version raises the version like any change');
+select is(pg_temp.q(pg_catalog.format($q$select coalesce(assignment_row.function_key, '-') || '|'
+    || assignment_row.lock_version
+  from app.talent_role_function_assignments as assignment_row where assignment_row.role_id = %L$q$,
+  pg_temp.rid(108))), '-|4', 'the row stays, with no function and the new version');
 select is(pg_temp.q(pg_catalog.format($q$select audit_row.action || '|' || audit_row.before_json::text
-    || '|' || coalesce(audit_row.after_json::text, '-')
+    || '|' || audit_row.after_json::text
   from app.audit_events as audit_row
   where audit_row.resource_id = %L and audit_row.action = 'talent_intelligence.role_function_cleared'$q$,
   pg_temp.rid(108))),
-  'talent_intelligence.role_function_cleared|{"functionKey": "other", "lockVersion": 3}|-',
-  'one audit row records the state before and none after');
+  'talent_intelligence.role_function_cleared|{"functionKey": "other", "lockVersion": 3}|{"functionKey": null, "lockVersion": 4}',
+  'one audit row records the state before and after');
 select is(pg_catalog.jsonb_typeof(pg_temp.wj(pg_temp.rid(108)) -> 'functionCorrection'), 'null',
   'the worker door shows no correction');
-select is(pg_temp.setf(null, 0), 'unchanged|-|0', 'clearing when there is none is unchanged');
-select is(pg_temp.setf(null, 9), 'unchanged|-|0', 'whatever the version');
-select is(pg_temp.setf('sales', 3), 'version_conflict|-|0', 'a first correction needs version 0');
-select is(pg_temp.setf('sales', 0), 'set|sales|1', 'a correction after a clear starts at version 1 again');
-select is(pg_temp.setf('legal', 1, p_actor => pg_temp.tid(13),
-    p_auth => '00000000-0000-4000-8000-000000036203'), 'set|legal|2',
+select is(pg_temp.wj(pg_temp.rid(108)) -> 'correctionLockVersion', '4'::jsonb,
+  'and the version the clear reached');
+select is(pg_temp.setf(null, 4), 'unchanged|-|4', 'clearing a cleared correction is unchanged');
+select is(pg_temp.setf(null, 9), 'unchanged|-|4', 'whatever the version');
+select is(pg_temp.setf('sales', 3), 'version_conflict|-|4',
+  'a writer that read the correction before it was cleared is refused');
+select is(pg_temp.setf('sales', 0), 'version_conflict|-|4',
+  'and so is one that expects no correction at all');
+select is(pg_temp.setf('sales', 4), 'set|sales|5', 'a correction after a clear continues the version');
+select is(pg_temp.setf('legal', 5, p_actor => pg_temp.tid(13),
+    p_auth => '00000000-0000-4000-8000-000000036203'), 'set|legal|6',
   'any active Member may correct it');
 select is(pg_temp.q(pg_catalog.format($q$select assignment_row.assigned_by_member_id::text
   from app.talent_role_function_assignments as assignment_row where assignment_row.role_id = %L$q$,

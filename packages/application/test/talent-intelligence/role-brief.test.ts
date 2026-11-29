@@ -211,11 +211,29 @@ describe("loadTalentRoleBriefForMember", () => {
     );
     expect(result).toMatchObject({
       correction: { functionKey: "design", lockVersion: 4 },
+      correctionLockVersion: 4,
       outcome: "ready",
       ruleFunction: "engineering",
     });
     if (result.outcome !== "ready") return;
     expect(result.brief.function).toEqual({ key: "design", source: "member" });
+  });
+
+  it("keeps the version of a cleared correction so the next write compares with it", async () => {
+    const result = await loadTalentRoleBriefForMember(
+      memberPort({
+        correctionLockVersion: 6,
+        inputs: inputs(),
+        outcome: "found",
+      }),
+      actor,
+      roleId,
+    );
+    expect(result).toMatchObject({
+      correction: null,
+      correctionLockVersion: 6,
+      outcome: "ready",
+    });
   });
 
   it("still gives the correction and a null rule function for a not-ready brief", async () => {
@@ -231,6 +249,7 @@ describe("loadTalentRoleBriefForMember", () => {
       ),
     ).toEqual({
       correction: null,
+      correctionLockVersion: 0,
       missing: [...talentRoleBriefMissingParts],
       outcome: "not_ready",
       roleId,

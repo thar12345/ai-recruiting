@@ -42,10 +42,10 @@ const inputKeys = [
   "companyDomain",
   "roleTitle",
   "functionCorrection",
+  "correctionLockVersion",
   "approved",
   "clientStage",
 ] as const;
-const correctionKeys = ["functionKey", "lockVersion"] as const;
 const approvedKeys = [
   "versionId",
   "versionNumber",
@@ -70,7 +70,6 @@ const stageSources = [
 ] as const satisfies readonly TalentRoleBriefClientStage["source"][];
 const roundPattern = /^[a-z0-9][a-z0-9_]{0,79}$/u;
 const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/u;
-const maximumItemsPerSection = 50;
 const maximumItemCharacters = 5000;
 const maximumInt4 = 2_147_483_647;
 const maximumInt8Safe = Number.MAX_SAFE_INTEGER;
@@ -97,7 +96,7 @@ function readNullDocument(value: unknown): void {
  * which the door leaves out.
  */
 function readItems(value: unknown): readonly TalentRoleBriefItem[] {
-  if (!Array.isArray(value) || value.length > maximumItemsPerSection) fail();
+  if (!Array.isArray(value)) fail();
   return Object.freeze(
     value.map((entry) => {
       const record = readRecord(entry, itemKeys);
@@ -190,24 +189,16 @@ function readApproved(value: unknown): TalentRoleBriefInputs["approved"] {
   });
 }
 
-function readCorrection(
-  value: unknown,
-): Readonly<{ functionKey: TalentFunctionKey; lockVersion: number }> | null {
-  if (value === null) return null;
-  const record = readRecord(value, correctionKeys);
-  return Object.freeze({
-    functionKey: readFunctionKey(record.functionKey),
-    lockVersion: readInteger(record.lockVersion, 1),
-  });
-}
-
 /**
  * The document is exactly what the door writes. A Member id anywhere in it is a key the readers do
  * not know, so it is refused rather than passed on.
  */
 function readInputs(value: unknown, roleId: string) {
   const record = readRecord(value, inputKeys);
-  const correction = readCorrection(record.functionCorrection);
+  const correction = readNullableFunctionKey(record.functionCorrection);
+  // A cleared correction keeps its row and its version, so a version can exist with no function.
+  const correctionLockVersion = readInteger(record.correctionLockVersion, 0);
+  if (correction !== null && correctionLockVersion < 1) fail();
   const inputsRoleId = readUuid(record.roleId);
   const companyName = readString(record.companyName);
   const roleTitle = readString(record.roleTitle);
@@ -218,14 +209,11 @@ function readInputs(value: unknown, roleId: string) {
     companyDomain: readNullableString(record.companyDomain),
     companyId: readUuid(record.companyId),
     companyName,
-    functionCorrection: correction === null ? null : correction.functionKey,
+    functionCorrection: correction,
     roleId: inputsRoleId,
     roleTitle,
   });
-  return {
-    correctionLockVersion: correction === null ? 0 : correction.lockVersion,
-    inputs,
-  };
+  return { correctionLockVersion, inputs };
 }
 
 function readSet(
@@ -254,22 +242,24 @@ function readSet(
         outcome: "set" as const,
       });
     }
-    case "cleared":
+    case "cleared": {
+      // A clear keeps the row and raises its version like any change.
       readNullDocument(row.functionKey);
+      const lockVersion = readInteger(row.lockVersion, 2);
       if (
         command.functionKey !== null ||
-        command.expectedLockVersion < 1 ||
-        readInteger(row.lockVersion, 0, 0) !== 0
+        lockVersion !== command.expectedLockVersion + 1
       ) {
         fail();
       }
-      return Object.freeze({ outcome: "cleared" as const });
+      return Object.freeze({ lockVersion, outcome: "cleared" as const });
+    }
     case "unchanged":
     case "version_conflict": {
       const functionKey = readNullableFunctionKey(row.functionKey);
       const lockVersion = readInteger(row.lockVersion, 0);
-      // No correction has version 0, and a correction has at least version 1.
-      if ((functionKey === null) !== (lockVersion === 0)) fail();
+      // A function needs a version, and a cleared correction keeps the version it reached.
+      if (functionKey !== null && lockVersion < 1) fail();
       if (row.outcome === "unchanged") {
         if (functionKey !== command.functionKey) fail();
       } else if (lockVersion === command.expectedLockVersion) {

@@ -37,10 +37,10 @@ The talent intelligence module has a policy a Member can change with a reason, a
 
 ### Function correction
 
-1. A Member calls `private.set_talent_role_function` with the Role, a function key or null to clear, and the correction version they read, 0 when there was none.
+1. A Member calls `private.set_talent_role_function` with the Role, a function key or null to clear, and the correction version they read, 0 when the Role was never corrected.
 2. The door checks the active Member pair, the request shape, and the Role's scope. It then takes the Role's advisory lock and reads the correction row for update.
 3. It answers `unchanged` when the Role already has the requested state, whatever the expected version, and `version_conflict` when the expected version is not the current one.
-4. Otherwise it inserts, updates or deletes the row and writes one `talent_intelligence.role_function_set` or `talent_intelligence.role_function_cleared` audit row with the function and version before and after.
+4. Otherwise it inserts the row at version 1 or updates it, and writes one `talent_intelligence.role_function_set` or `talent_intelligence.role_function_cleared` audit row with the function and version before and after. A clear sets the function to null and raises the version like any change, so the row stays and a version is never reused.
 
 ## Components
 
@@ -72,7 +72,7 @@ Each package exports the folder through one `export *` line in its main barrel. 
 | `app.talent_intelligence_spend_days`         | One row per UTC day: the cap copied from the policy, the held total, the spent total and a lock version.                            | none                                          | `exported`            |
 | `app.talent_intelligence_spend_reservations` | One row per paid call, with a key that is unique for all time, a purpose, the held amount, the settled cost and the release time.   | `reserved`, `settled`, `not_sent`, `released` | `exported`            |
 
-| `app.talent_role_function_assignments` | One row per Role a Member corrected: the function key, the Member who set it and a lock version. The brief is never stored. | none | `exported` |
+| `app.talent_role_function_assignments` | One row per Role a Member corrected: the function key, null once the Member cleared it, the Member who set it and a lock version. The brief is never stored. | none | `exported` |
 
 No table holds personal data except `change_reason`, which is free text a Member types, and the id of the Member on a correction. No runtime role holds a privilege on any of them. The backup role reads them through a `backup_select` policy.
 
@@ -154,7 +154,7 @@ A missing client stage is not a reason. The brief is ready with a null stage and
 
 ### Function
 
-The list is closed. `packages/domain/src/talent-intelligence/role-function.ts` holds the keys, the ordered title rules and the mapping to the Crustdata `function_category` labels. The title is normalised first, and the first matching rule wins. A rule never gives `other`. A Member's correction beats the rule, and a Member can choose `other`.
+The list is closed. `packages/domain/src/talent-intelligence/role-function.ts` holds the keys, the ordered title rules and the mapping to the Crustdata `function_category` labels. The title is normalised first, and the first matching rule wins. A title with the word engineer, engineering or developer is an engineering title, whatever follows it, except a sales or solutions engineer, which is sales, and a support, success, implementation or onboarding engineer, which is customer success. A rule never gives `other`. A Member's correction beats the rule, and a Member can choose `other`.
 
 | Key                | Crustdata label              |
 | ------------------ | ---------------------------- |
@@ -190,7 +190,7 @@ The change table is exported and the version table is rebuilt. Both triggers tha
 - Every Member version has a change row with the same id and version number. Version 1 is never written again.
 - The ledger reads and writes no `market_` or `autonomous_sourcing_` object, and the tracker's cap is separate from this one.
 - The brief doors write nothing and never read a draft, a section the brief does not carry, or a Member id. Only `private.set_talent_role_function` writes, and only the correction row and its audit row.
-- A Role has at most one correction, and its version rises by one on each change. A cleared correction has no row, so the next one starts at version 1.
+- A Role has at most one correction row, and its version rises by one on each set or clear and never restarts. A writer that read an older version is always answered `version_conflict`.
 - Brief text (must-haves, location rules, target companies) is never logged, put in an event or sent to Sentry.
 
 ## Known gaps
@@ -202,4 +202,3 @@ The change table is exported and the version table is rebuilt. Both triggers tha
 - A title no rule matches has no function until a Member corrects it. No model classifies it.
 - The brief reads the current Role Brain only. A second source implements `TalentRoleBriefSource`.
 - The company-enrich headcount-by-function keys are not mapped to the function list.
-- A correction cleared and set again restarts at version 1, so a reader that held an older version 1 is not told.
