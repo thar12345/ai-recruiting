@@ -452,6 +452,7 @@ export {
   createClientMailboxRepository,
   createClientMailboxWorkerRepository,
 } from "./client-mailbox-repository.ts";
+export { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 export {
   createCalcomConnectionRepository,
   createCalcomConnectionWorkerRepository,

@@ -47,6 +47,7 @@ import {
 import type {
   CalcomConnectionPort,
   CalcomConnectionWorkerPort,
+  ClientConnectInvitationPort,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
   CalcomRetentionStore,
@@ -60,6 +61,7 @@ import {
   createCalcomConnectionRepository,
   createCalcomConnectionWorkerRepository,
 } from "./calcom-connection-repository.ts";
+import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import {
   createCalcomBookingRepository,
   type CalcomWebhookIntakeStore,
@@ -734,6 +736,7 @@ export interface Database
     ClientMailboxPort,
     ClientMailboxWorkerPort,
     CalcomConnectionPort,
+    ClientConnectInvitationPort,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
     CalcomInboxStore,
@@ -1651,6 +1654,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const calcomConnections = createCalcomConnectionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientConnectInvitations = createClientConnectInvitationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2999,6 +3006,30 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return calcomConnections.disconnectCalcomByInvitation(...args);
+    },
+    createClientConnectInvitation: async (
+      ...args: Parameters<
+        ClientConnectInvitationPort["createClientConnectInvitation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectInvitations.createClientConnectInvitation(...args);
+    },
+    revokeClientConnectInvitation: async (
+      ...args: Parameters<
+        ClientConnectInvitationPort["revokeClientConnectInvitation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectInvitations.revokeClientConnectInvitation(...args);
+    },
+    openClientConnectInvitation: async (
+      ...args: Parameters<
+        ClientConnectInvitationPort["openClientConnectInvitation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectInvitations.openClientConnectInvitation(...args);
     },
     claimCalcomConnectionWork: async (
       ...args: Parameters<

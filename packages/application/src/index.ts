@@ -3037,6 +3037,19 @@ export {
 } from "./sending/retained-attribution.ts";
 
 export {
+  createClientConnectInvitation,
+  openClientConnectInvitation,
+  revokeClientConnectInvitation,
+  type ClientConnectCompanyChoice,
+  type ClientConnectInvitationCommandResult,
+  type ClientConnectInvitationPort,
+  type ClientConnectInvitationPortCommand,
+  type ClientConnectRevokeResult,
+  type CreateClientConnectInvitationCommand,
+  type PublicClientConnectInvitation,
+  type RevokeClientConnectInvitationCommand,
+} from "./client-connect-invitation.ts";
+export {
   createCompany,
   type CompanyCreationPort,
   type CreateCompanyCommand,
