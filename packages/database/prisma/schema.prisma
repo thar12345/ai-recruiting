@@ -2857,6 +2857,8 @@ model job_runs {
   market_company_snapshots                                          market_company_snapshots[]
   market_headcount_backfill_fetches                                 market_headcount_backfill_fetches[]
   market_news_tasks                                                 market_news_tasks?
+  market_refresh_request_jobs                                       market_refresh_request_jobs?
+  market_refresh_requests                                           market_refresh_requests?
   market_tracking_requests                                          market_tracking_requests?
   message_draft_jobs                                                message_draft_jobs?
   reply_classification_jobs                                         reply_classification_jobs?
@@ -3087,6 +3089,7 @@ model market_companies {
   market_company_identifier_conflicts_market_company_identifier_conflicts_claimant_market_company_idTomarket_companies market_company_identifier_conflicts[] @relation("market_company_identifier_conflicts_claimant_market_company_idTomarket_companies")
   market_company_identifier_conflicts_market_company_identifier_conflicts_holder_market_company_idTomarket_companies   market_company_identifier_conflicts[] @relation("market_company_identifier_conflicts_holder_market_company_idTomarket_companies")
   market_company_identifiers                                                                                           market_company_identifiers?
+  market_company_openness_changes                                                                                      market_company_openness_changes[]
   market_company_snapshots                                                                                             market_company_snapshots[]
   market_headcount_backfill_fetches                                                                                    market_headcount_backfill_fetches?
   market_news_company_candidates                                                                                       market_news_company_candidates[]
@@ -3155,6 +3158,20 @@ model market_company_identifiers {
 
   @@unique([kind, value])
   @@index([market_company_id], map: "market_company_identifiers_company_idx")
+  @@schema("app")
+}
+
+model market_company_openness_changes {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id String           @db.Uuid
+  previous_score    Int?
+  new_score         Int
+  changed_on        DateTime         @db.Date
+  created_at        DateTime         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies  market_companies @relation(fields: [market_company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_company_openness_changes_company_fkey")
+
+  @@index([created_at], map: "market_company_openness_changes_created_idx")
+  @@index([market_company_id, created_at], map: "market_company_openness_changes_company_idx")
   @@schema("app")
 }
 
@@ -3307,6 +3324,59 @@ model market_news_tasks {
 
   @@unique([research_on, subject_key], map: "market_news_tasks_subject_day_key")
   @@index([market_company_id, research_on(sort: Desc)], map: "market_news_tasks_company_idx")
+  @@schema("app")
+}
+
+model market_refresh_request_jobs {
+  request_id              String                  @db.Uuid
+  job_run_id              String                  @id @db.Uuid
+  kind                    String
+  created_at              DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  job_runs                job_runs                @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "market_refresh_request_jobs_job_fkey")
+  market_refresh_requests market_refresh_requests @relation(fields: [request_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_refresh_request_jobs_request_fkey")
+
+  @@index([request_id, kind], map: "market_refresh_request_jobs_request_idx")
+  @@schema("app")
+}
+
+model market_refresh_requests {
+  id                             String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  trigger                        String
+  run_date                       DateTime                      @unique(map: "market_refresh_requests_scheduled_day_key", where: raw("(trigger = 'scheduled'::text)")) @db.Date
+  requested_by_member_id         String?                       @db.Uuid
+  idempotency_key                String                        @unique(map: "market_refresh_requests_key_key")
+  status                         String                        @default("queued")
+  result_code                    String?
+  job_run_id                     String                        @unique(map: "market_refresh_requests_job_key") @db.Uuid
+  correlation_id                 String                        @db.Uuid
+  requested_at                   DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  started_at                     DateTime?                     @db.Timestamptz(6)
+  ended_at                       DateTime?                     @db.Timestamptz(6)
+  deadline_at                    DateTime                      @db.Timestamptz(6)
+  estimated_company_count        Int?
+  estimated_news_task_count      Int?
+  estimated_micro_usd            BigInt?
+  remaining_at_request_micro_usd BigInt?
+  snapshots_queued               Int                           @default(0)
+  snapshots_cap_deferred         Int                           @default(0)
+  snapshots_queued_at            DateTime?                     @db.Timestamptz(6)
+  news_outcome                   String?
+  news_queued_at                 DateTime?                     @db.Timestamptz(6)
+  companies_checked              Int?
+  news_tasks_run                 Int?
+  signals_gained                 Int?
+  signals_lost                   Int?
+  companies_added                Int?
+  spend_micro_usd                BigInt?
+  created_at                     DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                     DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                   BigInt                        @default(0)
+  market_refresh_request_jobs    market_refresh_request_jobs[]
+  job_runs                       job_runs                      @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "market_refresh_requests_job_fkey")
+  members                        members?                      @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_refresh_requests_member_fkey")
+
+  @@index([run_date, trigger], map: "market_refresh_requests_day_idx")
+  @@index([requested_at(sort: Desc), id(sort: Desc)], map: "market_refresh_requests_requested_idx")
   @@schema("app")
 }
 
@@ -3549,6 +3619,7 @@ model members {
   market_companies_market_companies_tracked_by_member_idTomembers                                         market_companies[]                            @relation("market_companies_tracked_by_member_idTomembers")
   market_company_identifier_conflicts                                                                     market_company_identifier_conflicts[]
   market_headcount_backfill_requests                                                                      market_headcount_backfill_requests[]
+  market_refresh_requests                                                                                 market_refresh_requests[]
   market_tracking_requests                                                                                market_tracking_requests[]
   members_members_added_by_member_idTomembers                                                             members?                                      @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_members_members_added_by_member_idTomembers                                                       members[]                                     @relation("members_added_by_member_idTomembers")
@@ -5720,18 +5791,23 @@ model talent_intelligence_policy_changes {
 }
 
 model talent_intelligence_policy_versions {
-  id                               String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  version_number                   Int                              @unique(map: "talent_intelligence_policy_versions_version_key")
-  origin                           String
-  created_by_member_id             String?                          @db.Uuid
-  change_reason                    String?
-  created_at                       DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  daily_cap_micro_usd              BigInt                           @default(50000000)
-  reservation_timeout_minutes      Int                              @default(30) @db.SmallInt
-  company_lookup_reserve_micro_usd BigInt                           @default(7000)
-  peer_tracking_daily_limit        Int                              @default(25) @db.SmallInt
-  members                          members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
-  talent_intelligence_spend_days   talent_intelligence_spend_days[]
+  id                                 String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_number                     Int                              @unique(map: "talent_intelligence_policy_versions_version_key")
+  origin                             String
+  created_by_member_id               String?                          @db.Uuid
+  change_reason                      String?
+  created_at                         DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  daily_cap_micro_usd                BigInt                           @default(50000000)
+  reservation_timeout_minutes        Int                              @default(30) @db.SmallInt
+  company_lookup_reserve_micro_usd   BigInt                           @default(7000)
+  peer_tracking_daily_limit          Int                              @default(25) @db.SmallInt
+  manual_refresh_daily_limit         Int                              @default(3) @db.SmallInt
+  manual_refresh_max_companies       Int                              @default(500) @db.SmallInt
+  refresh_headcount_move_min_percent Int                              @default(10) @db.SmallInt
+  refresh_headcount_move_min_people  Int                              @default(5)
+  refresh_openness_move_min_points   Int                              @default(10) @db.SmallInt
+  members                            members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
+  talent_intelligence_spend_days     talent_intelligence_spend_days[]
 
   @@schema("app")
 }
