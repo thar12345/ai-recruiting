@@ -1178,7 +1178,11 @@ describe("schema compatibility", () => {
     // The talent role brief adds a table and doors no deployed runtime calls, so only the head moves.
     // Direct and peer company tracking adds tables, columns and doors that no deployed runtime calls,
     // and two replaced bodies keep their signatures, so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129071357");
+    // Market refresh runs: the daily refresh cron now opens the scheduled run and the news cron reads
+    // the active run through worker doors that exist only from this migration, so the worker minimum
+    // moves with the head. No web build calls the new web doors yet and every database change is
+    // additive, so the ledger floor and the web minimum stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129095038");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1352,7 +1356,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081600");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129095038");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
