@@ -30,6 +30,10 @@ describe("talent intelligence policy catalogue", () => {
       "refresh_openness_move_min_points",
       "market_leadership_arrival_fade_months",
       "market_tender_offer_fade_months",
+      "company_enrichment_reserve_micro_usd",
+      "crustdata_credit_price_micro_usd",
+      "company_enrichment_daily_limit_micro_usd",
+      "company_enrichment_not_found_retry_days",
     ]);
   });
 
@@ -43,7 +47,7 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, and 9 and 6 month fades", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
@@ -56,6 +60,10 @@ describe("talent intelligence policy catalogue", () => {
       refresh_openness_move_min_points: 10,
       market_leadership_arrival_fade_months: 9,
       market_tender_offer_fade_months: 6,
+      company_enrichment_reserve_micro_usd: 600_000,
+      crustdata_credit_price_micro_usd: 300_000,
+      company_enrichment_daily_limit_micro_usd: 40_000_000,
+      company_enrichment_not_found_retry_days: 90,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -169,6 +177,10 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "refresh_openness_move_min_points",
         "market_leadership_arrival_fade_months",
         "market_tender_offer_fade_months",
+        "company_enrichment_reserve_micro_usd",
+        "crustdata_credit_price_micro_usd",
+        "company_enrichment_daily_limit_micro_usd",
+        "company_enrichment_not_found_retry_days",
       ].map((setting) => ({
         setting,
         code: "missing_setting",

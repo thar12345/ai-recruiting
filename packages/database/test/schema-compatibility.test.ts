@@ -1188,7 +1188,11 @@ describe("schema compatibility", () => {
     // door changes shape and every database change widens, so the ledger floor and the web minimum
     // stay. A deployed web build's review metrics page cannot read the two new signal buckets until the
     // web build of this release is deployed, a window the release accepts.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129125525");
+    // Company enrichment: the monthly enrichment cron reads and writes through five worker doors that
+    // exist only from this migration, so the worker minimum moves with the head. The new tables, the four
+    // defaulted policy columns and the replaced limits body are additive and no deployed web build
+    // reads them, so the ledger floor and the web minimum stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129142623");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1362,7 +1366,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129125525");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129142623");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

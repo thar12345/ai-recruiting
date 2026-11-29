@@ -222,7 +222,9 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
 select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
     - 'daily_cap_micro_usd' - 'reservation_timeout_minutes' - 'company_lookup_reserve_micro_usd'
     - 'peer_tracking_daily_limit' - 'market_leadership_arrival_fade_months'
-    - 'market_tender_offer_fade_months'
+    - 'market_tender_offer_fade_months' - 'company_enrichment_reserve_micro_usd'
+    - 'crustdata_credit_price_micro_usd' - 'company_enrichment_daily_limit_micro_usd'
+    - 'company_enrichment_not_found_retry_days'
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,

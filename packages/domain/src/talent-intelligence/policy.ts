@@ -19,6 +19,7 @@ export const talentIntelligencePolicyAppliesAt = [
   "next_reservation",
   "next_request",
   "next_read",
+  "next_run",
 ] as const;
 export type TalentIntelligencePolicyAppliesAt =
   (typeof talentIntelligencePolicyAppliesAt)[number];
@@ -32,6 +33,7 @@ export const talentIntelligencePolicyUnits = [
   "people",
   "points",
   "months",
+  "days",
 ] as const;
 export type TalentIntelligencePolicyUnit =
   (typeof talentIntelligencePolicyUnits)[number];
@@ -168,6 +170,42 @@ export const talentIntelligencePolicySettings: readonly TalentIntelligencePolicy
       120,
       "next_read",
       "PRO-756",
+    ),
+    integer(
+      "company_enrichment_reserve_micro_usd",
+      "micro_usd",
+      600_000,
+      100_000,
+      5_000_000,
+      "next_reservation",
+      "PRO-754",
+    ),
+    integer(
+      "crustdata_credit_price_micro_usd",
+      "micro_usd",
+      300_000,
+      10_000,
+      2_000_000,
+      "next_reservation",
+      "PRO-754",
+    ),
+    integer(
+      "company_enrichment_daily_limit_micro_usd",
+      "micro_usd",
+      40_000_000,
+      0,
+      500_000_000,
+      "next_reservation",
+      "PRO-754",
+    ),
+    integer(
+      "company_enrichment_not_found_retry_days",
+      "days",
+      90,
+      30,
+      365,
+      "next_run",
+      "PRO-754",
     ),
   ]);
 
