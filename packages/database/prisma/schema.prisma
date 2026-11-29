@@ -1921,10 +1921,10 @@ model client_connections {
   members                         members?                          @relation(fields: [ended_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_connections_ended_by_member_fkey")
   client_connect_invitations      client_connect_invitations        @relation(fields: [invitation_id], references: [id], onUpdate: NoAction, map: "client_connections_invitation_fkey")
   mcp_oauth_clients               mcp_oauth_clients                 @relation(fields: [oauth_client_id], references: [id], onUpdate: NoAction, map: "client_connections_oauth_client_fkey")
+  context_ask_results             context_ask_results[]
   context_item_daily_counters     context_item_daily_counters?
   context_item_refusals           context_item_refusals[]
   context_items                   context_items[]
-  context_ask_results             context_ask_results[]
   mcp_oauth_grants                mcp_oauth_grants[]
 
   @@unique([id, company_id], map: "client_connections_id_company_key")
@@ -1971,8 +1971,7 @@ model companies {
   contact_safety_checks                                                                     contact_safety_checks[]
   contact_safety_subjects                                                                   contact_safety_subjects[]
   context_items                                                                             context_items[]
-  context_request_asks                                                                      context_request_asks[]
-  context_requests                                                                          context_requests[]
+  context_requests                                                                          context_requests?
   conversations                                                                             conversations[]
   enrollment_holds                                                                          enrollment_holds[]
   exports                                                                                   exports[]
@@ -2407,7 +2406,6 @@ model context_request_asks {
   ask_code            String
   position            Int                   @db.SmallInt
   context_ask_results context_ask_results[]
-  companies           companies             @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_request_asks_company_fkey")
   context_requests    context_requests      @relation(fields: [request_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_request_asks_request_fkey")
 
   @@unique([id, company_id], map: "context_request_asks_id_company_key")
@@ -2418,8 +2416,8 @@ model context_request_asks {
 
 model context_requests {
   id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id             String                 @db.Uuid
-  role_id                String?                @db.Uuid
+  company_id             String                 @unique(map: "context_requests_company_initial_key", where: raw("(kind = 'company_initial'::text)")) @db.Uuid
+  role_id                String?                @unique(map: "context_requests_role_initial_key", where: raw("(kind = 'role_initial'::text)")) @db.Uuid
   kind                   String
   status                 String                 @default("queued")
   queued_by              String
@@ -2438,9 +2436,7 @@ model context_requests {
   roles                  roles?                 @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_requests_role_fkey")
 
   @@unique([company_id, role_id], map: "context_requests_open_refresh_key", where: raw("((kind = 'refresh'::text) AND (status = ANY (ARRAY['queued'::text, 'in_progress'::text])))"))
-  @@unique([company_id], map: "context_requests_company_initial_key", where: raw("(kind = 'company_initial'::text)"))
   @@unique([id, company_id], map: "context_requests_id_company_key")
-  @@unique([role_id], map: "context_requests_role_initial_key", where: raw("(kind = 'role_initial'::text)"))
   @@index([company_id, queued_at(sort: Desc)], map: "context_requests_company_idx")
   @@index([requested_by_member_id], map: "context_requests_member_idx", where: raw("(requested_by_member_id IS NOT NULL)"))
   @@index([expires_at], map: "context_requests_open_idx", where: raw("(status = ANY (ARRAY['queued'::text, 'in_progress'::text]))"))
@@ -4873,7 +4869,7 @@ model roles {
   client_mailbox_invitations                                                             client_mailbox_invitations[]
   contact_safety_checks                                                                  contact_safety_checks[]
   context_items                                                                          context_items[]
-  context_requests                                                                       context_requests[]
+  context_requests                                                                       context_requests?
   conversations                                                                          conversations[]
   exports                                                                                exports[]
   feedback_events                                                                        feedback_events[]
