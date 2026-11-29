@@ -25,11 +25,16 @@ The route exports `GET`, `POST` and `DELETE`. All three call one handler, so the
 1. Gate. `loadMcpOAuthRuntime` returns null unless `MCP_CONNECT_ENABLED` is exactly `1` and the configuration loads. The answer is 404 with an empty body and no database is opened.
 2. Origin. An `Origin` header that is not exactly `MCP_PUBLIC_ORIGIN` is 403 with an empty body. The endpoint sets no CORS header. A request with no `Origin`, as an assistant's backend sends, passes.
 3. Size. A POST body is read through `apps/workflows/src/lib/bounded-body.ts` with a 512 KiB cap. A declared length over the cap, or a stream that passes it, is 413 before anything is parsed and before a database is opened.
-4. Bearer token. The handler opens a worker database and `authenticateMcpBearer` in `packages/application/src/client-connection-calls.ts` reads the `Authorization` header. A missing header is told apart from every other failure only so the challenge can omit `error`. The command hashes the token and calls `private.authenticate_mcp_token` with the resource `MCP_PUBLIC_ORIGIN/mcp`. The raw token goes no further than its hash.
-5. Scope. A token whose scopes lack `context:write` is 403 `insufficient_scope`.
-6. Protocol. A server and an SDK handler are built for this request alone and serve it. The `Authorization` and `Cookie` headers and the stale length headers are removed before the SDK sees the request. The response is read to its end, marked `no-store`, and returned. The database is closed in a `finally` after the stream has ended, so a tool never runs against a closed database.
+4. Batch. A POST body that starts with an array bracket is a JSON-RPC batch. It is refused with 400 and the JSON-RPC error `Invalid Request` before any token check or database work. A batch would multiply the database work of one request, and the revisions an assistant speaks have dropped it.
+5. Bearer token. The handler opens a worker database and `authenticateMcpBearer` in `packages/application/src/client-connection-calls.ts` reads the `Authorization` header. A missing header is told apart from every other failure only so the challenge can omit `error`. The command hashes the token and calls `private.authenticate_mcp_token` with the resource `MCP_PUBLIC_ORIGIN/mcp`. The raw token goes no further than its hash.
+6. Scope. A token whose scopes lack `context:write` is 403 `insufficient_scope`.
+7. Protocol. A server and an SDK handler are built for this request alone and serve it. The `Authorization` and `Cookie` headers and the stale length headers are removed before the SDK sees the request. The response is read to its end, marked `no-store`, and returned. The database is closed in a `finally` after the stream has ended, so a tool never runs against a closed database.
 
 A throw anywhere is a 500 JSON-RPC error with the text `Internal error` and nothing else.
+
+### Deadline
+
+The whole request has a deadline of 30 seconds, `mcpRequestDeadlineMilliseconds` in `apps/workflows/src/app/mcp/handler.ts`, inside the route's 60-second `maxDuration`. When it passes, the handler aborts the request's signal, answers 503 with the JSON-RPC error `Request timed out`, closes the database and writes the log line with outcome `timeout`. The route opens its database with the `mcp-call` execution profile in `packages/database/src/client.ts`: one connection, a 5-second statement bound, a 2-second lock wait and a 5-second idle transaction bound, so the few sequential queries of a request finish well inside the deadline.
 
 ### Unauthenticated answers
 
@@ -55,7 +60,7 @@ A throw anywhere is a 500 JSON-RPC error with the text `Internal error` and noth
 
 `runMcpTool` never throws and runs in a fixed order.
 
-1. Admit. `private.admit_client_connection_call` counts the call against the limits. A refusal is `rate_limited` with `retryAfterSeconds`, or `not_found` when the connection has ended. Nothing else runs after a refusal.
+1. Admit. `private.admit_client_connection_call` counts the call against the limits. A refusal is `rate_limited` with `retryAfterSeconds`, or `not_found` when the connection has ended. Nothing else runs after a refusal: no row is written to the call log, `last_seen_at` does not move, and the outcome reaches only the request's log line.
 2. Parse. `safeParse` of the arguments. A failure is `invalid_input`, with no zod message.
 3. Run. A throw is `tool_failed`. Only the closed code reaches the assistant.
 4. Check output. A result that fails its schema, is not an object or is over 64 KiB serialized is `output_invalid`.
@@ -69,12 +74,12 @@ A success is `{content: [{type: "text", text}], structuredContent}`. A refusal i
 
 ## Data
 
-| Table                                 | Holds                                                                                                                             |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `app.client_connection_calls`         | One row per `tools/call` of a registered tool: connection, Company, tool, outcome, duration, correlation id and time. No content. |
-| `app.client_connection_call_counters` | One row per connection with its UTC minute and UTC day counts.                                                                    |
+| Table                                 | Holds                                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `app.client_connection_calls`         | One row per admitted `tools/call` of a registered tool: connection, Company, tool, outcome, duration, correlation id and time. No content. |
+| `app.client_connection_call_counters` | One row per connection with its UTC minute and UTC day counts.                                                                             |
 
-The migration is `supabase/migrations/20261129094335_client_connection_calls.sql`. Both tables are `exported`, hold no personal data, have no runtime table privilege and are read by `provena_backup` through `backup_select`. The call table's composite foreign key to `app.client_connections (id, company_id)` means a row can never pair one Company with another Company's connection. The outcome is one of `ok`, `invalid_input`, `rate_limited`, `not_found`, `output_invalid` and `tool_failed`. The call table keeps rows for 90 days by intent.
+The migration is `supabase/migrations/20261129094335_client_connection_calls.sql`. Both tables are `exported`, hold no personal data, have no runtime table privilege and are read by `provena_backup` through `backup_select`. The call table's composite foreign key to `app.client_connections (id, company_id)` means a row can never pair one Company with another Company's connection. The outcome is one of `ok`, `invalid_input`, `rate_limited`, `not_found`, `output_invalid` and `tool_failed`. The endpoint never writes `rate_limited`, because a refused call leaves no row. The call table keeps rows for 90 days by intent.
 
 | Door                                    | Caller | Outcomes                                                                                   |
 | --------------------------------------- | ------ | ------------------------------------------------------------------------------------------ |
@@ -99,17 +104,17 @@ Only `provena_worker` can execute them. The repository is `packages/database/src
 
 Each request writes one `mcp_request_completed` line through `apps/workflows/src/observability.ts`.
 
-| Field                  | Value                                                                                                       |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `correlation_id`       | Generated for the request.                                                                                  |
-| `status`               | The HTTP status.                                                                                            |
-| `outcome`              | `not_found`, `forbidden_origin`, `too_large`, `unauthenticated`, `insufficient_scope`, `served` or `error`. |
-| `era`                  | `legacy`, `modern` or null.                                                                                 |
-| `tool`, `tool_outcome` | The last registered tool called and its closed outcome, or null.                                            |
-| `tool_call_count`      | Registered tool calls in the request.                                                                       |
-| `record_failure_count` | Call-log writes that failed.                                                                                |
-| `sdk_error`            | True when the SDK reported an error or a rejected request.                                                  |
-| `duration_ms`          | Milliseconds from the start of the handler.                                                                 |
+| Field                  | Value                                                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `correlation_id`       | Generated for the request.                                                                                                              |
+| `status`               | The HTTP status.                                                                                                                        |
+| `outcome`              | `not_found`, `forbidden_origin`, `too_large`, `batch_refused`, `unauthenticated`, `insufficient_scope`, `served`, `timeout` or `error`. |
+| `era`                  | `legacy`, `modern` or null.                                                                                                             |
+| `tool`, `tool_outcome` | The last registered tool called and its closed outcome, or null.                                                                        |
+| `tool_call_count`      | Registered tool calls in the request.                                                                                                   |
+| `record_failure_count` | Call-log writes that failed.                                                                                                            |
+| `sdk_error`            | True when the SDK reported an error or a rejected request.                                                                              |
+| `duration_ms`          | Milliseconds from the start of the handler.                                                                                             |
 
 No argument, token, header, name or identifier of a Company or connection reaches the line. The handler catches every throw, so nothing reaches `onRequestError` in `apps/workflows/src/instrumentation.ts`, and the endpoint adds no span attribute.
 
@@ -118,7 +123,7 @@ No argument, token, header, name or identifier of a Company or connection reache
 - Every authenticated request resolves to one connection and one Company, or is refused before the protocol runs.
 - Tool code can name no Company. A tool receives the token's pair and nothing the assistant sent.
 - A refused request, whether by the gate, the origin, the cap, the token or the scope, is a fixed answer that holds nothing the caller sent.
-- Exactly one call-log row exists per `tools/call` of a registered tool. It holds no argument and no result.
+- Exactly one call-log row exists per admitted `tools/call` of a registered tool, and none for a refused one. It holds no argument and no result.
 - A connection that has ended answers like an unknown token at the HTTP layer.
 
 ## Known gaps

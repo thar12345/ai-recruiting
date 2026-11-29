@@ -48,22 +48,28 @@ function errorResult(
 type Settled = Readonly<{
   outcome: ClientConnectionCallOutcome;
   result: McpToolCallResult;
+  /** False for a call that admission refused: it is not a call, so it leaves no row. */
+  record: boolean;
 }>;
 
 function settled(
   outcome: ClientConnectionCallOutcome,
   result: McpToolCallResult,
+  record = true,
 ): Settled {
-  return { outcome, result };
+  return { outcome, result, record };
 }
 
 /**
  * Run one tool call in a fixed order and never throw. Admission comes first,
  * so a call over the limit or from a connection that has just ended costs
- * nothing else and a malformed call still counts toward the limit. Then the
- * arguments are parsed, the tool runs, its output is checked and bounded, and
- * exactly one call-log row is written. Every refusal is a closed code: no
- * zod message, error text, stack or argument ever reaches the assistant.
+ * nothing beyond the admission door itself: it writes no call-log row and does
+ * not move the connection's last seen time, and its outcome reaches the
+ * request's log line only. A malformed call is admitted, so it still counts
+ * toward the limit. Then the arguments are parsed, the tool runs, its output
+ * is checked and bounded, and exactly one call-log row is written. Every
+ * refusal is a closed code: no zod message, error text, stack or argument ever
+ * reaches the assistant.
  */
 export async function runMcpTool<I, O>(
   definition: McpToolDefinition<I, O>,
@@ -78,6 +84,7 @@ export async function runMcpTool<I, O>(
   const outcome = await attempt(definition, ctx, rawArguments);
 
   trace.toolOutcome = outcome.outcome;
+  if (!outcome.record) return outcome.result;
   const elapsed = ctx.now().getTime() - started;
   try {
     const recorded = await recordClientConnectionCall(ctx.ports, {
@@ -102,20 +109,23 @@ async function attempt<I, O>(
   ctx: McpToolContext,
   rawArguments: unknown,
 ): Promise<Settled> {
+  let admitted = false;
   try {
     const admission = await admitClientConnectionCall(ctx.ports, ctx.scope);
     if (admission.outcome === "rate_limited") {
       return settled(
         "rate_limited",
         errorResult("rate_limited", admission.retryAfterSeconds),
+        false,
       );
     }
     if (admission.outcome === "not_found") {
-      return settled("not_found", errorResult("not_found"));
+      return settled("not_found", errorResult("not_found"), false);
     }
     if (admission.outcome !== "admitted") {
-      return settled("tool_failed", errorResult("tool_failed"));
+      return settled("tool_failed", errorResult("tool_failed"), false);
     }
+    admitted = true;
 
     const parsed = definition.input.safeParse(rawArguments);
     if (!parsed.success) {
@@ -138,7 +148,8 @@ async function attempt<I, O>(
       structuredContent: output.data,
     });
   } catch {
-    return settled("tool_failed", errorResult("tool_failed"));
+    // A failure before admission completed is not a call that ran, so it leaves no row either.
+    return settled("tool_failed", errorResult("tool_failed"), admitted);
   }
 }
 

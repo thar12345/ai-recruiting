@@ -536,12 +536,19 @@ import {
 export type DatabaseRuntime =
   "web-readiness" | "worker-readiness" | "web" | "worker";
 
+export type DatabaseExecutionProfile = "slack-interaction" | "mcp-call";
+
 export interface CreateDatabaseOptions {
   readonly readDiagnostics?: ReadDiagnosticReporter | undefined;
   readonly onError?: () => void;
   readonly runtime: DatabaseRuntime;
-  /** Fixed short server-enforced bounds for Slack's synchronous interaction ACK. */
-  readonly executionProfile?: "slack-interaction";
+  /**
+   * Fixed short server-enforced bounds: `slack-interaction` for Slack's
+   * synchronous ACK on the web runtime, `mcp-call` for a connector request on
+   * the worker runtime, whose few sequential queries must all finish inside the
+   * request's own deadline.
+   */
+  readonly executionProfile?: DatabaseExecutionProfile;
   /**
    * The authenticated session the guarded suppression functions verify as a
    * pair. Suppression commands are unavailable without it, because
@@ -804,8 +811,20 @@ export class RuntimeDatabaseError extends Error {
 
 function runtimeSettings(
   runtime: DatabaseRuntime,
-  executionProfile?: "slack-interaction",
+  executionProfile?: DatabaseExecutionProfile,
 ) {
+  if (executionProfile === "mcp-call") {
+    if (runtime !== "worker") throw new RuntimeDatabaseError();
+    return {
+      applicationName: "provena_workflows_mcp",
+      connectionTimeout: 5_000,
+      idleTransactionTimeout: 5_000,
+      maximumConnections: 1,
+      statementTimeout: 5_000,
+      transactionMaxWait: 2_000,
+      transactionTimeout: 5_000,
+    };
+  }
   if (executionProfile !== undefined) {
     if (executionProfile !== "slack-interaction" || runtime !== "web")
       throw new RuntimeDatabaseError();
@@ -865,7 +884,7 @@ function runtimeMinimumSchemaRevision(runtime: DatabaseRuntime): string {
 export function createDatabasePoolConfig(
   connectionString: string,
   runtime: DatabaseRuntime,
-  executionProfile?: "slack-interaction",
+  executionProfile?: DatabaseExecutionProfile,
 ): Readonly<PoolConfig> {
   const settings = runtimeSettings(runtime, executionProfile);
   const transport = verifiedPostgresConnection(connectionString);
@@ -885,6 +904,11 @@ export function createDatabasePoolConfig(
   if (runtime === "web")
     poolConfig.lock_timeout =
       executionProfile === "slack-interaction" ? 500 : lockTimeoutMilliseconds;
+  if (executionProfile === "mcp-call") {
+    // A lock wait fails well before the statement bound, and the client gives up just after it.
+    poolConfig.lock_timeout = 2_000;
+    poolConfig.query_timeout = 5_500;
+  }
   if (executionProfile === "slack-interaction") {
     // PostgreSQL17 enforces the transaction deadline even if the client disconnects.
     poolConfig.options = "-c transaction_timeout=1500";

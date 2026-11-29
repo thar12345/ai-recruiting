@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi, type Mock } from "vitest";
 
 import {
-  authenticateMcpToken,
   beginMcpAuthorization,
   classifyMcpClientId,
   exchangeMcpToken,
@@ -1048,41 +1047,6 @@ describe("revokeMcpToken", () => {
     await expect(
       revokeMcpToken(dependencies, { token }, correlationId),
     ).resolves.toMatchObject({ outcome: "server_error" });
-  });
-});
-
-describe("authenticateMcpToken", () => {
-  it("resolves the hash against the configured resource", async () => {
-    const { dependencies, store } = setup();
-    const token = "z".repeat(43);
-    const grant = {
-      outcome: "authenticated" as const,
-      grantId: correlationId,
-      connectionId: correlationId,
-      companyId: correlationId,
-      scopes: ["context:write" as const],
-      accessExpiresAt: "2026-11-29T13:00:00.000Z",
-    };
-    store.authenticateMcpToken.mockResolvedValueOnce(grant);
-    await expect(
-      authenticateMcpToken(dependencies, context, token),
-    ).resolves.toStrictEqual(grant);
-    expect(store.authenticateMcpToken).toHaveBeenCalledWith({
-      accessHash: sha256Hex(token),
-      resource,
-    });
-  });
-
-  it("never asks the store about a malformed token", async () => {
-    const { dependencies, store } = setup();
-    for (const token of ["short", undefined, 5, "z".repeat(44)]) {
-      await expect(
-        authenticateMcpToken(dependencies, context, token),
-      ).resolves.toStrictEqual({
-        outcome: "unauthenticated",
-      });
-    }
-    expect(store.authenticateMcpToken).not.toHaveBeenCalled();
   });
 });
 

@@ -4157,7 +4157,6 @@ export {
 } from "./linkedin-reply/send.ts";
 
 export {
-  authenticateMcpToken,
   beginMcpAuthorization,
   classifyMcpClientId,
   exchangeMcpToken,
