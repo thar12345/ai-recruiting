@@ -926,7 +926,28 @@ export {
   type AutonomousSourcingStoredPersona,
 } from "./autonomous-sourcing/persona.ts";
 export {
+  autonomousSourcingRolePersonaEducationLevels,
+  autonomousSourcingRolePersonaLimits,
+  autonomousSourcingRolePersonaRefusalReasons,
+  autonomousSourcingRolePersonaSchemaVersion,
+  autonomousSourcingRolePersonaSpecKey,
+  autonomousSourcingRolePersonaTitleRefusal,
+  checkAutonomousSourcingRolePersona,
+  checkAutonomousSourcingRolePersonaSet,
+  listAutonomousSourcingRolePersonaUncoveredCompanies,
+  type AutonomousSourcingRolePersona,
+  type AutonomousSourcingRolePersonaCheck,
+  type AutonomousSourcingRolePersonaEducationLevel,
+  type AutonomousSourcingRolePersonaRefusal,
+  type AutonomousSourcingRolePersonaRefusalReason,
+  type AutonomousSourcingRolePersonaRules,
+  type AutonomousSourcingRolePersonaSetCheck,
+  type AutonomousSourcingRolePersonaSetRules,
+  type AutonomousSourcingRolePersonaSpec,
+} from "./autonomous-sourcing/role-persona.ts";
+export {
   applySeniorityBandToPersonaDraft,
+  clampTitlesAndYearsToSeniorityBand,
   readTitleSeniorityLevel,
   readTitleSeniorityRange,
   type TitleSeniorityRange,

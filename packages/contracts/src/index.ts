@@ -886,6 +886,13 @@ export {
   type AutonomousSourcingStoredPersonaJson,
 } from "./autonomous-sourcing-persona.ts";
 export {
+  autonomousSourcingRolePersonaSchema,
+  autonomousSourcingRolePersonaSpecSchema,
+  parseAutonomousSourcingRolePersona,
+  parseAutonomousSourcingRolePersonaSet,
+  type AutonomousSourcingRolePersonaJson,
+} from "./autonomous-sourcing-role-persona.ts";
+export {
   autonomousJudgeProfileProjectionVersion,
   autonomousSourcingAntiPatternHitSchema,
   autonomousSourcingJudgeAntiPatternIdPattern,
