@@ -4011,6 +4011,7 @@ export {
   type MarketNewsResearchPrompt,
   type MarketNewsResearchRequest,
 } from "./market-news-research-port.ts";
+export * from "./talent-intelligence/index.ts";
 export type {
   LinkedInControlOperation,
   LinkedInControlExecutionState,
