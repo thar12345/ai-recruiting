@@ -75,11 +75,24 @@ function titleRule(
 
 /**
  * Ordered: the first rule that matches wins, so a narrow phrase sits above the broad word it contains
- * ("sales engineer" above "engineer", "product designer" above "product"). Phrases match whole words
- * of a title normalised by `normalizeTalentRoleTitle`.
+ * ("product designer" above "product"). Phrases match whole words of a title normalised by
+ * `normalizeTalentRoleTitle`.
  */
 export const talentFunctionTitleRules: readonly TalentFunctionTitleRule[] =
   Object.freeze([
+    // Three engineer titles belong to the team that sells or supports, not to engineering: a sales or
+    // solutions engineer sells, and a support, success or implementation engineer serves customers.
+    // Every other title with the word engineer, engineering or developer is an engineering title, whatever
+    // follows it ("Software Engineer, Customer Support Tools"), so these rules come first.
+    titleRule("sales", "sales engineer(?:ing)?|solutions? engineer(?:ing)?"),
+    titleRule(
+      "customer_success",
+      "(?:customer (?:success|support)|technical support|support|implementation|onboarding) engineer",
+    ),
+    titleRule(
+      "engineering",
+      "engineer(?:ing)?|developer|programmer|devops|sre|site reliability",
+    ),
     titleRule(
       "operations",
       "(?:revenue|sales|business|rev|biz) ?op(?:eration)?s",
@@ -116,7 +129,7 @@ export const talentFunctionTitleRules: readonly TalentFunctionTitleRule[] =
     titleRule("research", "research scientist|researcher|research"),
     titleRule(
       "engineering",
-      "engineer(?:ing)?|developer|software|devops|sre|site reliability|architect|programmer|cto|machine learning|ml|data scien(?:ce|tist)|data engineer|analytics engineer|qa|quality assurance|infrastructure|firmware|hardware|tech(?:nical)? lead",
+      "software|architect|cto|machine learning|ml|data scien(?:ce|tist)|qa|quality assurance|infrastructure|firmware|hardware|tech(?:nical)? lead",
     ),
     titleRule("consulting", "consultant|consulting"),
     titleRule(

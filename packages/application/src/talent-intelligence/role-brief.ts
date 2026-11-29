@@ -37,7 +37,7 @@ export type SetTalentRoleFunctionCommand = Readonly<{
   roleId: string;
   /** Null clears the correction. */
   functionKey: TalentFunctionKey | null;
-  /** The correction's version the Member read, 0 when there was none. */
+  /** The correction's version the Member read, 0 when the Role was never corrected. */
   expectedLockVersion: number;
   correlationId: string;
 }>;
@@ -48,10 +48,13 @@ export type SetTalentRoleFunctionResult =
       functionKey: TalentFunctionKey;
       lockVersion: number;
     }>
-  | Readonly<{ outcome: "cleared" }>
+  | Readonly<{ outcome: "cleared"; lockVersion: number }>
   | Readonly<{
       outcome: "unchanged" | "version_conflict";
-      /** The correction now in force, null when there is none (version 0). */
+      /**
+       * The correction now in force, null when there is none. A cleared correction keeps the version
+       * it reached, so the version is 0 only for a Role that was never corrected.
+       */
       functionKey: TalentFunctionKey | null;
       lockVersion: number;
     }>
@@ -68,7 +71,7 @@ export interface TalentRoleBriefMemberPort {
     | Readonly<{
         outcome: "found";
         inputs: TalentRoleBriefInputs;
-        /** The correction's version, 0 when the Role has none. */
+        /** The correction's version, which a cleared correction keeps. 0 when never corrected. */
         correctionLockVersion: number;
       }>
     | Readonly<{ outcome: "role_not_found" | "actor_forbidden" }>
@@ -134,6 +137,8 @@ export type LoadTalentRoleBriefForMemberResult =
         /** What the title rules give, whether or not a Member's correction overrides it. */
         ruleFunction: Exclude<TalentFunctionKey, "other"> | null;
         correction: TalentRoleFunctionCorrection | null;
+        /** The version the correction door compares with, whether or not a correction is in force. */
+        correctionLockVersion: number;
       }>)
   | Readonly<{ outcome: "role_not_found" | "actor_forbidden" }>;
 
@@ -160,6 +165,7 @@ export async function loadTalentRoleBriefForMember(
             functionKey: read.inputs.functionCorrection,
             lockVersion: read.correctionLockVersion,
           }),
+    correctionLockVersion: read.correctionLockVersion,
     ruleFunction: classifyTalentRoleFunction(read.inputs.roleTitle),
   });
 }

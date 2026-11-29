@@ -65,6 +65,7 @@ const readyJson = {
   companyId: ids.company,
   companyName: "Client Co",
   functionCorrection: null,
+  correctionLockVersion: 0,
   roleId: ids.role,
   roleTitle: "Staff Engineer",
 };
@@ -182,7 +183,8 @@ describe("talent role brief worker read", () => {
   it("reads a Member's correction", async () => {
     const result = await readOne({
       ...readyJson,
-      functionCorrection: { functionKey: "product", lockVersion: 3 },
+      functionCorrection: "product",
+      correctionLockVersion: 3,
     });
     if (result.outcome !== "found") throw new Error("expected found");
     expect(result.inputs.functionCorrection).toBe("product");
@@ -224,16 +226,17 @@ describe("talent role brief worker read", () => {
     expect(empty).toMatchObject({
       inputs: { approved: { mustHaves: [], targetCompanies: [] } },
     });
-    const fifty = Array.from({ length: 50 }, (_, index) => ({
+    // A weekly diff can leave more items in a section than a first generation holds.
+    const many = Array.from({ length: 120 }, (_, index) => ({
       key: `must_have:${index}`,
       text: `Item ${index}`,
     }));
     const full = await readOne({
       ...readyJson,
-      approved: { ...approvedJson, mustHaves: fifty },
+      approved: { ...approvedJson, mustHaves: many },
     });
     expect(full).toMatchObject({
-      inputs: { approved: { mustHaves: { length: 50 } } },
+      inputs: { approved: { mustHaves: { length: 120 } } },
     });
   });
 
@@ -279,11 +282,13 @@ describe("talent role brief worker read", () => {
     await refusedRead(without(readyJson, "companyDomain"));
     await refusedRead({
       ...readyJson,
-      functionCorrection: {
-        functionKey: "product",
-        lockVersion: 3,
-        memberId: ids.member,
-      },
+      functionCorrection: { functionKey: "product", lockVersion: 3 },
+    });
+    await refusedRead({
+      ...readyJson,
+      functionCorrection: "product",
+      correctionLockVersion: 3,
+      correctionMemberId: ids.member,
     });
     await refusedRead({
       ...readyJson,
@@ -310,15 +315,7 @@ describe("talent role brief worker read", () => {
     await refusedRead({ ...readyJson, companyDomain: 3 });
   });
 
-  it("refuses more than 50 items in a section and a malformed item", async () => {
-    const fiftyOne = Array.from({ length: 51 }, (_, index) => ({
-      key: `must_have:${index}`,
-      text: `Item ${index}`,
-    }));
-    await refusedRead({
-      ...readyJson,
-      approved: { ...approvedJson, mustHaves: fiftyOne },
-    });
+  it("refuses a malformed item", async () => {
     for (const item of [
       { key: "", text: "x" },
       { key: "k", text: "" },
@@ -377,17 +374,34 @@ describe("talent role brief worker read", () => {
   });
 
   it.each([
-    ["an unknown function key", { functionKey: "data", lockVersion: 1 }],
-    [
-      "a function key in the wrong case",
-      { functionKey: "Sales", lockVersion: 1 },
-    ],
-    ["a null function key", { functionKey: null, lockVersion: 1 }],
-    ["a version of 0", { functionKey: "sales", lockVersion: 0 }],
-    ["a fractional version", { functionKey: "sales", lockVersion: 1.5 }],
-    ["a text version", { functionKey: "sales", lockVersion: "1" }],
-  ])("refuses a correction with %s", async (_name, functionCorrection) => {
-    await refusedRead({ ...readyJson, functionCorrection });
+    ["an unknown function key", "data", 1],
+    ["a function key in the wrong case", "Sales", 1],
+    ["a function key that is not text", 3, 1],
+    ["a function with version 0", "sales", 0],
+    ["a negative version", null, -1],
+    ["a fractional version", "sales", 1.5],
+    ["a text version", "sales", "1"],
+  ])(
+    "refuses a correction with %s",
+    async (_name, functionCorrection, correctionLockVersion) => {
+      await refusedRead({
+        ...readyJson,
+        correctionLockVersion,
+        functionCorrection,
+      });
+    },
+  );
+
+  it("reads a cleared correction as no function with the version it reached", async () => {
+    const result = await readOne({
+      ...readyJson,
+      correctionLockVersion: 4,
+      functionCorrection: null,
+    });
+    expect(result).toMatchObject({
+      inputs: { functionCorrection: null },
+      outcome: "found",
+    });
   });
 
   it.each([
@@ -477,7 +491,8 @@ describe("talent role brief Member read", () => {
     const { execute, port } = repository([
       loaded({
         ...readyJson,
-        functionCorrection: { functionKey: "design", lockVersion: 4 },
+        functionCorrection: "design",
+        correctionLockVersion: 4,
       }),
     ]);
     const result = await port.readTalentRoleBriefInputsForMember(
@@ -497,6 +512,22 @@ describe("talent role brief Member read", () => {
       ids.user,
       ids.role,
     ]);
+  });
+
+  it("gives the version a cleared correction kept", async () => {
+    expect(
+      await repository([
+        loaded({
+          ...readyJson,
+          correctionLockVersion: 5,
+          functionCorrection: null,
+        }),
+      ]).port.readTalentRoleBriefInputsForMember(actor, ids.role),
+    ).toMatchObject({
+      correctionLockVersion: 5,
+      inputs: { functionCorrection: null },
+      outcome: "found",
+    });
   });
 
   it("gives version 0 when there is no correction", async () => {
@@ -642,13 +673,13 @@ describe("talent role function correction", () => {
   it("reads a clear", async () => {
     expect(
       await setWith(
-        [{ functionKey: null, lockVersion: 0, outcome: "cleared" }],
+        [{ functionKey: null, lockVersion: 4, outcome: "cleared" }],
         {
           expectedLockVersion: 3,
           functionKey: null,
         },
       ),
-    ).toEqual({ outcome: "cleared" });
+    ).toEqual({ lockVersion: 4, outcome: "cleared" });
   });
 
   it("reads unchanged for the same function and for clearing when there is none", async () => {
@@ -663,6 +694,12 @@ describe("talent role function correction", () => {
         { functionKey: null },
       ),
     ).toEqual({ functionKey: null, lockVersion: 0, outcome: "unchanged" });
+    expect(
+      await setWith(
+        [{ functionKey: null, lockVersion: 4, outcome: "unchanged" }],
+        { expectedLockVersion: 9, functionKey: null },
+      ),
+    ).toEqual({ functionKey: null, lockVersion: 4, outcome: "unchanged" });
   });
 
   it("reads a conflict with the function and version now in force", async () => {
@@ -716,7 +753,7 @@ describe("talent role function correction", () => {
       [saved({ lockVersion: 2 })],
       [saved({ lockVersion: 0 })],
       [saved({ functionKey: null })],
-      [{ functionKey: "sales", lockVersion: 0, outcome: "cleared" }],
+      [{ functionKey: "sales", lockVersion: 4, outcome: "cleared" }],
       [{ functionKey: null, lockVersion: 1, outcome: "cleared" }],
       [{ functionKey: null, lockVersion: 0, outcome: "cleared" }],
       [saved({ lockVersion: 0, outcome: "unchanged" })],
@@ -735,9 +772,12 @@ describe("talent role function correction", () => {
     });
     await refusedSet([saved({})], { expectedLockVersion: 1 });
     await refusedSet(
-      [{ functionKey: null, lockVersion: 0, outcome: "cleared" }],
-      { expectedLockVersion: 0, functionKey: null },
+      [{ functionKey: null, lockVersion: 4, outcome: "cleared" }],
+      { expectedLockVersion: 4, functionKey: null },
     );
+    await refusedSet([
+      { functionKey: null, lockVersion: 4, outcome: "cleared" },
+    ]);
     await refusedSet(null);
   });
 

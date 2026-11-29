@@ -5775,7 +5775,7 @@ model talent_intelligence_spend_reservations {
 
 model talent_role_function_assignments {
   role_id               String   @id @db.Uuid
-  function_key          String
+  function_key          String?
   assigned_by_member_id String   @db.Uuid
   lock_version          BigInt   @default(1)
   created_at            DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
