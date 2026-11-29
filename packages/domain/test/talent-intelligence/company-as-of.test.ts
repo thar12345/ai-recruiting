@@ -53,8 +53,10 @@ describe("company as of settings", () => {
       earlyJoinerHeadcountUnder: 50,
       earlyJoinerBeforeStageRank: 5,
     });
-    const { company_as_of_headcount_tolerance_months: _omitted, ...rest } =
-      talentIntelligencePolicyDefaults as Record<string, unknown>;
+    const rest: Record<string, unknown> = {
+      ...talentIntelligencePolicyDefaults,
+    };
+    delete rest.company_as_of_headcount_tolerance_months;
     expect(() => companyAsOfSettingsFromPolicy(rest)).toThrow(RangeError);
     expect(() =>
       companyAsOfSettingsFromPolicy({
