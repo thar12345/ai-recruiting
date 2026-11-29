@@ -208,6 +208,7 @@ The migration is `supabase/migrations/20261129074021_client_connect_consent.sql`
 - No Member screen calls the create and revoke doors, and none shows `needs_review`, the matched Company or `company_domain_mismatch`. Nothing sends a new link after `inviter_inactive`.
 - Allow does not queue a first context request, because no request table exists.
 - No code serves `/mcp`. Nothing calls `private.authenticate_mcp_token`, and no Member action calls `private.mcp_revoke_grant`. Nothing ends a connection, narrows a source grant or writes `last_seen_at`.
+- The consent copy states the retention of submitted text. Its wording has not been approved against the client contract,. No code stores or redacts submitted text yet.
 - A browser that holds the invite cookie and opens an authorize link someone else forwarded can allow that person's assistant. The ten-minute handle, the shown redirect host and a warning above Allow reduce it, and no OAuth binding prevents it across origins.
 - Nothing deletes expired authorize requests, used grants or old dynamic clients, and every distinct dynamic registration adds a client row.
 - Registration and authorize have no rate limit. A route answers 405 for a method it does not define, even with the gate off.

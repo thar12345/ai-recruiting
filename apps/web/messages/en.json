@@ -7424,7 +7424,7 @@
         "useTitle": "What Provena does with it",
         "use": {
           "briefs": "Builds hiring briefs for your company from it.",
-          "retention": "Keeps the original text, as it was sent, for a limited time.",
+          "retention": "Keeps the text your assistant sends in full, then redacts it 90 days after your company's last role closes, or when you ask us to delete it. Titles, where the text came from and quoted excerpts stay.",
           "noContact": "Never contacts anyone because of it."
         },
         "disconnectTitle": "How to disconnect",
