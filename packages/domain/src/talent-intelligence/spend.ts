@@ -9,6 +9,7 @@ export const talentIntelligenceSpendPurposes = [
   "company_enrichment",
   "role_study",
   "profile_refresh",
+  "company_lookup",
 ] as const;
 export type TalentIntelligenceSpendPurpose =
   (typeof talentIntelligenceSpendPurposes)[number];

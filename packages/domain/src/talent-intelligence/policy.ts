@@ -17,11 +17,16 @@
 export const talentIntelligencePolicyAppliesAt = [
   "next_utc_day",
   "next_reservation",
+  "next_request",
 ] as const;
 export type TalentIntelligencePolicyAppliesAt =
   (typeof talentIntelligencePolicyAppliesAt)[number];
 
-export const talentIntelligencePolicyUnits = ["micro_usd", "minutes"] as const;
+export const talentIntelligencePolicyUnits = [
+  "micro_usd",
+  "minutes",
+  "companies",
+] as const;
 export type TalentIntelligencePolicyUnit =
   (typeof talentIntelligencePolicyUnits)[number];
 
@@ -76,6 +81,24 @@ export const talentIntelligencePolicySettings: readonly TalentIntelligencePolicy
       1440,
       "next_reservation",
       "PRO-750",
+    ),
+    integer(
+      "company_lookup_reserve_micro_usd",
+      "micro_usd",
+      7_000,
+      1_000,
+      100_000,
+      "next_reservation",
+      "PRO-752",
+    ),
+    integer(
+      "peer_tracking_daily_limit",
+      "companies",
+      25,
+      0,
+      200,
+      "next_request",
+      "PRO-752",
     ),
   ]);
 

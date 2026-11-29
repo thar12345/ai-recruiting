@@ -21,6 +21,8 @@ describe("talent intelligence policy catalogue", () => {
     expect(talentIntelligencePolicySettingKeys).toEqual([
       "daily_cap_micro_usd",
       "reservation_timeout_minutes",
+      "company_lookup_reserve_micro_usd",
+      "peer_tracking_daily_limit",
     ]);
   });
 
@@ -34,10 +36,12 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap and a 30 minute reservation timeout", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup and 25 peers a day", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
+      company_lookup_reserve_micro_usd: 7_000,
+      peer_tracking_daily_limit: 25,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -139,14 +143,18 @@ describe("checkTalentIntelligencePolicySettings", () => {
   it("names a missing setting only when the document must be complete", () => {
     expect(
       checkTalentIntelligencePolicySettings({ daily_cap_micro_usd: 1_000_000 }),
-    ).toEqual([
-      {
-        setting: "reservation_timeout_minutes",
+    ).toEqual(
+      [
+        "reservation_timeout_minutes",
+        "company_lookup_reserve_micro_usd",
+        "peer_tracking_daily_limit",
+      ].map((setting) => ({
+        setting,
         code: "missing_setting",
         minimum: null,
         maximum: null,
-      },
-    ]);
+      })),
+    );
     expect(
       checkTalentIntelligencePolicySettings(
         { daily_cap_micro_usd: 1_000_000 },
@@ -213,6 +221,7 @@ describe("diffTalentIntelligencePolicy", () => {
       "reservation_timeout_minutes",
     ]);
     expect(diff.settings).toEqual({
+      ...defaults,
       daily_cap_micro_usd: 25_000_000,
       reservation_timeout_minutes: 60,
     });

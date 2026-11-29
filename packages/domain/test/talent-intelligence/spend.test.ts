@@ -13,11 +13,12 @@ import {
 const cap = 50_000_000;
 
 describe("talent intelligence spend purposes", () => {
-  it("starts with a closed list of three", () => {
+  it("is a closed list of four", () => {
     expect([...talentIntelligenceSpendPurposes]).toEqual([
       "company_enrichment",
       "role_study",
       "profile_refresh",
+      "company_lookup",
     ]);
   });
 
