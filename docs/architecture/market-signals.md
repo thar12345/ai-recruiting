@@ -57,7 +57,10 @@ that records what it did and changed, and a manual run reuses the doors above un
 | Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                                           |
 
 The signals and the score are in [market-openness-score.md](market-openness-score.md). The domain file
-holds the closed lists only. The numbers are in the policy row. The catalogue test fails when a literal in the migration differs from a list in the domain file.
+holds the closed lists only. The numbers are in the policy rows: the stored rules document of the autonomous sourcing
+policy and the two fades of the talent intelligence policy. A signal is one of twelve kinds, and a news signal of an
+arrival may name its function in `app.market_signals.function_key`, checked by `market_signals_function_check` against the role functions without
+`other`. The catalogue test fails when a literal in a migration differs from a list in the domain file.
 
 ## Data
 

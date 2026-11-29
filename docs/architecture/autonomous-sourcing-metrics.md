@@ -46,16 +46,16 @@ them. All of the figures below follow from these rules.
 The queue and the sample are never added together. The sample is reported on its own and never
 enters the cycle, verdict, group, signal or time figures.
 
-| Figure     | Rule                                                                                                                                                                                  |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rate       | Approved of decided, shown only from 10 decided (`autonomousSourcingReviewMetricsMinDecisions`). Below that the page shows the count and the 10 needed, never a percentage.           |
-| Coverage   | Decided of shown, always shown beside a rate.                                                                                                                                         |
-| By cycle   | One Role: each cycle in scope, newest first. Every Role: each cycle number, oldest first, with how many Roles ran one. At most 100 rows, and the page says when it is cut.            |
-| By verdict | The strong and the maybe results, two rows always.                                                                                                                                    |
-| By group   | `target_companies.source_group` of the result's company, four rows always, in the domain's order.                                                                                     |
-| By signal  | `searches.market_signal_kinds` of the result's search: one row for each of the ten kinds, `none` for an empty array and `untracked` for null. A search with several kinds is in each. |
-| Time       | The median and the slowest tenth of the dwell time of each queue result's original decision, over those that have one. Never a mean. Shown only from 10 dwell times.                  |
-| By Role    | Across Roles, each Role with a cycle in scope, with its queue and sample counts, the most decided first, at most 500. These counts are not split.                                     |
+| Figure     | Rule                                                                                                                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rate       | Approved of decided, shown only from 10 decided (`autonomousSourcingReviewMetricsMinDecisions`). Below that the page shows the count and the 10 needed, never a percentage.              |
+| Coverage   | Decided of shown, always shown beside a rate.                                                                                                                                            |
+| By cycle   | One Role: each cycle in scope, newest first. Every Role: each cycle number, oldest first, with how many Roles ran one. At most 100 rows, and the page says when it is cut.               |
+| By verdict | The strong and the maybe results, two rows always.                                                                                                                                       |
+| By group   | `target_companies.source_group` of the result's company, four rows always, in the domain's order.                                                                                        |
+| By signal  | `searches.market_signal_kinds` of the result's search: one row for each of the twelve kinds, `none` for an empty array and `untracked` for null. A search with several kinds is in each. |
+| Time       | The median and the slowest tenth of the dwell time of each queue result's original decision, over those that have one. Never a mean. Shown only from 10 dwell times.                     |
+| By Role    | Across Roles, each Role with a cycle in scope, with its queue and sample counts, the most decided first, at most 500. These counts are not split.                                        |
 
 The signal rows overlap, so the page shows no total for them and says why. The company group is the
 group the company was added under: nothing updates it afterwards, it equals the persona's

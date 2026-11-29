@@ -15,8 +15,10 @@ A task already past research begins no Exa lookup either: the route hands the fu
 confirmation step stops as `configuration_unavailable` before it begins or reserves anything, and the task
 completes with its candidates unsent. The prompt row is seeded inactive and activated by
 `supabase/migrations/20261123113000_activate_market_news_research_prompt.sql`, a data-only migration that
-re-checks the model, effort and both digests first. The daily door reads the active row and, when none is active,
-queues nothing. Retirement is one-way, so that is also where a rollback ends.
+re-checks the model, effort and both digests first. Version 2 replaces it: `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`
+retires version 1 and activates version 2 in one transaction, on the same model and effort. The daily door reads the
+active row and, when none is active, queues nothing. Retirement is one-way, so a rollback is a new version that carries an
+earlier template and schema byte for byte.
 `EXA_API_KEY` is not part of the gate: without it a strong event for an untracked company ends unconfirmed.
 
 ## Flow
@@ -31,8 +33,9 @@ queues nothing. Retirement is one-way, so that is also where a rollback ends.
 3. `research-market-news-v1` runs one task. `private.claim_market_news_research` leases the job for 660 seconds
    and says whether the call is still to be made or its answer is stored.
 4. `private.begin_market_news_research` reserves the call under the day's cap and writes the processing AI run,
-   in one transaction, before the call. It returns the stored prompt, the research window, the pinned rules and
-   limits and the companies grounding matches against.
+   in one transaction, before the call. It returns the stored prompt, the research window, the market rules in
+   force (see [market-openness-score.md](market-openness-score.md)), the limits and the companies grounding
+   matches against.
 5. The step makes one research call and grounds each event on its own with `groundMarketNewsEvents`.
 6. `private.record_market_news_research` settles the cost, stores each kept event as a signal under its
    company's lock, queues each strong event for an untracked company as a candidate and sets a listing day.
@@ -45,26 +48,50 @@ queues nothing. Retirement is one-way, so that is also where a rollback ends.
 
 ## Components
 
-| Layer             | File                                                                  |
-| ----------------- | --------------------------------------------------------------------- |
-| Grounding, lists  | `packages/domain/src/market-signals/news-grounding.ts`                |
-| Event contract    | `packages/contracts/src/outbox-events.ts`                             |
-| Migration         | `supabase/migrations/20261123082723_market_news_research.sql`         |
-| Prompt migration  | `supabase/migrations/20261123072852_market_news_research_prompt.sql`  |
-| Database tests    | `supabase/tests/345_market_news_research.test.sql`                    |
-| Catalogue test    | `scripts/database/market-news-research-catalogue.test.ts`             |
-| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts` |
-| Use cases         | `packages/application/src/market-news-research.ts`                    |
-| Repository        | `packages/database/src/market-news-research-repository.ts`            |
-| Model adapter     | `packages/integrations/src/market-news/openai-market-news.ts`         |
-| Daily function    | `apps/workflows/src/inngest/enqueue-market-news-research.ts`          |
-| Research function | `apps/workflows/src/inngest/research-market-news.ts`                  |
-| Availability      | `apps/workflows/src/lib/market-refresh.ts`                            |
-| Provider fakes    | `packages/testkit/src/market-signals-fakes.ts`                        |
+| Layer             | File                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Grounding, lists  | `packages/domain/src/market-signals/news-grounding.ts`                                                                  |
+| Event contract    | `packages/contracts/src/outbox-events.ts`                                                                               |
+| Migration         | `supabase/migrations/20261123082723_market_news_research.sql`                                                           |
+| Prompt migration  | `supabase/migrations/20261123072852_market_news_research_prompt.sql`                                                    |
+| Kinds migration   | `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`                                          |
+| Database tests    | `supabase/tests/345_market_news_research.test.sql`, `supabase/tests/365_talent_intelligence_news_signal_kinds.test.sql` |
+| Catalogue test    | `scripts/database/market-news-research-catalogue.test.ts`                                                               |
+| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                   |
+| Use cases         | `packages/application/src/market-news-research.ts`                                                                      |
+| Repository        | `packages/database/src/market-news-research-repository.ts`                                                              |
+| Model adapter     | `packages/integrations/src/market-news/openai-market-news.ts`                                                           |
+| Daily function    | `apps/workflows/src/inngest/enqueue-market-news-research.ts`                                                            |
+| Research function | `apps/workflows/src/inngest/research-market-news.ts`                                                                    |
+| Availability      | `apps/workflows/src/lib/market-refresh.ts`                                                                              |
+| Provider fakes    | `packages/testkit/src/market-signals-fakes.ts`                                                                          |
 
-The domain file holds the closed lists. The catalogue test fails when a strength, a leader role, a status, a
-result code, an outcome, a drop-count key, the dedupe key or an evidence key in the migration differs from the
-domain value.
+The domain file holds the closed lists. The catalogue test fails when a strength, a leader role, a function detail,
+a status, a result code, an outcome, a drop-count key, the dedupe key or an evidence key in the migrations differs from
+the domain value. It reads each helper from the newest migration that defines it.
+
+## The nine kinds
+
+The model names one of nine news kinds, with a closed detail for each. Code maps the pair to a strength.
+
+| Kind                 | Details and strengths                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------- |
+| `layoffs`            | `scale_major` high, `scale_notable` medium, `scale_small` low                            |
+| `hiring_freeze`      | `freeze_company_wide` medium, `freeze_partial` low                                       |
+| `down_round`         | `valuation_cut` high, `share_price_fall` medium                                          |
+| `leadership_exits`   | `exit_ceo` high, `exit_founder` high, `exit_function_head` medium                        |
+| `acquired`           | `deal_completed` high, `deal_announced` medium                                           |
+| `rto_mandate`        | `mandate_full_office` medium, `mandate_relocation` medium, `mandate_hybrid_increase` low |
+| `strategy_change`    | `strategy_pivot` medium, `strategy_scandal` medium, `strategy_restructuring` low         |
+| `leadership_arrival` | `arrival_ceo` high, `arrival_function_head` medium                                       |
+| `tender_offer`       | `tender_completed` medium, `tender_announced` low                                        |
+
+`company_listed` and `other` are two more kinds the model may name. Neither makes a signal.
+
+An arrival stores a role and, for `arrival_function_head`, the function the new leader heads, one of the
+`talentFunctionKeys` without `other`. The model names it in the `function` field of the answer. Grounding drops a
+function-head arrival whose function is missing, unknown or `other` as `detail_mismatch`, and ignores `function` on every other
+detail. Only a high event can become a candidate, and no high detail takes a function, so a candidate never has one.
 
 ## Data
 
@@ -80,9 +107,10 @@ domain value.
 - A task names its run row, its day, its job and, once begun, its AI run, prompt version and reservation. A
   task is an industry with a label or a company with a market company id, never both.
 - A news signal is a `market_signals` row with origin `news_research`, a source link, the AI run and the
-  dedupe key `news:<kind>:<day>`. Its evidence holds exactly `schemaVersion`, `taskId`, `scope`, `detail`,
-  `leaderRole` and `publisher`. No title, name, quote or person has a column or a key.
-- A leadership exit is stored as a role (`ceo`, `founder` or `function_head`) and never as a person.
+  dedupe key `news:<kind>:<day>`, or `news:<kind>:<function>:<day>` when it has a function. Its `function_key` is set only
+  on an arrival that heads a function and is null for every other signal. Its evidence holds exactly `schemaVersion`,
+  `taskId`, `scope`, `detail`, `leaderRole` and `publisher`. No title, name, quote or person has a column or a key.
+- A leadership exit or arrival is stored as a role (`ceo`, `founder` or `function_head`) and never as a person.
 - A task keeps one count for each of the domain's drop reasons, plus `company_unconfirmed`. Every event the model
   returned is a signal, a candidate, a listing or one drop.
 - No application login holds a privilege on either table. Row-level security is on, and the only policy is
@@ -114,8 +142,11 @@ with `private.market_news_payload_item_is_valid`, so the database refuses what c
   A host is lowercase letters, digits, dots and hyphens, up to 253 characters, starting and ending with a letter
   or digit. Grounding drops a source on any other host (an underscore, a trailing dot or an IPv6 literal) as
   `source_invalid`, with `marketNewsPublisherPattern`, so the database never refuses an answer over one citation.
-- A signal is stored not live. A news signal of the same company and kind whose day is within the dedupe days
-  of the new one, on either side and inclusive, is a duplicate, and the first stored is kept.
+- A signal is stored not live. A news signal of the same company, kind and function whose day is within the dedupe
+  days of the new one, on either side and inclusive, is a duplicate, and the first stored is kept. Two heads of
+  different functions on one day are two signals, and an exit and an arrival are two kinds.
+- An event in the payload may carry `functionKey`, read as null when it is absent. A detail that names a function needs a
+  known one that is not `other`, and every other detail needs none, so a task begun before the function existed still records.
 - A candidate is a strong event only. An event of a tracked company is stored directly.
 - A listing sets `listed_on` on a company whose listing day nobody has decided, with its source page, its AI run and the
   news origin, and never overwrites it. A company whose day a Member set or cleared is never written. See
@@ -157,21 +188,21 @@ the same confirmation step a Member's company uses, with kind `news`, three look
 
 ## Doors and authority
 
-| Function                                                                           | Runtime | Purpose                                                      |
-| ---------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------ |
-| `private.enqueue_market_news_research`                                             | worker  | Choose the day's subjects and queue a task for each.         |
-| `private.claim_market_news_research`                                               | worker  | Lease a job, settle what a lapse left, name pending lookups. |
-| `private.begin_market_news_research`                                               | worker  | Reserve the call and write the AI run.                       |
-| `private.record_market_news_research`                                              | worker  | Settle the cost and store what grounding kept.               |
-| `private.begin_market_news_company_lookup`                                         | worker  | Reserve a candidate's lookup and write it dispatching.       |
-| `private.settle_market_news_company_lookup`                                        | worker  | Record the answer and confirm or drop the event.             |
-| `private.release_market_news_research`                                             | worker  | Give the claim back between steps.                           |
-| `private.complete_market_news_research`                                            | worker  | End the task recorded and the job succeeded.                 |
-| `private.fail_market_news_research`                                                | worker  | End a task that sent no call.                                |
-| `private.dead_letter_market_news_research`                                         | worker  | End a task whose retries are exhausted.                      |
-| `private.interrupt_market_news_research`                                           | no role | Settle the call or lookup a lapsed claimant left in flight.  |
-| `private.end_market_news_job`, `end_market_news_task`, `insert_market_news_signal` | no role | End a job or task, and store one signal.                     |
-| the pure `market_news_*` helpers                                                   | no role | Strength, leader role, dedupe key, payload and drop counts.  |
+| Function                                                                           | Runtime | Purpose                                                               |
+| ---------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------- |
+| `private.enqueue_market_news_research`                                             | worker  | Choose the day's subjects and queue a task for each.                  |
+| `private.claim_market_news_research`                                               | worker  | Lease a job, settle what a lapse left, name pending lookups.          |
+| `private.begin_market_news_research`                                               | worker  | Reserve the call and write the AI run.                                |
+| `private.record_market_news_research`                                              | worker  | Settle the cost and store what grounding kept.                        |
+| `private.begin_market_news_company_lookup`                                         | worker  | Reserve a candidate's lookup and write it dispatching.                |
+| `private.settle_market_news_company_lookup`                                        | worker  | Record the answer and confirm or drop the event.                      |
+| `private.release_market_news_research`                                             | worker  | Give the claim back between steps.                                    |
+| `private.complete_market_news_research`                                            | worker  | End the task recorded and the job succeeded.                          |
+| `private.fail_market_news_research`                                                | worker  | End a task that sent no call.                                         |
+| `private.dead_letter_market_news_research`                                         | worker  | End a task whose retries are exhausted.                               |
+| `private.interrupt_market_news_research`                                           | no role | Settle the call or lookup a lapsed claimant left in flight.           |
+| `private.end_market_news_job`, `end_market_news_task`, `insert_market_news_signal` | no role | End a job or task, and store one signal.                              |
+| the pure `market_news_*` helpers                                                   | no role | Strength, leader role, function, dedupe key, payload and drop counts. |
 
 Every function is `security definer` with an empty search path. A worker door fences on the claim token and a
 live lease, except the record and the settle, which the provider's payment makes unconditional.
@@ -199,5 +230,9 @@ the dormancy pass, and a confirmation against a Role's confirmation of the same 
 - A company whose evaluation the task skips, because its inputs or the rules moved on, keeps its earlier score
   until the next day. The daily evaluation runs at 03:37 UTC, before the news research, so it does not run again
   the same day, and nothing retries the skipped company.
-- No screen shows a task, a candidate or a news signal.
+- A tender offer is found only when the press reports it. Small or internal tender offers are often missed, and the
+  screens that list one say so.
+- The news keeps no dropped event. A kind outside the nine, `other` included, is counted as `kind_unknown` and the model's
+  answer is not stored, so how often the model reports an event that fits no kind cannot be audited.
+- No screen shows a task or a candidate.
 - Tasks and candidates are kept forever. No job prunes them.

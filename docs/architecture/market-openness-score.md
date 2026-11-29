@@ -17,8 +17,8 @@ evaluates a fade or a rule, and no fade day is stored.
    every company due today, in pages of 25, whether or not the refresh is on. The evaluation calls no provider.
 2. `refresh-market-company-v1` evaluates one company in a step of its own, after the job recorded an answer for
    it, matched or a miss. A retry of that step never repeats the paid lookup.
-3. `private.read_market_signal_inputs` reads, without a lock, the day, the current policy and its rules, and for
-   each company the headcount points of the last 62 months, the latest matched snapshot's funding, the listing
+3. `private.read_market_signal_inputs` reads, without a lock, the day, the current policy and the rules in force
+   (described below), and for each company the headcount points of the last 62 months, the latest matched snapshot's funding, the listing
    day and the signals that are open, live or within 121 months. It returns a fingerprint of everything it read.
 4. `deriveMarketCompanySignals` in the domain works out each data rule's state, the live signals and the score.
 5. `private.apply_market_company_signals` writes the signals, the change log and the score in one transaction,
@@ -30,40 +30,46 @@ picks it up, and the function reports how many are left.
 
 ## Components
 
-| Layer              | File                                                                  |
-| ------------------ | --------------------------------------------------------------------- |
-| Domain kinds       | `packages/domain/src/market-signals/signal-kinds.ts`                  |
-| Domain rules       | `packages/domain/src/market-signals/signal-rules.ts`                  |
-| Domain score       | `packages/domain/src/market-signals/openness-score.ts`                |
-| Golden vectors     | `packages/domain/src/market-signals/market-signals.vectors.json`      |
-| Migration          | `supabase/migrations/20261123043434_market_signals.sql`               |
-| Database tests     | `supabase/tests/343_market_signals.test.sql`                          |
-| Catalogue test     | `scripts/database/market-signals-catalogue.test.ts`                   |
-| Concurrency lane   | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts` |
-| Use cases          | `packages/application/src/market-signal-recompute.ts`                 |
-| Repository         | `packages/database/src/market-signal-repository.ts`                   |
-| Provider-free port | `packages/testkit/src/market-signal-fake.ts`                          |
+| Layer              | File                                                                                                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Domain kinds       | `packages/domain/src/market-signals/signal-kinds.ts`                                                              |
+| Domain rules       | `packages/domain/src/market-signals/signal-rules.ts`                                                              |
+| Domain score       | `packages/domain/src/market-signals/openness-score.ts`                                                            |
+| Golden vectors     | `packages/domain/src/market-signals/market-signals.vectors.json`                                                  |
+| Migration          | `supabase/migrations/20261123043434_market_signals.sql`                                                           |
+| Kinds migration    | `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`                                    |
+| Database tests     | `supabase/tests/343_market_signals.test.sql`, `supabase/tests/365_talent_intelligence_news_signal_kinds.test.sql` |
+| Catalogue test     | `scripts/database/market-signals-catalogue.test.ts`                                                               |
+| Concurrency lane   | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                             |
+| Use cases          | `packages/application/src/market-signal-recompute.ts`                                                             |
+| Repository         | `packages/database/src/market-signal-repository.ts`                                                               |
+| Provider-free port | `packages/testkit/src/market-signal-fake.ts`                                                                      |
 
-The catalogue test fails when a literal in the migration differs from a list, a range or the default rules
+The catalogue test fails when a literal in a migration differs from a list, a range or the default rules
 in the domain.
 
 ## Kinds
 
-There are ten kinds. Three are data rules over stored figures. Seven come from news research, which
+There are twelve kinds. Three are data rules over stored figures. Nine come from news research, which
 [market-news-research.md](market-news-research.md) writes, and each fades.
 
-| Kind                  | Origin        | Default fade in months  |
-| --------------------- | ------------- | ----------------------- |
-| `layoffs`             | news research | 9                       |
-| `stalled_funding`     | data rule     | while the rule is true  |
-| `headcount_shrinking` | data rule     | while the rule is true  |
-| `hiring_freeze`       | news research | 6                       |
-| `down_round`          | news research | 12                      |
-| `leadership_exits`    | news research | 6                       |
-| `acquired`            | news research | 24, with its peak at 12 |
-| `rto_mandate`         | news research | 9                       |
-| `vesting_cohort`      | data rule     | while the rule is true  |
-| `strategy_change`     | news research | 6                       |
+| Kind                  | Origin        | Default fade in months           |
+| --------------------- | ------------- | -------------------------------- |
+| `layoffs`             | news research | 9                                |
+| `stalled_funding`     | data rule     | while the rule is true           |
+| `headcount_shrinking` | data rule     | while the rule is true           |
+| `hiring_freeze`       | news research | 6                                |
+| `down_round`          | news research | 12                               |
+| `leadership_exits`    | news research | 6                                |
+| `acquired`            | news research | 24, with its peak at 12          |
+| `rto_mandate`         | news research | 9                                |
+| `vesting_cohort`      | data rule     | while the rule is true           |
+| `strategy_change`     | news research | 6                                |
+| `leadership_arrival`  | news research | 9, a talent intelligence setting |
+| `tender_offer`        | news research | 6, a talent intelligence setting |
+
+A leadership arrival stores a role and, for a new head of a function, that function in `market_signals.function_key`. It
+counts in the company's score like any other signal. A tender offer is company-wide and is found only when the press reports it.
 
 A strength is `low`, `medium` or `high`, with the weights 10, 20 and 30. An `acquired` signal builds up from
 half its weight at month 0 to the full weight at month 12 and fades back toward half by month 24.
@@ -83,6 +89,21 @@ scores 0 and holds no live signal.
   "has a live signal".
 - A longer fade takes effect at the next evaluation: the signal returns as `fade_extended` with its event day
   untouched.
+
+## The rules in force
+
+The rules are two sources, merged into one document of twelve fades.
+
+- `market_signal_rules_json` on the autonomous sourcing policy version holds the weights, every data rule number and the
+  fades of the first ten kinds. It keeps ten fades, so every stored version and every change snapshot a restore replays
+  stays valid.
+- `market_leadership_arrival_fade_months` and `market_tender_offer_fade_months` on the talent intelligence policy version hold
+  the other two fades. They are Member settings of 1 to 120 whole months, applied at the next read.
+- `private.market_signal_rules_in_force` merges the two. The read door returns the merged document, the news begin door sends
+  it to grounding, and the apply door compares the worker's rules with it. `parseMarketSignalRules` reads the merged document
+  and refuses the stored one, and `parseMarketSignalRulesDocument` reads the stored one.
+- A Member's change of either fade therefore answers an apply in flight `policy_changed`, and the next evaluation and the next
+  grounding use the new fade. `openness_policy_version_id` names the autonomous sourcing version only.
 
 ## Data rules
 
@@ -166,3 +187,6 @@ read, an apply against the dormancy pass and an apply against the record of an a
 - The vesting rule needs about 4.5 years of Crustdata history. A company with less comes out unknown, and the
   daily function reports how many.
 - A fade change reaches the signals at the next daily evaluation, up to a day later.
+- The score names the autonomous sourcing policy version it was worked out under and not the talent intelligence version whose fades it used.
+- A leadership arrival of a function counts in the company's score, the queue-first stamp and the search kinds like a company-wide signal.
+  The function is stored and nothing reads it yet.

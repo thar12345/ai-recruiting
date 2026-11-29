@@ -58,6 +58,8 @@ write and no fade; a catalogue check in the migration refuses a body that does.
 - The view model keeps a score only while it is current, every live signal is listed and there is at least one.
 - A signal shows its kind and strength as words with an icon, its day and its source: the publisher's page for news,
   in a new tab with the host as the link text, or the history a data rule reads. No evidence figure leaves the database.
+- A tender offer, on the signal list, in a change and on its row of the review metrics table, also says it appears only when it is
+  reported publicly. The sentence is `Product.MarketSignals.coverage.tender_offer` in `apps/web/messages/en.json`.
 - The repository reads exact keys and refuses a news signal without an https page and a publisher, a data rule with
   either, a score that breaks its state, and a target id that was not asked for.
 - The Companies list and the review queue read the market apart from the list or the queue. A failed read leaves every
