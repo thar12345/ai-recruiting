@@ -590,7 +590,7 @@ for (const width of [1440, 320]) {
         { companyId: company.companyId },
       );
       const first = await beginConsentAuthorizationFixture();
-      const second = await beginConsentAuthorizationFixture();
+      const second = await beginConsentAuthorizationFixture(first.clientId);
       const { context, page, callbacks } = await openBrowser(
         browser,
         baseURL,
