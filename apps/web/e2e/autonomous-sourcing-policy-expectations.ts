@@ -2,8 +2,8 @@ import {
   autonomousSourcingPolicyDefaults,
   autonomousSourcingPolicyGroups,
   autonomousSourcingPolicySettings,
-  defaultMarketSignalRules,
-  marketSignalKinds,
+  defaultMarketSignalRulesDocument,
+  marketSignalRulesDocumentKinds,
   marketSignalStrengths,
   type AutonomousSourcingPolicyGroup,
   type AutonomousSourcingPolicyIntegerSetting,
@@ -77,8 +77,8 @@ export function expectedSeedRows(
         ];
       }
       return [
-        ...marketSignalKinds.map((kind) => {
-          const months = defaultMarketSignalRules.fadeMonths[kind];
+        ...marketSignalRulesDocumentKinds.map((kind) => {
+          const months = defaultMarketSignalRulesDocument.fadeMonths[kind];
           return {
             appliesAt,
             label: copy.items[`fade_${kind}`],
@@ -92,7 +92,7 @@ export function expectedSeedRows(
           appliesAt,
           label: copy.items[`weight_${strength}`],
           value: counted(
-            defaultMarketSignalRules.weights[strength],
+            defaultMarketSignalRulesDocument.weights[strength],
             "point",
             "points",
           ),

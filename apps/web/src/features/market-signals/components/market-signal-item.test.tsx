@@ -103,6 +103,24 @@ describe("MarketSignalItem", () => {
     expect(screen.getByText("Happened Jan 1, 2026")).toBeVisible();
   });
 
+  it("says a tender offer appears only when it is reported publicly, and no other kind says so", () => {
+    show({ ...news, kind: "tender_offer", strength: "medium" });
+
+    expect(screen.getByText(copy.coverage.tender_offer)).toBeVisible();
+    expect(copy.coverage.tender_offer).toBe(
+      "Tender offers appear here only when they are reported publicly, so small or internal ones are often missed.",
+    );
+  });
+
+  it.each(marketSignalKinds.filter((kind) => kind !== "tender_offer"))(
+    "gives no coverage sentence for the kind %s",
+    (kind) => {
+      show({ ...news, kind });
+
+      expect(screen.queryByText(copy.coverage.tender_offer)).toBeNull();
+    },
+  );
+
   it("shows no figure of any evidence", () => {
     show(news);
 

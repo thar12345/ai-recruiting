@@ -19,8 +19,8 @@ const strengthIcon = {
 /**
  * The kind of a signal and its strength as words, with an icon beside the strength, the day it
  * happened or began, and where it came from: the publisher's page for news, the kind of data for a
- * rule over the company's own figures. No meaning rests on colour, and no figure of a rule's
- * evidence is shown.
+ * rule over the company's own figures. A tender offer also says it appears only when it is reported
+ * publicly. No meaning rests on colour, and no figure of a rule's evidence is shown.
  */
 export function MarketSignalItem({
   signal,
@@ -45,6 +45,11 @@ export function MarketSignalItem({
           ? t("item.happened", { date: day(signal.occurredOn) })
           : t("item.since", { date: day(signal.occurredOn) })}
       </p>
+      {signal.kind === "tender_offer" ? (
+        <p className="type-caption break-words text-muted-foreground">
+          {t("coverage.tender_offer")}
+        </p>
+      ) : null}
       <p className="type-caption break-words text-muted-foreground">
         {signal.source.type === "news" ? (
           <>

@@ -7178,7 +7178,12 @@
         "acquired": "Acquired",
         "rto_mandate": "Return-to-office mandate",
         "vesting_cohort": "Vesting cohort",
-        "strategy_change": "Strategy change"
+        "strategy_change": "Strategy change",
+        "leadership_arrival": "Leadership arrival",
+        "tender_offer": "Tender offer"
+      },
+      "coverage": {
+        "tender_offer": "Tender offers appear here only when they are reported publicly, so small or internal ones are often missed."
       },
       "strengths": {
         "high": "High strength",

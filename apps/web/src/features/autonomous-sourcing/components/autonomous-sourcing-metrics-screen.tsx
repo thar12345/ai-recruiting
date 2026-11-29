@@ -227,6 +227,7 @@ function GroupSection({
     "Product.AutonomousSourcing.role.review.verdict",
   );
   const signalCopy = useTranslations("Product.MarketSignals.kinds");
+  const signalCoverage = useTranslations("Product.MarketSignals.coverage");
   const buckets = useTranslations("Product.AutonomousSourcing.metrics.signals");
   const name =
     group.label.kind === "all"
@@ -310,9 +311,18 @@ function GroupSection({
         rows={group.bySignal.map((row) => ({
           key: row.bucket,
           name:
-            row.bucket === "none" || row.bucket === "untracked"
-              ? buckets(row.bucket)
-              : signalCopy(row.bucket),
+            row.bucket === "none" || row.bucket === "untracked" ? (
+              buckets(row.bucket)
+            ) : row.bucket === "tender_offer" ? (
+              <span className="flex flex-col gap-0.5">
+                <span>{signalCopy(row.bucket)}</span>
+                <span className="type-caption font-normal text-muted-foreground">
+                  {signalCoverage(row.bucket)}
+                </span>
+              </span>
+            ) : (
+              signalCopy(row.bucket)
+            ),
           rate: row.rate,
         }))}
         tableLabel={t("signal.label", { group: name })}

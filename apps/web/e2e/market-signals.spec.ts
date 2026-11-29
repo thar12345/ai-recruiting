@@ -346,6 +346,39 @@ test.describe("the Market signals screen under Beta", () => {
     ).toHaveAttribute("href", overviewRoute);
   });
 
+  test("names a tender offer and a leadership arrival and says a tender offer appears only when it is reported publicly", async ({
+    market,
+    page,
+  }) => {
+    const target = await company(market, "Tender", { score: 9_970 });
+    await insertMarketSignal(target.marketCompanyId, {
+      daysAgo: 12,
+      kind: "tender_offer",
+      strength: "medium",
+    });
+    await insertMarketSignal(target.marketCompanyId, {
+      daysAgo: 20,
+      kind: "leadership_arrival",
+      strength: "high",
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openCompany(page, target);
+
+    const signals = page
+      .getByRole("heading", { name: copy.detail.signalsTitle })
+      .locator("xpath=ancestor::section[1]");
+    const tender = signals.getByRole("listitem").filter({
+      hasText: copy.kinds.tender_offer,
+    });
+    await expect(tender).toContainText(copy.strengths.medium);
+    await expect(tender).toContainText(copy.coverage.tender_offer);
+    const arrival = signals.getByRole("listitem").filter({
+      hasText: copy.kinds.leadership_arrival,
+    });
+    await expect(arrival).toContainText(copy.strengths.high);
+    await expect(arrival).not.toContainText(copy.coverage.tender_offer);
+  });
+
   test("says an id that is not a company is not found", async ({ page }) => {
     for (const id of ["not-a-uuid", randomUUID()]) {
       await page.goto(`${overviewRoute}/${id}`);

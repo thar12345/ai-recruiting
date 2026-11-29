@@ -10,8 +10,9 @@ import { useMarketDay } from "./use-market-day";
 
 /**
  * Signals that gained or lost their place in a company's score. Each change says Gained or Lost in
- * a word beside an icon, names the kind and strength, says why, and gives the day. The overview
- * links each company; its own page does not.
+ * a word beside an icon, names the kind and strength, says why, and gives the day. A tender offer
+ * also says it appears only when it is reported publicly. The overview links each company; its own
+ * page does not.
  */
 export function MarketSignalChanges({
   changes,
@@ -57,6 +58,11 @@ export function MarketSignalChanges({
                 strength: t(`strengths.${change.signal.strength}`),
               })}
             </p>
+            {change.signal.kind === "tender_offer" ? (
+              <p className="type-caption break-words text-muted-foreground">
+                {t("coverage.tender_offer")}
+              </p>
+            ) : null}
             <p className="type-caption break-words text-muted-foreground">
               {t("changes.why", {
                 date: day(change.changedOn),
