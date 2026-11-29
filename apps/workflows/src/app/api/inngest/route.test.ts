@@ -67,6 +67,7 @@ vi.mock("@provena/config/workflows", () => ({
       sendingReleaseEnabled: false,
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
+      autonomousSourcingRolePersonasEnabled: false,
       heyReachInboxEnabled: false,
       marketRefreshEnabled: false,
       heyReachControlsEnabled: false,
