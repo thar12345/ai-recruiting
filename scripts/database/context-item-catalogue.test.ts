@@ -18,6 +18,7 @@ import {
   contextItemSourceGroups,
   contextItemStatuses,
   clientContextSourceGroups,
+  memberContextItemKinds,
   provenaContextSourceGroups,
 } from "@provena/domain";
 
@@ -302,4 +303,262 @@ test("the door's idempotency hash covers the ask and the Role reference", async 
   );
   assert.ok(hash.includes("'askId', p_ask_id"));
   assert.ok(hash.includes("'roleReference', p_role_reference"));
+});
+
+/** The migration that holds the current definition of one function of the manual path. */
+function manualMigration(name: string): Promise<string> {
+  return newestMigrationWith(
+    `create function private.${name}(`,
+    `a migration creates ${name}`,
+  );
+}
+
+/** The words a function's comment lists after `Outcomes: `, up to the full stop. */
+function listedOutcomes(sql: string, signature: string): string[] {
+  const comment = sql.slice(sql.indexOf(`comment on function ${signature}`));
+  assert.ok(
+    comment.startsWith("comment on function"),
+    `${signature} has a comment`,
+  );
+  const start = comment.indexOf("Outcomes: ") + "Outcomes: ".length;
+  return comment.slice(start, comment.indexOf(".", start)).split(", ");
+}
+
+/** The closed outcomes a body returns as `'outcome', '<word>'`. */
+function returnedOutcomes(body: string): string[] {
+  return Array.from(
+    new Set(
+      Array.from(
+        body.matchAll(/'outcome', '([a-z_]+)'/gu),
+        (match) => match[1]!,
+      ),
+    ),
+  ).sort();
+}
+
+/** The content lock's key expression, with the Role variable renamed so two doors compare equal. */
+function contentLockKey(body: string, roleVariable: string): string {
+  const start = body.indexOf("'context_item_content:'");
+  assert.notEqual(start, -1, "the body takes the content lock");
+  const end = body.indexOf(", 0));", start);
+  assert.notEqual(end, -1, "the lock key ends");
+  return body
+    .slice(start, end + ", 0".length)
+    .replaceAll(roleVariable, "<role>")
+    .replaceAll(/\s+/gu, " ");
+}
+
+test("the Member add door accepts the domain's Member kinds and only the two Member groups", async () => {
+  const body = functionBody(
+    await manualMigration("add_member_context_item"),
+    "add_member_context_item",
+  );
+  assert.deepEqual(wordsInArray(body, "p_kind <> all (array["), [
+    ...memberContextItemKinds,
+  ]);
+  for (const kind of memberContextItemKinds)
+    assert.ok(contextItemKinds.includes(kind));
+  assert.deepEqual(wordsInArray(body, "p_source_group <> all (array["), [
+    "member_upload",
+    "member_paste",
+  ]);
+  for (const group of ["member_upload", "member_paste"])
+    assert.ok(provenaContextSourceGroups.includes(group as never));
+  assert.ok(
+    !body.includes("'role_intake'"),
+    "the import's group is not one a Member can claim",
+  );
+});
+
+test("the Member add door checks a title exactly as the table does", async () => {
+  const body = functionBody(
+    await manualMigration("add_member_context_item"),
+    "add_member_context_item",
+  );
+  const items = tableBody(await tablesMigration(), "context_items");
+  assert.deepEqual(
+    rangeAfter(body, "pg_catalog.char_length(p_title)"),
+    rangeAfter(items, "context_items_title_check"),
+  );
+  for (const clause of [
+    "p_title <> pg_catalog.normalize(p_title, 'NFKC')",
+    "p_title <> pg_catalog.btrim(p_title)",
+    "p_title ~ '[[:cntrl:]]'",
+    "p_title ~ '[[:space:]]{2,}'",
+  ])
+    assert.ok(body.includes(clause), clause);
+});
+
+test("the shared writer splits and limits exactly as the domain does", async () => {
+  const body = functionBody(
+    await manualMigration("store_member_context_item"),
+    "store_member_context_item",
+  );
+  assert.equal(declared(body, "item_max_bytes"), contextItemMaximumBytes);
+  assert.equal(declared(body, "max_segments"), contextItemMaximumSegments);
+  const lineKinds = Object.entries(contextItemSegmentModes)
+    .filter(([, mode]) => mode === "lines")
+    .map(([kind]) => kind);
+  assert.deepEqual(
+    wordsInArray(body, "line_kinds constant text[] :=").sort(),
+    lineKinds.sort(),
+  );
+  assert.ok(body.includes("then 'lines' else 'paragraphs' end"));
+  assert.ok(
+    body.includes(
+      `now_at + interval '${contextItemReceivingLifetimeHours} hours'`,
+    ),
+  );
+});
+
+test("the shared writer and the connector door take the same content lock", async () => {
+  const writer = functionBody(
+    await manualMigration("store_member_context_item"),
+    "store_member_context_item",
+  );
+  const connector = functionBody(
+    await doorMigration(),
+    "accept_context_item_part",
+  );
+  assert.equal(
+    contentLockKey(writer, "p_role_id"),
+    contentLockKey(connector, "role_id_value"),
+  );
+  assert.ok(
+    contentLockKey(writer, "p_role_id").startsWith(
+      "'context_item_content:' || p_company_id::text || ':' || coalesce(<role>::text, 'company')",
+    ),
+  );
+  assert.ok(contentLockKey(writer, "p_role_id").endsWith("|| final_sha, 0"));
+});
+
+test("the shared writer normalizes the text as the connector door does", async () => {
+  const writer = functionBody(
+    await manualMigration("store_member_context_item"),
+    "store_member_context_item",
+  );
+  const connector = functionBody(
+    await doorMigration(),
+    "accept_context_item_part",
+  );
+  for (const step of [
+    "= U&'\\FEFF'",
+    "E'\\r\\n', E'\\n'), E'\\r', E'\\n'",
+    "[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]",
+  ]) {
+    assert.ok(writer.includes(step), `the writer: ${step}`);
+    assert.ok(connector.includes(step), `the connector door: ${step}`);
+  }
+});
+
+test("segment text is nullable and still limited to the domain's segment length", async () => {
+  const sql = await newestMigrationWith(
+    "add constraint context_item_segments_text_check",
+    "a migration re-adds the segment text check",
+  );
+  const at = sql.indexOf("add constraint context_item_segments_text_check");
+  assert.deepEqual(
+    rangeAfter(sql.slice(at), "context_item_segments_text_check"),
+    [1, contextItemSegmentMaximumCharacters],
+  );
+  assert.ok(
+    sql.slice(at, at + 200).includes("text is null or"),
+    "a redacted segment has no text",
+  );
+  assert.ok(sql.includes("alter column text drop not null"));
+});
+
+test("each manual path function's comment lists exactly the outcomes it returns", async () => {
+  const sql = await manualMigration("add_member_context_item");
+  assert.equal(sql, await manualMigration("store_member_context_item"));
+  assert.equal(sql, await manualMigration("remove_member_context_item"));
+  assert.equal(sql, await manualMigration("import_role_inputs_as_context"));
+  const writer = returnedOutcomes(
+    functionBody(sql, "store_member_context_item"),
+  );
+  const add = [
+    ...new Set([
+      ...returnedOutcomes(functionBody(sql, "add_member_context_item")),
+      ...writer,
+    ]),
+  ].sort();
+  const remove = returnedOutcomes(
+    functionBody(sql, "remove_member_context_item"),
+  );
+  const importing = returnedOutcomes(
+    functionBody(sql, "import_role_inputs_as_context"),
+  );
+  assert.deepEqual(
+    listedOutcomes(sql, "private.store_member_context_item(").sort(),
+    writer,
+  );
+  assert.deepEqual(
+    listedOutcomes(sql, "private.add_member_context_item(").sort(),
+    add,
+  );
+  assert.deepEqual(
+    listedOutcomes(sql, "private.remove_member_context_item(").sort(),
+    remove,
+  );
+  assert.deepEqual(
+    listedOutcomes(sql, "private.import_role_inputs_as_context(").sort(),
+    importing,
+  );
+  assert.deepEqual(writer, [
+    "added",
+    "duplicate",
+    "empty_content",
+    "invalid_text",
+    "too_large",
+  ]);
+  assert.deepEqual(add, [
+    "actor_forbidden",
+    "added",
+    "company_archived",
+    "duplicate",
+    "empty_content",
+    "idempotency_conflict",
+    "invalid_request",
+    "invalid_text",
+    "not_found",
+    "role_archived",
+    "too_large",
+  ]);
+  assert.deepEqual(remove, [
+    "actor_forbidden",
+    "already_removed",
+    "connector_item",
+    "invalid_request",
+    "not_found",
+    "removed",
+  ]);
+  assert.deepEqual(importing, ["imported", "invalid_request"]);
+});
+
+test("the import records exactly the outcomes its table checks", async () => {
+  const sql = await manualMigration("import_role_inputs_as_context");
+  const table = tableBody(sql, "context_item_imports");
+  const recorded = wordsAfter(
+    table,
+    "context_item_imports_outcome_check check (\n    outcome in (",
+  );
+  assert.deepEqual(recorded, [
+    "imported",
+    "duplicate",
+    "too_large",
+    "unusable",
+  ]);
+  const body = functionBody(sql, "import_role_inputs_as_context");
+  for (const outcome of recorded)
+    assert.ok(
+      body.includes(`'${outcome}'`),
+      `the import can record ${outcome}`,
+    );
+  assert.deepEqual(
+    wordsAfter(
+      table,
+      "context_item_imports_source_table_check check (\n    source_table in (",
+    ),
+    ["job_description_versions", "intake_transcripts"],
+  );
 });
