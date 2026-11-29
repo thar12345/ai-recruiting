@@ -12,6 +12,10 @@ export {
   type AutonomousSourcingPersonaSearchPlanQueryExecutor,
 } from "./persona-search-plan-repository.ts";
 export {
+  createAutonomousSourcingPersonaSearchRunRepository,
+  type AutonomousSourcingPersonaSearchRunQueryExecutor,
+} from "./persona-search-run-repository.ts";
+export {
   createAutonomousSourcingPersonaWritingRepository,
   type AutonomousSourcingPersonaWritingQueryExecutor,
 } from "./persona-writing-repository.ts";
