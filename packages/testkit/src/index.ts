@@ -173,6 +173,19 @@ export {
   type CompanyBrainFakeScenario,
 } from "./company-brain-fakes.ts";
 export {
+  extractionAnswer,
+  FakeContextItemExtractionStore,
+  FakeContextItemExtractor,
+  type ContextItemExtractorScript,
+  type FakeExtractionCall,
+  type FakeExtractionItem,
+} from "./context-brain-fakes.ts";
+export {
+  injectionContextItem,
+  protectedAttributesContextItem,
+  type ClientContextFixture,
+} from "./client-context-fixtures.ts";
+export {
   InMemoryOutbox,
   RecordingEventPublisher,
   RecordingOperatorAlerts,
