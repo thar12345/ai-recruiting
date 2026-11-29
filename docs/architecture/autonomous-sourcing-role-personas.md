@@ -3,8 +3,9 @@
 A Role in the `role_personas` mode searches with a few personas, each a kind of person across companies:
 titles, current and past employers, places, years of experience, minimum tenure and an education level. A
 persona is never edited. A change is a new version, and the persona points at its newest one. This page covers
-the store, its four doors and the persona writer: one model call per run that writes a Role's whole set. The
-Member edit door and the search planner that read the set are not wired yet.
+the store, its four doors, the persona writer (one model call per run that writes a Role's whole set) and a
+Member's edits: edit, add, retire, restore and hand back. The search planner that reads the set is not wired
+yet.
 
 ## Flow
 
@@ -18,6 +19,8 @@ Member edit door and the search planner that read the set are not wired yet.
 4. A run that cannot finish ends through `private.fail_autonomous_sourcing_persona_run` with a closed reason.
    The personas stay as they were, so the previous ones stay in force.
 5. The web reads a Role's active personas through `private.load_autonomous_sourcing_role_personas`.
+6. A Member changes the set through the Member doors below. Their edit, add or restore holds the persona, so
+   the writer's completion refuses to write or retire it until the Member hands it back.
 
 ## The persona writer
 
@@ -61,26 +64,33 @@ spend and the activity read count it. The reserve is 400,000 millionths of a dol
 
 ## Components
 
-| Layer            | File                                                                          |
-| ---------------- | ----------------------------------------------------------------------------- |
-| Domain           | `packages/domain/src/autonomous-sourcing/role-persona-store.ts`               |
-| Spec rules       | `packages/domain/src/autonomous-sourcing/role-persona.ts`                     |
-| Vectors          | `packages/domain/src/autonomous-sourcing/role-persona.vectors.json`           |
-| Application      | `packages/application/src/autonomous-sourcing/role-personas.ts`               |
-| Adapter          | `packages/database/src/autonomous-sourcing/role-persona-repository.ts`        |
-| Client           | `packages/database/src/client.ts`, read on web, run doors on worker           |
-| Migration        | `supabase/migrations/20261129115217_autonomous_sourcing_role_personas.sql`    |
-| pgTAP            | `supabase/tests/363_autonomous_sourcing_role_personas.test.sql`               |
-| Catalogue        | `scripts/database/autonomous-sourcing-role-persona-catalogue.test.ts`         |
-| Writer           | `packages/application/src/autonomous-sourcing/persona-writer.ts`              |
-| Hints port       | `packages/application/src/autonomous-sourcing/persona-search-hints.ts`        |
-| Answer           | `packages/contracts/src/autonomous-sourcing-role-persona-writer.ts`           |
-| Model            | `packages/integrations/src/autonomous-sourcing/openai-role-persona-writer.ts` |
-| Writer doors     | `packages/database/src/autonomous-sourcing/persona-writing-repository.ts`     |
-| Function         | `apps/workflows/src/inngest/write-autonomous-sourcing-personas.ts`            |
-| Writer migration | `supabase/migrations/20261129133957_autonomous_sourcing_persona_writer.sql`   |
-| Writer pgTAP     | `supabase/tests/364_autonomous_sourcing_persona_writer.test.sql`              |
-| Writer catalogue | `scripts/database/autonomous-sourcing-persona-writer-catalogue.test.ts`       |
+| Layer             | File                                                                            |
+| ----------------- | ------------------------------------------------------------------------------- |
+| Domain            | `packages/domain/src/autonomous-sourcing/role-persona-store.ts`                 |
+| Spec rules        | `packages/domain/src/autonomous-sourcing/role-persona.ts`                       |
+| Vectors           | `packages/domain/src/autonomous-sourcing/role-persona.vectors.json`             |
+| Application       | `packages/application/src/autonomous-sourcing/role-personas.ts`                 |
+| Adapter           | `packages/database/src/autonomous-sourcing/role-persona-repository.ts`          |
+| Client            | `packages/database/src/client.ts`, read on web, run doors on worker             |
+| Migration         | `supabase/migrations/20261129115217_autonomous_sourcing_role_personas.sql`      |
+| pgTAP             | `supabase/tests/363_autonomous_sourcing_role_personas.test.sql`                 |
+| Catalogue         | `scripts/database/autonomous-sourcing-role-persona-catalogue.test.ts`           |
+| Writer            | `packages/application/src/autonomous-sourcing/persona-writer.ts`                |
+| Hints port        | `packages/application/src/autonomous-sourcing/persona-search-hints.ts`          |
+| Answer            | `packages/contracts/src/autonomous-sourcing-role-persona-writer.ts`             |
+| Model             | `packages/integrations/src/autonomous-sourcing/openai-role-persona-writer.ts`   |
+| Writer doors      | `packages/database/src/autonomous-sourcing/persona-writing-repository.ts`       |
+| Function          | `apps/workflows/src/inngest/write-autonomous-sourcing-personas.ts`              |
+| Writer migration  | `supabase/migrations/20261129133957_autonomous_sourcing_persona_writer.sql`     |
+| Writer pgTAP      | `supabase/tests/364_autonomous_sourcing_persona_writer.test.sql`                |
+| Writer catalogue  | `scripts/database/autonomous-sourcing-persona-writer-catalogue.test.ts`         |
+| Member commands   | `packages/application/src/autonomous-sourcing/role-persona-edits.ts`            |
+| Member vocabulary | `packages/domain/src/autonomous-sourcing/role-persona-edits.ts`                 |
+| Member adapter    | `packages/database/src/autonomous-sourcing/role-persona-edit-repository.ts`     |
+| Member migration  | `supabase/migrations/20261129145229_autonomous_sourcing_role_persona_edits.sql` |
+| Member pgTAP      | `supabase/tests/365_autonomous_sourcing_role_persona_edits.test.sql`            |
+| Member catalogue  | `scripts/database/autonomous-sourcing-role-persona-edit-catalogue.test.ts`      |
+| Member lane       | `scripts/local/verify-autonomous-sourcing-role-persona-edit-concurrency.ts`     |
 
 The catalogue test fails when a list, limit or outcome in SQL differs from the domain value. The vectors test
 fails when the vector literal in the pgTAP suite differs from the domain JSON.
@@ -94,6 +104,7 @@ fails when the vector literal in the pgTAP suite differs from the domain JSON.
 | `app.autonomous_sourcing_role_persona_versions`           | Immutable version: spec, label, rationale, origin and the run, AI run, prompt, brief and lessons. | none                             |
 | `app.autonomous_sourcing_role_persona_companies`          | The source and past-employer companies of a version, each a target company of the same Role.      | none                             |
 | `app.autonomous_sourcing_persona_run_uncovered_companies` | The offered companies no persona of a completed run covered.                                      | none                             |
+| `app.autonomous_sourcing_role_persona_actions`            | One immutable row per Member action, with the persona's lock version after it and a retire note.  | none                             |
 
 Every key carries the Role, and every foreign key restricts deletes. Row-level security is on, and the only
 policy is `backup_select` for `provena_backup`. No application login holds a table privilege.
@@ -108,7 +119,48 @@ attempt's inputs and the refusals of the last attempt to the run row.
 
 The spec is the schema version 2 value of `packages/domain/src/autonomous-sourcing/role-persona.ts`. The label
 and rationale are model text: one line a person reads, never searched or checked for meaning, and screened for
-age and gender by the application before a door.
+age and gender by the application before a door. A Member can also type them, and then they can name people.
+
+## Member edits
+
+A Member never edits a version. An edit or an add writes a version with origin `human_edit` and the Member's
+id, and the persona is then held by that Member. A hold is only ever on an active persona
+(`autonomous_sourcing_role_personas_held_active_check`).
+
+| Action  | Door suffix                                | Effect                                                                                          |
+| ------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Edit    | `edit_autonomous_sourcing_role_persona`    | New version of an active persona, held by the Member. Needs the lock version viewed.            |
+| Add     | `add_autonomous_sourcing_role_persona`     | New persona at version 1, held, while fewer than `personas_per_role_max` are active.            |
+| Retire  | `retire_autonomous_sourcing_role_persona`  | Status `retired` with reason `member_retired`, the Member and a one-line note. Clears the hold. |
+| Restore | `restore_autonomous_sourcing_role_persona` | Active again at its last version, held by the restoring Member.                                 |
+| Release | `release_autonomous_sourcing_role_persona` | Clears the hold, so the writer may rewrite the persona. The version stays.                      |
+
+Retire, restore and release share `private.change_autonomous_sourcing_role_persona`. Every door takes the
+Member pair for share, the Company for share, the Role for no key update and the persona for update. That is
+the order of the writer's complete door, so a Member action and a completion meet on the Role row. The
+loser answers `member_held` (the run), `persona_not_found` after a retirement, or `stale` (the Member).
+
+Each write door re-checks the structure and ranges of the spec, the label and rationale lengths, the company
+rule, the active count and the label rule, then answers a repeated idempotency key before it changes
+anything, `unchanged` for a persona already as asked and `stale` for another lock version. Every success
+writes the persona, one action row, one audit row with ids and counts and no text, and one idempotency
+record, and adds one to the persona's `lock_version`.
+
+- An edit may keep a company its current version names after it was removed. Every other company, and every
+  company of an add, must be offered.
+- Retire refuses `last_persona`, so a Role keeps at least one active persona. Add and restore refuse
+  `persona_count` at the maximum, and restore refuses `label_duplicate`. Labels compare case-insensitively
+  among active personas.
+- A version a Member writes pins the brief of the Role's newest persona run. The read door marks a held
+  persona `possiblyOutOfDate` when its version's brief is not that brief.
+- `private.guard_autonomous_sourcing_role_persona` allows one change of a retired persona: a restore, with every
+  retirement column cleared, a hold taken in the same transaction, the same pointer and a higher lock version.
+
+The commands in `packages/application/src/autonomous-sourcing/role-persona-edits.ts` run before the doors.
+They parse the persona with the validators the writer's output meets and the age and gender screen. They
+refuse titles or years the Role's seniority band would change, naming the path, instead of clamping them. They
+check the offered companies and the resulting set's labels, specs and count. They have no model port. A lock
+version that is no longer current is left to the door.
 
 ## Doors and authority
 
@@ -125,6 +177,13 @@ age and gender by the application before a door.
 | `private.fail_autonomous_sourcing_persona_writing`             | `provena_worker` | End a claimed run with a closed reason.                                                |
 | `private.dead_letter_autonomous_sourcing_persona_writing`      | `provena_worker` | End a run whose retries are exhausted, after waiting out a live lease.                 |
 | `private.load_autonomous_sourcing_role_personas`               | `provena_web`    | Read the active personas, the newest run and the uncovered companies.                  |
+| `private.edit_autonomous_sourcing_role_persona`                | `provena_web`    | Write a Member's version of an active persona and hold it.                             |
+| `private.add_autonomous_sourcing_role_persona`                 | `provena_web`    | Add a persona as a Member and hold it.                                                 |
+| `private.retire_autonomous_sourcing_role_persona`              | `provena_web`    | Retire a persona with a note.                                                          |
+| `private.restore_autonomous_sourcing_role_persona`             | `provena_web`    | Restore a retired persona and hold it.                                                 |
+| `private.release_autonomous_sourcing_role_persona`             | `provena_web`    | Hand a held persona back to the writer.                                                |
+| `private.load_autonomous_sourcing_role_persona_edit_context`   | `provena_web`    | Read the band, limits, offered companies and every persona, retired ones included.     |
+| `private.change_autonomous_sourcing_role_persona`              | none             | The body behind retire, restore and release.                                           |
 | `private.autonomous_sourcing_persona_run_inputs`               | none             | Build the writer's inputs from a run's pins.                                           |
 | `private.autonomous_sourcing_role_persona_spec_is_valid`       | none             | SQL twin of the domain's structure and range checks, run by the version's table check. |
 | `private.autonomous_sourcing_role_persona_company_is_skipped`  | none             | The one rule for a company skipped when searches are planned.                          |
@@ -155,8 +214,8 @@ covers it.
 
 - A version, a company row and an uncovered row are never updated or deleted.
   `private.reject_immutable_product_row` raises `55000`.
-- A persona is never deleted. It goes from `active` to `retired` once, and a retired persona changes only its
-  counters.
+- A persona is never deleted. It goes from `active` to `retired`, and a retired persona changes only its
+  counters until a Member restores it.
 - A persona's pointer moves only to a newer version of the same persona. The foreign key names the Role and
   the guard trigger names the persona.
 - At most one run per Role is `writing`: `autonomous_sourcing_persona_runs_one_active_key` is a unique index on
@@ -168,7 +227,9 @@ covers it.
 ## Known gaps
 
 - No code calls the request door, so no run is queued and the writer never runs. The prompt is seeded inactive.
-  No web page reads a persona.
+  No web page reads a persona and no server action calls a Member command.
+- No search is planned from role personas, so nothing settles the planned searches of a retired persona yet.
+  A round keeps the versions it pinned only once a planner pins them.
 - The writer's input carries `rejectReasons` for each persona, always empty, because no result is linked to a
   persona yet.
 - No door writes `strong_count`, `maybe_count`, `no_count`, `approved_count` or `rejected_count`. They stay 0.
