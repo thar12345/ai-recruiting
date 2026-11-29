@@ -72,7 +72,7 @@ spend and the activity read count it. The reserve is 400,000 millionths of a dol
 | Application       | `packages/application/src/autonomous-sourcing/role-personas.ts`                 |
 | Adapter           | `packages/database/src/autonomous-sourcing/role-persona-repository.ts`          |
 | Client            | `packages/database/src/client.ts`, read on web, run doors on worker             |
-| Migration         | `supabase/migrations/20261129115217_autonomous_sourcing_role_personas.sql`      |
+| Migration         | `supabase/migrations/20261129130512_autonomous_sourcing_role_personas.sql`      |
 | pgTAP             | `supabase/tests/363_autonomous_sourcing_role_personas.test.sql`                 |
 | Catalogue         | `scripts/database/autonomous-sourcing-role-persona-catalogue.test.ts`           |
 | Writer            | `packages/application/src/autonomous-sourcing/persona-writer.ts`                |

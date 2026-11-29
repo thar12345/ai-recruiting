@@ -762,6 +762,21 @@ export type CalcomConnectionSetupRequestedEnvelope = z.infer<
   typeof calcomConnectionSetupRequestedEnvelopeSchema
 >;
 
+export const landingSearchNotifyRequestedEventName =
+  "provena/landing-search.notify.requested.v1" as const;
+
+/** The intake door enqueues only the request row id. Contact details stay in PostgreSQL. */
+export const landingSearchNotifyRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
 export const calcomBookingAlertRequestedEventName =
   "provena/calcom.booking.alert.requested.v1" as const;
 
@@ -973,6 +988,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingTargetListBuildRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingTargetListBuildRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [landingSearchNotifyRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: landingSearchNotifyRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/calcom.booking.alert.requested.v1": Object.freeze({

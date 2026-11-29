@@ -1776,7 +1776,7 @@ $check$;
 -- Additive: tables, helpers and four doors that nothing calls yet, so only the schema head moves and
 -- every minimum stays where it was.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129115217', '20261127081500', null);
+values ('20261129130512', '20261127081500', null);
 
 reset search_path;
 reset role;
