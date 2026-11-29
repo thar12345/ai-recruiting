@@ -253,6 +253,13 @@ function readVersion(value: unknown): ContextBrainVersionDocument {
   };
 }
 
+/** A stored version as the build doors return it, with the same strict reader as the Brain reads. */
+export function readContextBrainVersionDocument(
+  value: unknown,
+): ContextBrainVersionDocument {
+  return readVersion(value);
+}
+
 function readBrain(value: unknown): ContextBrainSummary {
   const row = readRecord(value, brainKeys);
   return {

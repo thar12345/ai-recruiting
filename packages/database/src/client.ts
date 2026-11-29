@@ -54,6 +54,7 @@ import type {
   ClientContextIntakePort,
   ClientContextManualPort,
   ClientContextRequestPort,
+  ContextBrainBuildPort,
   ContextBrainPort,
   ContextItemExtractionPort,
   McpOAuthStore,
@@ -76,6 +77,7 @@ import { createClientConnectionRepository } from "./client-connection-repository
 import { createClientContextItemRepository } from "./client-context-item-repository.ts";
 import { createClientContextManualRepository } from "./client-context-manual-repository.ts";
 import { createClientContextRequestRepository } from "./client-context-request-repository.ts";
+import { createContextBrainBuildRepository } from "./context-brain-build-repository.ts";
 import { createContextBrainRepository } from "./context-brain-repository.ts";
 import { createContextItemExtractionRepository } from "./context-item-extraction-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
@@ -768,6 +770,7 @@ export interface Database
     ClientContextIntakePort,
     ClientContextManualPort,
     ClientContextRequestPort,
+    ContextBrainBuildPort,
     ContextBrainPort,
     ContextItemExtractionPort,
     McpOAuthStore,
@@ -1741,6 +1744,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const contextBrains = createContextBrainRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const contextBrainBuilds = createContextBrainBuildRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3290,6 +3297,56 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return contextBrains.listContextBrainVersions(...args);
+    },
+    queueContextBrainBuildForTrigger: async (
+      ...args: Parameters<
+        ContextBrainBuildPort["queueContextBrainBuildForTrigger"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.queueContextBrainBuildForTrigger(...args);
+    },
+    claimContextBrainBuild: async (
+      ...args: Parameters<ContextBrainBuildPort["claimContextBrainBuild"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.claimContextBrainBuild(...args);
+    },
+    beginContextBrainComposition: async (
+      ...args: Parameters<ContextBrainBuildPort["beginContextBrainComposition"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.beginContextBrainComposition(...args);
+    },
+    settleContextBrainBuild: async (
+      ...args: Parameters<ContextBrainBuildPort["settleContextBrainBuild"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.settleContextBrainBuild(...args);
+    },
+    deadLetterContextBrainBuild: async (
+      ...args: Parameters<ContextBrainBuildPort["deadLetterContextBrainBuild"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.deadLetterContextBrainBuild(...args);
+    },
+    queueDueContextBrainBuilds: async (
+      ...args: Parameters<ContextBrainBuildPort["queueDueContextBrainBuilds"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.queueDueContextBrainBuilds(...args);
+    },
+    requestContextBrainBuild: async (
+      ...args: Parameters<ContextBrainBuildPort["requestContextBrainBuild"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return contextBrainBuilds.requestContextBrainBuild(...args);
     },
     startContextItemExtraction: async (
       ...args: Parameters<
