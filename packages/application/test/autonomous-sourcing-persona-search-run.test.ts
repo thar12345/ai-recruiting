@@ -8,6 +8,7 @@ import {
   runAutonomousSourcingPersonaSearchStep,
   type AutonomousSourcingClaimedPersonaSearch,
   type AutonomousSourcingPersonaSearchStepDependencies,
+  type AutonomousSourcingPersonaSearchWorkerPort,
   type ClaimAutonomousSourcingPersonaSearchResult,
   type ExaSourcingRunSearchOutcome,
   type ExaSourcingRunSearchPort,
@@ -136,6 +137,8 @@ const accepted = (
   value: rows,
 });
 
+type Doors = AutonomousSourcingPersonaSearchWorkerPort;
+
 type Setup = Readonly<{
   claims?: readonly ClaimAutonomousSourcingPersonaSearchResult[];
   mark?: (
@@ -172,16 +175,20 @@ function setup(options: Setup = {}) {
   let admissionCalls = 0;
   let clock = now.getTime();
   const claims = options.claims ?? [claimed(1), claimed(2)];
-  const settle = vi.fn(async () => ({ outcome: "settled" as const }));
+  const settle = vi.fn<Doors["settleAutonomousSourcingPersonaSearch"]>(
+    async () => ({ outcome: "settled" }),
+  );
   const doors = {
-    claimAutonomousSourcingPersonaSearch: vi.fn(
-      async (): Promise<ClaimAutonomousSourcingPersonaSearchResult> => {
-        const next = claims[claimCalls] ?? { outcome: "done" as const };
-        claimCalls += 1;
-        return next;
-      },
-    ),
-    markAutonomousSourcingPersonaSearchDispatched: vi.fn(async () => {
+    claimAutonomousSourcingPersonaSearch: vi.fn<
+      Doors["claimAutonomousSourcingPersonaSearch"]
+    >(async () => {
+      const next = claims[claimCalls] ?? { outcome: "done" as const };
+      claimCalls += 1;
+      return next;
+    }),
+    markAutonomousSourcingPersonaSearchDispatched: vi.fn<
+      Doors["markAutonomousSourcingPersonaSearchDispatched"]
+    >(async () => {
       const outcome = options.mark?.(markCalls) ?? "dispatched";
       markCalls += 1;
       return outcome === "dispatched"
@@ -193,7 +200,9 @@ function setup(options: Setup = {}) {
           }
         : { outcome };
     }),
-    persistAutonomousSourcingPersonaResults: vi.fn(async (command) => {
+    persistAutonomousSourcingPersonaResults: vi.fn<
+      Doors["persistAutonomousSourcingPersonaResults"]
+    >(async (command) => {
       const result = options.persist?.(persistCalls, command) ?? {
         duplicateCount: 0,
         excludedEmployerCount: 0,
@@ -210,14 +219,15 @@ function setup(options: Setup = {}) {
     }),
     settleAutonomousSourcingPersonaSearch: settle,
   };
+  const searchMock = vi.fn<ExaSourcingRunSearchPort["search"]>(async () => {
+    const outcome = options.outcomes?.[searchCalls] ?? accepted([]);
+    searchCalls += 1;
+    if (outcome instanceof Error) throw outcome;
+    return outcome;
+  });
   const searchPort: ExaSourcingRunSearchPort = {
     provider: "exa",
-    search: vi.fn(async () => {
-      const outcome = options.outcomes?.[searchCalls] ?? accepted([]);
-      searchCalls += 1;
-      if (outcome instanceof Error) throw outcome;
-      return outcome;
-    }),
+    search: searchMock,
   };
   const gate = {
     admitExaRequest: vi.fn(async () => {
@@ -248,7 +258,7 @@ function setup(options: Setup = {}) {
     search: searchPort,
     sleep,
   };
-  return { dependencies, doors, gate, searchPort, settle, sleep };
+  return { dependencies, doors, gate, searchMock, searchPort, settle, sleep };
 }
 
 describe("runAutonomousSourcingPersonaSearchStep", () => {
@@ -282,8 +292,8 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
       { cycleId },
     );
 
-    expect(harness.searchPort.search).toHaveBeenCalledTimes(2);
-    expect(harness.searchPort.search).toHaveBeenNthCalledWith(
+    expect(harness.searchMock).toHaveBeenCalledTimes(2);
+    expect(harness.searchMock).toHaveBeenNthCalledWith(
       1,
       {
         numResults: 20,
@@ -404,7 +414,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
     expect(
       harness.doors.claimAutonomousSourcingPersonaSearch,
     ).not.toHaveBeenCalled();
-    expect(harness.searchPort.search).not.toHaveBeenCalled();
+    expect(harness.searchMock).not.toHaveBeenCalled();
     expect(
       harness.gate.ensureGlobalProviderConnectionId,
     ).not.toHaveBeenCalled();
@@ -428,7 +438,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
       harness.dependencies,
       { cycleId },
     );
-    expect(harness.searchPort.search).toHaveBeenCalledTimes(3);
+    expect(harness.searchMock).toHaveBeenCalledTimes(3);
     expect(harness.settle.mock.calls.map(([command]) => command)).toEqual([
       {
         costMicroUsd: null,
@@ -513,7 +523,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
       outcome: "failed",
       searchId: id(101),
     });
-    expect(harness.searchPort.search).toHaveBeenCalledTimes(1);
+    expect(harness.searchMock).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       outcome: "searches_done",
       stopReason: "provider_rate_limited",
@@ -546,7 +556,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
       expect(harness.settle).toHaveBeenCalledWith(
         expect.objectContaining({ failureReason: code, outcome: "failed" }),
       );
-      expect(harness.searchPort.search).toHaveBeenCalledTimes(1);
+      expect(harness.searchMock).toHaveBeenCalledTimes(1);
       expect(result.stopReason).toBe("provider_unavailable");
     },
   );
@@ -568,7 +578,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
         searchId: id(101),
       }),
     );
-    expect(connection.searchPort.search).toHaveBeenCalledTimes(1);
+    expect(connection.searchMock).toHaveBeenCalledTimes(1);
     expect(stopped.stopReason).toBe("provider_unavailable");
 
     for (const outcome of [
@@ -590,7 +600,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
           outcome: "failed",
         }),
       );
-      expect(lapsed.searchPort.search).toHaveBeenCalledTimes(1);
+      expect(lapsed.searchMock).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({ outcome: "stale", searched: 1 });
     }
 
@@ -641,7 +651,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
         searched: 0,
         stopReason: reason,
       });
-      expect(harness.searchPort.search).not.toHaveBeenCalled();
+      expect(harness.searchMock).not.toHaveBeenCalled();
     },
   );
 
@@ -656,7 +666,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
         { cycleId },
       );
       expect(result.outcome).toBe("searches_waiting");
-      expect(harness.searchPort.search).not.toHaveBeenCalled();
+      expect(harness.searchMock).not.toHaveBeenCalled();
     }
   });
 
@@ -737,7 +747,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
         harness.dependencies,
         { cycleId },
       );
-      expect(harness.searchPort.search).toHaveBeenCalledTimes(1);
+      expect(harness.searchMock).toHaveBeenCalledTimes(1);
       expect(
         harness.doors.markAutonomousSourcingPersonaSearchDispatched,
       ).toHaveBeenCalledTimes(2);
@@ -770,7 +780,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
         })
       ).stopReason,
     ).toBe("provider_unavailable");
-    expect(unavailable.searchPort.search).not.toHaveBeenCalled();
+    expect(unavailable.searchMock).not.toHaveBeenCalled();
   });
 
   it("yields before marking a search when the shared gate asks for a long wait", async () => {
@@ -808,7 +818,7 @@ describe("runAutonomousSourcingPersonaSearchStep", () => {
       { cycleId },
     );
     expect(result.outcome).toBe("searches_yielded");
-    expect(harness.searchPort.search.mock.calls.length).toBeLessThan(3);
+    expect(harness.searchMock.mock.calls.length).toBeLessThan(3);
   });
 
   it("carries counts and codes only: no step result or port call but the persisted rows holds personal data", async () => {
