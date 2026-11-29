@@ -77,7 +77,7 @@ test("hostile provider values are blank through child and grandchild processes",
     childValues(isolated),
     providerNames.map(() => ""),
   );
-  assert.equal(providerNames.length, 33);
+  assert.equal(providerNames.length, 34);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
