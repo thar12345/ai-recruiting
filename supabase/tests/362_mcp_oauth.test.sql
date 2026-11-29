@@ -237,6 +237,23 @@ insert into app.mcp_oauth_clients (id, client_id, kind, redirect_uris_json, meta
 values (pg_temp.c(102), '8f9b3d6e-6d2f-4c4e-9a0a-1b7b4c9d0e11', 'dynamic',
   '["https://claude.ai/api/mcp/auth_callback"]'::jsonb, pg_temp.h('dup'));
 
+-- A grant names a real connection of its own Company, so each one needs an accepted
+-- invitation and a connection, inserted here as the owner.
+create function pg_temp.mkconn(p_connection uuid, p_company uuid, p_client uuid) returns void
+language sql as $fn$
+  insert into app.client_connect_invitations (id, company_id, contact_email, token_hash, status,
+    opened_at, accepted_at, created_by_member_id, correlation_id)
+  values (p_connection, p_company, 'c' || pg_catalog.right(p_connection::text, 12) || '@example.test',
+    pg_temp.h(p_connection::text), 'accepted', pg_catalog.now(), pg_catalog.now(), pg_temp.c(11),
+    pg_catalog.gen_random_uuid());
+  insert into app.client_connections (id, company_id, invitation_id, oauth_client_id, contact_email,
+    contact_name, contact_title, assistant, company_domain_mismatch, correlation_id)
+  values (p_connection, p_company, p_connection, p_client,
+    'c' || pg_catalog.right(p_connection::text, 12) || '@example.test',
+    'Fixture Contact', 'Fixture Title', 'other', false, pg_catalog.gen_random_uuid());
+$fn$;
+select pg_temp.mkconn(pg_temp.c(31), pg_temp.c(21), pg_temp.c(101));
+
 select is(pg_temp.try_client('{}'::jsonb), 'none', 'a well-formed metadata document client is accepted');
 select is(pg_temp.try_client('{"kind":"dynamic","client_id":"8f9b3d6e-6d2f-4c4e-9a0a-1b7b4c9d0e22","metadata_fetched_at":null}'::jsonb),
   'none', 'a well-formed dynamic client is accepted');
@@ -366,8 +383,9 @@ select is(pg_temp.try_grant('{"revoke_reason":"client_revocation"}'::jsonb), 'mc
   'a revoke reason needs revoked_at');
 select is(pg_temp.try_grant(pg_catalog.jsonb_build_object('revoked_at', pg_catalog.transaction_timestamp())),
   'mcp_oauth_grants_revoked_check', 'revoked_at needs a revoke reason');
-select is(pg_temp.try_grant(pg_catalog.jsonb_build_object('company_id', pg_temp.c(999))), 'mcp_oauth_grants_company_fkey',
-  'a grant needs an existing Company');
+select ok(pg_temp.try_grant(pg_catalog.jsonb_build_object('company_id', pg_temp.c(999)))
+  in ('mcp_oauth_grants_company_fkey', 'mcp_oauth_grants_connection_fkey'),
+  'a grant needs an existing Company, refused by the Company key or by the connection key that now covers it');
 
 insert into app.mcp_oauth_tokens (id, grant_id, access_hash, refresh_hash)
 values (pg_temp.c(131), pg_temp.c(121), pg_temp.h('base-access'), pg_temp.h('base-refresh'));
@@ -403,6 +421,8 @@ select is((select pg_catalog.count(*)::integer from app.mcp_oauth_tokens where g
 delete from app.mcp_oauth_tokens;
 delete from app.mcp_oauth_grants;
 delete from app.mcp_oauth_authorization_requests;
+delete from app.client_connections;
+delete from app.client_connect_invitations;
 delete from app.mcp_oauth_clients;
 set local role provena_migrator;
 
@@ -652,6 +672,11 @@ select is((select pg_catalog.count(*)::integer from app.mcp_oauth_authorization_
 select is((select pg_catalog.count(*)::integer from app.mcp_oauth_authorization_requests
   where handle_hash !~ '^[a-f0-9]{64}$'), 0, 'every stored handle is a SHA-256 hex digest');
 
+select pg_temp.mkconn(pg_temp.c(31), pg_temp.c(21), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+select pg_temp.mkconn(pg_temp.c(32), pg_temp.c(22), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+select pg_temp.mkconn(pg_temp.c(34), pg_temp.c(24), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+select pg_temp.mkconn(pg_temp.c(35), pg_temp.c(25), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+
 -- Issue helper.
 select is(private.issue_mcp_authorization_code(pg_temp.h('handle-nope'), pg_temp.c(21), pg_temp.c(31), pg_temp.h('code-x'))->>'outcome',
   'unavailable', 'an unknown handle is unavailable');
@@ -714,7 +739,7 @@ insert into k select 'grant-ex3', pg_catalog.to_jsonb(pg_temp.mkgrant('ex3', pg_
 insert into k select 'grant-ex4', pg_catalog.to_jsonb(pg_temp.mkgrant('ex4', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
 insert into k select 'grant-ex5', pg_catalog.to_jsonb(pg_temp.mkgrant('ex5', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
 insert into k select 'grant-ex6', pg_catalog.to_jsonb(pg_temp.mkgrant('ex6', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
-insert into k select 'grant-ex7', pg_catalog.to_jsonb(pg_temp.mkgrant('ex7', pg_temp.cid('d1'), pg_temp.c(24), pg_temp.c(31)));
+insert into k select 'grant-ex7', pg_catalog.to_jsonb(pg_temp.mkgrant('ex7', pg_temp.cid('d1'), pg_temp.c(24), pg_temp.c(34)));
 insert into k select 'grant-ex8', pg_catalog.to_jsonb(pg_temp.mkgrant('ex8', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
 insert into k select 'grant-ex9', pg_catalog.to_jsonb(pg_temp.mkgrant('ex9', pg_temp.cid('c1'), pg_temp.c(21), pg_temp.c(31), 'http://localhost:53682/callback'));
 insert into k select 'grant-ex10', pg_catalog.to_jsonb(pg_temp.mkgrant('ex10', pg_temp.cid('c1'), pg_temp.c(21), pg_temp.c(31), 'http://localhost:53682/callback'));
@@ -830,7 +855,7 @@ set local role provena_migrator;
 insert into k select 'grant-rf1', pg_catalog.to_jsonb(pg_temp.mkgrant('rf1', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
 insert into k select 'grant-rf2', pg_catalog.to_jsonb(pg_temp.mkgrant('rf2', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31), null, array['context:write']));
 insert into k select 'grant-rf3', pg_catalog.to_jsonb(pg_temp.mkgrant('rf3', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
-insert into k select 'grant-rf4', pg_catalog.to_jsonb(pg_temp.mkgrant('rf4', pg_temp.cid('d1'), pg_temp.c(25), pg_temp.c(31)));
+insert into k select 'grant-rf4', pg_catalog.to_jsonb(pg_temp.mkgrant('rf4', pg_temp.cid('d1'), pg_temp.c(25), pg_temp.c(35)));
 set local role provena_worker;
 insert into k select 'rf1', pg_temp.xchg('rf1', pg_temp.cid('d1'));
 insert into k select 'rf2', pg_temp.xchg('rf2', pg_temp.cid('d1'));

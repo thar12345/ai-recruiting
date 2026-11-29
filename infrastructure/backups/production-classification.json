@@ -262,6 +262,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.client_connection_source_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connections",
+      "disposition": "exported"
+    },
+    {
       "name": "app.client_linkedin_attempts",
       "disposition": "exported"
     },

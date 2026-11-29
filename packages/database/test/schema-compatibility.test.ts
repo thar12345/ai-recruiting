@@ -1181,7 +1181,11 @@ describe("schema compatibility", () => {
     // the web minimum stay, and only the worker minimum moves, so an older
     // database fails the connector worker's readiness instead of an assistant's
     // token request.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129053752");
+    // Client connect consent adds two tables, a composite foreign key from the
+    // grants and three web-only doors. The ledger floor and the worker minimum
+    // stay, and only the web minimum moves, so an older database fails the web
+    // build's readiness instead of the client's Allow click.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129074021");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1354,7 +1358,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129040557");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129074021");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129053752");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });

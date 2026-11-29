@@ -185,10 +185,37 @@ async function createFixture(owner: Client): Promise<Fixture> {
   });
   assert.equal(registered.outcome, "registered");
   assert.equal(typeof registered.clientId, "string");
+  // A grant names a real connection of its own Company, so the fixture holds
+  // an accepted invitation and its connection, as the consent step leaves them.
+  const connectionId = randomUUID();
+  const contactEmail = `mcp-oauth-contact-${connectionId}@example.test`;
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "insert into app.client_connect_invitations(id,company_id,contact_email,token_hash,status,opened_at,accepted_at,created_by_member_id,correlation_id) values($1::uuid,$2::uuid,$3,$4,'accepted',now(),now(),$5::uuid,$6::uuid)",
+      [
+        connectionId,
+        company,
+        contactEmail,
+        sha256(connectionId),
+        member,
+        randomUUID(),
+      ],
+    );
+    await owner.query(
+      "insert into app.client_connections(id,company_id,invitation_id,oauth_client_id,contact_email,contact_name,contact_title,assistant,company_domain_mismatch,correlation_id) select $1::uuid,$2::uuid,$1::uuid,client.id,$3,'Synthetic Contact','Synthetic Title','other',false,$4::uuid from app.mcp_oauth_clients as client where client.client_id=$5",
+      [connectionId, company, contactEmail, randomUUID(), registered.clientId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
   return {
     clientId: registered.clientId as string,
     companyId: company,
-    connectionId: randomUUID(),
+    connectionId,
   };
 }
 
