@@ -221,6 +221,33 @@ select pg_temp.mk_role(2);
 select pg_temp.mk_role(3);
 select pg_temp.mk_role(4, false);
 select pg_temp.mk_role(5);
+-- A brief of a Role, written by hand: a role_personas cycle must name one (PRO-781).
+create function pg_temp.mk_brief(p_role integer, p_number integer) returns uuid language plpgsql as $function$
+declare
+  brief_id uuid := pg_temp.tid(p_role * 100 + 70 + p_number);
+begin
+  insert into app.autonomous_sourcing_briefs (id, role_id, source_kind, role_brain_version_id,
+    company_brain_version_id, client_stage_lock_version, schema_version, brief_json, fingerprint)
+  values (brief_id, pg_temp.tid(p_role * 100), 'role_brain', pg_temp.tid(p_role * 100 + 1), pg_temp.tid(51), 1, 1,
+    pg_catalog.jsonb_build_object('schemaVersion', 1,
+      'role', pg_catalog.jsonb_build_object('id', pg_temp.tid(p_role * 100), 'companyId', pg_temp.tid(21),
+        'title', 'Persona Role ' || p_role::text),
+      'mustHaves', pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'id', 'm1', 'sourceKey', 'must_have:1', 'text', 'Five years running payment systems')),
+      'niceToHaves', '[]'::jsonb, 'antiPatterns', '[]'::jsonb, 'targetBackgrounds', '[]'::jsonb,
+      'locationRule', '[]'::jsonb, 'namedCompanies', '[]'::jsonb,
+      'seniority', pg_catalog.jsonb_build_object(
+        'band', '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb,
+        'texts', '[]'::jsonb),
+      'company', pg_catalog.jsonb_build_object('whatTheyDo', '[]'::jsonb, 'sellsTo', '[]'::jsonb,
+        'stageAndFunding', '[]'::jsonb, 'growth', '[]'::jsonb,
+        'stage', pg_catalog.jsonb_build_object('latestRound', null, 'headcount', 50,
+          'fundingTotalUsd', null, 'growthBasisPoints', null))),
+    pg_catalog.md5('persona-brief-' || p_role::text || '-' || p_number::text)
+      || pg_catalog.md5('persona-brief-x-' || p_role::text || '-' || p_number::text));
+  return brief_id;
+end
+$function$;
 -- A cycle row written by hand: its job run first, then the cycle the policy version 1 governs.
 create function pg_temp.mk_cycle(p_role integer, p_number integer, p_status text, p_trigger text,
   p_mode text default null) returns void language plpgsql as $function$
@@ -239,11 +266,12 @@ begin
       case when p_status in ('completed', 'failed') then pg_catalog.now() end);
   else
     insert into app.autonomous_sourcing_cycles (id, role_id, cycle_number, status, trigger,
-      policy_version_id, role_brain_version_id, job_run_id, completed_at, persona_mode)
+      policy_version_id, role_brain_version_id, job_run_id, completed_at, persona_mode, brief_id)
     values (pg_temp.tid(p_role * 100 + 10 + p_number), pg_temp.tid(p_role * 100), p_number, p_status,
       p_trigger, 'a5000000-0000-4000-8000-000000000001', pg_temp.tid(p_role * 100 + 1),
       pg_temp.tid(p_role * 100 + 50 + p_number),
-      case when p_status in ('completed', 'failed') then pg_catalog.now() end, p_mode);
+      case when p_status in ('completed', 'failed') then pg_catalog.now() end, p_mode,
+      case when p_mode = 'role_personas' then pg_temp.mk_brief(p_role, p_number) end);
   end if;
 end
 $function$;

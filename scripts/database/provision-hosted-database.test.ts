@@ -3342,6 +3342,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 507"]),
     version: "20261129053016",
   }),
+  Object.freeze({
+    filename: "20261129092303_autonomous_sourcing_brief_snapshot.sql",
+    name: "autonomous_sourcing_brief_snapshot",
+    statements: Object.freeze(["select 508"]),
+    version: "20261129092303",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5187,7 +5193,7 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261129053016");
+    assert.equal(MAX_SCHEMA_REVISION, "20261129092303");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081500");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

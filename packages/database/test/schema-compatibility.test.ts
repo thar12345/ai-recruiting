@@ -1179,7 +1179,10 @@ describe("schema compatibility", () => {
     // The web build calls both and decodes the policy document by exact keys,
     // which now include the eighteen new settings, so only the web minimum moves
     // and the ledger floor stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129053016");
+    // The brief snapshot adds a table, a nullable cycle column whose check every
+    // existing cycle meets, and three worker doors that nothing calls yet, so
+    // only the head moves and every minimum stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129092303");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
