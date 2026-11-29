@@ -104,6 +104,7 @@ import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
@@ -182,6 +183,7 @@ import {
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
 import { createMarketHeadcountHistory } from "../../../lib/market-headcount-history";
+import { isTalentIntelligenceProviderAvailable } from "../../../lib/talent-intelligence";
 import {
   isMarketNewsAvailable,
   isMarketRefreshAvailable,
@@ -333,6 +335,12 @@ function createHandlers(config: WorkflowsConfig) {
   // The daily market refresh spends money unattended, so it needs its own gate on top
   // of the shared Exa key; without both, every job it queues ends unavailable.
   const marketRefreshAvailable = isMarketRefreshAvailable(config);
+  // Tracking a company by name or domain spends from the talent intelligence cap unattended: it needs
+  // that module's own gate and the Exa key, and without both every request it queues ends unavailable.
+  const talentIntelligenceExaAvailable = isTalentIntelligenceProviderAvailable(
+    config,
+    "exa",
+  );
   // The daily market news research spends money unattended too: the same gate and the OpenAI key.
   const marketNewsAvailable = isMarketNewsAvailable(config);
   const sourcingChatResolve = createSourcingChatResolve(config);
@@ -693,6 +701,14 @@ function createHandlers(config: WorkflowsConfig) {
             ? exaSourcing.companyLookup
             : unavailableSourcingCompanyLookup,
           marketRefreshAvailable,
+        ),
+        createTrackMarketCompany(
+          client,
+          database,
+          talentIntelligenceExaAvailable
+            ? exaSourcing.companyLookup
+            : unavailableSourcingCompanyLookup,
+          talentIntelligenceExaAvailable,
         ),
         createEnqueueMarketNewsResearch(client, database, marketNewsAvailable),
         createResearchMarketNews(

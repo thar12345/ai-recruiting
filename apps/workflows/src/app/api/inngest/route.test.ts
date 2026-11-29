@@ -428,6 +428,17 @@ vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../inngest/track-market-company", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/track-market-company")
+    >();
+  return {
+    ...actual,
+    createTrackMarketCompany: vi.fn(actual.createTrackMarketCompany),
+  };
+});
+
 vi.mock(
   "../../../inngest/build-autonomous-sourcing-target-list",
   async (importOriginal) => {
@@ -523,6 +534,7 @@ import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-
 import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
@@ -553,7 +565,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 99,
+      function_count: 101,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1170,6 +1182,67 @@ describe("Inngest serve route", () => {
     expect(selected().lookup).toBe(lookup);
   });
 
+  it("selects company tracking only with the talent intelligence gate and the Exa key together", async () => {
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const composed = () =>
+      vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+        companyLookup: lookup,
+        peopleSearch: { provider: "exa", search: vi.fn() },
+      });
+    const configured = (
+      change: Partial<{
+        exaApiKey: string;
+        marketRefreshEnabled: boolean;
+        talentIntelligenceEnabled: boolean;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      available: vi.mocked(createTrackMarketCompany).mock.lastCall![3],
+      lookup: vi.mocked(createTrackMarketCompany).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    // The market refresh's own gate does not stand in for this module's.
+    configured({ exaApiKey: "synthetic-exa-key", marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ talentIntelligenceEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ exaApiKey: "synthetic-exa-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({
+      exaApiKey: "synthetic-exa-key",
+      talentIntelligenceEnabled: true,
+    });
+    composed();
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({ available: true, lookup });
+    expect(selected().lookup).toBe(lookup);
+  });
+
   it("selects the market news research only with the exact gate and the OpenAI key together", async () => {
     const get = () =>
       GET(
@@ -1612,6 +1685,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-stop-enrollment-v1", 2],
         ["provena-workflows-sweep-linkedin-replies-v1", 1],
         ["provena-workflows-sync-slack-threads-v1", 1],
+        ["provena-workflows-track-market-company-v1", 1],
+        ["provena-workflows-track-market-company-v1-failure", 1],
         ["provena-workflows-update-autonomous-sourcing-learnings-v1", 1],
         [
           "provena-workflows-update-autonomous-sourcing-learnings-v1-failure",
