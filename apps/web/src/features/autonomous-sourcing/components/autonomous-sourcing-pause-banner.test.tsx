@@ -85,6 +85,8 @@ describe("AutonomousSourcingPauseBanner", () => {
     ],
     ["role_inactive", false, "This Role isn't active"],
     ["role_brain_not_approved", false, "The Role Brain isn't approved"],
+    ["member_paused", false, "A Member paused this Role"],
+    ["weekly_target_met", false, "This Role met its target for the week"],
   ] as const)(
     "says why %s paused the Role and offers Resume only when it can be lifted",
     (reason, overridable, sentence) => {

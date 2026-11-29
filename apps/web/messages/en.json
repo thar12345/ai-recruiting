@@ -5936,6 +5936,10 @@
       "pending": "Saving",
       "truncated": "More active Roles exist than this page lists.",
       "metricsLink": "Review metrics across Roles",
+      "rolePersonas": {
+        "line": "This Role runs on the new sourcing.",
+        "link": "Open {role} in the new sourcing"
+      },
       "readiness": {
         "role_brain_not_approved": "The Role Brain isn't approved and current yet, so this Role can't be switched on.",
         "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on.",
@@ -6045,7 +6049,9 @@
             "targets_exhausted": "Every company on the list has been searched, dropped or removed. Add or pin a company on the Companies page, or approve a Role Brain that names new ones. It resumes by itself.",
             "monthly_cap_reached": "This Role reached its monthly spending limit. It resumes by itself on {date} (UTC), when the new month starts.",
             "role_inactive": "This Role isn't active, so nothing runs. It resumes by itself when the Role is active again.",
-            "role_brain_not_approved": "The Role Brain isn't approved and current. It resumes by itself once the Role Brain is approved."
+            "role_brain_not_approved": "The Role Brain isn't approved and current. It resumes by itself once the Role Brain is approved.",
+            "member_paused": "A Member paused this Role. It continues when a Member turns it back on.",
+            "weekly_target_met": "This Role met its target for the week. It continues by itself when the next week starts."
           },
           "resume": "Resume",
           "resuming": "Resuming",
@@ -6752,7 +6758,8 @@
             "triggers": {
               "switch_on": "Started by the switch",
               "threshold": "Started by your decisions",
-              "manual": "Started by a Member"
+              "manual": "Started by a Member",
+              "auto_start": "Started automatically"
             },
             "statuses": {
               "queued": "Queued",
@@ -6850,6 +6857,10 @@
           "signal_fades": {
             "title": "Signal fades",
             "description": "How long each kind of market signal counts after its event, and how much a live signal adds to a company's score. The thresholds of the three data rules are not listed here."
+          },
+          "role_personas": {
+            "title": "Role personas",
+            "description": "The numbers of the new sourcing, where a persona is a kind of person across several companies. They apply only to Roles that have moved to it."
           }
         },
         "items": {
@@ -6889,6 +6900,24 @@
           "market_targets_max": "Most market-only companies a list may hold",
           "market_fit_min_headcount": "Fewest people a market company needs to be added",
           "market_fit_headcount_max_age_days": "Oldest headcount snapshot a market company may be added with",
+          "personas_per_role_max": "Most personas a Role keeps",
+          "persona_source_companies_max": "Most companies one persona is drawn from",
+          "persona_company_pool": "Companies in the pool a Role's personas are drawn from",
+          "searches_per_cycle_max": "Most searches per cycle",
+          "profiles_per_search": "Profiles kept per search",
+          "market_searches_per_persona": "Market searches per persona in a cycle",
+          "market_spend_share_max_percent": "Most of a cycle's spend that market searches may use",
+          "search_min_new_percent": "Share of a search's profiles that must be new",
+          "search_cooldown_days": "Days before the same search may run again",
+          "judged_per_cycle_max": "Most profiles judged per cycle",
+          "persona_retire_min_decisions": "Decisions needed before a persona can be retired",
+          "persona_retire_max_approval_percent": "Approval share below which a persona is retired",
+          "unverifiable_must_have_percent": "Share of judgements that can't tell, which marks a must-have as unverifiable",
+          "unverifiable_must_have_min_judged": "Profiles judged before a must-have can be marked unverifiable",
+          "review_undo_hours": "Time a review decision can be undone",
+          "learning_outcome_weight_percent": "Weight of a decision's outcome in learning",
+          "autostart_roles_created_from": "Roles created from this date start on their own",
+          "move_read_enabled": "Willingness step before a Role moves to Role personas",
           "fade_layoffs": "Layoffs",
           "fade_stalled_funding": "Stalled funding",
           "fade_headcount_shrinking": "Shrinking headcount",
@@ -6908,10 +6937,15 @@
           "count": "{value, number, integer}",
           "percent": "{value, number, percent}",
           "days": "{value, plural, one {# day} other {# days}}",
+          "hours": "{value, plural, one {# hour} other {# hours}}",
           "credits": "{value, plural, one {# credit} other {# credits}}",
           "fadeMonths": "Fades after {value, plural, one {# month} other {# months}}",
           "noFade": "Does not fade; counts while its data rule holds",
-          "weight": "{value, plural, one {# point} other {# points}}"
+          "weight": "{value, plural, one {# point} other {# points}}",
+          "on": "On",
+          "off": "Off",
+          "date": "{value}",
+          "unset": "Not set, so no Role starts on its own"
         },
         "appliesAt": {
           "at_once": "Takes effect at once",

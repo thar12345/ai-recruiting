@@ -20,6 +20,7 @@ const groupTitles = [
   "Learning",
   "Market",
   "Signal fades",
+  "Role personas",
 ];
 
 const ready = (
@@ -114,7 +115,7 @@ describe("AutonomousSourcingPolicyPanel", () => {
     expect(line.children).toHaveLength(0);
   });
 
-  it("lists the six groups collapsed, each as a heading with a button that says how many settings it holds", () => {
+  it("lists the seven groups collapsed, each as a heading with a button that says how many settings it holds", () => {
     renderWithIntl(<AutonomousSourcingPolicyPanel state={ready()} />);
 
     const headings = screen.getAllByRole("heading", { level: 3 });
@@ -125,6 +126,7 @@ describe("AutonomousSourcingPolicyPanel", () => {
       "Learning4 settings",
       "Market16 settings",
       "Signal fades13 settings",
+      "Role personas18 settings",
     ]);
     for (const heading of headings) {
       expect(within(heading).getByRole("button")).toHaveAttribute(
@@ -133,6 +135,64 @@ describe("AutonomousSourcingPolicyPanel", () => {
       );
     }
     expect(screen.queryAllByRole("term")).toHaveLength(0);
+  });
+
+  it("shows the Role personas numbers, the willingness step on and the go-live date unset", () => {
+    renderWithIntl(
+      <AutonomousSourcingPolicyPanel state={ready(seedPolicyFixture())} />,
+    );
+    open("Role personas");
+
+    const rows = new Map(rowsOf("Role personas").map((row) => [row[0], row]));
+    expect(rows.size).toBe(18);
+    expect(rows.get("Time a review decision can be undone")).toEqual([
+      "Time a review decision can be undone",
+      "24 hours",
+      "Takes effect at once",
+    ]);
+    expect(
+      rows.get("Willingness step before a Role moves to Role personas"),
+    ).toEqual([
+      "Willingness step before a Role moves to Role personas",
+      "On",
+      "Takes effect from the next cycle",
+    ]);
+    expect(rows.get("Roles created from this date start on their own")).toEqual(
+      [
+        "Roles created from this date start on their own",
+        "Not set, so no Role starts on its own",
+        "Takes effect at the next background check",
+      ],
+    );
+    expect(rows.get("Most personas a Role keeps")?.[1]).toBe("15");
+    expect(rows.get("Share of a search's profiles that must be new")?.[1]).toBe(
+      "10%",
+    );
+    expect(rows.get("Days before the same search may run again")?.[1]).toBe(
+      "30 days",
+    );
+  });
+
+  it("shows a go-live date as written and a switch that is off", () => {
+    renderWithIntl(
+      <AutonomousSourcingPolicyPanel
+        state={ready(
+          currentPolicyFixture({
+            dateSettings: { autostart_roles_created_from: "2026-12-01" },
+            switchSettings: { move_read_enabled: false },
+          }),
+        )}
+      />,
+    );
+    open("Role personas");
+
+    const rows = new Map(rowsOf("Role personas").map((row) => [row[0], row]));
+    expect(
+      rows.get("Roles created from this date start on their own")?.[1],
+    ).toBe("2026-12-01");
+    expect(
+      rows.get("Willingness step before a Role moves to Role personas")?.[1],
+    ).toBe("Off");
   });
 
   it("opens and closes a group with its button", () => {
@@ -261,7 +321,7 @@ describe("AutonomousSourcingPolicyPanel", () => {
     expect(rows.size).toBe(13);
   });
 
-  it("is read-only: no field, link, switch or button but the six disclosure buttons", () => {
+  it("is read-only: no field, link, switch or button but the seven disclosure buttons", () => {
     renderWithIntl(<AutonomousSourcingPolicyPanel state={ready()} />);
     for (const title of groupTitles) open(title);
 
@@ -275,17 +335,17 @@ describe("AutonomousSourcingPolicyPanel", () => {
       screen
         .getAllByRole("button")
         .map((button) => button.getAttribute("type")),
-    ).toEqual(["button", "button", "button", "button", "button", "button"]);
-    expect(screen.getAllByRole("button")).toHaveLength(6);
+    ).toEqual(Array.from({ length: 7 }, () => "button"));
+    expect(screen.getAllByRole("button")).toHaveLength(7);
     expect(document.querySelector("form, input, select, textarea")).toBeNull();
   });
 
-  it("opens every group to every one of the 49 rows", () => {
+  it("opens every group to every one of the 67 rows", () => {
     renderWithIntl(<AutonomousSourcingPolicyPanel state={ready()} />);
     for (const title of groupTitles) open(title);
 
-    expect(screen.getAllByRole("term")).toHaveLength(49);
-    expect(screen.getAllByRole("definition")).toHaveLength(49);
+    expect(screen.getAllByRole("term")).toHaveLength(67);
+    expect(screen.getAllByRole("definition")).toHaveLength(67);
   });
 
   it("says the settings could not be read and shows no value, version or group", () => {

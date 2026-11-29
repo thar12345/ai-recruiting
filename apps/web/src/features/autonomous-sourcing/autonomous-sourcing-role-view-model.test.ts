@@ -77,16 +77,33 @@ describe("microUsdToUsd", () => {
 describe("toAutonomousSourcingRoleView", () => {
   it("carries the Role, what the engine is doing and the spend in dollars", () => {
     expect(
-      toAutonomousSourcingRoleView(view(), applicationAdvanceView()),
+      toAutonomousSourcingRoleView(
+        view(),
+        applicationAdvanceView(),
+        "per_company",
+      ),
     ).toEqual({
       advance: advanceView(),
       companyName: "Alpha Co",
       cycle: null,
       enabled: true,
+      personaMode: "per_company",
       roleId: "00000000-0000-4000-8000-000000000201",
       roleTitle: "Staff Engineer",
       spend: { monthUsd: 0.0138, monthlyCapUsd: 500 },
     });
+  });
+
+  it("carries the persona mode the Role runs in", () => {
+    for (const personaMode of ["per_company", "role_personas"] as const) {
+      expect(
+        toAutonomousSourcingRoleView(
+          view(),
+          applicationAdvanceView(),
+          personaMode,
+        ).personaMode,
+      ).toBe(personaMode);
+    }
   });
 
   it.each([
@@ -111,6 +128,7 @@ describe("toAutonomousSourcingRoleView", () => {
           }),
         }),
         applicationAdvanceView(),
+        "per_company",
       );
       expect(projected.cycle).toEqual({
         active,
@@ -132,6 +150,7 @@ describe("toAutonomousSourcingRoleView", () => {
         }),
       }),
       applicationAdvanceView(),
+      "per_company",
     );
     expect(projected.cycle?.stopReason).toBe("monthly_cap_reached");
   });
@@ -151,6 +170,7 @@ describe("toAutonomousSourcingRoleView", () => {
         targetsTruncated: true,
       }),
       applicationAdvanceView(),
+      "per_company",
     );
 
     expect(projected).not.toHaveProperty("companies");
@@ -161,6 +181,7 @@ describe("toAutonomousSourcingRoleView", () => {
     const projected = toAutonomousSourcingRoleView(
       view({ targets: [target({ lookupCostMicroUsd: 7_000 })] }),
       applicationAdvanceView(),
+      "per_company",
     );
     expect(Object.isFrozen(projected)).toBe(true);
     expect(JSON.stringify(projected)).not.toContain("7000");

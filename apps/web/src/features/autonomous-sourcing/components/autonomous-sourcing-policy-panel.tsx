@@ -23,9 +23,10 @@ function PolicyValue({
 }: Readonly<{ value: AutonomousSourcingPolicyValueView }>) {
   const t = useTranslations("Product.AutonomousSourcing.settings.values");
 
-  return value.kind === "noFade"
-    ? t("noFade")
-    : t(value.kind, { value: value.value });
+  if (value.kind === "date") return t(value.kind, { value: value.value });
+  return "value" in value
+    ? t(value.kind, { value: value.value })
+    : t(value.kind);
 }
 
 function PolicyGroup({
