@@ -1,6 +1,6 @@
 import {
   autonomousSourcingPolicyDefaults,
-  defaultMarketSignalRules,
+  defaultMarketSignalRulesDocument,
 } from "@provena/domain";
 import { describe, expect, it, vi } from "vitest";
 
@@ -19,7 +19,7 @@ describe("autonomous sourcing policy", () => {
   it("reads the settings in force through the port with the actor and returns them unchanged", async () => {
     const policy: AutonomousSourcingCurrentPolicy = Object.freeze({
       changedAt: new Date("2026-11-19T17:00:00Z"),
-      marketSignalRules: defaultMarketSignalRules,
+      marketSignalRules: defaultMarketSignalRulesDocument,
       origin: "migration",
       policyVersionId: "11111111-1111-4111-8111-111111111111",
       reason: null,

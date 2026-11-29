@@ -7,7 +7,7 @@ import type {
 import {
   autonomousSourcingPolicySettingKeys,
   checkAutonomousSourcingPolicySettings,
-  parseMarketSignalRules,
+  parseMarketSignalRulesDocument,
 } from "@provena/domain";
 
 import {
@@ -93,7 +93,7 @@ function readSettings(value: unknown): {
   ) {
     fail();
   }
-  const rules = parseMarketSignalRules(record[rulesKey]);
+  const rules = parseMarketSignalRulesDocument(record[rulesKey]);
   if (rules === null) fail();
   const settings: Record<string, number> = {};
   for (const key of autonomousSourcingPolicySettingKeys) {
