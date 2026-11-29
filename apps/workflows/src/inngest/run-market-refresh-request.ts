@@ -32,9 +32,13 @@ export interface RunMarketRefreshRequestOptions {
   readonly newsAvailable: boolean;
 }
 
-/** A manual run queues its snapshots in batches of 250, at most 8 calls: 2,000 companies, the policy's top limit. */
+/**
+ * A manual run queues its snapshots in batches of 250: 2,000 companies, the policy's top limit, are 8
+ * batches. The loop has three times that many calls, because a step that is retried after its door
+ * committed queues the next batch under the same call and the loop must still reach the end.
+ */
 const snapshotBatchSize = 250;
-const maximumSnapshotCalls = 8;
+const maximumSnapshotCalls = 24;
 /** A manual run looks every minute for up to two hours, which is the longest a manual run lives. */
 const manualPollRounds = 120;
 const manualPoll = "60s";
@@ -69,7 +73,7 @@ type ProgressStep = Readonly<{
  * each answer a repeat with what the first call recorded. When the retries run out the run is
  * dead-lettered: it fails with `retries_exhausted`, and the changes it made stay.
  *
- * The worst case is 8 queue calls, 120 polls with their sleeps for each part, the scoring pass's 200
+ * The worst case is 24 queue calls, 120 polls with their sleeps for each part, the scoring pass's 200
  * pages and a few more, under the 1,000 steps one run may take. A step result, a log line and an event
  * carry identifiers, codes and counts only: no company, no figure and no Member.
  */
@@ -230,6 +234,7 @@ export function createRunMarketRefreshRequest(
         };
       }
 
+      let snapshotQueueFinished = false;
       for (let call = 0; call < maximumSnapshotCalls; call += 1) {
         const queued = await step.run(
           `queue-market-refresh-snapshots-${call}`,
@@ -266,7 +271,15 @@ export function createRunMarketRefreshRequest(
         ) {
           return { jobRunId, outcome: queued.outcome, status: null, trigger };
         }
-        if (queued.outcome !== "queued" || !queued.hasMore) break;
+        if (queued.outcome !== "queued" || !queued.hasMore) {
+          snapshotQueueFinished = true;
+          break;
+        }
+      }
+      if (!snapshotQueueFinished) {
+        // The queue never stamped itself finished, so the run would wait for it until its deadline.
+        // Failing here dead-letters the run now, as retries_exhausted, with what it already queued.
+        throw new Error("market_refresh_snapshot_queue_unfinished");
       }
 
       const snapshots = await waitFor(
