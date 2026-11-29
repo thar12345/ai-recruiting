@@ -1867,9 +1867,9 @@ $check$;
 -- Purely additive for a deployed build: four new tables, four defaulted policy columns that no deployed door
 -- reads, new helpers and five doors that only this release's worker calls. A deployed worker never calls
 -- them, but the worker of this release does and would fail on an older database, so the worker's minimum
--- moves to this revision. The ledger's floor and the web minimum stay where the previous head left them.
+-- moves to this revision. The ledger's floor and the web minimum stay where the previous head left them, at the news signal kinds revision.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129142623', '20261127081500', null);
+values ('20261129142623', '20261129125525', null);
 
 reset search_path;
 reset role;

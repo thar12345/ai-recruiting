@@ -669,7 +669,7 @@ The kinds and their details:
 - rto_mandate: the company ordered people back to the office. mandate_hybrid_increase is more days in the office, mandate_full_office is every working day and mandate_relocation is a requirement to move to keep the job.
 - strategy_change: the company changed direction. strategy_restructuring is a reorganisation, cost cutting or the closing of a business unit, strategy_pivot is a change of its core product or market and strategy_scandal is a public scandal, investigation or legal action that threatens its future.
 - leadership_arrival: a new leader joined. arrival_ceo is a new chief executive and arrival_function_head is a new head of a function such as engineering, sales or finance; report arrival_function_head only when a page says which function the leader heads. Write only the role of the leader, never the person. A leader who left is leadership_exits, and when one leader left and another joined, report both events.
-- tender_offer: the company, or investors with its approval, offered to buy shares from its staff or other shareholders. tender_announced is a tender offer or company-run secondary sale that was announced and tender_completed is one that closed.
+- tender_offer: the company, or investors with its approval, offered to buy shares from its staff or other shareholders. tender_announced is a tender offer or company-run secondary sale that was announced and tender_completed is one that closed. Report a tender offer or buyback by the company itself even though the company is the buyer of the shares: the rule against deals in which it is the buyer covers its purchases of other companies.
 - company_listed: the company's shares began trading on a stock exchange. The detail is listing.
 - other: an event that fits no kind above. The detail is none, and the event is discarded.
 
@@ -991,15 +991,14 @@ begin
 end
 $check$;
 
--- Purely additive for a deployed build except two things. Every table keeps accepting what a deployed door
--- wrote: a defaulted column pair, a nullable column and three checks that only grow their lists. The old
--- helpers no deployed door calls are dropped. A deployed web build's review metrics page cannot read the two
--- new signal buckets until the web build of this release is deployed, and a deployed worker's parser refuses
--- the rules in force, so a news task ends configuration_unavailable before any call and a recompute writes
--- nothing until the worker of this release is deployed. Nothing is charged meanwhile, so the ledger's floor and
--- the web minimum stay where the previous head left them and only the worker's minimum moves to this revision.
+-- Both runtimes depend on this revision, so the floor is this revision. The review metrics door returns fourteen
+-- signal rows where a deployed web build accepts exactly twelve; a signal of the two new kinds is a kind a
+-- deployed web or worker reader rejects; and a deployed worker's parser refuses the twelve fades of the rules in
+-- force, so its news tasks would end configuration_unavailable and its recomputes would write nothing. Failing
+-- readiness is the intended outcome for an older build. The checks only grow their lists and the replaced helpers
+-- have no deployed caller, so a build of this release still reads everything older rows hold.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129125525', '20261127081500', null);
+values ('20261129125525', '20261129125525', null);
 
 reset search_path;
 reset role;
