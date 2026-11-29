@@ -682,6 +682,22 @@
       "disposition": "exported"
     },
     {
+      "name": "app.mcp_oauth_authorization_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_clients",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_tokens",
+      "disposition": "exported"
+    },
+    {
       "name": "app.members",
       "disposition": "exported"
     },

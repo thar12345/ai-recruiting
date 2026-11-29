@@ -1177,7 +1177,11 @@ describe("schema compatibility", () => {
     // ledger floor stays where it was because the migration is additive, and
     // only the web minimum moves, so an older database fails readiness
     // instead of at the Member's click or the client's link.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129040557");
+    // MCP OAuth adds four tables and worker-only doors. The ledger floor and
+    // the web minimum stay, and only the worker minimum moves, so an older
+    // database fails the connector worker's readiness instead of an assistant's
+    // token request.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129053752");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1351,7 +1355,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129040557");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081600");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129053752");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
