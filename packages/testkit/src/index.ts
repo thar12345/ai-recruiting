@@ -173,17 +173,28 @@ export {
   type CompanyBrainFakeScenario,
 } from "./company-brain-fakes.ts";
 export {
+  compositionAnswer,
   extractionAnswer,
+  FakeContextBrainBuildStore,
+  FakeContextBrainComposer,
   FakeContextItemExtractionStore,
   FakeContextItemExtractor,
+  type ContextBrainComposerScript,
   type ContextItemExtractorScript,
+  type FakeBuildCall,
+  type FakeBuildInputs,
   type FakeExtractionCall,
   type FakeExtractionItem,
 } from "./context-brain-fakes.ts";
 export {
+  companyBrainCorpus,
+  companyBrainCorpusAnswer,
   injectionContextItem,
   protectedAttributesContextItem,
   type ClientContextFixture,
+  type CompanyBrainCorpusDocument,
+  type CompanyBrainCorpusResearchItem,
+  type CorpusComposerInput,
 } from "./client-context-fixtures.ts";
 export {
   InMemoryOutbox,
