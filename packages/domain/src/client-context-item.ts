@@ -213,6 +213,14 @@ function cleanLine(value: unknown, maximum: number): string | null {
     : normalized;
 }
 
+/**
+ * The title the database stores: NFKC, each run of whitespace a single space, trimmed, no control
+ * characters, 1 to 300 characters. Null when the value cannot be made into one.
+ */
+export function normalizeContextItemTitle(value: unknown): string | null {
+  return cleanLine(value, maximumTitleCharacters);
+}
+
 function sourceUrlOf(value: unknown): string | null | undefined {
   if (value === undefined || value === null) return null;
   return typeof value === "string" &&
@@ -271,7 +279,7 @@ export function normalizeConnectorContextItemPart(
 ): ConnectorContextItemPartResult {
   const invalid = { ok: false, code: "invalid_request" } as const;
   const originLabel = cleanLine(raw.originLabel, maximumOriginLabelCharacters);
-  const title = cleanLine(raw.title, maximumTitleCharacters);
+  const title = normalizeContextItemTitle(raw.title);
   const sourceUrl = sourceUrlOf(raw.sourceUrl);
   const sourceDatedOn = sourceDateOf(raw.sourceDatedOn, now);
   const partCount = integerBetween(raw.partCount, 1, contextItemMaximumParts);

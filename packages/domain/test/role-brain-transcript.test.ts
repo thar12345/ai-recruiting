@@ -6,11 +6,28 @@ import {
   transcriptMaximumBytes,
   transcriptMaximumLineCharacters,
   transcriptMaximumLines,
+  transcriptUploadExtensions,
+  transcriptUploadMediaTypes,
 } from "../src/role-brain-transcript.ts";
 
 const encoder = new TextEncoder();
 
 describe("Role Brain transcript parsing", () => {
+  it("shares the media types each upload extension may declare", () => {
+    expect(Object.keys(transcriptUploadMediaTypes)).toStrictEqual([
+      ...transcriptUploadExtensions,
+    ]);
+    expect([...transcriptUploadMediaTypes[".md"]]).toStrictEqual([
+      "text/markdown",
+      "text/plain",
+    ]);
+    expect([...transcriptUploadMediaTypes[".txt"]]).toStrictEqual([
+      "text/plain",
+    ]);
+    expect([...transcriptUploadMediaTypes[".vtt"]]).toStrictEqual(["text/vtt"]);
+    expect(Object.isFrozen(transcriptUploadMediaTypes)).toBe(true);
+  });
+
   it("normalizes CRLF, preserves stable one-based lines, and extracts speakers", async () => {
     const result = await parseTranscriptPaste(
       "CPL: What makes this role important?\r\nHiring manager: Growth.\r\n",

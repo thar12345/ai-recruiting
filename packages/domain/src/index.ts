@@ -240,6 +240,7 @@ export {
   transcriptMaximumLineCharacters,
   transcriptMaximumLines,
   transcriptUploadExtensions,
+  transcriptUploadMediaTypes,
   type ParsedTranscript,
   type ParsedTranscriptUpload,
   type TranscriptLine,
@@ -1645,6 +1646,7 @@ export {
   contextItemStatuses,
   isContextItemKind,
   normalizeConnectorContextItemPart,
+  normalizeContextItemTitle,
   provenaContextSourceGroups,
   type ConnectorContextItemPart,
   type ConnectorContextItemPartInput,
@@ -1657,6 +1659,22 @@ export {
   type ContextItemStatus,
   type ProvenaContextSourceGroup,
 } from "./client-context-item.ts";
+
+export {
+  isMemberContextItemKind,
+  memberContextItemKinds,
+  memberContextItemMaximumBytes,
+  memberContextItemRefusalCodes,
+  parseMemberContextPaste,
+  parseMemberContextUpload,
+  type MemberContextItem,
+  type MemberContextItemKind,
+  type MemberContextItemRefusalCode,
+  type MemberContextItemResult,
+  type MemberContextItemSourceGroup,
+  type MemberContextPasteInput,
+  type MemberContextUploadInput,
+} from "./client-context-member-item.ts";
 
 export {
   contextAskCatalogue,
