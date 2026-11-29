@@ -73,6 +73,8 @@ values
   ('chat_rollout_policy'),
   ('client_company_stages'),
   ('client_connect_invitations'),
+  ('client_connection_call_counters'),
+  ('client_connection_calls'),
   ('client_connection_source_grants'),
   ('client_connections'),
   ('client_linkedin_attempts'),

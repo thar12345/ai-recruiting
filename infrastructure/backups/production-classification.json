@@ -262,6 +262,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.client_connection_call_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_calls",
+      "disposition": "exported"
+    },
+    {
       "name": "app.client_connection_source_grants",
       "disposition": "exported"
     },
