@@ -56,7 +56,7 @@ const secretLabel = "Quillfeather label";
 
 type Doors = AutonomousSourcingPersonaWritingWorkerPort;
 
-const inputs: AutonomousSourcingPersonaRunInputs = Object.freeze({
+const inputs: AutonomousSourcingPersonaRunInputs = {
   brief: {
     antiPatterns: [],
     company: {
@@ -130,7 +130,7 @@ const inputs: AutonomousSourcingPersonaRunInputs = Object.freeze({
     targetCompanyId: id,
   })),
   trigger: "first",
-});
+};
 
 const validAnswer = Object.freeze({
   keep: ["p1"],
