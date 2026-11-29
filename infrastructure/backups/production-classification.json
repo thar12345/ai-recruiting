@@ -122,6 +122,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_persona_run_uncovered_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_runs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_persona_versions",
       "disposition": "exported"
     },
@@ -155,6 +163,18 @@
     },
     {
       "name": "app.autonomous_sourcing_role_brain_suggestions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_personas",
       "disposition": "exported"
     },
     {
