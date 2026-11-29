@@ -38,6 +38,30 @@ export function mcpResourceUrl(origin: string): string {
   return `${checkedOrigin(origin)}${mcpResourcePath}`;
 }
 
+/**
+ * What a sign-in sends back to the client's redirect URI: a code, or an error,
+ * with the client's `state` echoed and the issuer as `iss` (RFC 9207). The
+ * client's own redirect URI is kept as it is, query included; only these
+ * parameters are set on it, replacing any of the same name.
+ */
+export type McpAuthorizationResponse = Readonly<{
+  issuer: string;
+  state: string | null;
+}> &
+  (Readonly<{ code: string }> | Readonly<{ error: McpOAuthErrorCode }>);
+
+export function mcpAuthorizationResponseUrl(
+  redirectUri: string,
+  response: McpAuthorizationResponse,
+): string {
+  const url = new URL(redirectUri);
+  if ("code" in response) url.searchParams.set("code", response.code);
+  else url.searchParams.set("error", response.error);
+  if (response.state !== null) url.searchParams.set("state", response.state);
+  url.searchParams.set("iss", response.issuer);
+  return url.toString();
+}
+
 export function mcpProtectedResourceMetadata(origin: string) {
   return {
     resource: mcpResourceUrl(origin),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  mcpAuthorizationResponseUrl,
   mcpAuthorizationServerMetadata,
   mcpClientMetadataDocumentSchema,
   mcpClientRegistrationRequestSchema,
@@ -228,5 +229,70 @@ describe("MCP OAuth responses", () => {
       mcpTokenResponseSchema.safeParse({ ...response, token_type: "bearer" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("the authorization response URL", () => {
+  const issuer = mcpIssuer(origin);
+
+  it("returns a code with the state and the issuer", () => {
+    expect(
+      mcpAuthorizationResponseUrl("https://claude.ai/api/mcp/auth_callback", {
+        code: "c0de_-AZ",
+        state: "a b&c=d",
+        issuer,
+      }),
+    ).toBe(
+      "https://claude.ai/api/mcp/auth_callback?code=c0de_-AZ&state=a+b%26c%3Dd&iss=https%3A%2F%2Fmcp.example.test",
+    );
+  });
+
+  it("returns a denial with the state and the issuer", () => {
+    expect(
+      mcpAuthorizationResponseUrl("http://localhost:53682/callback", {
+        error: "access_denied",
+        state: "s",
+        issuer,
+      }),
+    ).toBe(
+      "http://localhost:53682/callback?error=access_denied&state=s&iss=https%3A%2F%2Fmcp.example.test",
+    );
+  });
+
+  it("keeps the client's own query and replaces a parameter it tries to pre-set", () => {
+    expect(
+      mcpAuthorizationResponseUrl(
+        "https://app.example.test/cb?tenant=7&iss=evil&code=x",
+        {
+          code: "real",
+          state: "s",
+          issuer,
+        },
+      ),
+    ).toBe(
+      "https://app.example.test/cb?tenant=7&iss=https%3A%2F%2Fmcp.example.test&code=real&state=s",
+    );
+  });
+
+  it("leaves the state out when the request had none", () => {
+    expect(
+      mcpAuthorizationResponseUrl("https://claude.ai/cb", {
+        error: "invalid_request",
+        state: null,
+        issuer,
+      }),
+    ).toBe(
+      "https://claude.ai/cb?error=invalid_request&iss=https%3A%2F%2Fmcp.example.test",
+    );
+  });
+
+  it("refuses a redirect that is not a URL", () => {
+    expect(() =>
+      mcpAuthorizationResponseUrl("not a url", {
+        code: "c",
+        state: "s",
+        issuer,
+      }),
+    ).toThrow();
   });
 });

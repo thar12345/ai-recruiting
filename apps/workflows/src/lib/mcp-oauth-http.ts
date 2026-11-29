@@ -1,5 +1,8 @@
 import type { McpClientKind } from "@provena/application";
-import type { McpOAuthErrorCode } from "@provena/contracts";
+import {
+  mcpAuthorizationResponseUrl,
+  type McpOAuthErrorCode,
+} from "@provena/contracts";
 
 import { readBoundedBody } from "./bounded-body";
 
@@ -64,11 +67,7 @@ export function redirectErrorLocation(
   state: string | null,
   issuer: string,
 ): string {
-  const url = new URL(redirectUri);
-  url.searchParams.set("error", error);
-  if (state !== null) url.searchParams.set("state", state);
-  url.searchParams.set("iss", issuer);
-  return url.toString();
+  return mcpAuthorizationResponseUrl(redirectUri, { error, state, issuer });
 }
 
 const errorPage = `<!doctype html>

@@ -958,6 +958,7 @@ export {
 export {
   maximumMcpClientNameLength,
   maximumMcpRedirectUris,
+  mcpAuthorizationResponseUrl,
   mcpAuthorizationServerMetadata,
   mcpClientMetadataDocumentSchema,
   mcpClientRegistrationRequestSchema,
@@ -968,6 +969,7 @@ export {
   mcpResourcePath,
   mcpResourceUrl,
   mcpTokenResponseSchema,
+  type McpAuthorizationResponse,
   type McpClientMetadataDocument,
   type McpClientRegistrationRequest,
   type McpClientRegistrationResponse,
