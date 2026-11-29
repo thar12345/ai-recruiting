@@ -18,6 +18,7 @@ export const talentIntelligencePolicyAppliesAt = [
   "next_utc_day",
   "next_reservation",
   "next_request",
+  "next_read",
 ] as const;
 export type TalentIntelligencePolicyAppliesAt =
   (typeof talentIntelligencePolicyAppliesAt)[number];
@@ -26,6 +27,10 @@ export const talentIntelligencePolicyUnits = [
   "micro_usd",
   "minutes",
   "companies",
+  "runs",
+  "percent",
+  "people",
+  "points",
 ] as const;
 export type TalentIntelligencePolicyUnit =
   (typeof talentIntelligencePolicyUnits)[number];
@@ -99,6 +104,51 @@ export const talentIntelligencePolicySettings: readonly TalentIntelligencePolicy
       200,
       "next_request",
       "PRO-752",
+    ),
+    integer(
+      "manual_refresh_daily_limit",
+      "runs",
+      3,
+      0,
+      10,
+      "next_request",
+      "PRO-753",
+    ),
+    integer(
+      "manual_refresh_max_companies",
+      "companies",
+      500,
+      1,
+      2000,
+      "next_request",
+      "PRO-753",
+    ),
+    integer(
+      "refresh_headcount_move_min_percent",
+      "percent",
+      10,
+      1,
+      100,
+      "next_read",
+      "PRO-753",
+    ),
+    integer(
+      "refresh_headcount_move_min_people",
+      "people",
+      5,
+      1,
+      10_000,
+      "next_read",
+      "PRO-753",
+    ),
+    integer(
+      "refresh_openness_move_min_points",
+      "points",
+      10,
+      1,
+      100,
+      "next_read",
+      "PRO-753",
     ),
   ]);
 

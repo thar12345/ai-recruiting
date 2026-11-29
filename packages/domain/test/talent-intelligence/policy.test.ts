@@ -23,6 +23,11 @@ describe("talent intelligence policy catalogue", () => {
       "reservation_timeout_minutes",
       "company_lookup_reserve_micro_usd",
       "peer_tracking_daily_limit",
+      "manual_refresh_daily_limit",
+      "manual_refresh_max_companies",
+      "refresh_headcount_move_min_percent",
+      "refresh_headcount_move_min_people",
+      "refresh_openness_move_min_points",
     ]);
   });
 
@@ -36,12 +41,17 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup and 25 peers a day", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers and 3 manual refreshes a day", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
       company_lookup_reserve_micro_usd: 7_000,
       peer_tracking_daily_limit: 25,
+      manual_refresh_daily_limit: 3,
+      manual_refresh_max_companies: 500,
+      refresh_headcount_move_min_percent: 10,
+      refresh_headcount_move_min_people: 5,
+      refresh_openness_move_min_points: 10,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -148,6 +158,11 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "reservation_timeout_minutes",
         "company_lookup_reserve_micro_usd",
         "peer_tracking_daily_limit",
+        "manual_refresh_daily_limit",
+        "manual_refresh_max_companies",
+        "refresh_headcount_move_min_percent",
+        "refresh_headcount_move_min_people",
+        "refresh_openness_move_min_points",
       ].map((setting) => ({
         setting,
         code: "missing_setting",
