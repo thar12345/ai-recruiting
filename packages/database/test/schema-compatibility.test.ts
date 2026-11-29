@@ -1196,7 +1196,13 @@ describe("schema compatibility", () => {
     // exist only from this migration, so the worker minimum moves with the head. The two tables, the helpers
     // and the trigger that follows a snapshot's redaction are additive and no deployed web build reads
     // them, so the ledger floor and the web minimum stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129171438");
+    // Data signal kinds: the read door gains a result column and the apply door takes the derivation of schema
+    // 2, so a worker built before this migration can neither read nor apply and the worker minimum moves with
+    // the head. The twelve defaulted policy columns, the wider checks and the rebuilt open rule key are
+    // additive. A web build before this release cannot read a market signal that carries a function or the
+    // sixteen metrics rows until its own build is deployed, a window the release accepts, so the ledger floor
+    // and the web minimum stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129184629");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1370,7 +1376,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129171438");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129184629");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

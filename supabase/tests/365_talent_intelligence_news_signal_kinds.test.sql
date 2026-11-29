@@ -181,7 +181,7 @@ select is((select pg_catalog.count(*)::integer from (values
     ('private.apply_market_company_signals(uuid,text,date,uuid,jsonb,text,jsonb)',
       'private.market_signal_rules_in_force(policy_record)'),
     ('private.load_autonomous_sourcing_review_metrics(uuid,uuid,uuid,timestamp with time zone,integer,text)',
-      'strategy_change,leadership_arrival,tender_offer,none,untracked'))
+      'strategy_change,leadership_arrival,tender_offer,'))
     as patched(signature, fragment)
   where pg_catalog.strpos(pg_catalog.pg_get_functiondef(patched.signature::pg_catalog.regprocedure),
     patched.fragment) > 0), 6,
@@ -236,7 +236,8 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   'a fade is one to 120 whole months');
 select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.kind || ':' || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 9),
+  from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal between 10 and 11),
   '10:market_leadership_arrival_fade_months:integer:1:120,11:market_tender_offer_fade_months:integer:1:120',
   'the limits list the two fades after the nine of the earlier tickets');
 select is((select pg_catalog.string_agg(problem.setting_key || ':' || problem.problem || ':'
@@ -706,9 +707,11 @@ select is((pg_temp.document() -> 'fadeMonths') ? 'tender_offer', false,
 select is((pg_temp.read_rules('exa-365-z') -> 'fadeMonths' ->> 'leadership_arrival') || ':'
     || (pg_temp.read_rules('exa-365-z') -> 'fadeMonths' ->> 'tender_offer'),
   '9:6', 'the read door returns the two fades at the policy''s 9 and 6 months');
-select is((pg_temp.read_rules('exa-365-z') -> 'fadeMonths') - 'leadership_arrival' - 'tender_offer',
+select is((pg_temp.read_rules('exa-365-z') -> 'fadeMonths') - 'leadership_arrival' - 'tender_offer'
+    - 'recent_raise' - 'function_shrinking' - 'hiring_slowdown',
   pg_temp.document() -> 'fadeMonths', 'with the ten fades of the stored document unchanged');
-select is(pg_temp.read_rules('exa-365-z') - 'fadeMonths', pg_temp.document() - 'fadeMonths',
+select is(pg_temp.read_rules('exa-365-z') - 'fadeMonths' - 'recentRaise' - 'functionShrinking'
+    - 'hiringSlowdown' - 'enrichment', pg_temp.document() - 'fadeMonths',
   'and every other rule of the document unchanged');
 select is(pg_temp.read_rules('exa-365-z'), pg_temp.in_force(),
   'the rules the read door returns are the rules in force');
@@ -733,9 +736,10 @@ select is((pg_temp.read_rules('exa-365-z') -> 'fadeMonths' ->> 'leadership_arriv
     || (pg_temp.read_rules('exa-365-z') -> 'fadeMonths' ->> 'tender_offer'),
   '12:6', 'the read door now returns 12 and the tender offer fade as it was');
 
-create function pg_temp.idle_rule(p_kind text) returns jsonb language sql as $function$
-  select pg_catalog.jsonb_build_object('kind', p_kind, 'state', 'unknown', 'strength', null,
-    'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false)
+create function pg_temp.idle_rule(p_kind text, p_function text default null)
+returns jsonb language sql as $function$
+  select pg_catalog.jsonb_build_object('kind', p_kind, 'functionKey', p_function, 'state', 'unknown',
+    'strength', null, 'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false)
 $function$;
 -- The apply door as the worker calls it for company z, which holds no signal, with the given rules.
 create function pg_temp.apply_z(p_rules jsonb) returns text language sql as $function$
@@ -747,11 +751,17 @@ create function pg_temp.apply_z(p_rules jsonb) returns text language sql as $fun
     pg_temp.today(),
     pg_temp.q($q$select id::text from private.current_autonomous_sourcing_policy()$q$)::uuid,
     p_rules,
-    pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 0, 'liveSignalIds', '[]'::jsonb,
+    pg_catalog.jsonb_build_object('schemaVersion', 2, 'score', 0, 'liveSignalIds', '[]'::jsonb,
       'rules', pg_catalog.jsonb_build_array(pg_temp.idle_rule('stalled_funding'),
-        pg_temp.idle_rule('headcount_shrinking'), pg_temp.idle_rule('vesting_cohort')))::text)) ->> 'outcome'
+        pg_temp.idle_rule('headcount_shrinking'), pg_temp.idle_rule('vesting_cohort'),
+        pg_temp.idle_rule('recent_raise'), pg_temp.idle_rule('hiring_slowdown'))
+        || (select pg_catalog.jsonb_agg(pg_temp.idle_rule('function_shrinking', team.name)
+          order by team.name)
+          from pg_catalog.unnest(array['sales', 'engineering', 'product', 'marketing',
+            'customer_success', 'operations', 'finance', 'people', 'design', 'legal', 'research',
+            'consulting']) as team(name)))::text)) ->> 'outcome'
 $function$;
-grant execute on function pg_temp.idle_rule(text), pg_temp.apply_z(jsonb) to public;
+grant execute on function pg_temp.idle_rule(text, text), pg_temp.apply_z(jsonb) to public;
 
 select is(pg_temp.apply_z((select rules_json from ns_rules_before)), 'policy_changed',
   'an apply carrying the rules read before the Member moved the fade is refused as a changed policy');

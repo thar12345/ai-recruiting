@@ -851,19 +851,29 @@ create function pg_temp.rules() returns jsonb language sql as $function$
     from private.current_autonomous_sourcing_policy() as policy_row$q$)::jsonb
 $function$;
 create function pg_temp.r(p_kind text, p_state text, p_strength text default null,
-  p_occurred date default null) returns jsonb language sql as $function$
+  p_occurred date default null, p_function text default null) returns jsonb language sql as $function$
   select pg_catalog.jsonb_build_object(
-    'kind', p_kind, 'state', p_state,
+    'kind', p_kind, 'functionKey', p_function, 'state', p_state,
     'strength', case when p_state = 'true' then p_strength end,
     'occurredOn', case when p_state = 'true' then p_occurred::text end,
-    'dedupeKey', case when p_state = 'true' then p_kind || ':' || p_occurred::text end,
+    'dedupeKey', case when p_state = 'true'
+      then p_kind || ':' || coalesce(p_function || ':', '') || p_occurred::text end,
     'evidence', case when p_state = 'true' then '{"figure": 7}'::jsonb end,
     'live', p_state = 'true')
 $function$;
+create function pg_temp.slots() returns jsonb language sql as $function$
+  select pg_catalog.jsonb_build_array(pg_temp.r('recent_raise', 'unknown'),
+      pg_temp.r('hiring_slowdown', 'unknown'))
+    || (select pg_catalog.jsonb_agg(pg_temp.r('function_shrinking', 'unknown', null, null, team.name)
+      order by team.name)
+      from pg_catalog.unnest(array['sales', 'engineering', 'product', 'marketing', 'customer_success',
+        'operations', 'finance', 'people', 'design', 'legal', 'research', 'consulting']) as team(name))
+$function$;
 create function pg_temp.der(p_score integer, p_live jsonb, p_s jsonb, p_h jsonb, p_v jsonb)
 returns jsonb language sql as $function$
-  select pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', p_score,
-    'liveSignalIds', p_live, 'rules', pg_catalog.jsonb_build_array(p_s, p_h, p_v))
+  select pg_catalog.jsonb_build_object('schemaVersion', 2, 'score', p_score,
+    'liveSignalIds', p_live,
+    'rules', pg_catalog.jsonb_build_array(p_s, p_h, p_v) || pg_temp.slots())
 $function$;
 create function pg_temp.idle_s() returns jsonb language sql as $function$
   select pg_temp.r('stalled_funding', 'unknown')
@@ -909,7 +919,7 @@ create function pg_temp.work() returns text language sql as $function$
     || (select pg_catalog.count(*) from app.autonomous_sourcing_cycles)::text$q$)
 $function$;
 grant execute on function pg_temp.sg(integer, integer, text, text, date, boolean, date, text),
-  pg_temp.fp(integer), pg_temp.rules(), pg_temp.r(text, text, text, date),
+  pg_temp.fp(integer), pg_temp.rules(), pg_temp.r(text, text, text, date, text), pg_temp.slots(),
   pg_temp.der(integer, jsonb, jsonb, jsonb, jsonb), pg_temp.idle_s(), pg_temp.idle_h(),
   pg_temp.idle_v(), pg_temp.ap(integer, jsonb), pg_temp.stamp(integer), pg_temp.sig(integer),
   pg_temp.chg(integer), pg_temp.work() to public;

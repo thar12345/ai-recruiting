@@ -3726,11 +3726,30 @@ async function signalInputs(
   };
 }
 
-/** A derivation that finds headcount shrinking true, high, and nothing else. */
+const derivationFunctions = [
+  "sales",
+  "engineering",
+  "product",
+  "marketing",
+  "customer_success",
+  "operations",
+  "finance",
+  "people",
+  "design",
+  "legal",
+  "research",
+  "consulting",
+] as const;
+
+/**
+ * A derivation that finds headcount shrinking true, high, and nothing else: the seventeen slots of
+ * schema 2, the five company-wide rules and function shrinking for each of twelve functions.
+ */
 function shrinkingDerivation(asOf: string) {
-  const unknown = (kind: string) => ({
+  const unknown = (kind: string, functionKey: string | null = null) => ({
     dedupeKey: null,
     evidence: null,
+    functionKey,
     kind,
     live: false,
     occurredOn: null,
@@ -3744,6 +3763,7 @@ function shrinkingDerivation(asOf: string) {
       {
         dedupeKey: `headcount_shrinking:${asOf}`,
         evidence: { declineBp: 2000 },
+        functionKey: null,
         kind: "headcount_shrinking",
         live: true,
         occurredOn: asOf,
@@ -3751,8 +3771,13 @@ function shrinkingDerivation(asOf: string) {
         strength: "high",
       },
       unknown("vesting_cohort"),
+      unknown("recent_raise"),
+      unknown("hiring_slowdown"),
+      ...derivationFunctions.map((functionKey) =>
+        unknown("function_shrinking", functionKey),
+      ),
     ],
-    schemaVersion: 1,
+    schemaVersion: 2,
     score: 30,
   };
 }
@@ -4124,7 +4149,7 @@ async function newsCleanup(owner: Client) {
   );
   await owner.query(
     `update app.ai_prompt_versions set activated_at=
-       (select applied_at from app.schema_revisions where revision='20261129171438')
+       (select applied_at from app.schema_revisions where revision='20261129184629')
      where id=$1::uuid`,
     [newsPromptId],
   );

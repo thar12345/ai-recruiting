@@ -547,12 +547,13 @@ select is((select pg_catalog.jsonb_build_object(
   'version 1 reads the four defaults');
 select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 11),
+  from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal between 12 and 15),
   '12:company_enrichment_reserve_micro_usd:100000:5000000,13:crustdata_credit_price_micro_usd:10000:2000000,'
   || '14:company_enrichment_daily_limit_micro_usd:0:500000000,15:company_enrichment_not_found_retry_days:30:365',
   'the four limits are rows 12 to 15');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 15,
-  'fifteen settings can be changed');
+select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 27,
+  'twenty-seven settings can be changed');
 select is(pg_temp.trap($q$insert into app.talent_intelligence_policy_versions (version_number, origin,
     company_enrichment_reserve_micro_usd) values (900, 'migration', 0)$q$),
   'talent_intelligence_policy_versions_enrichment_reserve_check', 'the reserve check refuses 0');

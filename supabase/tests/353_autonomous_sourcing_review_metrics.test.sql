@@ -447,14 +447,15 @@ create function pg_temp.grp(p_counts text) returns jsonb language sql immutable 
     from pg_catalog.unnest(pg_catalog.string_to_array(p_counts, ',')) as item(entry)
   ) as given on given.name = wanted.name
 $function$;
--- The fourteen signal rows, the same way.
+-- The sixteen signal rows, the same way.
 create function pg_temp.sig(p_counts text) returns jsonb language sql immutable as $function$
   select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('bucket', wanted.name,
     'shown', coalesce(given.shown, 0), 'decided', coalesce(given.decided, 0),
     'approved', coalesce(given.approved, 0)) order by wanted.ordinal)
   from pg_catalog.unnest(array['layoffs', 'stalled_funding', 'headcount_shrinking', 'hiring_freeze',
     'down_round', 'leadership_exits', 'acquired', 'rto_mandate', 'vesting_cohort', 'strategy_change',
-    'leadership_arrival', 'tender_offer', 'none', 'untracked']) with ordinality as wanted(name, ordinal)
+    'leadership_arrival', 'tender_offer', 'recent_raise', 'hiring_slowdown', 'none',
+    'untracked']) with ordinality as wanted(name, ordinal)
   left join (
     select pg_catalog.split_part(item.entry, '=', 1) as name,
       pg_catalog.split_part(pg_catalog.split_part(item.entry, '=', 2), ':', 1)::integer as shown,
@@ -587,7 +588,7 @@ select is(pg_temp.m(pg_temp.tid(31), pg_temp.t(0), 365, 'policy') ->> 'outcome',
   'so does the longest window with the settings split');
 
 -- ---------------------------------------------------------------------------
--- The shape: exact keys, four company groups, fourteen signal buckets, two verdicts
+-- The shape: exact keys, four company groups, sixteen signal buckets, two verdicts
 -- ---------------------------------------------------------------------------
 
 select is(pg_temp.keys(pg_temp.m(null, pg_temp.t(0), 90, 'none') -> 'metrics'),
@@ -622,8 +623,8 @@ select is((select pg_catalog.string_agg(row_entry ->> 'group', ',' order by posi
 select is((select pg_catalog.string_agg(row_entry ->> 'bucket', ',' order by position)
   from pg_catalog.jsonb_array_elements(pg_temp.g(pg_temp.m(null, pg_temp.t(0), 90, 'none'), '{bySignal}'))
     with ordinality as listed(row_entry, position)),
-  'layoffs,stalled_funding,headcount_shrinking,hiring_freeze,down_round,leadership_exits,acquired,rto_mandate,vesting_cohort,strategy_change,leadership_arrival,tender_offer,none,untracked',
-  'fourteen signal buckets, the twelve kinds and then none and untracked');
+  'layoffs,stalled_funding,headcount_shrinking,hiring_freeze,down_round,leadership_exits,acquired,rto_mandate,vesting_cohort,strategy_change,leadership_arrival,tender_offer,recent_raise,hiring_slowdown,none,untracked',
+  'sixteen signal buckets, the fourteen company-wide kinds and then none and untracked');
 select is(pg_temp.keys(pg_temp.g(pg_temp.m(null, pg_temp.t(0), 90, 'none'), '{decisionTime}')),
   'clampedCount,count,medianMs,missingCount,p90Ms', 'a decision time has five keys');
 select is(pg_temp.keys(pg_temp.m(null, pg_temp.t(0), 90, 'none') #> '{metrics,perRole,0}'),
@@ -865,7 +866,7 @@ select is(pg_temp.summed('policy', '{queue}'), pg_temp.whole('{queue}'), 'the qu
 select is(pg_temp.summed('policy', '{rejectSample}'), pg_temp.whole('{rejectSample}'), 'and the samples');
 select is(pg_temp.summed('policy', '{byVerdict,maybe}'), pg_temp.whole('{byVerdict,maybe}'), 'and a verdict');
 select is(pg_temp.summed('policy', '{byGroup,0}'), pg_temp.whole('{byGroup,0}'), 'and a company group');
-select is(pg_temp.summed('policy', '{bySignal,13}'), pg_temp.whole('{bySignal,13}'), 'and a signal bucket');
+select is(pg_temp.summed('policy', '{bySignal,15}'), pg_temp.whole('{bySignal,15}'), 'and a signal bucket');
 select is(pg_temp.m(pg_temp.tid(31), pg_temp.t(0), 90, 'policy') #> '{metrics,groups,0,byCycle}',
   pg_catalog.jsonb_build_array(pg_temp.cyc(303, 3, 'completed', 1, 3, 3, 2)),
   'one Role''s split lists that Role''s cycles of the group by id');

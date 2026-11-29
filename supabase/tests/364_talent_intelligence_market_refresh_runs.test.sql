@@ -225,6 +225,14 @@ select is((select private.talent_intelligence_policy_settings(policy_row)::pg_ca
     - 'market_tender_offer_fade_months' - 'company_enrichment_reserve_micro_usd'
     - 'crustdata_credit_price_micro_usd' - 'company_enrichment_daily_limit_micro_usd'
     - 'company_enrichment_not_found_retry_days'
+    - 'market_recent_raise_months' - 'market_recent_raise_strength_level'
+    - 'market_function_shrinking_months' - 'market_function_shrinking_min_decline_percent'
+    - 'market_function_shrinking_high_decline_percent'
+    - 'market_function_shrinking_min_team_headcount'
+    - 'market_function_shrinking_min_gap_percent' - 'market_hiring_slowdown_average_months'
+    - 'market_hiring_slowdown_min_drop_percent'
+    - 'market_hiring_slowdown_min_average_open_jobs'
+    - 'market_hiring_slowdown_strength_level' - 'market_enrichment_fresh_days'
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,
@@ -2083,14 +2091,21 @@ create function pg_temp.fp(p_company uuid) returns text language sql as $functio
   select pg_temp.q(pg_catalog.format($q$select private.market_signal_input_fingerprint(%L)$q$, p_company))
 $function$;
 create function pg_temp.der(p_score integer, p_live jsonb) returns jsonb language sql as $function$
-  select pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', p_score, 'liveSignalIds', p_live,
-    'rules', pg_catalog.jsonb_build_array(
-      pg_catalog.jsonb_build_object('kind', 'stalled_funding', 'state', 'unknown', 'strength', null,
-        'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false),
-      pg_catalog.jsonb_build_object('kind', 'headcount_shrinking', 'state', 'unknown', 'strength', null,
-        'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false),
-      pg_catalog.jsonb_build_object('kind', 'vesting_cohort', 'state', 'unknown', 'strength', null,
-        'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false)))
+  select pg_catalog.jsonb_build_object('schemaVersion', 2, 'score', p_score, 'liveSignalIds', p_live,
+    'rules', (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'kind', slot.kind, 'functionKey', slot.function_key, 'state', 'unknown', 'strength', null,
+        'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false)
+      order by slot.ordinal)
+      from (values
+        (1, 'stalled_funding', null), (2, 'headcount_shrinking', null),
+        (3, 'vesting_cohort', null), (4, 'recent_raise', null), (5, 'hiring_slowdown', null),
+        (6, 'function_shrinking', 'sales'), (7, 'function_shrinking', 'engineering'),
+        (8, 'function_shrinking', 'product'), (9, 'function_shrinking', 'marketing'),
+        (10, 'function_shrinking', 'customer_success'), (11, 'function_shrinking', 'operations'),
+        (12, 'function_shrinking', 'finance'), (13, 'function_shrinking', 'people'),
+        (14, 'function_shrinking', 'design'), (15, 'function_shrinking', 'legal'),
+        (16, 'function_shrinking', 'research'), (17, 'function_shrinking', 'consulting')
+      ) as slot (ordinal, kind, function_key)))
 $function$;
 -- The apply door as the worker calls it, with the fingerprint a fresh read would give.
 create function pg_temp.apply(p_company uuid, p_derivation jsonb, p_fingerprint text default null)
@@ -2156,11 +2171,11 @@ select pg_temp.x($q$update app.market_companies set tracking_status = 'dormant',
     openness_policy_version_id = 'a5000000-0000-4000-8000-000000000001',
     openness_rule_version = 'market-signal-rules-v1' where exa_company_id = 'exa-364-ap3'$q$);
 select is(pg_temp.apply(pg_temp.mid('exa-364-ap3'),
-    '{"schemaVersion":1,"score":0,"rules":[],"liveSignalIds":[]}'::jsonb) ->> 'outcome', 'applied',
+    '{"schemaVersion":2,"score":0,"rules":[],"liveSignalIds":[]}'::jsonb) ->> 'outcome', 'applied',
   'a dormant company with a score is zeroed');
 select is(pg_temp.olog(pg_temp.mid('exa-364-ap3')), '30>0', 'and the log keeps the score it held');
 select is(pg_temp.apply(pg_temp.mid('exa-364-ap3'),
-    '{"schemaVersion":1,"score":5,"rules":[],"liveSignalIds":[]}'::jsonb) ->> 'outcome', 'invalid_request',
+    '{"schemaVersion":2,"score":5,"rules":[],"liveSignalIds":[]}'::jsonb) ->> 'outcome', 'invalid_request',
   'and a dormant company cannot hold a score');
 select is(pg_temp.olog(pg_temp.mid('exa-364-ap3')), '30>0', 'which logged nothing');
 
