@@ -1184,7 +1184,13 @@ describe("schema compatibility", () => {
     // only the head moves and every minimum stays where it was.
     // The Role persona store adds five tables, helpers and four doors that nothing calls yet, so
     // only the head moves and every minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129115217");
+    // The persona writer adds defaulted columns to the store's run table, widened checks and two
+    // spend helpers replaced with the same signature and shape, which a deployed build never
+    // notices, and seven doors only the new write-autonomous-sourcing-personas-v1 function calls.
+    // An older worker has no such function, so the worker's minimum cannot be left behind a
+    // database that the function's doors are missing from, while the web build calls nothing of
+    // it: only the head and the worker minimum move, and the ledger floor stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129133957");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1358,7 +1364,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129053016");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081600");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129133957");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

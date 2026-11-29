@@ -151,21 +151,36 @@ test("a run has exactly the domain's statuses, triggers and failure reasons, in 
     ),
     [...autonomousSourcingPersonaRunTriggers],
   );
+});
+
+/**
+ * The failure reasons only the persona writer's finish helper writes (PRO-784). The store's own fail
+ * door never accepts them.
+ */
+const writerOnlyFailureReasons = ["cycle_ended", "completion_refused"];
+
+test("the newest failure reason check has exactly the domain's failure reasons, in order", async () => {
+  const sql = await newestMigrationContaining(
+    "add constraint autonomous_sourcing_persona_runs_failure_reason_check check (",
+  );
   assert.deepEqual(
     literalsAfter(
       sql,
-      "autonomous_sourcing_persona_runs_failure_reason_check check (\n    failure_reason is null or failure_reason in (",
+      "add constraint autonomous_sourcing_persona_runs_failure_reason_check check (\n    failure_reason is null or failure_reason in (",
     ),
     [...autonomousSourcingPersonaRunFailureReasons],
   );
 });
 
-test("the fail door accepts exactly the domain's failure reasons", async () => {
+test("the fail door accepts the domain's failure reasons except the writer's own", async () => {
   const sql = await migration();
   const body = functionBody(sql, doors.fail.name);
-  assert.deepEqual(literalsAfter(body, "p_failure_reason not in ("), [
-    ...autonomousSourcingPersonaRunFailureReasons,
-  ]);
+  assert.deepEqual(
+    literalsAfter(body, "p_failure_reason not in ("),
+    autonomousSourcingPersonaRunFailureReasons.filter(
+      (reason) => !writerOnlyFailureReasons.includes(reason),
+    ),
+  );
 });
 
 test("the one-open-run rule names the domain's writing status", async () => {
