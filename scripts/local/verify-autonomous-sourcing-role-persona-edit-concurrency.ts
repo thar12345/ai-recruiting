@@ -15,6 +15,9 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * - two Members' edit and retirement of one persona: the second answers stale;
  * - at the policy maximum, a Member's add and a completion that adds one: whichever commits
  *   second answers persona_count, in both orders.
+ * - a Member's edit of a persona below the approval bar and the upkeep of the round that would
+ *   retire it: an edit that commits first gives the persona a new version with no decisions, so the
+ *   upkeep keeps it; an upkeep that commits first retires it, and the edit answers persona_retired.
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -758,6 +761,258 @@ async function addAtTheMaximum(
   assert.equal(await actionCount(owner, world), actions);
 }
 
+const defaultPolicyId = "a5000000-0000-4000-8000-000000000001";
+
+type Cycle = Readonly<{ id: string; number: number }>;
+
+/** A role_personas cycle written by hand, on the brief of the world and the default policy. */
+async function createCycle(
+  owner: Client,
+  world: World,
+  number: number,
+  status: "completed" | "planning",
+): Promise<Cycle> {
+  const cycleId = randomUUID();
+  const jobId = randomUUID();
+  await as(
+    owner,
+    "provena_migrator",
+    `with job as (
+       insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,
+         idempotency_key,input_json,correlation_id)
+       values($1::uuid,'fixture-cycle-job','bulk','autonomous_sourcing_cycle',$2::uuid,'pending',1,$1::text,'{}'::jsonb,
+         pg_catalog.gen_random_uuid()))
+     insert into app.autonomous_sourcing_cycles(id,role_id,cycle_number,status,trigger,policy_version_id,
+       role_brain_version_id,job_run_id,completed_at,persona_mode,brief_id)
+     select $2::uuid,$3::uuid,$4,$5,'manual',$6::uuid,brain.latest_approved_version_id,$1::uuid,
+       case when $5 = 'completed' then pg_catalog.now() end,'role_personas',$7::uuid
+     from app.role_brains as brain where brain.role_id = $3::uuid`,
+    [
+      jobId,
+      cycleId,
+      world.roleId,
+      number,
+      status,
+      defaultPolicyId,
+      world.briefId,
+    ],
+  );
+  return { id: cycleId, number };
+}
+
+async function endCycle(owner: Client, cycle: Cycle) {
+  await as(
+    owner,
+    "provena_migrator",
+    "update app.autonomous_sourcing_cycles set status='completed', completed_at=pg_catalog.now() where id=$1::uuid",
+    [cycle.id],
+  );
+}
+
+/**
+ * Gives the persona a persisted search in the closed cycle and fifteen results of its current
+ * version that the Members rejected, so it is under the default bar of fifteen decisions and five
+ * percent approved. All of it goes through the owner, as the later tickets' doors will.
+ */
+async function rejectedFifteenTimes(
+  owner: Client,
+  world: World,
+  history: Cycle,
+  personaId: string,
+  rank: number,
+) {
+  const searchId = randomUUID();
+  await as(
+    owner,
+    "provena_migrator",
+    `do $seed$
+     declare
+       version_ref uuid;
+       person_ref uuid;
+       snapshot_ref uuid;
+       result_ref uuid;
+       batch_ref uuid;
+       judgement_ref uuid;
+       step integer;
+     begin
+       select persona_row.current_version_id into version_ref
+       from app.autonomous_sourcing_role_personas as persona_row where persona_row.id = '${personaId}'::uuid;
+       insert into app.autonomous_sourcing_cycle_role_personas(cycle_id,role_id,persona_id,persona_version_id,
+         plan_rank,plan_status,company_searches_planned)
+       values('${history.id}'::uuid,'${world.roleId}'::uuid,'${personaId}'::uuid,version_ref,${String(rank)},'planned',1);
+       insert into app.autonomous_sourcing_persona_searches(id,role_id,cycle_id,persona_id,persona_version_id,
+         plan_ordinal,scope,target_company_id,variant_kind,variant_index,fingerprint,query_text,num_results,
+         reserve_micro_usd,status,cost_micro_usd,cost_reported,dispatched_at,settled_at,returned_count,
+         drop_counts_json,profiles_found)
+       values('${searchId}'::uuid,'${world.roleId}'::uuid,'${history.id}'::uuid,'${personaId}'::uuid,version_ref,
+         ${String(rank)},'company','${world.companies[0]}'::uuid,'all_titles',0,
+         pg_catalog.md5('${searchId}') || pg_catalog.md5('x${searchId}'),'lane query',50,47000,'persisted',47000,true,
+         pg_catalog.now(),pg_catalog.now(),15,
+         '{"quarantined":0,"employer":0,"excludedEmployer":0,"title":0,"location":0,"experience":0,"tenure":0,"pastEmployer":0,"education":0,"suppressed":0,"pipeline":0,"duplicate":0,"identityConflict":0,"redactedProfile":0}'::jsonb,
+         15);
+       for step in 1 .. 15 loop
+         person_ref := pg_catalog.gen_random_uuid();
+         snapshot_ref := pg_catalog.gen_random_uuid();
+         result_ref := pg_catalog.gen_random_uuid();
+         batch_ref := pg_catalog.gen_random_uuid();
+         judgement_ref := pg_catalog.gen_random_uuid();
+         insert into app.people(id,full_name) values(person_ref,'Synthetic lane person');
+         insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,profile_json,
+           content_checksum,observed_at)
+         values(snapshot_ref,person_ref,5,'Synthetic lane person',
+           '{"schemaVersion":5,"profileText":"Led card payment systems."}'::jsonb,
+           'lane-' || snapshot_ref::text,pg_catalog.now());
+         insert into app.autonomous_sourcing_results(id,role_id,person_id,profile_snapshot_id,first_cycle_id,
+           persona_search_id,role_persona_version_id,status)
+         values(result_ref,'${world.roleId}'::uuid,person_ref,snapshot_ref,'${history.id}'::uuid,
+           '${searchId}'::uuid,version_ref,'queued');
+         insert into app.autonomous_sourcing_judgement_batches(id,role_id,cycle_id,batch_index,status,result_ids,
+           attempt_count,settled_at)
+         values(batch_ref,'${world.roleId}'::uuid,'${history.id}'::uuid,
+           (select coalesce(pg_catalog.max(batch_row.batch_index), -1) + 1
+            from app.autonomous_sourcing_judgement_batches as batch_row where batch_row.cycle_id = '${history.id}'::uuid),
+           'persisted',array[result_ref],1,pg_catalog.now());
+         insert into app.autonomous_sourcing_judgements(id,role_id,result_id,cycle_id,batch_id,attempt,status,verdict,
+           model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,
+           profile_snapshot_id,projection_version,seniority_level,seniority_fit)
+         select judgement_ref,'${world.roleId}'::uuid,result_ref,'${history.id}'::uuid,batch_ref,1,'judged','strong',
+           'strong','[{"stableKey":"must_have:1","modelReading":"met","reading":"met","evidence":"Led card payment systems."}]'::jsonb,
+           '[]'::jsonb,'The profile fits the role.',
+           (select prompt_row.id from app.ai_prompt_versions as prompt_row
+            where prompt_row.capability = 'autonomous_sourcing_judgement'),
+           brain_row.latest_approved_version_id,snapshot_ref,1,'mid','within'
+         from app.role_brains as brain_row where brain_row.role_id = '${world.roleId}'::uuid;
+         insert into app.autonomous_sourcing_review_decisions(role_id,result_id,person_id,cycle_id,decision,quick_picks,
+           judge_verdict,decided_by_member_id,judgement_id)
+         values('${world.roleId}'::uuid,result_ref,person_ref,'${history.id}'::uuid,'rejected',
+           array['wrong_company_type'],'strong','${world.memberA.id}'::uuid,judgement_ref);
+       end loop;
+     end
+     $seed$`,
+  );
+}
+
+const upkeepSql = `select outcome, retired_count as "retired", flagged_count as "flagged"
+  from private.apply_autonomous_sourcing_role_persona_upkeep($1::uuid, $2::uuid)`;
+
+type Upkeep = Outcome & { retired: number | null; flagged: number | null };
+
+async function personaState(owner: Client, personaId: string) {
+  const result = await as<{
+    status: string;
+    reason: string | null;
+    held: boolean;
+    versions: number;
+  }>(
+    owner,
+    "provena_migrator",
+    `select persona_row.status, persona_row.retired_reason as reason,
+       persona_row.held_by_member_id is not null as held,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_role_persona_versions as count_row
+        where count_row.persona_id = persona_row.id) as versions
+     from app.autonomous_sourcing_role_personas as persona_row where persona_row.id = $1::uuid`,
+    [personaId],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0];
+}
+
+/**
+ * Two personas of the writer, each rejected fifteen times and so below the default approval bar. The
+ * upkeep of a round and a Member's edit of the same persona meet on the Role's lock: an edit that
+ * wins gives the persona a version with no decisions, so the upkeep that waits keeps it; an upkeep
+ * that wins retires the persona, so the edit that waits answers persona_retired.
+ */
+async function upkeepAgainstEdit(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const rows = await personas(owner, world);
+  const editedFirst = byLabel(rows, "Cards engineers (agent)");
+  const upkeepFirst = byLabel(rows, "Fifteenth by the run");
+  assert.equal(editedFirst.held, false);
+  assert.equal(upkeepFirst.held, false);
+  const history = await createCycle(owner, world, 1, "completed");
+  await rejectedFifteenTimes(owner, world, history, editedFirst.id, 0);
+
+  // The Member's edit holds the Role's lock; the round's upkeep waits, then finds a new version.
+  const open = await createCycle(owner, world, 2, "planning");
+  const edit = await holdAs<Edited>(
+    first,
+    "provena_web",
+    editSql,
+    editValues(
+      world,
+      world.memberA,
+      editedFirst.id,
+      Number(editedFirst.lock),
+      "Cards engineers (edited under upkeep)",
+      "Cards Engineer",
+    ),
+  );
+  assert.equal(edit.rows[0]?.outcome, "edited");
+  const waiting = await startBlocked<Upkeep>(
+    owner,
+    second,
+    "provena_worker",
+    upkeepSql,
+    [open.id, randomUUID()],
+  ).catch(async (error: unknown) => {
+    await first.query("rollback");
+    throw error;
+  });
+  await first.query("commit");
+  const kept = await waiting.pending;
+  await second.query("commit");
+  assert.equal(kept.rows[0]?.outcome, "applied");
+  assert.equal(kept.rows[0]?.retired, 0);
+  assert.equal(kept.rows[0]?.flagged, 0);
+  const editedState = await personaState(owner, editedFirst.id);
+  assert.equal(editedState.status, "active");
+  assert.equal(editedState.held, true);
+  assert.equal(editedState.versions, editedFirst.versions + 1);
+
+  // The upkeep of the next round holds the lock and retires the second persona; the Member's edit
+  // of it waits and is answered that the persona is retired.
+  await endCycle(owner, open);
+  await rejectedFifteenTimes(owner, world, history, upkeepFirst.id, 1);
+  const next = await createCycle(owner, world, 3, "planning");
+  const retiring = await holdAs<Upkeep>(first, "provena_worker", upkeepSql, [
+    next.id,
+    randomUUID(),
+  ]);
+  assert.equal(retiring.rows[0]?.outcome, "applied");
+  assert.equal(retiring.rows[0]?.retired, 1);
+  const lateEdit = await startBlocked<Edited>(
+    owner,
+    second,
+    "provena_web",
+    editSql,
+    editValues(
+      world,
+      world.memberB,
+      upkeepFirst.id,
+      Number(upkeepFirst.lock),
+      "Fifteenth edited too late",
+      "Payments Engineer",
+    ),
+  ).catch(async (error: unknown) => {
+    await first.query("rollback");
+    throw error;
+  });
+  await first.query("commit");
+  const refused = await lateEdit.pending;
+  await second.query("commit");
+  assert.equal(refused.rows[0]?.outcome, "persona_retired");
+  const retiredState = await personaState(owner, upkeepFirst.id);
+  assert.equal(retiredState.status, "retired");
+  assert.equal(retiredState.reason, "low_approval");
+  assert.equal(retiredState.held, false);
+  assert.equal(retiredState.versions, upkeepFirst.versions);
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingRolePersonaEditConcurrencyArguments(
@@ -786,6 +1041,7 @@ async function main() {
     assert.equal(await runStatus(owner, runId), "completed");
     await editAgainstRetirement(owner, first, second, world);
     await addAtTheMaximum(owner, first, second, world);
+    await upkeepAgainstEdit(owner, first, second, world);
     console.log("Autonomous sourcing role persona edit concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
