@@ -161,6 +161,9 @@ Gate names, all parsed as the exact string `1` in
   [market-company-snapshots.md](market-company-snapshots.md). With `OPENAI_API_KEY` it lets the daily market news
   research queue and make research calls, which spend money unattended. See
   [market-news-research.md](market-news-research.md). The daily evaluation of the market signals does not need it.
+- `TALENT_INTELLIGENCE_ENABLED`, workflows only. Without it `reserveTalentIntelligenceSpend` answers `gate_closed`, so
+  no talent intelligence job makes a paid call. Jobs that compute from stored data still run. It is not in readiness.
+  See [talent-intelligence.md](talent-intelligence.md).
 - `SENDING_AUTHORITY_POLICY` with `SENDING_SCOPED_GRANT_ID`.
 - `EXA_SEARCH_AVAILABLE`, web only. The web cannot see `EXA_API_KEY`, so this
   flag opens the `exa_search` runtime gate in

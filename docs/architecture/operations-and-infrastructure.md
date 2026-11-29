@@ -125,12 +125,15 @@ current command checks, rewrite saved values or enqueue duplicate work.
 The helper restores each trigger's original mode after success or failure and
 requires the trigger definitions and modes to match the original inventory.
 
-The two triggers that keep autonomous sourcing settings versions whole are
-constraint triggers, so they stay enabled during that load. The after-insert trigger
-on `app.autonomous_sourcing_policy_changes` writes the migration-recreated policy
+The two triggers that keep autonomous sourcing settings versions whole, and the
+two that keep talent intelligence policy versions whole, are constraint triggers, so
+they stay enabled during that load. The after-insert trigger on
+`app.autonomous_sourcing_policy_changes` writes the migration-recreated policy
 version rows from the exported change rows, and the guard on
 `app.autonomous_sourcing_policy_versions` still refuses an operator version without
-its change row.
+its change row. The talent intelligence pair does the same for
+`app.talent_intelligence_policy_changes` and `app.talent_intelligence_policy_versions`,
+and its guard refuses a Member version without its change row.
 
 Staging maintenance custody (`scripts/backup/staging-maintenance-*.ts`): snapshot
 inside a quiesced transaction including Auth and Storage inventory, operator
