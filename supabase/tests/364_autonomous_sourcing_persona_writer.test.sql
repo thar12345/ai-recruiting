@@ -45,6 +45,8 @@ begin
 end
 $function$;
 grant execute on function pg_temp.q(text), pg_temp.x(text) to public;
+grant provena_web to postgres with inherit false, set true;
+grant provena_worker to postgres with inherit false, set true;
 
 -- Objects, ledger, prompt row and grants.
 select is((select pg_catalog.count(*)::integer from writer_objects as object_row
@@ -87,6 +89,7 @@ select is(pg_temp.q($q$select private.autonomous_sourcing_persona_writer_reserve
   'one attempt holds 400,000 millionths of a dollar');
 
 -- The prompt row: seeded inactive with the reviewed id, model, effort and hashes.
+set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.ai_prompt_versions as prompt_row
   where prompt_row.capability = 'autonomous_sourcing_role_personas'), 1,
   'the capability has one prompt version');
@@ -121,6 +124,7 @@ select throws_ok($q$insert into app.ai_prompt_versions (id, capability, version_
     prompt_row.model_default, 'x', prompt_row.output_schema_json, prompt_row.schema_hash
   from app.ai_prompt_versions as prompt_row where prompt_row.capability = 'autonomous_sourcing_role_personas'$q$,
   '23505', null, 'a second version 1 of the capability is refused');
+reset role;
 
 -- The run table's new columns, checks and the failure list.
 select is((select pg_catalog.string_agg(attribute_row.attname || ':'
