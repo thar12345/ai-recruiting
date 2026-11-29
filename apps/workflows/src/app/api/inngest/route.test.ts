@@ -15,6 +15,10 @@ import { createDatabase } from "@provena/database";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import {
+  createOpenAIContextBrainComposer,
+  unavailableContextBrainComposer,
+} from "@provena/integrations/context-brain/openai-composition";
+import {
   createOpenAIContextItemExtractor,
   unavailableContextItemExtractor,
 } from "@provena/integrations/context-brain/openai-extraction";
@@ -240,6 +244,11 @@ vi.mock("@provena/integrations/company-brain/openai", () => ({
   unavailableCompanyBrainResearch: { research: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/context-brain/openai-composition", () => ({
+  createOpenAIContextBrainComposer: vi.fn(),
+  unavailableContextBrainComposer: { compose: vi.fn() },
+}));
+
 vi.mock("@provena/integrations/context-brain/openai-extraction", () => ({
   createOpenAIContextItemExtractor: vi.fn(),
   unavailableContextItemExtractor: { extract: vi.fn() },
@@ -325,6 +334,17 @@ vi.mock("../../../inngest/sweep-context-requests", async (importOriginal) => {
   return {
     ...actual,
     createSweepContextRequests: vi.fn(actual.createSweepContextRequests),
+  };
+});
+
+vi.mock("../../../inngest/build-context-brain", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/build-context-brain")
+    >();
+  return {
+    ...actual,
+    createBuildContextBrain: vi.fn(actual.createBuildContextBrain),
   };
 });
 
@@ -560,6 +580,7 @@ import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
+import { createBuildContextBrain } from "../../../inngest/build-context-brain";
 import { createExtractContextItem } from "../../../inngest/extract-context-item";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
@@ -585,7 +606,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 102,
+      function_count: 104,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -954,6 +975,43 @@ describe("Inngest serve route", () => {
     expect(on.status).toBe(200);
     expect(createOpenAIContextItemExtractor).toHaveBeenCalledWith(sharedKey);
     expect(vi.mocked(createExtractContextItem).mock.lastCall![3]).toBe(true);
+  });
+
+  it("builds the Company Brain with the composer only with the shared key, and only while MCP Connect is configured", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIContextBrainComposer).not.toHaveBeenCalled();
+    const off = vi.mocked(createBuildContextBrain).mock.lastCall!;
+    expect(off[2]).toBe(unavailableContextBrainComposer);
+    expect(off[3]).toBe(false);
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        openAiApiKey: sharedKey,
+        mcpConnect: Object.freeze({
+          publicOrigin: "https://mcp.example.test",
+          redirectAllowlist: Object.freeze([
+            "https://claude.ai/api/mcp/auth_callback",
+          ]),
+        }),
+      }),
+    );
+    const on = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(on.status).toBe(200);
+    expect(createOpenAIContextBrainComposer).toHaveBeenCalledWith(sharedKey);
+    expect(vi.mocked(createBuildContextBrain).mock.lastCall![3]).toBe(true);
   });
 
   it("runs the context request sweep only while MCP Connect is configured", async () => {
@@ -1620,6 +1678,8 @@ describe("Inngest serve route", () => {
           "provena-workflows-build-autonomous-sourcing-target-list-v1-failure",
           1,
         ],
+        ["provena-workflows-build-context-brain-v1", 3],
+        ["provena-workflows-build-context-brain-v1-failure", 1],
         ["provena-workflows-check-slack-channels-v1", 2],
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],

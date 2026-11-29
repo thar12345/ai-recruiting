@@ -48,6 +48,10 @@ import {
   unavailableCompanyBrainResearch,
 } from "@provena/integrations/company-brain/openai";
 import {
+  createOpenAIContextBrainComposer,
+  unavailableContextBrainComposer,
+} from "@provena/integrations/context-brain/openai-composition";
+import {
   createOpenAIContextItemExtractor,
   unavailableContextItemExtractor,
 } from "@provena/integrations/context-brain/openai-extraction";
@@ -109,6 +113,7 @@ import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
+import { createBuildContextBrain } from "../../../inngest/build-context-brain";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
@@ -250,6 +255,12 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableContextItemExtractor
       : createOpenAIContextItemExtractor(config.openAiApiKey);
+  // The build function runs only with MCP Connect on. Without the key every call fails closed as a
+  // configuration failure, at no cost.
+  const contextBrainComposer =
+    config.openAiApiKey === undefined
+      ? unavailableContextBrainComposer
+      : createOpenAIContextBrainComposer(config.openAiApiKey);
   const companyResearch =
     config.openAiApiKey === undefined
       ? unavailableCompanyBrainResearch
@@ -762,6 +773,12 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           contextItemExtractor,
+          config.mcpConnect !== undefined,
+        ),
+        createBuildContextBrain(
+          client,
+          database,
+          contextBrainComposer,
           config.mcpConnect !== undefined,
         ),
         createSweepContextRequests(

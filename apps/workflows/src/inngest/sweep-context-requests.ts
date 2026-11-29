@@ -1,12 +1,17 @@
 import {
   importRoleInputsAsContext,
+  queueDueContextBrainBuilds,
   requeueContextItemExtractions,
   sweepContextRequests,
   type ClientContextManualPort,
   type ClientContextRequestPort,
+  type ContextBrainBuildPort,
   type ContextItemExtractionPort,
 } from "@provena/application";
-import { contextExtractionRequeueBatchMaximum } from "@provena/domain";
+import {
+  contextBrainBuildSweepBatchMaximum,
+  contextExtractionRequeueBatchMaximum,
+} from "@provena/domain";
 import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 
@@ -15,6 +20,8 @@ export const contextRequestSweepBatchSize = 200;
 export const roleInputImportBatchSize = 25;
 export const contextItemExtractionRequeueBatchSize =
   contextExtractionRequeueBatchMaximum;
+export const contextBrainBuildQueueBatchSize =
+  contextBrainBuildSweepBatchMaximum;
 
 /**
  * Records expired and cancelled context requests and queues the first request of every connected
@@ -27,17 +34,22 @@ export const contextItemExtractionRequeueBatchSize =
  * items whose extraction never ran or stalled: it queues the first attempt of an item that has
  * none, asks again for an attempt stuck past its grace, and queues the next attempt of one that hit
  * the daily ceiling on an earlier day, up to 100 items a pass, in a step of its own so a failure
- * there repeats neither of the others. The step outputs hold counts and a flag, never an
- * identifier. It runs only while MCP Connect is on. The copied text is personal data, so the import
- * starts only when an owner turns MCP Connect on, and the extraction and Brain builds of later
- * tickets are what consume it. The sweep needs the switch too, because no connection can be served
- * otherwise.
+ * there repeats neither of the others. A fourth step queues the Company Brain builds that are due,
+ * up to 25 a pass: a Company whose research changed since its last build, whose extracted facts
+ * that build did not read, or whose build used an item that is gone, and it wakes a queued build
+ * whose driver was lost. It leaves a Company alone for an hour after a failed build, for the day
+ * after it hit its call ceiling, and for a day after three failures in a row. The step outputs hold
+ * counts and a flag, never an identifier. It runs only while MCP Connect is on. The copied text is
+ * personal data, so the import starts only when an owner turns MCP Connect on, and the extraction
+ * and the Brain builds are what consume it. The sweep needs the switch too, because no connection
+ * can be served otherwise.
  */
 export function createSweepContextRequests(
   inngest: Inngest,
   database: Pick<ClientContextRequestPort, "sweepContextRequests"> &
     Pick<ClientContextManualPort, "importRoleInputsAsContext"> &
-    Pick<ContextItemExtractionPort, "requeueContextItemExtractions">,
+    Pick<ContextItemExtractionPort, "requeueContextItemExtractions"> &
+    Pick<ContextBrainBuildPort, "queueDueContextBrainBuilds">,
   enabled: boolean,
   newCorrelationId: () => string = randomUUID,
 ) {
@@ -63,6 +75,11 @@ export function createSweepContextRequests(
             hasMore: false,
           },
           extractions: {
+            queuedCount: 0,
+            redispatchedCount: 0,
+            hasMore: false,
+          },
+          brainBuilds: {
             queuedCount: 0,
             redispatchedCount: 0,
             hasMore: false,
@@ -114,7 +131,23 @@ export function createSweepContextRequests(
           };
         },
       );
-      return { ...swept, roleInputs, extractions };
+      const brainBuilds = await step.run(
+        "queue-due-context-brain-builds",
+        async () => {
+          const result = await queueDueContextBrainBuilds(database, {
+            limit: contextBrainBuildQueueBatchSize,
+            correlationId: newCorrelationId(),
+          });
+          if (result.outcome !== "queued")
+            throw new Error("The context brain build sweep was refused.");
+          return {
+            queuedCount: result.queuedCount,
+            redispatchedCount: result.redispatchedCount,
+            hasMore: result.hasMore,
+          };
+        },
+      );
+      return { ...swept, roleInputs, extractions, brainBuilds };
     },
   );
 }

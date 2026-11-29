@@ -1,0 +1,247 @@
+import { eventType, type Inngest } from "inngest";
+
+import {
+  claimContextBrainBuild,
+  composeContextBrain,
+  deadLetterContextBrainBuild,
+  queueContextBrainBuildForTrigger,
+  type ContextBrainBuildPort,
+  type ContextBrainComposerPort,
+  type DeadLetterContextBrainBuildPortResult,
+  type QueueContextBrainBuildTrigger,
+} from "@provena/application";
+import {
+  contextBrainBuildRequestedEnvelopeSchema,
+  contextBrainBuildRequestedEventName,
+  contextBrainComposeRequestedEnvelopeSchema,
+  contextBrainComposeRequestedEventName,
+  contextItemRemovedEnvelopeSchema,
+  contextItemRemovedEventName,
+} from "@provena/contracts";
+import {
+  contextBrainBuildClaimAttemptsMaximum,
+  contextBrainBuildDebounceSeconds,
+} from "@provena/domain";
+
+export const contextBrainBuildRequestedEvent = eventType(
+  contextBrainBuildRequestedEventName,
+  { schema: contextBrainBuildRequestedEnvelopeSchema, version: "1" },
+);
+export const contextItemRemovedEvent = eventType(contextItemRemovedEventName, {
+  schema: contextItemRemovedEnvelopeSchema,
+  version: "1",
+});
+export const contextBrainComposeRequestedEvent = eventType(
+  contextBrainComposeRequestedEventName,
+  { schema: contextBrainComposeRequestedEnvelopeSchema, version: "1" },
+);
+
+type BuildDatabase = Pick<
+  ContextBrainBuildPort,
+  | "beginContextBrainComposition"
+  | "claimContextBrainBuild"
+  | "deadLetterContextBrainBuild"
+  | "queueContextBrainBuildForTrigger"
+  | "settleContextBrainBuild"
+>;
+
+/** What the function returns: outcome names, ids and counts, never a fact, a quote or any text. */
+export type BuildContextBrainResult = Readonly<{
+  outcome: string;
+  buildId: string | null;
+  versionNumber: number | null;
+  path: string | null;
+  callCount: number;
+  factCount: number;
+  webItemCount: number;
+  keptItemCount: number;
+  droppedItemCount: number;
+  refusedItemCount: number;
+  conflictCount: number;
+  errorCode: string | null;
+}>;
+
+function summary(
+  outcome: string,
+  values: Partial<Omit<BuildContextBrainResult, "outcome">> = {},
+): BuildContextBrainResult {
+  return Object.freeze({
+    outcome,
+    buildId: values.buildId ?? null,
+    versionNumber: values.versionNumber ?? null,
+    path: values.path ?? null,
+    callCount: values.callCount ?? 0,
+    factCount: values.factCount ?? 0,
+    webItemCount: values.webItemCount ?? 0,
+    keptItemCount: values.keptItemCount ?? 0,
+    droppedItemCount: values.droppedItemCount ?? 0,
+    refusedItemCount: values.refusedItemCount ?? 0,
+    conflictCount: values.conflictCount ?? 0,
+    errorCode: values.errorCode ?? null,
+  });
+}
+
+function triggerOf(name: string): QueueContextBrainBuildTrigger | null {
+  switch (name) {
+    case contextBrainBuildRequestedEventName:
+      return "extraction_finished";
+    case contextItemRemovedEventName:
+      return "item_removed";
+    case contextBrainComposeRequestedEventName:
+      return "compose_requested";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The retries-exhausted state as a named function, so a test can reach it; the SDK does not
+ * expose the derived failure function to a test engine. An envelope that no longer parses is
+ * `not_eligible`: guessing at an event id would dead-letter somebody else's build. The failed run's
+ * id and the event that drove it find the build, so a build another run holds is left alone.
+ */
+export async function deadLetterContextBrainBuildAfterRetries(
+  database: Pick<BuildDatabase, "deadLetterContextBrainBuild">,
+  eventData: unknown,
+  workflowRunId: unknown,
+): Promise<DeadLetterContextBrainBuildPortResult> {
+  const original =
+    contextBrainBuildRequestedEnvelopeSchema.safeParse(eventData);
+  if (!original.success)
+    return Object.freeze({ outcome: "not_eligible" as const });
+  return deadLetterContextBrainBuild(database, {
+    outboxEventId: original.data.outboxEventId,
+    workflowRunId,
+  });
+}
+
+const afterRetryAt = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
+
+/**
+ * Builds a new version of a Company Brain from what the client's own material says and what public
+ * web research found, and publishes it. Three events start it: an extraction that kept a Company
+ * fact, a Member removing an item, and the compose request of a build the sweep or a Member queued.
+ *
+ * The first step queues a build or joins the one already queued, so triggers that arrive close
+ * together share one; a run that joined returns at once. The run that queued it sleeps thirty seconds
+ * before it claims, so a burst of triggers is one build. Claiming waits, a step each, while an
+ * extraction of the Company's own items is still running (for at most ten minutes) or another build
+ * or run holds the Brain, rechecking at the time the database names, and gives up after twenty
+ * checks. One build per Brain composes at a time, and the claim fences the run that holds it.
+ *
+ * Composing is one step, with the doors that read the input and settle the build and the model calls
+ * between them, because the facts, web text and live version the begin door returns must not become
+ * a step output: Inngest keeps step outputs in run history. Every step returns outcome names, ids
+ * and counts, and no event, return value or thrown message carries a fact, a quote or any text. The
+ * paid calls are safe to repeat: a retried step begins again, the call of the failed attempt is
+ * settled, a build begins at most four times and a Company is held to a daily number of calls. A
+ * failure that can be retried is recorded before the step throws; every terminal outcome returns,
+ * and the build records its own failure. A newer build queued meanwhile supersedes the one composing.
+ *
+ * Retries are 3. Concurrency is four runs and one per Company, because a Company's builds are
+ * serial by design and each holds model calls for minutes. A Role event returns
+ * `role_scope_unsupported` until the Role Brain build exists. With MCP Connect off the function
+ * returns `disabled` before any step, so nothing is read, no model is called and no money is spent.
+ */
+export function createBuildContextBrain(
+  inngest: Inngest,
+  database: BuildDatabase,
+  composer: ContextBrainComposerPort,
+  enabled: boolean,
+) {
+  return inngest.createFunction(
+    {
+      concurrency: [{ limit: 4 }, { key: "event.data.companyId", limit: 1 }],
+      id: "build-context-brain-v1",
+      name: "Build a Company Brain from client context and web research",
+      onFailure: async ({ event, step }) =>
+        step.run("dead-letter-context-brain-build", () =>
+          deadLetterContextBrainBuildAfterRetries(
+            database,
+            event.data.event.data,
+            event.data.run_id,
+          ),
+        ),
+      retries: 3,
+      triggers: [
+        contextBrainBuildRequestedEvent,
+        contextItemRemovedEvent,
+        contextBrainComposeRequestedEvent,
+      ],
+    },
+    async ({ event, runId, step }) => {
+      if (!enabled) return summary("disabled");
+      const trigger = triggerOf(event.name);
+      if (trigger === null) return summary("not_found");
+
+      const queued = await step.run("queue-context-brain-build", () =>
+        queueContextBrainBuildForTrigger(database, {
+          companyId: event.data.companyId,
+          roleId: event.data.roleId,
+          trigger,
+          recordId: event.data.recordId,
+          outboxEventId: event.data.outboxEventId,
+          correlationId: event.data.correlationId,
+        }),
+      );
+      if (queued.outcome !== "queued")
+        return summary(
+          queued.outcome,
+          "buildId" in queued ? { buildId: queued.buildId } : {},
+        );
+      const { buildId } = queued;
+
+      await step.sleep(
+        "debounce-context-brain-build",
+        `${contextBrainBuildDebounceSeconds}s`,
+      );
+
+      let claimedBuild = false;
+      for (
+        let attempt = 1;
+        attempt <= contextBrainBuildClaimAttemptsMaximum;
+        attempt += 1
+      ) {
+        const claim = await step.run(
+          `claim-context-brain-build-${attempt}`,
+          () =>
+            claimContextBrainBuild(database, {
+              buildId,
+              workflowRunId: runId,
+            }),
+        );
+        if (claim.outcome === "claimed") {
+          claimedBuild = true;
+          break;
+        }
+        if (claim.outcome === "waiting" || claim.outcome === "busy") {
+          await step.sleepUntil(
+            `wait-context-brain-build-${attempt}`,
+            afterRetryAt(claim.retryAt),
+          );
+          continue;
+        }
+        return summary(claim.outcome, {
+          buildId,
+          errorCode:
+            claim.outcome === "company_unavailable"
+              ? "company_unavailable"
+              : null,
+        });
+      }
+      if (!claimedBuild) throw new Error("context_brain_build_wait_exhausted");
+
+      const composed = await step.run("compose-context-brain", async () => {
+        const result = await composeContextBrain(database, composer, {
+          buildId,
+          workflowRunId: runId,
+          correlationId: event.data.correlationId,
+        });
+        if (result.outcome === "retryable_failure")
+          throw new Error("context_brain_build_retryable");
+        return result;
+      });
+      return summary(composed.outcome, { ...composed, buildId });
+    },
+  );
+}

@@ -3,6 +3,7 @@ import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
 import { inngestCheckpoints } from "../test/inngest-checkpoints";
 import {
+  contextBrainBuildQueueBatchSize,
   contextItemExtractionRequeueBatchSize,
   createSweepContextRequests,
   roleInputImportBatchSize,
@@ -13,6 +14,8 @@ const correlationId = "99999999-9999-4999-8999-999999999999";
 const importCorrelationId = "88888888-8888-4888-8888-888888888888";
 
 const extractionCorrelationId = "77777777-7777-4777-8777-777777777777";
+
+const buildCorrelationId = "66666666-6666-4666-8666-666666666666";
 
 function setup(enabled = true) {
   const sweepContextRequests = vi.fn().mockResolvedValue({
@@ -35,10 +38,17 @@ function setup(enabled = true) {
     redispatchedCount: 2,
     hasMore: true,
   });
+  const queueDueContextBrainBuilds = vi.fn().mockResolvedValue({
+    outcome: "queued",
+    queuedCount: 6,
+    redispatchedCount: 1,
+    hasMore: true,
+  });
   const correlationIds = [
     correlationId,
     importCorrelationId,
     extractionCorrelationId,
+    buildCorrelationId,
   ];
   const fn = createSweepContextRequests(
     new Inngest({ id: "synthetic-context-requests", isDev: true }),
@@ -46,6 +56,7 @@ function setup(enabled = true) {
       sweepContextRequests,
       importRoleInputsAsContext,
       requeueContextItemExtractions,
+      queueDueContextBrainBuilds,
     },
     enabled,
     () => correlationIds.shift() ?? extractionCorrelationId,
@@ -55,6 +66,7 @@ function setup(enabled = true) {
     sweepContextRequests,
     importRoleInputsAsContext,
     requeueContextItemExtractions,
+    queueDueContextBrainBuilds,
     run: () =>
       inngestCheckpoints({
         function: fn,
@@ -93,12 +105,18 @@ describe("context request sweep", () => {
           redispatchedCount: 0,
           hasMore: false,
         },
+        brainBuilds: {
+          queuedCount: 0,
+          redispatchedCount: 0,
+          hasMore: false,
+        },
       },
       error: undefined,
     });
     expect(test.sweepContextRequests).not.toHaveBeenCalled();
     expect(test.importRoleInputsAsContext).not.toHaveBeenCalled();
     expect(test.requeueContextItemExtractions).not.toHaveBeenCalled();
+    expect(test.queueDueContextBrainBuilds).not.toHaveBeenCalled();
   });
 
   it("sweeps one bounded batch and passes the counts through", async () => {
@@ -139,6 +157,11 @@ describe("context request sweep", () => {
           redispatchedCount: 2,
           hasMore: true,
         },
+        brainBuilds: {
+          queuedCount: 6,
+          redispatchedCount: 1,
+          hasMore: true,
+        },
       },
       error: undefined,
     });
@@ -161,6 +184,49 @@ describe("context request sweep", () => {
       limit: 100,
       correlationId: extractionCorrelationId,
     });
+  });
+
+  it("then queues the Company Brain builds that are due, under its own correlation id", async () => {
+    const test = setup();
+    expect(contextBrainBuildQueueBatchSize).toBe(25);
+    const { result } = await test.run();
+    expect(result).toMatchObject({
+      brainBuilds: { queuedCount: 6, redispatchedCount: 1, hasMore: true },
+    });
+    expect(test.queueDueContextBrainBuilds).toHaveBeenCalledOnce();
+    expect(test.queueDueContextBrainBuilds).toHaveBeenCalledWith({
+      limit: 25,
+      correlationId: buildCorrelationId,
+    });
+  });
+
+  it("lets a failed build sweep retry without claiming it completed", async () => {
+    const test = setup();
+    test.queueDueContextBrainBuilds.mockRejectedValue(
+      new Error("synthetic build sweep failed"),
+    );
+    const outcome = await test.run();
+    expect(outcome.error).toBeDefined();
+    expect(outcome.result).toBeUndefined();
+  });
+
+  it("treats a refused build sweep as a failure, not a completed one", async () => {
+    const test = setup();
+    test.queueDueContextBrainBuilds.mockResolvedValue({
+      outcome: "invalid_request",
+    });
+    const outcome = await test.run();
+    expect(outcome.error).toBeDefined();
+    expect(outcome.result).toBeUndefined();
+  });
+
+  it("does not sweep builds after an extraction sweep that failed", async () => {
+    const test = setup();
+    test.requeueContextItemExtractions.mockRejectedValue(
+      new Error("synthetic extraction sweep failed"),
+    );
+    await test.run();
+    expect(test.queueDueContextBrainBuilds).not.toHaveBeenCalled();
   });
 
   it("lets a failed extraction sweep retry without claiming it completed", async () => {
