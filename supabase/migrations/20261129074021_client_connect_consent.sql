@@ -173,12 +173,24 @@ begin
 end
 $tables$;
 
+create function private.client_connection_resumable(p_connection_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $function$
+  select exists (select 1 from app.client_connections as connection_row
+      where connection_row.id = p_connection_id and connection_row.status = 'active')
+    and not exists (select 1 from app.mcp_oauth_tokens as token_row
+      join app.mcp_oauth_grants as grant_row on grant_row.id = token_row.grant_id
+      where grant_row.connection_id = p_connection_id)
+$function$;
+comment on function private.client_connection_resumable(uuid) is
+  'Internal helper, no runtime grant. True while a connection is active and none of its grants has ever had a token pair issued, which is when the client may allow again from a new sign-in handle because the first code was never redeemed.';
+
 create function private.load_client_connect_consent(p_handle_hash text, p_invite_token_hash text)
 returns jsonb language plpgsql stable security definer set search_path = '' as $function$
 declare
   request_row app.mcp_oauth_authorization_requests%rowtype;
   client_row app.mcp_oauth_clients%rowtype;
   invite app.client_connect_invitations%rowtype;
+  connection_row app.client_connections%rowtype;
   company_name text;
   inviter_name text;
 begin
@@ -203,11 +215,27 @@ begin
   end if;
   select invite_row.* into invite from app.client_connect_invitations as invite_row
   where invite_row.token_hash = p_invite_token_hash;
-  if invite.id is null or invite.status not in ('pending', 'opened')
-    or invite.expires_at <= pg_catalog.statement_timestamp() then
+  if invite.id is null or invite.expires_at <= pg_catalog.statement_timestamp()
+    or invite.status not in ('pending', 'opened', 'accepted') then
     return pg_catalog.jsonb_build_object('outcome', 'invite_required');
   end if;
-  if invite.company_id is not null then
+  if invite.status = 'accepted' then
+    select connection_candidate.* into connection_row
+    from app.client_connections as connection_candidate
+    where connection_candidate.invitation_id = invite.id;
+    if connection_row.id is null
+      or connection_row.oauth_client_id <> request_row.oauth_client_id
+      or not private.client_connection_resumable(connection_row.id) then
+      return pg_catalog.jsonb_build_object('outcome', 'invite_required');
+    end if;
+    select company_row.name into company_name from app.companies as company_row
+    where company_row.id = connection_row.company_id
+      and company_row.status = 'active'::app.company_status
+      and company_row.archived_at is null;
+    if company_name is null then
+      return pg_catalog.jsonb_build_object('outcome', 'invite_required');
+    end if;
+  elsif invite.company_id is not null then
     select company_row.name into company_name from app.companies as company_row
     where company_row.id = invite.company_id
       and company_row.status = 'active'::app.company_status
@@ -228,14 +256,15 @@ begin
     'redirectUri', request_row.redirect_uri,
     'handleExpiresAt', request_row.expires_at,
     'contactEmail', invite.contact_email::text,
-    'contactName', invite.contact_name,
-    'companyMode', case when invite.company_id is not null then 'existing' else 'new' end,
+    'contactName', coalesce(connection_row.contact_name, invite.contact_name),
+    'companyMode', case when invite.company_id is not null or connection_row.id is not null
+      then 'existing' else 'new' end,
     'companyName', company_name,
     'inviterName', inviter_name);
 end
 $function$;
 comment on function private.load_client_connect_consent(text, text) is
-  'Public bearer door for the consent page. Two capabilities bind one read: the sign-in handle hash and the hash of the invite link token the browser carries. A bad, unknown, consumed or expired handle is unavailable. A live handle with a missing, unknown, closed, expired or inactive-Company invite is invite_required. Otherwise returns what the page shows: the client kind, the metadata document id for such a client, the redirect URI, the handle expiry, the invite''s contact email and name, the Company mode and name, and the inviter. Never returns the client''s self-reported name, the state, a hash or an id. Writes nothing. Web only.';
+  'Public bearer door for the consent page. Two capabilities bind one read: the sign-in handle hash and the hash of the invite link token the browser carries. A bad, unknown, consumed or expired handle is unavailable. A live handle with a missing, unknown, closed, expired or inactive-Company invite is invite_required. An accepted invite counts as live only while its connection is active, belongs to the same client as the handle and has never had a token pair issued, so a client whose first code was never redeemed can allow again; the page then shows the existing Company. Otherwise returns what the page shows: the client kind, the metadata document id for such a client, the redirect URI, the handle expiry, the invite''s contact email and name, the Company mode and name, and the inviter. Never returns the client''s self-reported name, the state, a hash or an id. Writes nothing. Web only.';
 
 create function private.accept_client_connection(
   p_handle_hash text, p_invite_token_hash text, p_contact_name text, p_contact_title text,
@@ -251,6 +280,7 @@ declare
   client_row app.mcp_oauth_clients%rowtype;
   invite app.client_connect_invitations%rowtype;
   inviter app.members%rowtype;
+  connection_row app.client_connections%rowtype;
   company_row app.companies%rowtype;
   matched app.companies%rowtype;
   created record;
@@ -263,6 +293,7 @@ declare
     pg_catalog.normalize(p_company_name, 'NFKC'), space_pattern, ' ', 'g')), '');
   normalized_domain text := nullif(pg_catalog.lower(pg_catalog.btrim(
     pg_catalog.normalize(p_company_domain, 'NFKC'))), '');
+  resuming boolean := false;
   stop_reason text;
   stop_company_id uuid;
   target_company_id uuid;
@@ -292,9 +323,20 @@ begin
 
   select invite_row.* into invite from app.client_connect_invitations as invite_row
   where invite_row.token_hash = p_invite_token_hash for update;
-  if invite.id is null or invite.status not in ('pending', 'opened')
-    or invite.expires_at <= pg_catalog.statement_timestamp() then
+  if invite.id is null or invite.expires_at <= pg_catalog.statement_timestamp()
+    or invite.status not in ('pending', 'opened', 'accepted') then
     return pg_catalog.jsonb_build_object('outcome', 'invite_required');
+  end if;
+  if invite.status = 'accepted' then
+    select connection_candidate.* into connection_row
+    from app.client_connections as connection_candidate
+    where connection_candidate.invitation_id = invite.id for update;
+    if connection_row.id is null
+      or connection_row.oauth_client_id <> request_row.oauth_client_id
+      or not private.client_connection_resumable(connection_row.id) then
+      return pg_catalog.jsonb_build_object('outcome', 'invite_required');
+    end if;
+    resuming := true;
   end if;
 
   if normalized_name is null or pg_catalog.char_length(normalized_name) > 200
@@ -310,8 +352,9 @@ begin
       <> pg_catalog.cardinality(p_source_groups)
     or p_code_hash is null or p_code_hash !~ '^[a-f0-9]{64}$'
     or p_correlation_id is null
-    or (invite.company_id is not null and (p_company_name is not null or p_company_domain is not null))
-    or (invite.company_id is null and (normalized_company is null
+    or ((resuming or invite.company_id is not null)
+      and (p_company_name is not null or p_company_domain is not null))
+    or (not resuming and invite.company_id is null and (normalized_company is null
       or pg_catalog.char_length(normalized_company) > 200
       or normalized_company ~ '[[:cntrl:]]' or normalized_company ~ '[[:space:]]{2,}'
       or (normalized_domain is not null and (
@@ -321,9 +364,23 @@ begin
     return pg_catalog.jsonb_build_object('outcome', 'invalid_request');
   end if;
 
-  select member_row.* into inviter from app.members as member_row
-  where member_row.id = invite.created_by_member_id for share;
-  if inviter.id is null or inviter.status <> 'active'::app.member_status then
+  if resuming then
+    select company_candidate.* into company_row from app.companies as company_candidate
+    where company_candidate.id = connection_row.company_id
+      and company_candidate.status = 'active'::app.company_status
+      and company_candidate.archived_at is null
+    for share;
+    if company_row.id is null then
+      return pg_catalog.jsonb_build_object('outcome', 'invite_required');
+    end if;
+    target_company_id := company_row.id;
+  else
+    select member_row.* into inviter from app.members as member_row
+    where member_row.id = invite.created_by_member_id for share;
+  end if;
+  if resuming then
+    null;
+  elsif inviter.id is null or inviter.status <> 'active'::app.member_status then
     stop_reason := 'inviter_inactive';
   elsif invite.company_id is not null then
     select company_candidate.* into company_row from app.companies as company_candidate
@@ -375,6 +432,37 @@ begin
       pg_catalog.jsonb_build_object('invitationId', invite.id, 'reason', stop_reason,
         'matchedCompanyId', stop_company_id), now_value);
     return pg_catalog.jsonb_build_object('outcome', 'needs_review');
+  end if;
+
+  if resuming then
+    update app.client_connections
+    set contact_name = normalized_name, contact_title = normalized_title,
+      lock_version = lock_version + 1
+    where id = connection_row.id;
+    update app.client_connection_source_grants as grant_row
+    set granted = grant_row.source_group = any (p_source_groups),
+      changed_at = case
+        when grant_row.granted is distinct from (grant_row.source_group = any (p_source_groups))
+          then now_value else grant_row.changed_at end
+    where grant_row.connection_id = connection_row.id and grant_row.changed_by_kind = 'client';
+    issued := private.issue_mcp_authorization_code(
+      p_handle_hash, target_company_id, connection_row.id, p_code_hash);
+    if issued->>'outcome' is distinct from 'issued' then
+      raise exception 'client connect code issue failed' using errcode = 'P0001';
+    end if;
+    insert into app.audit_events (
+      action, resource_type, resource_id, actor_kind, correlation_id, after_json, occurred_at)
+    values ('client_connect.connection_resumed', 'client_connection', connection_row.id,
+      'system'::app.actor_kind, p_correlation_id,
+      pg_catalog.jsonb_build_object('connectionId', connection_row.id, 'companyId', target_company_id,
+        'invitationId', invite.id,
+        'sourceGroups', pg_catalog.to_jsonb((
+          select pg_catalog.array_agg(chosen.source_group order by chosen.source_group)
+          from pg_catalog.unnest(p_source_groups) as chosen(source_group)))),
+      now_value);
+    return pg_catalog.jsonb_build_object('outcome', 'connected',
+      'redirectUri', issued->>'redirectUri', 'state', issued->>'state',
+      'outboxEventId', null);
   end if;
 
   if company_row.id is distinct from target_company_id then
@@ -437,7 +525,7 @@ begin
 end
 $function$;
 comment on function private.accept_client_connection(text, text, text, text, text, text, text[], text, uuid) is
-  'Public bearer door behind the consent page Allow button. The sign-in handle hash and the invite link token hash are the two capabilities; no Member session is read. One transaction locks the authorization request, then the invitation, then the Company, and either connects or stops for review. Connects: creates the Company when the invite proposed one (private.create_company with the inviting Member as actor and the invite id as idempotency key), creates the connection and its six source grant rows, marks the invite accepted, issues the single-use authorization code and writes a system audit row without personal data. Stops for review (needs_review, handle consumed, nothing attached, no code) when the inviting Member is no longer active or the confirmed name matches another Company. Outcomes: connected, needs_review, unavailable, invite_required, invalid_request. Web only.';
+  'Public bearer door behind the consent page Allow button. The sign-in handle hash and the invite link token hash are the two capabilities; no Member session is read. One transaction locks the authorization request, then the invitation, then the connection of an accepted invitation, then the inviting Member and the Company, and either connects or stops for review. Connects: creates the Company when the invite proposed one (private.create_company with the inviting Member as actor and the invite id as idempotency key), creates the connection and its six source grant rows, marks the invite accepted, issues the single-use authorization code and writes a system audit row without personal data. Stops for review (needs_review, handle consumed, nothing attached, no code) when the inviting Member is no longer active or the confirmed name matches another Company. An invitation already accepted resumes instead: while its connection is active, belongs to the same client as the handle and has never had a token pair issued, a new handle reuses that connection and its Company, replaces the source choices and name with the ones submitted, issues a fresh code and writes a system audit row. Once any token pair exists the invitation is finished and the door answers invite_required. Outcomes: connected, needs_review, unavailable, invite_required, invalid_request. Web only.';
 
 create function private.decline_client_connect_consent(p_handle_hash text)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
@@ -470,7 +558,8 @@ begin
   foreach f in array array[
     'private.load_client_connect_consent(text,text)',
     'private.accept_client_connection(text,text,text,text,text,text,text[],text,uuid)',
-    'private.decline_client_connect_consent(text)'
+    'private.decline_client_connect_consent(text)',
+    'private.client_connection_resumable(uuid)'
   ] loop
     execute pg_catalog.format('revoke all on function %s from public, anon, authenticated, service_role, authenticator, supabase_auth_admin, provena_web, provena_worker, provena_release_operator, provena_backup', f);
   end loop;
@@ -490,7 +579,8 @@ begin
     or pg_catalog.to_regclass('app.mcp_oauth_clients') is null
     or pg_catalog.to_regprocedure('private.create_company(uuid,uuid,text,text,text,uuid,uuid)') is null
     or pg_catalog.to_regprocedure('private.issue_mcp_authorization_code(text,uuid,uuid,text)') is null
-    or pg_catalog.to_regprocedure('private.inline_company_name_identity(text)') is null then
+    or pg_catalog.to_regprocedure('private.inline_company_name_identity(text)') is null
+    or pg_catalog.to_regclass('app.mcp_oauth_tokens') is null then
     raise exception 'client connect consent prerequisites are missing';
   end if;
 end

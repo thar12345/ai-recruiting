@@ -311,7 +311,8 @@ async function main() {
       });
     }
 
-    // Two handles for one invite: the second takes its own request, then waits on the invite.
+    // Two handles for one invite: the second takes its own request, waits on the invite, then
+    // finds it accepted with no token pair issued, so it resumes the one connection.
     {
       const winnerHandle = await newHandle(owner, fixture);
       const loserHandle = await newHandle(owner, fixture);
@@ -324,24 +325,28 @@ async function main() {
         accepting(loserHandle, invite, null),
       );
       assert.equal(result.winner.outcome, "connected");
-      assert.equal(result.loser.outcome, "invite_required");
-      const won = await snapshot<ConsentState>(owner, consentStateSql, [
-        sha256(winnerHandle),
-        sha256(invite),
-      ]);
-      assert.deepEqual(won, {
-        connections: 1,
-        grants: 1,
-        sourceRows: 6,
-        inviteStatus: "accepted",
-        consumed: true,
-      });
-      const lost = await snapshot<ConsentState>(owner, consentStateSql, [
-        sha256(loserHandle),
-        sha256(invite),
-      ]);
-      assert.equal(lost.grants, 0);
-      assert.equal(lost.consumed, false);
+      assert.equal(result.loser.outcome, "connected");
+      for (const handle of [winnerHandle, loserHandle]) {
+        const state = await snapshot<ConsentState>(owner, consentStateSql, [
+          sha256(handle),
+          sha256(invite),
+        ]);
+        assert.deepEqual(state, {
+          connections: 1,
+          grants: 1,
+          sourceRows: 6,
+          inviteStatus: "accepted",
+          consumed: true,
+        });
+      }
+      const audits = await snapshot<{ created: number; resumed: number }>(
+        owner,
+        `select
+          (select count(*)::integer from app.audit_events where action = 'client_connect.connection_created' and resource_id = (select id from app.client_connections where invitation_id = (select id from app.client_connect_invitations where token_hash = $1))) as created,
+          (select count(*)::integer from app.audit_events where action = 'client_connect.connection_resumed' and resource_id = (select id from app.client_connections where invitation_id = (select id from app.client_connect_invitations where token_hash = $1))) as resumed`,
+        [sha256(invite)],
+      );
+      assert.deepEqual(audits, { created: 1, resumed: 1 });
     }
 
     // Two invites proposing the same new name: one creates the Company, the other stops for review.
