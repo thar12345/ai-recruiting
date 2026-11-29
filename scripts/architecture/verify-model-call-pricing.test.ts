@@ -25,6 +25,7 @@ const responsesAdapters = [
   "packages/integrations/src/autonomous-sourcing/openai-target-company-agent.ts",
   "packages/integrations/src/campaign-copy/openai-campaign-copy.ts",
   "packages/integrations/src/company-brain/openai-company-brain.ts",
+  "packages/integrations/src/context-brain/openai-context-composition.ts",
   "packages/integrations/src/context-brain/openai-context-extraction.ts",
   "packages/integrations/src/market-news/openai-market-news.ts",
   "packages/integrations/src/role-brain/openai-role-brain-diff.ts",

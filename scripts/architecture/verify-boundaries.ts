@@ -127,6 +127,10 @@ async function main() {
   );
   assert.equal("./market-news/openai" in integrationsManifest.exports, true);
   assert.equal(
+    "./context-brain/openai-composition" in integrationsManifest.exports,
+    true,
+  );
+  assert.equal(
     "./context-brain/openai-extraction" in integrationsManifest.exports,
     true,
   );
