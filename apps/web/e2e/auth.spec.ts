@@ -167,34 +167,112 @@ for (const viewport of viewports) {
 }
 
 anonymousTest(
-  "opens and dismisses the waitlist from the public home",
-  async ({ page }) => {
+  "submits a search request from the public home",
+  async ({ page }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const submissions: unknown[] = [];
+    await page.route("**/api/search-requests", async (route) => {
+      expect(route.request().method()).toBe("POST");
+      submissions.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: submissions.length === 1 ? 503 : 201,
+        json: {
+          outcome: submissions.length === 1 ? "unavailable" : "accepted",
+        },
+      });
+    });
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
     expect(response?.headers()["cache-control"]).toContain("no-store");
     await expect(page).toHaveURL("/");
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    const header = page.getByRole("banner");
-    const waitlist = header.getByRole("button", {
-      name: landing.getStarted,
-      exact: true,
-    });
     await expect(
-      header.getByRole("link", { name: landing.viewDashboard }),
-    ).toHaveCount(0);
-    await waitlist.click();
-    const dialog = page.getByRole("dialog", { name: landing.getStarted });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("textbox")).toHaveCount(3);
-    await expect(dialog.getByRole("textbox").first()).toBeFocused();
-    await expect(dialog.getByRole("link")).toHaveCount(0);
-    await expect(
-      dialog.getByRole("button", { name: landing.getStarted }),
+      page.getByRole("main").getByRole("heading", { level: 1 }),
     ).toBeVisible();
+    const header = page.getByRole("banner");
+    const footer = page.getByRole("contentinfo");
+    await expect(
+      footer.getByRole("link", { name: landing.memberSignIn }),
+    ).toHaveAttribute("href", "/login");
+    const startSearch = header
+      .getByRole("button")
+      .and(page.locator('[aria-controls="start"]'));
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeHidden();
+    await expect(startSearch).toBeEnabled();
+    await startSearch.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL("/");
+    const form = dialog.getByRole("form");
+    const close = dialog
+      .getByRole("button")
+      .and(dialog.locator("[data-close-search]"));
+    const button = form.getByRole("button");
+    const field = (name: string) =>
+      form.getByRole("textbox").and(form.locator(`[name="${name}"]`));
+    await expect(form).toBeVisible();
+    await button.click();
+    await expect(field("name")).toBeFocused();
+    await expect(form.getByRole("link")).toHaveCount(0);
+
+    await field("name").fill("Alex Example");
+    await field("email").fill("alex@example.invalid");
+    await field("company").fill("Example & Co");
+    await field("role").fill("Founding AE");
+    await field("notes").fill("New market\nFlexible location");
+    await button.click();
+
+    const status = form.getByRole("status");
+    await expect(status).toHaveText(landing.searchRequestUnavailable);
+    await expect(field("name")).toHaveValue("Alex Example");
+    await button.click();
+    await expect(status).toHaveText(landing.searchRequestReceived);
+    expect(submissions).toHaveLength(2);
+    expect(submissions[0]).toEqual(submissions[1]);
+    expect(submissions[1]).toEqual({
+      requestId: expect.any(String),
+      request: {
+        name: "Alex Example",
+        email: "alex@example.invalid",
+        company: "Example & Co",
+        website: "",
+        role: "Founding AE",
+        stage: "Pre-seed / Seed",
+        timing: "As soon as possible",
+        location: "",
+        notes: "New market\nFlexible location",
+      },
+    });
+    await expect(page).toHaveURL("/");
+    await expect(field("name")).toHaveValue("");
+    await expect(form.getByRole("link")).toHaveCount(0);
+    await field("notes").fill("Updated notes");
+    await expect(status).toHaveText("");
+
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await expectNoHorizontalOverflow(page, viewport.width);
+      await expectNoAccessibilityViolations({
+        attachmentName: `public-home-${viewport.label}-axe-results`,
+        page,
+        testInfo,
+      });
+    }
+
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await expect(waitlist).toBeFocused();
-    await expect(page).toHaveURL("/");
+    await expect(startSearch).toBeFocused();
+
+    const introductionTrigger = page
+      .locator("#intel")
+      .getByRole("button")
+      .and(page.locator('[aria-controls="start"]'));
+    await introductionTrigger.click();
+    await expect(dialog).toBeVisible();
+    await expect(field("notes")).toHaveValue("Updated notes");
+    await close.click();
+    await expect(dialog).toBeHidden();
+    await expect(introductionTrigger).toBeFocused();
   },
 );
 
