@@ -4205,6 +4205,8 @@ export {
   type McpConnectionScope,
   type RecordClientConnectionCallCommand,
   type RecordClientConnectionCallResult,
+  type RecordReportedContextSourcesCommand,
+  type RecordReportedContextSourcesResult,
 } from "./client-connection-calls.ts";
 
 export {
@@ -4233,9 +4235,21 @@ export {
 } from "./client-context-requests.ts";
 
 export {
+  finishContextRequest,
+  startContextSync,
+  type ContextSyncPorts,
+  type FinishContextRequestInput,
+  type FinishContextRequestResult,
+  type StartContextSyncInput,
+  type StartContextSyncResult,
+} from "./client-context-sync.ts";
+
+export {
   acceptClientContextItemPart,
+  contextItemAskStatuses,
   type AcceptClientContextItemPartInput,
   type ClientContextIntakePort,
+  type ContextItemAskStatus,
   type ContextItemPartCommand,
   type ContextItemPartResult,
 } from "./client-context-intake.ts";

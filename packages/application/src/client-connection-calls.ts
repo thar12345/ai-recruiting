@@ -53,6 +53,20 @@ export type LoadClientConnectionStatusResult =
   | ClientConnectionStatusLoaded
   | Readonly<{ outcome: "not_found" | "invalid_request" }>;
 
+export type RecordReportedContextSourcesCommand = McpConnectionScope &
+  Readonly<{
+    /** The kinds of source the assistant says it can reach, with no repeats. */
+    sourceGroups: readonly ClientContextSourceGroup[];
+  }>;
+
+export type RecordReportedContextSourcesResult =
+  | Readonly<{
+      outcome: "recorded";
+      /** What the database stored, sorted by name. */
+      sourceGroups: readonly ClientContextSourceGroup[];
+    }>
+  | Readonly<{ outcome: "not_found" | "invalid_request" }>;
+
 /** The worker doors behind a connector tool call. */
 export interface ClientConnectionCallPort {
   admitClientConnectionCall(
@@ -64,6 +78,9 @@ export interface ClientConnectionCallPort {
   loadClientConnectionStatus(
     command: McpConnectionScope,
   ): Promise<LoadClientConnectionStatusResult>;
+  recordReportedContextSources(
+    command: RecordReportedContextSourcesCommand,
+  ): Promise<RecordReportedContextSourcesResult>;
 }
 
 const uuidPattern =

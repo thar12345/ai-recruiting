@@ -77,6 +77,8 @@ function active(
     pendingCodeExpiresAt: null,
     callsLast7Days: 4,
     openRequest: false,
+    reportedSourceGroups: null,
+    sourcesReportedAt: null,
     sourceGroups: sourceGroups(["slack", "gmail", "notion"]),
     ...overrides,
   };
@@ -94,6 +96,38 @@ const invitation = {
 };
 
 describe("loadCompanyClientConnections", () => {
+  it("passes the reported source groups and their time through unchanged", async () => {
+    const fake = port();
+    const reported = active({
+      reportedSourceGroups: ["gmail", "slack"],
+      sourcesReportedAt: "2026-11-29T10:00:00.000Z",
+    });
+    fake.loadCompanyClientConnections.mockResolvedValue({
+      outcome: "loaded",
+      companyId,
+      connections: [reported, active()],
+      invitations: [],
+    });
+    const result = await loadCompanyClientConnections(fake, {
+      actor,
+      companyId,
+      now,
+    });
+    if (result.outcome !== "loaded") throw new Error("expected loaded");
+    expect(
+      result.connections.map(({ reportedSourceGroups, sourcesReportedAt }) => ({
+        reportedSourceGroups,
+        sourcesReportedAt,
+      })),
+    ).toStrictEqual([
+      {
+        reportedSourceGroups: ["gmail", "slack"],
+        sourcesReportedAt: "2026-11-29T10:00:00.000Z",
+      },
+      { reportedSourceGroups: null, sourcesReportedAt: null },
+    ]);
+  });
+
   it("attaches derived health and the allowed groups to every connection", async () => {
     const fake = port();
     const quiet = active({

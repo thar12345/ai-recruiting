@@ -73,11 +73,14 @@ export type OpenContextAskRecord = Readonly<{
   askCode: string;
   roleId: string | null;
   roleTitle: string | null;
+  /** The opaque Role reference the assistant is shown, never the Role id. Null for a Company ask. */
+  roleReference: string | null;
 }>;
 
 export type LoadOpenContextAsksPortResult =
   | Readonly<{
       outcome: "loaded";
+      companyName: string;
       allowedSourceGroups: readonly ClientContextSourceGroup[];
       asks: readonly OpenContextAskRecord[];
       /** More asks were open than one read returns. */
@@ -247,6 +250,7 @@ export type ContextAskForConnection = Readonly<{
   scope: ContextAskScope;
   roleId: string | null;
   roleTitle: string | null;
+  roleReference: string | null;
   /** What Provena needs, as a description. */
   text: string;
   /** The kinds of item that answer it. */
@@ -263,6 +267,7 @@ export type ContextAskForConnection = Readonly<{
 export type ListOpenContextAsksResult =
   | Readonly<{
       outcome: "loaded";
+      companyName: string;
       allowedSourceGroups: readonly ClientContextSourceGroup[];
       truncated: boolean;
       asks: readonly ContextAskForConnection[];
@@ -280,7 +285,11 @@ function describeOpenAsk(
   allowedSourceGroups: readonly ClientContextSourceGroup[],
 ): ContextAskForConnection {
   const ask = findContextAsk(record.askCode);
-  if (ask === null || (ask.scope === "role") !== (record.roleId !== null))
+  if (
+    ask === null ||
+    (ask.scope === "role") !== (record.roleId !== null) ||
+    (record.roleId !== null) !== (record.roleReference !== null)
+  )
     throw new ContextAskCatalogueDriftError();
   const until = contextRequestAnswerableUntil({
     status: record.requestStatus,
@@ -296,6 +305,7 @@ function describeOpenAsk(
     scope: ask.scope,
     roleId: record.roleId,
     roleTitle: record.roleTitle,
+    roleReference: record.roleReference,
     text: ask.text,
     itemKinds: ask.itemKinds,
     sourceHints: contextAskSourceHints(ask, allowedSourceGroups),
@@ -319,6 +329,7 @@ export async function listOpenContextAsks(
   if (loaded.outcome !== "loaded") return loaded;
   return {
     outcome: "loaded",
+    companyName: loaded.companyName,
     allowedSourceGroups: loaded.allowedSourceGroups,
     truncated: loaded.truncated,
     asks: loaded.asks.map((record) =>

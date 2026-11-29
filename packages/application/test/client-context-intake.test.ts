@@ -10,12 +10,14 @@ import {
 const now = new Date("2026-11-29T12:00:00.000Z");
 const connectionId = "11111111-1111-4111-8111-111111111111";
 const companyId = "22222222-2222-4222-8222-222222222222";
-const roleId = "55555555-5555-4555-8555-555555555555";
+const roleReference = "55555555-5555-4555-8555-555555555555";
+const askId = "44444444-4444-4444-8444-444444444444";
 const correlationId = "33333333-3333-4333-8333-333333333333";
 
 function input(
   overrides: Partial<{
-    roleId: string | null;
+    roleReference: string | null;
+    askId: string | null;
     content: unknown;
     kind: unknown;
     scope: { connectionId: string; companyId: string };
@@ -24,7 +26,11 @@ function input(
 ): AcceptClientContextItemPartInput {
   return {
     scope: overrides.scope ?? { connectionId, companyId },
-    roleId: overrides.roleId === undefined ? roleId : overrides.roleId,
+    askId: overrides.askId === undefined ? askId : overrides.askId,
+    roleReference:
+      overrides.roleReference === undefined
+        ? roleReference
+        : overrides.roleReference,
     correlationId: overrides.correlationId ?? correlationId,
     part: {
       kind: overrides.kind ?? "chat_thread",
@@ -54,6 +60,7 @@ describe("acceptClientContextItemPart", () => {
       outcome: "accepted",
       itemId: "66666666-6666-4666-8666-666666666666",
       outboxEventId: "77777777-7777-4777-8777-777777777777",
+      askStatus: "linked",
     };
     const fake = port(answer);
     await expect(
@@ -67,7 +74,8 @@ describe("acceptClientContextItemPart", () => {
     expect(fake.acceptContextItemPart).toHaveBeenCalledWith({
       connectionId,
       companyId,
-      roleId,
+      askId,
+      roleReference,
       kind: "chat_thread",
       sourceGroup: "slack",
       originLabel: "Slack · Hiring",
@@ -83,18 +91,31 @@ describe("acceptClientContextItemPart", () => {
     });
   });
 
-  it("passes a Company-wide item with no Role", async () => {
-    const fake = port({ outcome: "duplicate", itemId: roleId });
-    await acceptClientContextItemPart(fake, input({ roleId: null }), now);
+  it("passes an unsolicited Company-wide item with no ask and no Role reference", async () => {
+    const fake = port({
+      outcome: "duplicate",
+      itemId: roleReference,
+      askStatus: "none",
+    });
+    await acceptClientContextItemPart(
+      fake,
+      input({ askId: null, roleReference: null }),
+      now,
+    );
     expect(fake.acceptContextItemPart).toHaveBeenCalledWith(
-      expect.objectContaining({ roleId: null }),
+      expect.objectContaining({ askId: null, roleReference: null }),
     );
   });
 
   it.each([
     ["a bad connection id", input({ scope: { connectionId: "x", companyId } })],
     ["a bad Company id", input({ scope: { connectionId, companyId: "x" } })],
-    ["a bad Role id", input({ roleId: "not-a-uuid" })],
+    ["a bad Role reference", input({ roleReference: "not-a-uuid" })],
+    ["a bad ask id", input({ askId: "not-a-uuid" })],
+    [
+      "an upper-case ask id",
+      input({ askId: "aaaaaaaa-aaaa-4aaa-8aaa-AAAAAAAAAAAA" }),
+    ],
     ["a bad correlation id", input({ correlationId: "nope" })],
     ["an unknown kind", input({ kind: "memo" })],
     ["an empty text", input({ content: "   " })],
@@ -124,9 +145,20 @@ describe("acceptClientContextItemPart", () => {
   });
 
   it.each<ContextItemPartResult>([
-    { outcome: "accepted", itemId: roleId, outboxEventId: null },
-    { outcome: "received", itemId: roleId, receivedPartCount: 1, partCount: 3 },
-    { outcome: "duplicate", itemId: roleId },
+    {
+      outcome: "accepted",
+      itemId: roleReference,
+      outboxEventId: null,
+      askStatus: "none",
+    },
+    {
+      outcome: "received",
+      itemId: roleReference,
+      receivedPartCount: 1,
+      partCount: 3,
+      askStatus: "closed",
+    },
+    { outcome: "duplicate", itemId: roleReference, askStatus: "linked" },
     { outcome: "source_not_allowed" },
     { outcome: "too_large" },
     { outcome: "limit_reached" },

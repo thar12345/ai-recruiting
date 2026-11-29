@@ -37,6 +37,12 @@ type ClientConnectionRecordBase = Readonly<{
   /** Every recorded call in a rolling seven days, whatever its outcome. */
   callsLast7Days: number;
   openRequest: boolean;
+  /**
+   * The kinds of source the assistant last said it can reach, sorted. Self-reported and
+   * unverified; null until the assistant first reported.
+   */
+  reportedSourceGroups: readonly ClientContextSourceGroup[] | null;
+  sourcesReportedAt: string | null;
   sourceGroups: readonly ClientConnectionSourceGrant[];
 }>;
 

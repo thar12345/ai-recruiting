@@ -19,6 +19,7 @@ const actor = {
 };
 const companyId = "33333333-3333-4333-8333-333333333333";
 const roleId = "44444444-4444-4444-8444-444444444444";
+const roleReference = "99999999-9999-4999-8999-999999999999";
 const connectionId = "55555555-5555-4555-8555-555555555555";
 const requestId = "66666666-6666-4666-8666-666666666666";
 const askId = "77777777-7777-4777-8777-777777777777";
@@ -52,6 +53,7 @@ function openAsk(
     askCode: "company_competitors",
     roleId: null,
     roleTitle: null,
+    roleReference: null,
     ...overrides,
   };
 }
@@ -64,7 +66,13 @@ function loaded(
   ],
   truncated = false,
 ): LoadOpenContextAsksPortResult {
-  return { outcome: "loaded", allowedSourceGroups, asks, truncated };
+  return {
+    outcome: "loaded",
+    companyName: "Acme",
+    allowedSourceGroups,
+    asks,
+    truncated,
+  };
 }
 
 describe("requestRoleContext", () => {
@@ -239,6 +247,7 @@ describe("listOpenContextAsks", () => {
     const result = await listOpenContextAsks(fake, scope);
     expect(result).toEqual({
       outcome: "loaded",
+      companyName: "Acme",
       allowedSourceGroups: ["slack"],
       truncated: false,
       asks: [
@@ -249,6 +258,7 @@ describe("listOpenContextAsks", () => {
           scope: "company",
           roleId: null,
           roleTitle: null,
+          roleReference: null,
           text: "The companies it competes with and how it differs from them.",
           itemKinds: ["document", "note", "chat_thread"],
           sourceHints: ["slack"],
@@ -268,6 +278,7 @@ describe("listOpenContextAsks", () => {
             requestKind: "role_initial",
             roleId,
             roleTitle: "Staff Engineer",
+            roleReference,
           }),
         ],
         ["notion", "meeting_notes"],
@@ -280,6 +291,7 @@ describe("listOpenContextAsks", () => {
     expect(result.asks[0]).toMatchObject({
       scope: "role",
       roleTitle: "Staff Engineer",
+      roleReference,
       sourceHints: [],
     });
   });
@@ -338,7 +350,15 @@ describe("listOpenContextAsks", () => {
   it.each([
     ["an ask code the catalogue does not know", { askCode: "company_golf" }],
     ["a Role ask with no Role", { askCode: "role_job_description" }],
-    ["a company ask with a Role", { roleId }],
+    ["a company ask with a Role", { roleId, roleReference }],
+    [
+      "a Role ask with a Role id and no reference",
+      { askCode: "role_job_description", roleId },
+    ],
+    [
+      "a Role ask with a reference and no Role id",
+      { askCode: "role_job_description", roleReference },
+    ],
     ["a request with no usable expiry", { expiresAt: "soon" }],
     [
       "a fulfilled request with no fulfilment time",
