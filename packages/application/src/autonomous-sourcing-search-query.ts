@@ -101,7 +101,7 @@ function dayOf(date: Date): PartialCalendarDate {
 }
 
 /** Words as the match reads them: lower case, no accents, letters and digits only. */
-function placeTokens(text: string): readonly string[] {
+export function placeTokens(text: string): readonly string[] {
   const words = text
     .normalize("NFKD")
     .replace(/\p{M}+/gu, "")
@@ -131,7 +131,7 @@ function placeTokens(text: string): readonly string[] {
   return tokens;
 }
 
-function containsTokenSequence(
+export function containsTokenSequence(
   haystack: readonly string[],
   needle: readonly string[],
 ): boolean {
@@ -145,7 +145,7 @@ function containsTokenSequence(
 }
 
 /** The place text of the entries at one employer, read from the stored profile. */
-function employerLocations(
+export function employerLocations(
   profileJson: unknown,
   providerCompanyId: string,
 ): readonly string[] {
@@ -168,7 +168,7 @@ function employerLocations(
   return places;
 }
 
-function entriesInScope(
+export function entriesInScope(
   profile: ReturnType<typeof readProfile>,
   providerCompanyId: string,
   employment: AutonomousSourcingStoredPersona["employment"],
@@ -189,7 +189,7 @@ function entriesInScope(
   return scoped;
 }
 
-function stintsInScope(
+export function stintsInScope(
   stints: readonly SourcingEmployerStint[],
   providerCompanyId: string,
   employment: AutonomousSourcingStoredPersona["employment"],

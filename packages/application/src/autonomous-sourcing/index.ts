@@ -84,6 +84,28 @@ export {
   type SaveAutonomousSourcingPersonaSearchPlanResult,
 } from "./persona-search-plan.ts";
 export {
+  runAutonomousSourcingPersonaSearchStep,
+  type AutonomousSourcingClaimedPersonaSearch,
+  type AutonomousSourcingPersonaSearchFilterCounts,
+  type AutonomousSourcingPersonaSearchSettleReason,
+  type AutonomousSourcingPersonaSearchStepDependencies,
+  type AutonomousSourcingPersonaSearchStepResult,
+  type AutonomousSourcingPersonaSearchWorkerPort,
+  type ClaimAutonomousSourcingPersonaSearchResult,
+  type MarkAutonomousSourcingPersonaSearchDispatchedCommand,
+  type MarkAutonomousSourcingPersonaSearchDispatchedResult,
+  type PersistAutonomousSourcingPersonaResultsCommand,
+  type PersistAutonomousSourcingPersonaResultsResult,
+  type SettleAutonomousSourcingPersonaSearchCommand,
+  type SettleAutonomousSourcingPersonaSearchResult,
+} from "./persona-search-run.ts";
+export {
+  autonomousSourcingRolePersonaMatchCounts,
+  matchAutonomousSourcingProfileToRolePersona,
+  type AutonomousSourcingRolePersonaMatch,
+  type AutonomousSourcingRolePersonaMatchCriteria,
+} from "./role-persona-match.ts";
+export {
   emptyAutonomousSourcingPersonaSearchHints,
   noAutonomousSourcingPersonaSearchHints,
   type AutonomousSourcingPersonaSearchHints,
