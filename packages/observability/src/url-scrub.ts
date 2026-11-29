@@ -35,7 +35,14 @@ function templatePath(path: string): string {
       /(^|\/)connect\/calcom\/(?!callback(?:$|[/?#]))[^/]+/gu,
       "$1connect/calcom/[id]",
     )
-    .replace(/(^|\/)connect\/mcp\/[^/]+/gu, "$1connect/mcp/[id]")
+    .replace(
+      /(^|\/)connect\/mcp\/authorize\/[^/]+/gu,
+      "$1connect/mcp/authorize/[id]",
+    )
+    .replace(
+      /(^|\/)connect\/mcp\/(?!authorize(?:$|[/?#]))[^/]+/gu,
+      "$1connect/mcp/[id]",
+    )
     .replace(
       /(^|\/)api\/v2\/oauth\/session\/status\/[^/]+/gu,
       "$1api/v2/oauth/session/status/[id]",

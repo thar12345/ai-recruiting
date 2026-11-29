@@ -581,6 +581,7 @@ describe("connection capability URL redaction", () => {
     "connect/calcom",
     "connect/linkedin",
     "connect/mcp",
+    "connect/mcp/authorize",
   ])("removes every token form from %s error and trace URLs", (route) => {
     for (const token of [
       `${"Ab-".repeat(14)}A`,
@@ -613,5 +614,35 @@ describe("connection capability URL redaction", () => {
       expect(span.data["http.target"]).toBe(expected);
       expect(JSON.stringify({ event, span })).not.toContain(token);
     }
+  });
+
+  it("keeps the authorize segment readable and never lets the handle through", () => {
+    const handle = "Zz-".repeat(14) + "Z";
+    for (const path of [
+      `/connect/mcp/authorize/${handle}`,
+      `/connect/mcp/authorize/${handle}?state=x`,
+    ]) {
+      const event = scrubSentryEvent({
+        request: { url: `https://provena.example${path}` },
+        transaction: `GET ${path.split("?")[0]}`,
+      });
+      expect(event.request.url).toBe(
+        "https://provena.example/connect/mcp/authorize/[id]",
+      );
+      expect(event.transaction).toBe("GET /connect/mcp/authorize/[id]");
+      expect(JSON.stringify(event)).not.toContain(handle);
+    }
+    // A client link token is still one opaque segment under /connect/mcp.
+    expect(
+      scrubSentryEvent({
+        request: { url: `https://provena.example/connect/mcp/${handle}` },
+      }).request.url,
+    ).toBe("https://provena.example/connect/mcp/[id]");
+    // The bare authorize path carries no secret and stays as it is.
+    expect(
+      scrubSentryEvent({
+        request: { url: "https://provena.example/connect/mcp/authorize" },
+      }).request.url,
+    ).toBe("https://provena.example/connect/mcp/authorize");
   });
 });
