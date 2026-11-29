@@ -34,8 +34,9 @@ export function isTalentFunctionKey(
 /**
  * The one place the mapping to Crustdata's `function_category` labels is written down. The labels are
  * the twelve the account returned (`sourcingFunctionVocabulary` in `@provena/contracts`, which a test
- * in `@provena/application` checks this table against). `other` has no label. The company-enrich
- * headcount-by-function keys are added here when they are parsed.
+ * in `@provena/application` checks this table against). `other` has no label. The names of a company
+ * enrichment's headcount by function are read through the same labels, normalised by
+ * `talentFunctionKeyForCrustdataLabel`: a name no label matches is `other` with the name kept.
  */
 export const talentFunctionCrustdataLabels: Readonly<
   Record<TalentFunctionKey, string | null>
@@ -54,6 +55,38 @@ export const talentFunctionCrustdataLabels: Readonly<
   research: "Research",
   sales: "Sales",
 });
+
+function normalizeCrustdataLabel(label: string): string {
+  return label
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "_")
+    .replace(/^_+|_+$/gu, "");
+}
+
+const functionKeysByNormalizedLabel: ReadonlyMap<string, TalentFunctionKey> =
+  new Map(
+    talentFunctionKeys.flatMap((key): [string, TalentFunctionKey][] => {
+      const label = talentFunctionCrustdataLabels[key];
+      return label === null ? [] : [[normalizeCrustdataLabel(label), key]];
+    }),
+  );
+
+/**
+ * The function of a name Crustdata gave a team, and the name as it will be kept. Case, spacing and
+ * punctuation are ignored ("Customer Success and Support" and `customer_success_and_support` are one
+ * label). A name no label matches is `other`: it is kept as given, trimmed, and never guessed into a team.
+ */
+export function talentFunctionKeyForCrustdataLabel(
+  label: string,
+): Readonly<{ functionKey: TalentFunctionKey; providerLabel: string }> {
+  return Object.freeze({
+    functionKey:
+      functionKeysByNormalizedLabel.get(normalizeCrustdataLabel(label)) ??
+      "other",
+    providerLabel: label.trim(),
+  });
+}
 
 export type TalentFunctionTitleRule = Readonly<{
   functionKey: Exclude<TalentFunctionKey, "other">;
