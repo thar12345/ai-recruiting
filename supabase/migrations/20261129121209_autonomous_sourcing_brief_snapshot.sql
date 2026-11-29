@@ -781,7 +781,7 @@ $check$;
 -- meets, and three worker doors nothing calls yet, so only the head moves. The ledger floor stays
 -- where the revision before it left it.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129092303', '20261127081500', null);
+values ('20261129121209', '20261127081500', null);
 
 reset search_path;
 reset role;

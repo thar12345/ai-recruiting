@@ -64,7 +64,7 @@ or the screen changes every fingerprint once.
 | Application | `packages/application/src/autonomous-sourcing/brief.ts`                     |
 | Adapter     | `packages/database/src/autonomous-sourcing/brief-repository.ts`             |
 | Client      | `packages/database/src/client.ts`, worker runtime only                      |
-| Migration   | `supabase/migrations/20261129092303_autonomous_sourcing_brief_snapshot.sql` |
+| Migration   | `supabase/migrations/20261129121209_autonomous_sourcing_brief_snapshot.sql` |
 
 The vectors pin the phrase table, the builds, the fingerprints and the structural validator. The domain,
 application and catalogue tests run them. The adapter reads every door result with exact keys and refuses a

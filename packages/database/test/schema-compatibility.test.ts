@@ -1183,7 +1183,7 @@ describe("schema compatibility", () => {
     // The brief snapshot adds a table, a nullable cycle column whose check every
     // existing cycle meets, and three worker doors that nothing calls yet, so
     // only the head moves and every minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129092303");
+    expect(MAX_SCHEMA_REVISION).toBe("20261129121209");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
