@@ -197,6 +197,7 @@ select pg_temp.mkconn(pg_temp.c(35), pg_temp.c(23), 'Eli Archived', array['slack
 select pg_temp.mkconn(pg_temp.c(36), pg_temp.c(21), 'Fay Caps', array['slack']);
 select pg_temp.mkconn(pg_temp.c(37), pg_temp.c(21), 'Gus Expiry', array['slack']);
 select pg_temp.mkconn(pg_temp.c(38), pg_temp.c(21), 'Hal Size', array['slack', 'google_drive', 'other_documents']);
+select pg_temp.mkconn(pg_temp.c(39), pg_temp.c(21), 'Ira Replay', array['slack']);
 update app.client_connections
 set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'client_revocation'
 where id = pg_temp.c(34);
@@ -654,6 +655,33 @@ select is((select pg_catalog.count(*)::integer from app.context_items where item
   'one item holds the key, and only its hash is stored');
 select ok(not exists(select 1 from app.context_items where item_key_hash = 'thread-key'), 'the raw item key is not stored');
 
+-- An item key reused for something else is checked against the item it names.
+set local role provena_worker;
+select pg_temp.sub_into('reuse-title', pg_temp.sub('Delta line', 'reuse-title', p_kind => 'chat_thread', p_key => 'thread-key',
+  p_idx => 3, p_count => 3, p_title => 'A different document'));
+select pg_temp.sub_into('reuse-role', pg_temp.sub('Delta line', 'reuse-role', p_kind => 'chat_thread', p_key => 'thread-key',
+  p_idx => 3, p_count => 3, p_title => 'Long thread', p_role => pg_temp.c(51)));
+select pg_temp.sub_into('reuse-text', pg_temp.sub('A different delta', 'reuse-text', p_kind => 'chat_thread', p_key => 'thread-key',
+  p_idx => 3, p_count => 3, p_title => 'Long thread'));
+select pg_temp.sub_into('reuse-count', pg_temp.sub('Delta line', 'reuse-count', p_kind => 'chat_thread', p_key => 'thread-key',
+  p_idx => 3, p_count => 4, p_title => 'Long thread'));
+select pg_temp.sub_into('reuse-exact', pg_temp.sub('Delta line', 'reuse-exact', p_kind => 'chat_thread', p_key => 'thread-key',
+  p_idx => 3, p_count => 3, p_title => 'Long thread'));
+set local role provena_migrator;
+select is(pg_temp.res('reuse-title'), '{"outcome":"part_conflict"}'::jsonb,
+  'a complete item''s key reused for another document is part_conflict');
+select is(pg_temp.res('reuse-role'), '{"outcome":"part_conflict"}'::jsonb,
+  'a complete item''s key reused for another Role is part_conflict');
+select is(pg_temp.res('reuse-text'), '{"outcome":"part_conflict"}'::jsonb,
+  'a complete item''s key reused with other text for a part is part_conflict');
+select is(pg_temp.res('reuse-count'), '{"outcome":"part_conflict"}'::jsonb,
+  'a complete item''s key reused with another part count is part_conflict');
+select is(pg_temp.res('reuse-exact')->>'outcome', 'accepted', 'an exact retry of a complete item''s part is still accepted');
+select is((select pg_catalog.array_length(part_digests, 1) from app.context_items where id = (pg_temp.res('mp-2')->>'itemId')::uuid), 3,
+  'a complete item keeps one digest per part');
+select is((select part_digests[3] from app.context_items where id = (pg_temp.res('mp-2')->>'itemId')::uuid), pg_temp.sha('Delta line'),
+  'the digest of a part is the SHA-256 of the part as sent');
+
 -- A multipart duplicate, parts in the other order.
 set local role provena_worker;
 select pg_temp.sub_into('mpd-2', pg_temp.sub(' Line two.', 'mpd-2', p_conn => pg_temp.c(32), p_key => 'dup-key', p_idx => 2, p_count => 2));
@@ -729,6 +757,23 @@ select is((select pg_catalog.count(*)::integer from app.context_item_parts), 0, 
 select is(pg_temp.res('big-retry'), '{"outcome":"too_large"}'::jsonb, 'a later part under the item key repeats the refusal');
 
 set local role provena_worker;
+select pg_temp.sub_into('big-changed', pg_temp.sub(pg_catalog.repeat('b', 99999) || 'X', 'big-changed', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'big-key', p_idx => 1, p_count => 10));
+select pg_temp.sub_into('big-title', pg_temp.sub(pg_catalog.repeat('b', 99999) || '1', 'big-title', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'big-key', p_idx => 1, p_count => 10, p_title => 'A different document'));
+select pg_temp.sub_into('big-smaller', pg_temp.sub('A much smaller part', 'big-smaller', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'big-key', p_idx => 10, p_count => 10));
+set local role provena_migrator;
+select is(pg_temp.res('big-changed'), '{"outcome":"part_conflict"}'::jsonb,
+  'a changed retry of a refused item''s part is part_conflict, not the old refusal');
+select is(pg_temp.res('big-title'), '{"outcome":"part_conflict"}'::jsonb,
+  'a refused item''s key reused for another document is part_conflict');
+select is(pg_temp.res('big-smaller'), '{"outcome":"part_conflict"}'::jsonb,
+  'a smaller retry of the part that was refused is part_conflict');
+select is((select part_digests[1] from app.context_items where item_key_hash = pg_temp.h('big-key')),
+  pg_temp.sha(pg_catalog.repeat('b', 99999) || '1'), 'a refused item keeps the digest of each part it received');
+
+set local role provena_worker;
 select pg_temp.sub_into('segments-over', pg_temp.sub(pg_catalog.repeat(E'l\n', 20000) || 'l', 'segments-1', p_conn => pg_temp.c(38),
   p_kind => 'chat_thread'));
 select pg_temp.sub_into('segments-max', pg_temp.sub(pg_catalog.repeat(E'm\n', 19999) || 'm', 'segments-2', p_conn => pg_temp.c(38),
@@ -743,6 +788,35 @@ select is((select segment_count from app.context_items where id = (pg_temp.res('
   'all 20000 segments are stored');
 select is((select pg_catalog.count(*)::integer from app.context_item_segments
   where item_id = (pg_temp.res('segments-max')->>'itemId')::uuid), 20000, 'the segment rows match');
+
+-- Ten parts of 99999 bytes total 999990 bytes as sent and 666660 once CRLF becomes LF, which is allowed.
+set local role provena_worker;
+select pg_temp.sub_into('norm-1', pg_temp.sub(pg_catalog.repeat('a' || E'\r\n', 33333), 'norm-1', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 1, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-2', pg_temp.sub(pg_catalog.repeat('b' || E'\r\n', 33333), 'norm-2', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 2, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-3', pg_temp.sub(pg_catalog.repeat('c' || E'\r\n', 33333), 'norm-3', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 3, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-4', pg_temp.sub(pg_catalog.repeat('d' || E'\r\n', 33333), 'norm-4', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 4, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-5', pg_temp.sub(pg_catalog.repeat('e' || E'\r\n', 33333), 'norm-5', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 5, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-6', pg_temp.sub(pg_catalog.repeat('f' || E'\r\n', 33333), 'norm-6', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 6, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-7', pg_temp.sub(pg_catalog.repeat('g' || E'\r\n', 33333), 'norm-7', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 7, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-8', pg_temp.sub(pg_catalog.repeat('h' || E'\r\n', 33333), 'norm-8', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 8, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-9', pg_temp.sub(pg_catalog.repeat('i' || E'\r\n', 33333), 'norm-9', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 9, p_count => 10, p_title => 'Normalized size'));
+select pg_temp.sub_into('norm-10', pg_temp.sub(pg_catalog.repeat('j' || E'\r\n', 33333), 'norm-10', p_conn => pg_temp.c(38),
+  p_kind => 'document', p_key => 'norm-key', p_idx => 10, p_count => 10, p_title => 'Normalized size'));
+set local role provena_migrator;
+select is((select pg_catalog.count(*)::integer from r where name like 'norm-%' and v->>'outcome' = 'received'), 9,
+  'nine of the ten parts are received');
+select is(pg_temp.res('norm-10')->>'outcome', 'accepted', 'an item over 900000 bytes as sent but under it after normalization is accepted');
+select is((select byte_length from app.context_items where id = (pg_temp.res('norm-10')->>'itemId')::uuid), 666660,
+  'the stored byte length counts the normalized text');
 
 -- Daily caps.
 insert into app.context_item_daily_counters (connection_id, day_started_on, item_count, byte_count, updated_at)
@@ -824,6 +898,55 @@ set local role provena_worker;
 select pg_temp.sub_into('exp-3', pg_temp.sub('Northwind expiry first part', 'exp-3', p_conn => pg_temp.c(37), p_key => 'exp-key', p_idx => 1, p_count => 2));
 set local role provena_migrator;
 select is(pg_temp.res('exp-3')->>'outcome', 'accepted', 'the item completes once its missing part arrives again');
+
+-- Parts 1 to 3 of 4 arrive, part 4 is lost, and a day later all four are sent again under the same keys.
+set local role provena_worker;
+select pg_temp.sub_into('stale-1', pg_temp.sub('Northwind stale part 1', 'stale-key-1', p_conn => pg_temp.c(39), p_key => 'stale-item',
+  p_idx => 1, p_count => 4));
+select pg_temp.sub_into('stale-2', pg_temp.sub('Northwind stale part 2', 'stale-key-2', p_conn => pg_temp.c(39), p_key => 'stale-item',
+  p_idx => 2, p_count => 4));
+select pg_temp.sub_into('stale-3', pg_temp.sub('Northwind stale part 3', 'stale-key-3', p_conn => pg_temp.c(39), p_key => 'stale-item',
+  p_idx => 3, p_count => 4));
+set local role provena_migrator;
+update app.context_items set received_at = received_at - interval '25 hours',
+  receiving_expires_at = receiving_expires_at - interval '25 hours' where connection_id = pg_temp.c(39);
+set local role provena_worker;
+select pg_temp.sub_into('again-1', pg_temp.sub('Northwind stale part 1', 'stale-key-1', p_conn => pg_temp.c(39), p_key => 'stale-item',
+  p_idx => 1, p_count => 4));
+select pg_temp.sub_into('again-2', pg_temp.sub('Northwind stale part 2', 'stale-key-2', p_conn => pg_temp.c(39), p_key => 'stale-item',
+  p_idx => 2, p_count => 4));
+select pg_temp.sub_into('again-3', pg_temp.sub('Northwind stale part 3', 'stale-key-3', p_conn => pg_temp.c(39), p_key => 'stale-item',
+  p_idx => 3, p_count => 4));
+select pg_temp.sub_into('again-4', pg_temp.sub('Northwind stale part 4', 'stale-key-4', p_conn => pg_temp.c(39), p_key => 'stale-item',
+  p_idx => 4, p_count => 4));
+set local role provena_migrator;
+select is(pg_temp.res('stale-3')->>'receivedPartCount', '3', 'three of four parts arrived the first day');
+select is((select pg_catalog.array_agg((v->>'receivedPartCount')::integer order by name) from r where name like 'again-%' and name <> 'again-4'),
+  array[1, 2, 3], 'the same keys a day later store each part in the restarted item instead of replaying');
+select isnt(pg_temp.res('again-1')->>'itemId', pg_temp.res('stale-1')->>'itemId', 'the restarted item is not the expired one');
+select is(pg_temp.res('again-3')->>'itemId', pg_temp.res('again-1')->>'itemId', 'every resent part names the restarted item');
+select is(pg_temp.res('again-4')->>'outcome', 'accepted', 'the last part completes the restarted item');
+select is((select content from app.context_items where id = (pg_temp.res('again-4')->>'itemId')::uuid),
+  E'Northwind stale part 1Northwind stale part 2Northwind stale part 3Northwind stale part 4',
+  'the restarted item holds all four parts');
+select is((select pg_catalog.count(*)::integer from app.context_items where connection_id = pg_temp.c(39)), 1,
+  'the expired item was deleted and no item stays receiving');
+select is((select pg_catalog.count(*)::integer from app.idempotency_records
+  where scope = 'context_item.submit' and idempotency_key like pg_temp.c(39)::text || ':%'
+    and resource_id <> (pg_temp.res('again-4')->>'itemId')::uuid), 0,
+  'every record for the keys now names the restarted item');
+
+-- The latest allowed source date is tomorrow in UTC, whatever the session time zone.
+set local time zone 'Pacific/Kiritimati';
+set local role provena_worker;
+select pg_temp.sub_into('tz-tomorrow', pg_temp.sub('Northwind a dated note', 'tz-1', p_conn => pg_temp.c(37),
+  p_date => (pg_catalog.timezone('UTC', pg_catalog.statement_timestamp())::date + 1)));
+select pg_temp.sub_into('tz-after', pg_temp.sub('Northwind another dated note', 'tz-2', p_conn => pg_temp.c(37),
+  p_date => (pg_catalog.timezone('UTC', pg_catalog.statement_timestamp())::date + 2)));
+set local role provena_migrator;
+reset time zone;
+select is(pg_temp.res('tz-tomorrow')->>'outcome', 'accepted', 'tomorrow in UTC is accepted from a session far ahead of UTC');
+select is(pg_temp.res('tz-after')->>'outcome', 'invalid_request', 'the day after tomorrow in UTC is refused from the same session');
 
 -- Scope after the fact, and no text in anything but the three text columns.
 select is((select pg_catalog.count(*)::integer from app.context_items item

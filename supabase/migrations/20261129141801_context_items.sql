@@ -46,6 +46,7 @@ create table app.context_items (
   content_sha256 text,
   byte_length integer,
   segment_count integer,
+  part_digests text[],
   status text not null default 'receiving',
   refusal_reason text,
   duplicate_of_item_id uuid,
@@ -98,6 +99,8 @@ create table app.context_items (
     content_sha256 is null or content_sha256 ~ '^[a-f0-9]{64}$'),
   constraint context_items_byte_length_check check (byte_length is null or byte_length between 1 and 900000),
   constraint context_items_segment_count_check check (segment_count is null or segment_count between 1 and 20000),
+  constraint context_items_part_digests_check check (
+    part_digests is null or pg_catalog.cardinality(part_digests) = part_count),
   constraint context_items_status_check check (status in ('receiving', 'complete', 'refused', 'redacted')),
   constraint context_items_refusal_reason_check check (
     refusal_reason is null or refusal_reason in ('duplicate', 'too_large')),
@@ -168,6 +171,8 @@ comment on column app.context_items.byte_length is
   'UTF-8 byte length of the assembled content, at most 900000, the same ceiling as intake transcripts.';
 comment on column app.context_items.segment_count is
   'How many numbered segments the assembled content was split into, at most 20000.';
+comment on column app.context_items.part_digests is
+  'SHA-256 of each part as sent, by part index, with null for a part that never arrived. Set when the item leaves receiving, because its parts are deleted then. A later part under the same item key is compared with it, so a retry answers as before and a different part is a part_conflict.';
 comment on column app.context_items.status is
   'receiving while parts are still missing, complete once every part arrived, refused when the item was too large or duplicated an earlier one, redacted after its text was removed.';
 comment on column app.context_items.refusal_reason is
@@ -331,7 +336,7 @@ declare
   stored_part app.context_item_parts%rowtype;
   new_item boolean := false;
   bytes_added integer := 0;
-  stored_bytes bigint;
+  part_digest_list text[];
   stored_parts integer;
   assembled text;
   final_sha text;
@@ -361,7 +366,7 @@ begin
     or (p_source_url is not null and (p_source_url !~ '^https://[^[:space:][:cntrl:]]+$'
       or pg_catalog.char_length(p_source_url) > 2048))
     or (p_source_dated_on is not null and (p_source_dated_on < date '1990-01-01'
-      or p_source_dated_on > current_date + 1))
+      or p_source_dated_on > current_day + 1))
     or p_part_count not between 1 and max_parts
     or p_part_index not between 1 and p_part_count
     or (p_item_key is null) <> (p_part_count = 1)
@@ -418,6 +423,15 @@ begin
   from app.idempotency_records as stored
   where stored.scope = 'context_item.submit' and stored.idempotency_key = idempotency_scope_key
   for update;
+  -- A recorded answer about an item that is gone, or that expired while still receiving, is stale:
+  -- the part is processed again against the restarted item.
+  if existing_record.resource_id is not null and not exists (
+    select 1 from app.context_items as bound_item
+    where bound_item.id = existing_record.resource_id
+      and (bound_item.status <> 'receiving' or bound_item.receiving_expires_at > now_at)) then
+    delete from app.idempotency_records where id = existing_record.id;
+    existing_record := null;
+  end if;
   if existing_record.id is not null then
     if existing_record.request_hash <> request_hash then
       return pg_catalog.jsonb_build_object('outcome', 'idempotency_conflict');
@@ -459,29 +473,33 @@ begin
         and item_candidate.item_key_hash = item_key_digest
       for update;
       if item_row.id is not null then
-        recorded_item_id := item_row.id;
-        if item_row.status in ('complete', 'redacted') then
-          response := pg_catalog.jsonb_build_object('outcome', 'accepted', 'itemId', item_row.id,
-            'outboxEventId', null);
-          exit steps;
-        elsif item_row.status = 'refused' then
-          response := case item_row.refusal_reason
-            when 'duplicate' then pg_catalog.jsonb_build_object('outcome', 'duplicate',
-              'itemId', item_row.duplicate_of_item_id)
-            else pg_catalog.jsonb_build_object('outcome', 'too_large') end;
-          exit steps;
-        elsif item_row.receiving_expires_at <= now_at then
+        if item_row.status = 'receiving' and item_row.receiving_expires_at <= now_at then
           delete from app.context_item_parts where item_id = item_row.id;
           delete from app.context_items where id = item_row.id;
           item_row := null;
-          recorded_item_id := null;
-        elsif item_row.role_id is distinct from p_role_id or item_row.kind <> p_kind
-          or item_row.source_group <> p_source_group or item_row.origin_label <> p_origin_label
-          or item_row.title <> p_title or item_row.source_url is distinct from p_source_url
-          or item_row.source_dated_on is distinct from p_source_dated_on
-          or item_row.part_count <> p_part_count then
-          response := pg_catalog.jsonb_build_object('outcome', 'part_conflict');
-          exit steps;
+        else
+          recorded_item_id := item_row.id;
+          if item_row.role_id is distinct from p_role_id or item_row.kind <> p_kind
+            or item_row.source_group <> p_source_group or item_row.origin_label <> p_origin_label
+            or item_row.title <> p_title or item_row.source_url is distinct from p_source_url
+            or item_row.source_dated_on is distinct from p_source_dated_on
+            or item_row.part_count <> p_part_count
+            or (item_row.status <> 'receiving'
+              and item_row.part_digests[p_part_index] is not null
+              and item_row.part_digests[p_part_index] <> part_sha) then
+            response := pg_catalog.jsonb_build_object('outcome', 'part_conflict');
+            exit steps;
+          elsif item_row.status in ('complete', 'redacted') then
+            response := pg_catalog.jsonb_build_object('outcome', 'accepted', 'itemId', item_row.id,
+              'outboxEventId', null);
+            exit steps;
+          elsif item_row.status = 'refused' then
+            response := case item_row.refusal_reason
+              when 'duplicate' then pg_catalog.jsonb_build_object('outcome', 'duplicate',
+                'itemId', item_row.duplicate_of_item_id)
+              else pg_catalog.jsonb_build_object('outcome', 'too_large') end;
+            exit steps;
+          end if;
         end if;
       end if;
     end if;
@@ -530,23 +548,19 @@ begin
       where connection_id = p_connection_id;
     end if;
 
-    select pg_catalog.sum(part_row.byte_length), pg_catalog.count(*)
-    into stored_bytes, stored_parts
+    select pg_catalog.count(*) into stored_parts
     from app.context_item_parts as part_row where part_row.item_id = item_row.id;
-    if stored_bytes > item_max_bytes then
-      delete from app.context_item_parts where item_id = item_row.id;
-      update app.context_items
-      set status = 'refused', refusal_reason = 'too_large', refused_at = now_at
-      where id = item_row.id;
-      response := pg_catalog.jsonb_build_object('outcome', 'too_large');
-      exit steps;
-    end if;
     if stored_parts < p_part_count then
       response := pg_catalog.jsonb_build_object('outcome', 'received', 'itemId', item_row.id,
         'receivedPartCount', stored_parts, 'partCount', p_part_count);
       exit steps;
     end if;
 
+    part_digest_list := array(
+      select (select part_row.content_sha256 from app.context_item_parts as part_row
+        where part_row.item_id = item_row.id and part_row.part_index = series.part_index)
+      from pg_catalog.generate_series(1, p_part_count) as series(part_index)
+      order by series.part_index);
     select pg_catalog.string_agg(part_row.content, '' order by part_row.part_index) into assembled
     from app.context_item_parts as part_row where part_row.item_id = item_row.id;
     if pg_catalog.left(assembled, 1) = U&'\FEFF' then
@@ -563,7 +577,8 @@ begin
     if segment_total is null or segment_total > max_segments then
       delete from app.context_item_parts where item_id = item_row.id;
       update app.context_items
-      set status = 'refused', refusal_reason = 'too_large', refused_at = now_at
+      set status = 'refused', refusal_reason = 'too_large', refused_at = now_at,
+        part_digests = part_digest_list
       where id = item_row.id;
       response := pg_catalog.jsonb_build_object('outcome', 'too_large');
       exit steps;
@@ -585,7 +600,8 @@ begin
       delete from app.context_item_parts where item_id = item_row.id;
       update app.context_items
       set status = 'refused', refusal_reason = 'duplicate', duplicate_of_item_id = existing_item_id,
-        content_sha256 = final_sha, byte_length = final_bytes, refused_at = now_at
+        content_sha256 = final_sha, byte_length = final_bytes, refused_at = now_at,
+        part_digests = part_digest_list
       where id = item_row.id;
       response := pg_catalog.jsonb_build_object('outcome', 'duplicate', 'itemId', existing_item_id);
       exit steps;
@@ -593,7 +609,7 @@ begin
 
     update app.context_items
     set status = 'complete', content = assembled, content_sha256 = final_sha, byte_length = final_bytes,
-      segment_count = segment_total, completed_at = now_at
+      segment_count = segment_total, completed_at = now_at, part_digests = part_digest_list
     where id = item_row.id;
     insert into app.context_item_segments (item_id, position, text)
     select item_row.id, segment_row.seg_position, segment_row.seg_text
@@ -627,7 +643,7 @@ begin
 end
 $function$;
 comment on function private.accept_context_item_part(uuid, uuid, uuid, text, text, text, text, text, date, text, integer, integer, text, text, uuid) is
-  'Worker door that accepts one part of one context item sent through a client connection. The Company comes from the connection, never from input. Checks in order: shape (invalid_request, nothing written or locked), connection and Company active (not_found), idempotency key (replay the first outcome, or idempotency_conflict for a different request), Role of the Company and not archived (not_found), source group granted (source_not_allowed, with a refusal row), part size (too_large, with a refusal row), the item under its key (a complete item answers accepted, a refused one repeats its reason, an expired one is deleted and restarted, changed metadata is part_conflict), daily caps of 200 new items and 25000000 stored bytes per UTC day (limit_reached, with a refusal row), then stores the part (the same index with other text is part_conflict). An item with parts missing answers received. When every part is present it joins them in order, removes a byte-order mark, changes line endings to LF, refuses an item over 900000 bytes or 20000 segments as too_large, answers duplicate with the earlier item for the same Company and Role scope, and otherwise completes the item, writes its segments and one ids-only extraction event in the same transaction. Locks: connection (share), counter, idempotency record, item, content lock, existing item (share). Never raises for a refusal. Recorded for replay: accepted, received, duplicate, source_not_allowed, too_large, part_conflict and a Role not_found. Not recorded: limit_reached, invalid_request, a connection not_found and idempotency_conflict. Outcomes: accepted, received, duplicate, source_not_allowed, too_large, limit_reached, not_found, part_conflict, idempotency_conflict, invalid_request.';
+  'Worker door that accepts one part of one context item sent through a client connection. The Company comes from the connection, never from input. Checks in order: shape (invalid_request, nothing written or locked), connection and Company active (not_found), idempotency key (replay the first outcome unless it names an item that is gone or expired while receiving, which is processed again; idempotency_conflict for a different request), Role of the Company and not archived (not_found), source group granted (source_not_allowed, with a refusal row), part size (too_large, with a refusal row), the item under its key (an expired one is deleted and restarted; changed metadata, or a part whose digest differs from the one stored for that index, is part_conflict; otherwise a complete item answers accepted and a refused one repeats its reason), daily caps of 200 new items and 25000000 stored bytes per UTC day (limit_reached, with a refusal row), then stores the part (the same index with other text is part_conflict). An item with parts missing answers received. When every part is present it joins them in order, removes a byte-order mark, changes line endings to LF, refuses an item over 900000 bytes after that normalization or over 20000 segments as too_large, answers duplicate with the earlier item for the same Company and Role scope, and otherwise completes the item, writes its segments and one ids-only extraction event in the same transaction. Locks: connection (share), counter, idempotency record, item, content lock, existing item (share). Never raises for a refusal. Recorded for replay: accepted, received, duplicate, source_not_allowed, too_large, part_conflict and a Role not_found. Not recorded: limit_reached, invalid_request, a connection not_found and idempotency_conflict. Outcomes: accepted, received, duplicate, source_not_allowed, too_large, limit_reached, not_found, part_conflict, idempotency_conflict, invalid_request.';
 
 revoke all on function private.segment_context_item_text(text, text)
   from public, anon, authenticated, service_role, authenticator, supabase_auth_admin, provena_web, provena_worker,

@@ -54,18 +54,17 @@ All five are `exported`, have no runtime table privilege and are read by `proven
 
 1. Shape. Any malformed field is `invalid_request`, with nothing locked or written. The door checks every constrained shape itself, so a check constraint never fails on a row that holds submitted text. A connector cannot claim a Provena-side source group.
 2. Scope. The connection must belong to the Company and be active, and the Company must be active and not archived. Otherwise `not_found`.
-3. Idempotency. The key is hashed. A recorded request with the same hash replays its stored answer. A different request under the same key is `idempotency_conflict`.
+3. Idempotency. The key is hashed. A recorded request with the same hash replays its stored answer, unless the answer names an item that is gone or expired while receiving. The part is then processed again against the restarted item. A different request under the same key is `idempotency_conflict`.
 4. Role. A Role must belong to the Company and not be archived, or the answer is `not_found`.
 5. Source. The connection's grant for the source group must be granted, or the answer is `source_not_allowed` with a refusal row.
 6. Part size. More than `contextItemPartMaximumCharacters` is `too_large` with a refusal row.
-7. Item. A multipart item is found by the hash of its item key. A complete item answers `accepted` with no event. A refused item repeats its reason. An expired one is deleted with its parts and starts again. Changed metadata is `part_conflict`.
+7. Item. A multipart item is found by the hash of its item key. An expired one is deleted with its parts and starts again. Changed metadata, or a part whose digest differs from the one the item stored for that index, is `part_conflict`, whatever the item's state. Otherwise a complete item answers `accepted` with no event and a refused item repeats its reason.
 8. Daily caps. A new item beyond `contextItemDailyItemCap`, or a new part that takes the stored bytes beyond `contextItemDailyByteCap`, is `limit_reached` with a refusal row.
 9. Store. The part is stored. The same index with other text is `part_conflict`, and the same text changes nothing.
-10. Total size. Stored parts over `contextItemMaximumBytes` refuse the item as `too_large` and delete its parts.
-11. Fewer parts than promised answer `received` with the count.
-12. Assemble. The parts join in index order, one leading byte-order mark is removed and CRLF and CR become LF. The digest and byte length are taken from that text. Over the byte limit, or over `contextItemMaximumSegments`, refuses the item as `too_large`.
-13. Dedupe. See below.
-14. Complete. The item row, its segments and one `provena/context-item.extraction.requested.v1` outbox row are written in one transaction, and the parts are deleted.
+10. Fewer parts than promised answer `received` with the count.
+11. Assemble. The parts join in index order, one leading byte-order mark is removed and CRLF and CR become LF. The digest and byte length are taken from that text. Over `contextItemMaximumBytes` of that text, or over `contextItemMaximumSegments`, refuses the item as `too_large`.
+12. Dedupe. See below.
+13. Complete. The item row, its segments and one `provena/context-item.extraction.requested.v1` outbox row are written in one transaction, and the parts are deleted. An item that leaves `receiving` keeps the SHA-256 of each part it received in `part_digests`, so a later part under its key can be compared.
 
 Outcomes: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`, `limit_reached`, `not_found`, `part_conflict`, `idempotency_conflict`, `invalid_request`.
 
@@ -74,7 +73,7 @@ Outcomes: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`
 | Limit                                   | Constant                              | Enforced by                                    |
 | --------------------------------------- | ------------------------------------- | ---------------------------------------------- |
 | Characters in one call                  | `contextItemPartMaximumCharacters`    | The door and the parts table check.            |
-| Bytes in one item                       | `contextItemMaximumBytes`             | The door and the items table check.            |
+| Bytes in one item, after normalization  | `contextItemMaximumBytes`             | The door and the items table check.            |
 | Parts in one item                       | `contextItemMaximumParts`             | The door and the items table check.            |
 | Segments in one item                    | `contextItemMaximumSegments`          | The door and the items table check.            |
 | Characters in one segment               | `contextItemSegmentMaximumCharacters` | The segmenter and the segments table check.    |
@@ -82,7 +81,7 @@ Outcomes: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`
 | New items per connection per UTC day    | `contextItemDailyItemCap`             | The door, through the counter row.             |
 | Stored bytes per connection per UTC day | `contextItemDailyByteCap`             | The door, through the counter row.             |
 
-`packages/domain/src/client-context-item.ts` names each once, and `scripts/database/context-item-catalogue.test.ts` fails when a literal in the migration differs. The total byte limit is the intake transcript ceiling. The per-call character limit is one named constant because nobody has measured how faithfully an assistant copies long text, so it may be lowered. The per-call count is code points of the text as sent, before any byte-order mark or line ending is changed.
+`packages/domain/src/client-context-item.ts` names each once, and `scripts/database/context-item-catalogue.test.ts` fails when a literal in the migration differs. The total byte limit counts the assembled text after the byte-order mark and line-ending changes, and is the intake transcript ceiling. The per-call character limit is one named constant because nobody has measured how faithfully an assistant copies long text, so it may be lowered. The per-call count is code points of the text as sent, before any byte-order mark or line ending is changed.
 
 ## Multipart assembly and expiry
 
@@ -100,9 +99,10 @@ The digest is the SHA-256 of the assembled text after only the byte-order mark a
 
 The record scope is `context_item.submit` and the key is the connection id with the SHA-256 of the caller's key. The request hash covers every argument except the correlation id, with the text replaced by its digest. Raw keys are never stored.
 
-- Recorded and replayed for ever: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`, `part_conflict`, and `not_found` for a Role.
+- Recorded and replayed while the record lives: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`, `part_conflict`, and `not_found` for a Role.
 - Not recorded: `limit_reached`, so the same key can succeed once the day rolls over. `invalid_request`, `idempotency_conflict` and a connection `not_found` write nothing.
-- An item key is a second, item-level replay: a complete key answers `accepted` and a refused key repeats its reason.
+- A record that names an item that is gone, or that expired while receiving, is not replayed. The record is replaced and the part is processed against the restarted item.
+- An item key is a second, item-level replay: a complete key answers `accepted` and a refused key repeats its reason, only when the part's metadata and digest match what the item stored.
 
 ## Locks
 
