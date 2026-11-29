@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 104;
+export const workflowRuntimeFunctionCount = 106;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -103,6 +103,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["confirm-autonomous-sourcing-target-company-v1-failure", 1],
     ["connect-client-mailboxes-v1", 1],
     ["deliver-linkedin-actions-v1", 1],
+    ["derive-person-career-facts-v1", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
@@ -186,6 +187,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["setup-calcom-connection-v1", 2],
     ["stop-enrollment-v1", 2],
     ["sweep-linkedin-replies-v1", 1],
+    ["sweep-talent-intelligence-v1", 1],
     ["sync-slack-threads-v1", 1],
     ["track-market-company-v1", 1],
     ["track-market-company-v1-failure", 1],

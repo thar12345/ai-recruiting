@@ -432,6 +432,38 @@ vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
 });
 
 vi.mock(
+  "../../../inngest/derive-person-career-facts",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/derive-person-career-facts")
+      >();
+    return {
+      ...actual,
+      createDerivePersonCareerFacts: vi.fn(
+        actual.createDerivePersonCareerFacts,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/sweep-talent-intelligence",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/sweep-talent-intelligence")
+      >();
+    return {
+      ...actual,
+      createSweepTalentIntelligence: vi.fn(
+        actual.createSweepTalentIntelligence,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/refresh-market-company-enrichment",
   async (importOriginal) => {
     const actual =
@@ -570,6 +602,8 @@ import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
+import { createDerivePersonCareerFacts } from "../../../inngest/derive-person-career-facts";
+import { createSweepTalentIntelligence } from "../../../inngest/sweep-talent-intelligence";
 import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
 import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
@@ -602,7 +636,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 104,
+      function_count: 106,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1219,6 +1253,33 @@ describe("Inngest serve route", () => {
     expect(selected().lookup).toBe(lookup);
   });
 
+  it("builds the career facts derive run and the talent intelligence sweep from the database alone, with the talent intelligence gate off", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        talentIntelligenceEnabled: false,
+      }),
+    );
+    expect((await get()).status).toBe(200);
+    // Each is built with the Inngest client and the database and nothing else: no gate, no provider.
+    expect(vi.mocked(createDerivePersonCareerFacts).mock.lastCall).toHaveLength(
+      2,
+    );
+    expect(vi.mocked(createSweepTalentIntelligence).mock.lastCall).toHaveLength(
+      2,
+    );
+    expect(vi.mocked(createDerivePersonCareerFacts).mock.lastCall![1]).toBe(
+      vi.mocked(createSweepTalentIntelligence).mock.lastCall![1],
+    );
+  });
+
   it("selects the monthly company enrichment only with the talent intelligence gate and the Crustdata key together", async () => {
     const get = () =>
       GET(
@@ -1750,6 +1811,7 @@ describe("Inngest serve route", () => {
         ],
         ["provena-workflows-connect-client-mailboxes-v1", 1],
         ["provena-workflows-deliver-linkedin-actions-v1", 1],
+        ["provena-workflows-derive-person-career-facts-v1", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
@@ -1836,6 +1898,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-setup-calcom-connection-v1", 2],
         ["provena-workflows-stop-enrollment-v1", 2],
         ["provena-workflows-sweep-linkedin-replies-v1", 1],
+        ["provena-workflows-sweep-talent-intelligence-v1", 1],
         ["provena-workflows-sync-slack-threads-v1", 1],
         ["provena-workflows-track-market-company-v1", 1],
         ["provena-workflows-track-market-company-v1-failure", 1],
