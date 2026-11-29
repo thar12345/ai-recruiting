@@ -6376,15 +6376,6 @@ export function createDatabase(
         ...arguments_,
       );
     },
-    readMarketCompanyEnrichment: async (
-      ...arguments_: Parameters<
-        MarketCompanyEnrichmentWorkerPort["readMarketCompanyEnrichment"]
-      >
-    ) => {
-      if (closed || options.runtime !== "worker")
-        throw new RuntimeDatabaseError();
-      return marketCompanyEnrichment.readMarketCompanyEnrichment(...arguments_);
-    },
     estimateMarketRefresh: async (
       ...arguments_: Parameters<MarketRefreshWebPort["estimateMarketRefresh"]>
     ) => {

@@ -983,7 +983,6 @@ function databaseHandle(
     beginMarketCompanyEnrichment: vi.fn(),
     recordMarketCompanyEnrichmentIdentity: vi.fn(),
     recordMarketCompanyEnrichment: vi.fn(),
-    readMarketCompanyEnrichment: vi.fn(),
     beginMarketTrackingLookup: vi.fn(),
     recordMarketTrackingLookup: vi.fn(),
     failMarketTrackingRequest: vi.fn(),

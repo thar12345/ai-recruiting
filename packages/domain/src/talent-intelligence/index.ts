@@ -1,7 +1,6 @@
 export {
   bucketMonthlyPoints,
   fundingRoundKey,
-  isMarketCompanyEnrichmentBlocked,
   marketCompanyEnrichmentAmountMaximum,
   marketCompanyEnrichmentBeginOutcomes,
   marketCompanyEnrichmentClaimLimitMaximum,
@@ -27,13 +26,10 @@ export {
   marketCompanyEnrichmentStatuses,
   marketCompanyEnrichmentStopReasons,
   marketCompanyEnrichmentWorkBands,
-  orderMarketCompanyEnrichmentWork,
   selectStorableEnrichment,
   type MarketCompanyEnrichmentAnswer,
   type MarketCompanyEnrichmentBeginOutcome,
-  type MarketCompanyEnrichmentCandidate,
   type MarketCompanyEnrichmentClaimOutcome,
-  type MarketCompanyEnrichmentFetchFacts,
   type MarketCompanyEnrichmentFetchResult,
   type MarketCompanyEnrichmentFunctionPointInput,
   type MarketCompanyEnrichmentFunctionPointRecord,
@@ -54,7 +50,6 @@ export {
   type MarketCompanyEnrichmentStatus,
   type MarketCompanyEnrichmentStopReason,
   type MarketCompanyEnrichmentWorkBand,
-  type MarketCompanyEnrichmentWorkItem,
 } from "./company-enrichment.ts";
 export {
   decideMarketCompanyLink,

@@ -203,56 +203,6 @@ export type RecordMarketCompanyEnrichmentPortResult = Readonly<{
   rowsAdded: number | null;
 }>;
 
-export type MarketCompanyEnrichmentFundingRoundView = Readonly<{
-  roundKey: string;
-  announcedOn: string;
-  roundType: string;
-  amountUsd: number | null;
-  /** Null means unknown: the answer did not prove that every name is a firm. */
-  leadInvestors: readonly string[] | null;
-  observedAt: Date;
-}>;
-
-export type MarketCompanyEnrichmentFunctionHeadcountView = Readonly<{
-  functionKey: string;
-  providerLabel: string;
-  periodMonth: string;
-  observedOn: string;
-  headcount: number;
-  observedAt: Date;
-}>;
-
-export type MarketCompanyEnrichmentOpenJobsView = Readonly<{
-  periodMonth: string;
-  observedOn: string;
-  openJobs: number;
-  observedAt: Date;
-}>;
-
-export type MarketCompanyEnrichmentView = Readonly<{
-  lastFetch: Readonly<{
-    periodMonth: string;
-    stage: MarketCompanyEnrichmentStage;
-    status: string;
-    resultCode: string | null;
-    settledAt: Date | null;
-  }> | null;
-  /** When the newest fetch that stored an answer settled; null when none did. */
-  lastCompletedAt: Date | null;
-  fundingRounds: readonly MarketCompanyEnrichmentFundingRoundView[];
-  functionHeadcount: readonly MarketCompanyEnrichmentFunctionHeadcountView[];
-  openJobs: readonly MarketCompanyEnrichmentOpenJobsView[];
-}>;
-
-export type ReadMarketCompanyEnrichmentPortResult =
-  | Readonly<{
-      outcome: Extract<MarketCompanyEnrichmentReadOutcome, "loaded">;
-      enrichment: MarketCompanyEnrichmentView;
-    }>
-  | Readonly<{
-      outcome: Extract<MarketCompanyEnrichmentReadOutcome, "not_found">;
-    }>;
-
 /** What the worker runtime calls. */
 export interface MarketCompanyEnrichmentWorkerPort {
   claimMarketCompanyEnrichments: (
@@ -270,9 +220,6 @@ export interface MarketCompanyEnrichmentWorkerPort {
   recordMarketCompanyEnrichment: (
     command: RecordMarketCompanyEnrichmentCommand,
   ) => Promise<RecordMarketCompanyEnrichmentPortResult>;
-  readMarketCompanyEnrichment: (
-    marketCompanyId: string,
-  ) => Promise<ReadMarketCompanyEnrichmentPortResult>;
 }
 
 // ---------------------------------------------------------------------------
