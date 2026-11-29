@@ -46,7 +46,8 @@ export type AutonomousSourcingPersonaSearchStatus =
 /**
  * Why a search did not go out or did not finish: the per-company search's codes in their order,
  * then `persona_retired`, the reason of a planned search whose persona a Member retired before it
- * was sent.
+ * was sent, and `company_dropped`, the reason of one whose company the stage rule or another rule
+ * dropped after the plan was saved.
  */
 export const autonomousSourcingPersonaSearchFailureReasons = [
   "provider_not_configured",
@@ -73,6 +74,7 @@ export const autonomousSourcingPersonaSearchFailureReasons = [
   "target_removed",
   "company_excluded",
   "persona_retired",
+  "company_dropped",
 ] as const;
 export type AutonomousSourcingPersonaSearchFailureReason =
   (typeof autonomousSourcingPersonaSearchFailureReasons)[number];

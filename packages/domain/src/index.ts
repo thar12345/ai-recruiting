@@ -1027,6 +1027,27 @@ export {
   type AutonomousSourcingPersonaSearchVariantKind,
 } from "./autonomous-sourcing/persona-search-plan.ts";
 export {
+  autonomousSourcingDegreeLevel,
+  autonomousSourcingMeetsEducationLevel,
+  type AutonomousSourcingDegreeLevel,
+} from "./autonomous-sourcing/education-level.ts";
+export {
+  autonomousSourcingPersonaSearchClaimOutcomes,
+  autonomousSourcingPersonaSearchCodeCheckReasons,
+  autonomousSourcingPersonaSearchDispatchOutcomes,
+  autonomousSourcingPersonaSearchDropCountKeys,
+  autonomousSourcingPersonaSearchFilterCountKeys,
+  autonomousSourcingPersonaSearchPersistOutcomes,
+  autonomousSourcingPersonaSearchSettleOutcomes,
+  type AutonomousSourcingPersonaSearchClaimOutcome,
+  type AutonomousSourcingPersonaSearchCodeCheckReason,
+  type AutonomousSourcingPersonaSearchDispatchOutcome,
+  type AutonomousSourcingPersonaSearchDropCountKey,
+  type AutonomousSourcingPersonaSearchFilterCountKey,
+  type AutonomousSourcingPersonaSearchPersistOutcome,
+  type AutonomousSourcingPersonaSearchSettleOutcome,
+} from "./autonomous-sourcing/persona-search-run.ts";
+export {
   autonomousSourcingSearchTextMaximumLength,
   composeAutonomousSourcingSearchText,
   type AutonomousSourcingSearchTextEmployment,

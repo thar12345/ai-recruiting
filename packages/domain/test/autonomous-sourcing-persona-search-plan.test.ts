@@ -74,6 +74,7 @@ describe("autonomous sourcing persona search plan lists", () => {
           "target_removed",
           "company_excluded",
           "persona_retired",
+          "company_dropped",
         ],
       ],
       [
