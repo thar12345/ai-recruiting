@@ -1921,6 +1921,9 @@ model client_connections {
   members                         members?                          @relation(fields: [ended_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_connections_ended_by_member_fkey")
   client_connect_invitations      client_connect_invitations        @relation(fields: [invitation_id], references: [id], onUpdate: NoAction, map: "client_connections_invitation_fkey")
   mcp_oauth_clients               mcp_oauth_clients                 @relation(fields: [oauth_client_id], references: [id], onUpdate: NoAction, map: "client_connections_oauth_client_fkey")
+  context_item_daily_counters     context_item_daily_counters?
+  context_item_refusals           context_item_refusals[]
+  context_items                   context_items[]
   mcp_oauth_grants                mcp_oauth_grants[]
 
   @@unique([id, company_id], map: "client_connections_id_company_key")
@@ -1991,6 +1994,7 @@ model companies {
   slack_channel_requests                                                                    slack_channel_requests[]
   slack_channels                                                                            slack_channels[]
   sourcing_chat_turns                                                                       sourcing_chat_turns[]
+  context_items                                                                             context_items[]
 
   @@index([status, name])
   @@schema("app")
@@ -2277,6 +2281,104 @@ model contact_safety_subjects {
   outreach_person_reservations outreach_person_reservations?
 
   @@unique([company_id, subject_kind, subject_key], map: "contact_safety_subjects_company_kind_key")
+  @@schema("app")
+}
+
+model context_item_daily_counters {
+  connection_id      String             @id @db.Uuid
+  day_started_on     DateTime           @db.Date
+  item_count         Int
+  byte_count         BigInt
+  updated_at         DateTime           @db.Timestamptz(6)
+  client_connections client_connections @relation(fields: [connection_id], references: [id], onUpdate: NoAction, map: "context_item_daily_counters_connection_fkey")
+
+  @@schema("app")
+}
+
+model context_item_parts {
+  item_id        String        @db.Uuid
+  part_index     Int
+  content        String
+  content_sha256 String
+  byte_length    Int
+  received_at    DateTime      @db.Timestamptz(6)
+  context_items  context_items @relation(fields: [item_id], references: [id], onUpdate: NoAction, map: "context_item_parts_item_fkey")
+
+  @@id([item_id, part_index])
+  @@schema("app")
+}
+
+model context_item_refusals {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  connection_id      String             @db.Uuid
+  company_id         String             @db.Uuid
+  reason             String
+  source_group       String
+  occurred_at        DateTime           @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  correlation_id     String             @db.Uuid
+  client_connections client_connections @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_item_refusals_connection_fkey")
+
+  @@index([connection_id, occurred_at(sort: Desc)], map: "context_item_refusals_connection_idx")
+  @@schema("app")
+}
+
+model context_item_segments {
+  item_id       String        @db.Uuid
+  position      Int
+  text          String
+  context_items context_items @relation(fields: [item_id], references: [id], onUpdate: NoAction, map: "context_item_segments_item_fkey")
+
+  @@id([item_id, position])
+  @@schema("app")
+}
+
+model context_items {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id            String                  @db.Uuid
+  role_id               String?                 @db.Uuid
+  connection_id         String?                 @db.Uuid
+  added_by_member_id    String?                 @db.Uuid
+  provenance            String
+  kind                  String
+  source_group          String
+  origin_label          String
+  title                 String
+  source_url            String?
+  source_dated_on       DateTime?               @db.Date
+  item_key_hash         String?
+  part_count            Int
+  content               String?
+  content_sha256        String?
+  byte_length           Int?
+  segment_count         Int?
+  status                String                  @default("receiving")
+  refusal_reason        String?
+  duplicate_of_item_id  String?                 @db.Uuid
+  received_at           DateTime                @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  receiving_expires_at  DateTime                @db.Timestamptz(6)
+  completed_at          DateTime?               @db.Timestamptz(6)
+  refused_at            DateTime?               @db.Timestamptz(6)
+  retention_expires_at  DateTime?               @db.Timestamptz(6)
+  redacted_at           DateTime?               @db.Timestamptz(6)
+  correlation_id        String                  @db.Uuid
+  context_item_parts    context_item_parts[]
+  context_item_segments context_item_segments[]
+  companies             companies               @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_items_company_fkey")
+  client_connections    client_connections?     @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_connection_fkey")
+  context_items         context_items?          @relation("context_itemsTocontext_items", fields: [duplicate_of_item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_duplicate_fkey")
+  other_context_items   context_items[]         @relation("context_itemsTocontext_items")
+  members               members?                @relation(fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_items_member_fkey")
+  roles                 roles?                  @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_items_role_fkey")
+
+  @@unique([company_id, role_id, content_sha256], map: "context_items_content_key", where: raw("(status = 'complete'::text)"))
+  @@unique([id, company_id], map: "context_items_id_company_key")
+  @@unique([connection_id, item_key_hash], map: "context_items_item_key", where: raw("(item_key_hash IS NOT NULL)"))
+  @@index([company_id, received_at(sort: Desc)], map: "context_items_company_idx")
+  @@index([connection_id, received_at(sort: Desc)], map: "context_items_connection_idx", where: raw("(connection_id IS NOT NULL)"))
+  @@index([duplicate_of_item_id], map: "context_items_duplicate_idx", where: raw("(duplicate_of_item_id IS NOT NULL)"))
+  @@index([added_by_member_id], map: "context_items_member_idx", where: raw("(added_by_member_id IS NOT NULL)"))
+  @@index([receiving_expires_at], map: "context_items_receiving_idx", where: raw("(status = 'receiving'::text)"))
+  @@index([role_id], map: "context_items_role_idx", where: raw("(role_id IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -3729,6 +3831,7 @@ model members {
   triage_edge_cases                                                                                       triage_edge_cases[]
   triage_reply_send_history_corrections                                                                   triage_reply_send_history_corrections[]
   triage_reply_sends                                                                                      triage_reply_sends[]
+  context_items                                                                                           context_items[]
 
   @@index([status, email])
   @@schema("app")
@@ -4743,6 +4846,7 @@ model roles {
   strategy_feedback_reviews                                                              strategy_feedback_reviews[]
   submissions                                                                            submissions[]
   triage_reply_sends                                                                     triage_reply_sends[]
+  context_items                                                                          context_items[]
 
   @@unique([company_id, id])
   @@index([assigned_member_id, status], map: "roles_assignee_status_idx")
