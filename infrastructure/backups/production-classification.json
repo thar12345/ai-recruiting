@@ -394,7 +394,27 @@
       "disposition": "exported"
     },
     {
+      "name": "app.context_extraction_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_fact_quotes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_facts",
+      "disposition": "exported"
+    },
+    {
       "name": "app.context_item_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_extraction_windows",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_extractions",
       "disposition": "exported"
     },
     {
