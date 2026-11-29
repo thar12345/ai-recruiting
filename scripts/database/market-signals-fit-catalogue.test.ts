@@ -7,7 +7,7 @@ import {
   marketFitFailureReasons,
   marketFitRanges,
   marketOpennessFreshDays,
-  marketSignalKinds,
+  marketSignalSearchKinds,
 } from "@provena/domain";
 
 /**
@@ -105,7 +105,7 @@ test("the first rule a company breaks is named as the domain names it, in order"
   assert.deepEqual(named, [...marketFitFailureReasons]);
 });
 
-test("a search keeps only the signal kinds the domain knows, in its order", async () => {
+test("a search keeps only the company-wide signal kinds the domain knows, in its order", async () => {
   const sql = await newestMigrationContaining(
     "autonomous_sourcing_searches_market_kinds_check",
   );
@@ -115,7 +115,7 @@ test("a search keeps only the signal kinds the domain knows, in its order", asyn
     sql.slice(start, sql.indexOf("]", start)).matchAll(/'([a-z_]+)'/gu),
     (match) => match[1]!,
   );
-  assert.deepEqual(kinds, [...marketSignalKinds]);
+  assert.deepEqual(kinds, [...marketSignalSearchKinds]);
 });
 
 test("the order puts queue-first before the group and keeps the approval after it", async () => {
