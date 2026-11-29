@@ -35,6 +35,10 @@ const reserveSql = `select outcome, reservation_id, reserved_micro_usd, remainin
   from private.reserve_talent_intelligence_spend($1::text, $2::text, $3::bigint)`;
 const settleSql = `select outcome
   from private.settle_talent_intelligence_spend($1::uuid, 'not_sent', 0, true)`;
+const settleCostSql = `select outcome
+  from private.settle_talent_intelligence_spend($1::uuid, 'settled', $2::bigint, true)`;
+const sweepSql = `select outcome, released_count
+  from private.release_stale_talent_intelligence_reservations(1000)`;
 
 function client(name: string): Client {
   return new Client({
@@ -226,6 +230,194 @@ async function main(): Promise<void> {
     assert.equal(replay.row.was_replayed, true);
     assert.equal(replay.row.reservation_id, original.reservation_id);
     assert.deepEqual(await rowsFor(keyD), [1]);
+    // The day's figures and a reservation's status, read as the table owner.
+    const ownerRead = async <Row extends object>(
+      sql: string,
+      values: readonly unknown[] = [],
+    ): Promise<Row> => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const result = await owner.query<Row>(sql, [...values]);
+        assert.equal(result.rows.length, 1);
+        return result.rows[0]!;
+      } finally {
+        await owner.query("rollback");
+      }
+    };
+    const figures = async (): Promise<{ held: number; spent: number }> => {
+      const row = await ownerRead<{ held: string; spent: string }>(
+        `select held_micro_usd as held, spent_micro_usd as spent
+         from app.talent_intelligence_spend_days
+         where spend_date = (pg_catalog.now() at time zone 'utc')::date`,
+      );
+      return { held: Number(row.held), spent: Number(row.spent) };
+    };
+    const statusOf = async (reservationId: string): Promise<string> =>
+      (
+        await ownerRead<{ status: string }>(
+          "select status from app.talent_intelligence_spend_reservations where id = $1::uuid",
+          [reservationId],
+        )
+      ).status;
+    // Past its release time with nothing yet to release it: the caller is slow or has crashed.
+    const makeStale = async (reservationId: string): Promise<void> => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          `update app.talent_intelligence_spend_reservations set
+             reserved_at = pg_catalog.now() - interval '3 hours',
+             release_after = pg_catalog.now() - interval '2 hours'
+           where id = $1::uuid`,
+          [reservationId],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback");
+        throw error;
+      }
+    };
+    // The first session holds the day's lock inside an open transaction, the second queues behind it,
+    // and pg_blocking_pids proves that before the first commits.
+    const race = async <Held, Contended>(
+      hold: () => Promise<Held>,
+      contend: () => Promise<Contended>,
+    ): Promise<{ held: Held; contended: Contended }> => {
+      await first.query("begin");
+      let held: Held;
+      try {
+        held = await hold();
+      } catch (error) {
+        await first.query("rollback");
+        throw error;
+      }
+      const waiting = contend().then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      try {
+        await blocked(owner, secondPid.rows[0]!.pid);
+        await first.query("commit");
+      } catch (error) {
+        await first.query("rollback");
+        await waiting;
+        throw error;
+      }
+      const contended = await waiting;
+      assert.ok("value" in contended);
+      return { held, contended: contended.value };
+    };
+    const settleCost = async (
+      connection: Client,
+      reservationId: string,
+      cost: number,
+    ): Promise<string> =>
+      (
+        await connection.query<{ outcome: string }>(settleCostSql, [
+          reservationId,
+          cost,
+        ])
+      ).rows[0]!.outcome;
+    const sweep = async (connection: Client): Promise<number> => {
+      const result = await connection.query<{
+        outcome: string;
+        released_count: number;
+      }>(sweepSql);
+      assert.equal(result.rows[0]?.outcome, "released");
+      return Number(result.rows[0]?.released_count);
+    };
+    const reserveId = async (key: string): Promise<string> => {
+      const row = await reserve(first, key, oneDollar);
+      assert.equal(row.outcome, "admitted");
+      assert.ok(row.reservation_id);
+      return row.reservation_id;
+    };
+
+    // C. A sweep holds the day while a settle of the same reservation queues: the settle then arrives
+    // after the release, so it is charged late and the hold is freed once.
+    step = "C setup";
+    const baseC = await figures();
+    const staleC = await reserveId(`tiv-${run}-c-stale`);
+    assert.deepEqual(await figures(), {
+      held: baseC.held + oneDollar,
+      spent: baseC.spent,
+    });
+    await makeStale(staleC);
+    step = "C race";
+    const raceC = await race(
+      () => sweep(first),
+      () => settleCost(second, staleC, 700_000),
+    );
+    assert.ok(raceC.held >= 1);
+    assert.equal(raceC.contended, "late_settled");
+    assert.equal(await statusOf(staleC), "settled");
+    assert.deepEqual(await figures(), {
+      held: baseC.held,
+      spent: baseC.spent + 700_000,
+    });
+
+    // D. A settle holds the day while a sweep queues: the settle wins, and the sweep finds the
+    // reservation settled and releases nothing.
+    step = "D setup";
+    const baseD = await figures();
+    const staleD = await reserveId(`tiv-${run}-d-stale`);
+    await makeStale(staleD);
+    step = "D race";
+    const raceD = await race(
+      () => settleCost(first, staleD, 600_000),
+      () => sweep(second),
+    );
+    assert.equal(raceD.held, "settled");
+    assert.equal(raceD.contended, 0);
+    assert.equal(await statusOf(staleD), "settled");
+    assert.deepEqual(await figures(), {
+      held: baseD.held,
+      spent: baseD.spent + 600_000,
+    });
+
+    // E. A sweep holds the day while a reserve of the same day queues: the stale hold is released
+    // once and the new reservation is admitted on top.
+    step = "E setup";
+    const baseE = await figures();
+    const staleE = await reserveId(`tiv-${run}-e-stale`);
+    await makeStale(staleE);
+    step = "E race";
+    const keyH = `tiv-${run}-e-new`;
+    const raceE = await race(
+      () => sweep(first),
+      () => reserve(second, keyH, oneDollar),
+    );
+    assert.ok(raceE.held >= 1);
+    assert.equal(raceE.contended.outcome, "admitted");
+    assert.equal(raceE.contended.was_replayed, false);
+    assert.equal(await statusOf(staleE), "released");
+    assert.equal(await statusOf(raceE.contended.reservation_id!), "reserved");
+    assert.deepEqual(await figures(), {
+      held: baseE.held + oneDollar,
+      spent: baseE.spent,
+    });
+
+    // F. The reverse: a reserve holds the day and releases the stale hold itself, so the sweep that
+    // queued behind it finds nothing left to release.
+    step = "F setup";
+    const baseF = await figures();
+    const staleF = await reserveId(`tiv-${run}-f-stale`);
+    await makeStale(staleF);
+    step = "F race";
+    const raceF = await race(
+      () => reserve(first, `tiv-${run}-f-new`, oneDollar),
+      () => sweep(second),
+    );
+    assert.equal(raceF.held.outcome, "admitted");
+    assert.equal(raceF.contended, 0);
+    assert.equal(await statusOf(staleF), "released");
+    assert.equal(await statusOf(raceF.held.reservation_id!), "reserved");
+    assert.deepEqual(await figures(), {
+      held: baseF.held + oneDollar,
+      spent: baseF.spent,
+    });
+
     step = "done";
     console.log("Talent intelligence spend concurrency passed.");
   } catch {
