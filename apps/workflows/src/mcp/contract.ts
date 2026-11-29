@@ -1,5 +1,7 @@
 import type {
   ClientConnectionCallPort,
+  ClientContextIntakePort,
+  ClientContextRequestPort,
   McpConnectionScope,
 } from "@provena/application";
 import type { z } from "zod";
@@ -13,6 +15,18 @@ export type McpToolAnnotations = Readonly<{
 }>;
 
 /**
+ * The worker doors a tool call can use: admission, the call log and the status read, the intake of
+ * context items, and the two doors of context requests a sync needs. Nothing else of the
+ * database is reachable from a tool.
+ */
+export type McpToolPorts = ClientConnectionCallPort &
+  ClientContextIntakePort &
+  Pick<
+    ClientContextRequestPort,
+    "loadOpenContextAsks" | "recordContextAskResults"
+  >;
+
+/**
  * Everything a tool can reach. The scope is the connection and Company of the
  * access token's grant and nothing the assistant sent, and the ports are the
  * application doors for that scope. A tool has no repository, no request and
@@ -20,7 +34,7 @@ export type McpToolAnnotations = Readonly<{
  */
 export type McpToolContext = Readonly<{
   scope: McpConnectionScope;
-  ports: ClientConnectionCallPort;
+  ports: McpToolPorts;
   correlationId: string;
   now: () => Date;
 }>;

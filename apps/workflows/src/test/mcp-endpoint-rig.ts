@@ -1,9 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type {
-  ClientConnectionCallPort,
-  McpOAuthStore,
-} from "@provena/application";
+import type { McpOAuthStore } from "@provena/application";
 import type { ClientContextSourceGroup, McpOAuthScope } from "@provena/domain";
 import { vi, type Mock } from "vitest";
 
@@ -13,6 +10,7 @@ import type {
   McpRequestLogEntry,
 } from "../app/mcp/handler";
 import type { McpOAuthRuntime } from "../lib/mcp-oauth-runtime";
+import type { McpToolPorts } from "../mcp/contract";
 
 export const mcpEndpointOrigin = "https://mcp.example.test";
 export const mcpEndpointUrl = "https://mcp.example.test/mcp";
@@ -59,7 +57,7 @@ export const mcpEndpointRuntime: McpOAuthRuntime = Object.freeze({
 });
 
 /** What the endpoint needs from the worker database; a test brings the fake. */
-export type McpEndpointStore = ClientConnectionCallPort &
+export type McpEndpointStore = McpToolPorts &
   Pick<McpOAuthStore, "authenticateMcpToken">;
 
 /** The two fixture tokens, each acting as its own connection. */
@@ -102,6 +100,12 @@ export function mcpEndpointRig<S extends McpEndpointStore>(
       store.recordClientConnectionCall(command),
     loadClientConnectionStatus: (command) =>
       store.loadClientConnectionStatus(command),
+    recordReportedContextSources: (command) =>
+      store.recordReportedContextSources(command),
+    acceptContextItemPart: (command) => store.acceptContextItemPart(command),
+    loadOpenContextAsks: (scope) => store.loadOpenContextAsks(scope),
+    recordContextAskResults: (scope, command) =>
+      store.recordContextAskResults(scope, command),
     close,
   };
   const openDatabase = vi

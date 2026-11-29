@@ -104,6 +104,7 @@ describe("provena_connection_status", () => {
       {
         ...ctx,
         ports: {
+          ...ctx.ports,
           admitClientConnectionCall: () =>
             Promise.resolve({ outcome: "admitted" as const }),
           recordClientConnectionCall: (command) =>

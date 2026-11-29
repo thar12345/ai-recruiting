@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import {
   authenticateMcpBearer,
-  type ClientConnectionCallPort,
   type McpOAuthCrypto,
   type McpOAuthStore,
 } from "@provena/application";
@@ -17,7 +16,11 @@ import {
   type McpOAuthRuntime,
 } from "../../lib/mcp-oauth-runtime";
 import { readBoundedBody } from "../../lib/bounded-body";
-import { newMcpRequestTrace, type McpRequestTrace } from "../../mcp/contract";
+import {
+  newMcpRequestTrace,
+  type McpRequestTrace,
+  type McpToolPorts,
+} from "../../mcp/contract";
 import {
   batchRefusedResponse,
   bufferedNoStoreResponse,
@@ -43,7 +46,7 @@ export const maximumMcpRequestBytes = 512 * 1024;
 export const mcpRequestDeadlineMilliseconds = 30_000;
 
 export type McpEndpointDatabase = Pick<McpOAuthStore, "authenticateMcpToken"> &
-  ClientConnectionCallPort &
+  McpToolPorts &
   Readonly<{ close: () => Promise<void> }>;
 
 /** A closed code for how a request ended. Never a value the caller sent. */

@@ -2,6 +2,12 @@
 
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport, ProtocolError } from "@modelcontextprotocol/server";
+import {
+  mcpSyncPromptDescription,
+  mcpSyncPromptName,
+  mcpSyncPromptText,
+  mcpSyncPromptTitle,
+} from "@provena/contracts";
 import { FakeMcpConnectionStore } from "@provena/testkit";
 import { describe, expect, it } from "vitest";
 
@@ -52,35 +58,71 @@ describe("the Provena MCP server", () => {
     expect(client.getServerVersion()).toMatchObject({
       name: "provena",
       title: "Provena",
-      version: "1.0.0",
+      version: "1.1.0",
     });
     expect(client.getInstructions()).toBe(mcpServerInstructions);
     expect(client.getServerCapabilities()).toMatchObject({
       tools: { listChanged: false },
+      prompts: { listChanged: false },
     });
   });
 
-  it("lists one read-only tool with a title and both schemas", async () => {
+  it("lists the four tools in catalogue order, each with a title and both schemas", async () => {
     const { client } = await connected();
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(1);
-    expect(tools[0]).toMatchObject({
+    expect(tools.map((tool) => tool.name)).toStrictEqual([
+      "provena_start_sync",
+      "provena_submit_context",
+      "provena_finish_request",
+      "provena_connection_status",
+    ]);
+    for (const tool of tools) {
+      expect(tool.title).toEqual(expect.any(String));
+      expect(tool.inputSchema.type).toBe("object");
+      expect(tool.outputSchema?.type).toBe("object");
+      expect(JSON.stringify(tool)).not.toContain("$schema");
+      expect(tool.annotations).toMatchObject({
+        destructiveHint: false,
+        openWorldHint: false,
+        idempotentHint: true,
+      });
+    }
+    expect(
+      tools
+        .filter((tool) => tool.annotations?.readOnlyHint === true)
+        .map((tool) => tool.name),
+    ).toStrictEqual(["provena_start_sync", "provena_connection_status"]);
+    expect(tools[3]).toMatchObject({
       name: "provena_connection_status",
       title: "Provena connection status",
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
       inputSchema: {
         type: "object",
         properties: {},
         additionalProperties: false,
       },
     });
-    expect(tools[0]?.outputSchema?.type).toBe("object");
-    expect(JSON.stringify(tools[0])).not.toContain("$schema");
+  });
+
+  it("offers the sync prompt with no argument and the contract text", async () => {
+    const { client, store, trace } = await connected();
+    const { prompts } = await client.listPrompts();
+    expect(prompts).toStrictEqual([
+      {
+        name: mcpSyncPromptName,
+        title: mcpSyncPromptTitle,
+        description: mcpSyncPromptDescription,
+      },
+    ]);
+    const prompt = await client.getPrompt({ name: mcpSyncPromptName });
+    expect(prompt.description).toBe(mcpSyncPromptDescription);
+    expect(prompt.messages).toStrictEqual([
+      { role: "user", content: { type: "text", text: mcpSyncPromptText } },
+    ]);
+    await expect(client.getPrompt({ name: "other_prompt" })).rejects.toThrow(
+      "Unknown prompt.",
+    );
+    expect(store.calls).toHaveLength(0);
+    expect(trace.toolCallCount).toBe(0);
   });
 
   it("lets no tool input name a Company or a connection", async () => {

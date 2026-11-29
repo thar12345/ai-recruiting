@@ -4,19 +4,17 @@ import {
   Server,
   type Tool,
 } from "@modelcontextprotocol/server";
-import type {
-  ClientConnectionCallPort,
-  McpConnectionScope,
-} from "@provena/application";
+import type { McpConnectionScope } from "@provena/application";
 import { z } from "zod";
 
 import { mcpToolCatalogue } from "./catalogue";
-import type { McpRequestTrace, McpTool } from "./contract";
+import type { McpRequestTrace, McpTool, McpToolPorts } from "./contract";
 import { mcpServerInstructions, provenaMcpServerVersion } from "./instructions";
+import { getMcpPrompt, mcpPromptCatalogue } from "./prompts";
 
 export type ProvenaMcpServerOptions = Readonly<{
   scope: McpConnectionScope;
-  ports: ClientConnectionCallPort;
+  ports: McpToolPorts;
   trace: McpRequestTrace;
   correlationId: string;
   now: () => Date;
@@ -72,13 +70,22 @@ export function createProvenaMcpServer(
   const server = new Server(
     { name: "provena", title: "Provena", version: provenaMcpServerVersion },
     {
-      capabilities: { tools: { listChanged: false } },
+      capabilities: {
+        tools: { listChanged: false },
+        prompts: { listChanged: false },
+      },
       instructions: mcpServerInstructions,
     },
   );
   server.setRequestHandler("tools/list", () => ({
     tools: mcpToolCatalogue.map(wireTool),
   }));
+  server.setRequestHandler("prompts/list", () => ({
+    prompts: mcpPromptCatalogue.map((prompt) => ({ ...prompt })),
+  }));
+  server.setRequestHandler("prompts/get", (request) =>
+    getMcpPrompt(request.params.name),
+  );
   server.setRequestHandler("tools/call", (request) => {
     const tool = mcpToolCatalogue.find(
       (candidate) => candidate.name === request.params.name,

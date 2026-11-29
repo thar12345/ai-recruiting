@@ -769,6 +769,7 @@ function databaseHandle(
     admitClientConnectionCall: vi.fn(),
     recordClientConnectionCall: vi.fn(),
     loadClientConnectionStatus: vi.fn(),
+    recordReportedContextSources: vi.fn(),
     acceptContextItemPart: vi.fn(),
     requestRoleContext: vi.fn(),
     requestContextRefresh: vi.fn(),

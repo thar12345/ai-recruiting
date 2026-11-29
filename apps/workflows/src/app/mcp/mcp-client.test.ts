@@ -1,9 +1,6 @@
 // @vitest-environment node
 
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from "@modelcontextprotocol/client";
+import { mcpSyncPromptName, mcpSyncPromptText } from "@provena/contracts";
 import { FakeMcpConnectionStore } from "@provena/testkit";
 import { describe, expect, it, vi } from "vitest";
 
@@ -24,9 +21,11 @@ import {
   betaToken,
   grantFixtureTokens,
   mcpEndpointRig,
-  mcpEndpointUrl,
 } from "../../test/mcp-endpoint-rig";
-import { createMcpEndpointHandler } from "./handler";
+import {
+  connectMcpClient,
+  mcpClientEras,
+} from "../../test/mcp-endpoint-client";
 
 function newRig(options: Parameters<typeof mcpEndpointRig>[1] = {}) {
   return mcpEndpointRig(
@@ -35,52 +34,8 @@ function newRig(options: Parameters<typeof mcpEndpointRig>[1] = {}) {
   );
 }
 
-const eras = [
-  {
-    label: "2025-era (initialize, 2025-11-25)",
-    options: { versionNegotiation: { mode: "legacy" as const } },
-    era: "legacy",
-  },
-  {
-    label: "2026-07-28 (server/discover, pinned)",
-    options: { versionNegotiation: { mode: { pin: "2026-07-28" } } },
-    era: "modern",
-  },
-] as const;
-
-/**
- * A client whose every request goes to the next of two handlers, each built
- * on its own, so no request can rely on what a previous one left behind.
- */
-async function connect(
-  rig: ReturnType<typeof newRig>,
-  token: string,
-  options: (typeof eras)[number]["options"],
-) {
-  const instances = [
-    createMcpEndpointHandler(rig.dependencies),
-    createMcpEndpointHandler(rig.dependencies),
-  ];
-  const served = [0, 0];
-  let next = 0;
-  const sessionIds: (string | null)[] = [];
-  const client = new Client(
-    { name: "synthetic-client", version: "0.0.0" },
-    options,
-  );
-  const transport = new StreamableHTTPClientTransport(new URL(mcpEndpointUrl), {
-    authProvider: { token: async () => token },
-    fetch: async (input, init) => {
-      const index = next++ % instances.length;
-      served[index] = (served[index] ?? 0) + 1;
-      const response = await instances[index]!(new Request(input, init));
-      sessionIds.push(response.headers.get("mcp-session-id"));
-      return response;
-    },
-  });
-  await client.connect(transport);
-  return { client, served, sessionIds };
-}
+const eras = mcpClientEras;
+const connect = connectMcpClient;
 
 describe.each(eras)("an MCP client of the $label", ({ options, era }) => {
   it("lists the tool, reads the instructions and calls the status tool across two instances", async () => {
@@ -94,14 +49,34 @@ describe.each(eras)("an MCP client of the $label", ({ options, era }) => {
     expect(client.getServerVersion()).toMatchObject({
       name: "provena",
       title: "Provena",
-      version: "1.0.0",
+      version: "1.1.0",
     });
     expect(client.getInstructions()).toMatch(/Provena is a hiring partner/u);
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toStrictEqual([
+      "provena_start_sync",
+      "provena_submit_context",
+      "provena_finish_request",
       "provena_connection_status",
     ]);
-    expect(tools[0]?.annotations?.readOnlyHint).toBe(true);
+    expect(
+      tools.map((tool) => [tool.name, tool.annotations?.readOnlyHint]),
+    ).toStrictEqual([
+      ["provena_start_sync", true],
+      ["provena_submit_context", false],
+      ["provena_finish_request", false],
+      ["provena_connection_status", true],
+    ]);
+    const { prompts } = await client.listPrompts();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toMatchObject({
+      name: mcpSyncPromptName,
+      title: "Sync context with Provena",
+    });
+    const prompt = await client.getPrompt({ name: mcpSyncPromptName });
+    expect(prompt.messages).toStrictEqual([
+      { role: "user", content: { type: "text", text: mcpSyncPromptText } },
+    ]);
 
     const result = await client.callTool({
       name: "provena_connection_status",

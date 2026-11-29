@@ -279,9 +279,9 @@ describe("runMcpTool", () => {
     const refusing = {
       ...ctx,
       ports: {
+        ...ctx.ports,
         admitClientConnectionCall: () =>
           Promise.resolve({ outcome: "admitted" as const }),
-        loadClientConnectionStatus: ctx.ports.loadClientConnectionStatus,
         recordClientConnectionCall: () =>
           Promise.resolve({ outcome: "not_found" as const }),
       },
