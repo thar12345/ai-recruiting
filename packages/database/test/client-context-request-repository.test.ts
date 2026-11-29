@@ -335,6 +335,13 @@ describe("load_open_context_asks", () => {
       { ...loadedAnswer, asks: [{ ...openAsk, text: "The job description." }] },
     ],
     [
+      "an ask that leaks the supersede time",
+      {
+        ...loadedAnswer,
+        asks: [{ ...openAsk, supersededAt: "2026-12-01T00:00:00.000Z" }],
+      },
+    ],
+    [
       "an ask missing a key",
       {
         ...loadedAnswer,

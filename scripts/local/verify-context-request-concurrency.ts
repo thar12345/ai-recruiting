@@ -288,7 +288,9 @@ function results(askIds: readonly string[], outcome: string): string {
  * scope lock lets one request exist and one event be written for it. Case 2:
  * two refreshes of one scope after the first request was fulfilled give one
  * refresh. Case 3: two connections each report the last asks of one request
- * and the request is fulfilled once, with every result stored.
+ * and the request is fulfilled once, with every result stored. Case 4: another path holds a scope's
+ * lock and then records that scope's past-due request, while the sweep reaches the same Company;
+ * the sweep waits on the lock without holding the request row, so the two never deadlock.
  */
 export async function verifyContextRequestRaces(
   newClient: NewClient,
@@ -438,6 +440,68 @@ export async function verifyContextRequestRaces(
         fulfilledAtSet: true,
         results: 9,
         distinctConnections: 2,
+      });
+    }
+
+    // A past-due open Company request and a Role with none, with the scope lock held elsewhere.
+    {
+      const fixture = await createFixture(owner);
+      await asOwner(
+        owner,
+        "select private.queue_context_request($1::uuid,null,'company_initial','client_connect',null,$2::uuid)",
+        [fixture.companyId, randomUUID()],
+      );
+      await asOwner(
+        owner,
+        "update app.context_requests set queued_at = queued_at - interval '15 days', expires_at = expires_at - interval '15 days' where company_id = $1::uuid and kind = 'company_initial'",
+        [fixture.companyId],
+      );
+      const secondPid = await backendPid(second);
+      await first.query("begin");
+      await first.query(
+        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1::text, 0))",
+        [`context_request:${fixture.companyId}:company`],
+      );
+      await second.query("begin");
+      await second.query("set local role provena_worker");
+      const waiting = run(second, {
+        runtime: "provena_worker",
+        sql: sweepSql,
+        args: [500, randomUUID()],
+      }).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      try {
+        await blocked(owner, secondPid);
+        await first.query("set local role provena_migrator");
+        await first.query(
+          "update app.context_requests set status = 'expired', expired_at = pg_catalog.transaction_timestamp() where company_id = $1::uuid and kind = 'company_initial' and status in ('queued', 'in_progress')",
+          [fixture.companyId],
+        );
+        await first.query("commit");
+      } catch (error) {
+        await first.query("rollback").catch(() => undefined);
+        await waiting;
+        await second.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      const swept = await waiting;
+      if ("error" in swept) {
+        await second.query("rollback").catch(() => undefined);
+        throw new Error("Context request contender failed.");
+      }
+      await second.query("commit");
+      assert.equal(swept.value.outcome, "swept");
+      const state = await snapshot<RequestState>(owner, requestStateSql, [
+        fixture.companyId,
+      ]);
+      assert.deepEqual(state, {
+        companyInitial: 1,
+        roleInitial: 1,
+        refresh: 0,
+        events: 2,
+        audit: 0,
       });
     }
   } finally {

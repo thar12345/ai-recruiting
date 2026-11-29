@@ -46,6 +46,7 @@ create table app.context_requests (
   expired_at timestamptz,
   cancelled_at timestamptz,
   cancel_reason text,
+  superseded_at timestamptz,
   correlation_id uuid not null,
   constraint context_requests_pkey primary key (id),
   constraint context_requests_id_company_key unique (id, company_id),
@@ -77,7 +78,8 @@ create table app.context_requests (
   constraint context_requests_expired check ((status = 'expired') = (expired_at is not null)),
   constraint context_requests_cancelled check (
     ((status = 'cancelled') = (cancelled_at is not null))
-    and ((status = 'cancelled') = (cancel_reason is not null)))
+    and ((status = 'cancelled') = (cancel_reason is not null))),
+  constraint context_requests_superseded check (superseded_at is null or status = 'fulfilled')
 );
 
 create unique index context_requests_company_initial_key
@@ -116,6 +118,8 @@ comment on column app.context_requests.expired_at is
   'When a door or the sweep recorded the expiry. It can be later than expires_at.';
 comment on column app.context_requests.cancel_reason is
   'role_archived or company_archived, set exactly when the request is cancelled. Ending every connection does not cancel a request: a new connection can still answer it inside its window.';
+comment on column app.context_requests.superseded_at is
+  'When a newer request for the same scope was queued after this one was fulfilled. From then on this request is no longer answerable, so a connection that never reported on it sees the newer request''s asks once, not both. Set only on a fulfilled request, by private.queue_context_request.';
 comment on column app.context_requests.correlation_id is
   'The id of the request that queued it.';
 
@@ -203,15 +207,17 @@ comment on function private.context_ask_codes(text) is
   'Internal helper, no runtime grant. The nine ask codes of a scope, company or role, in catalogue order; null for any other scope. The only SQL copy of the order a request''s asks are numbered in. The domain package holds the wording, and a test keeps the two lists equal. Called by private.queue_context_request.';
 
 create function private.context_request_answerable(
-  p_status text, p_expires_at timestamptz, p_fulfilled_at timestamptz, p_at timestamptz)
+  p_status text, p_expires_at timestamptz, p_fulfilled_at timestamptz, p_superseded_at timestamptz,
+  p_at timestamptz)
 returns boolean language sql stable set search_path = '' as $function$
   select coalesce(case
     when p_status in ('queued', 'in_progress') then p_at < p_expires_at
     when p_status = 'fulfilled' then p_at < p_fulfilled_at + interval '7 days'
+      and (p_superseded_at is null or p_at < p_superseded_at)
     else false end, false)
 $function$;
-comment on function private.context_request_answerable(text, timestamptz, timestamptz, timestamptz) is
-  'Internal helper, no runtime grant. Whether a request can still be answered at a time: an open one until expires_at, a fulfilled one for 7 days after fulfilled_at, the end of each window exclusive, and never an expired or cancelled one. Decided by time, not by whether anything has recorded the expiry. Called by private.open_context_asks_for_connection and private.record_context_ask_results.';
+comment on function private.context_request_answerable(text, timestamptz, timestamptz, timestamptz, timestamptz) is
+  'Internal helper, no runtime grant. Whether a request can still be answered at a time: an open one until expires_at, a fulfilled one for 7 days after fulfilled_at or until a newer request for its scope superseded it, whichever is first, the end of each window exclusive, and never an expired or cancelled one. Decided by time, not by whether anything has recorded the expiry. Called by private.open_context_asks_for_connection and private.record_context_ask_results.';
 
 create function private.queue_context_request(
   p_company_id uuid, p_role_id uuid, p_kind text, p_queued_by text, p_member_id uuid,
@@ -309,6 +315,13 @@ begin
     case when p_role_id is null then 'company' else 'role' end))
     with ordinality as ask_code_row(ask_code, ask_position);
 
+  -- A request that was fulfilled earlier stops being answerable now, so a connection that never
+  -- reported on it sees each ask code of the scope once, in the new request.
+  update app.context_requests
+  set superseded_at = now_value
+  where company_id = p_company_id and role_id is not distinct from p_role_id
+    and status = 'fulfilled' and superseded_at is null and id <> new_request_id;
+
   insert into app.outbox_events (
     id, aggregate_type, aggregate_id, event_type, payload_json,
     payload_schema_version, idempotency_key, correlation_id)
@@ -325,7 +338,7 @@ begin
 end
 $function$;
 comment on function private.queue_context_request(uuid, uuid, text, text, uuid, uuid) is
-  'Internal helper, no runtime grant: the only writer of context requests. Takes an advisory lock for the scope (Company or Role), so racing callers queue one request. A Company that is not active and unarchived, or a Role of another Company or one that is not draft or active, is not_found. A Company with no active connection is no_active_connection and nothing is written. An open request past its window in the scope is first recorded as expired. A company_initial or role_initial is queued once per scope, ever: a later call answers already_queued with the first. A refresh answers already_open with any open company_initial, role_initial or refresh of the scope, so asks are never duplicated; otherwise it queues. A queued request gets one ask per catalogue code of its scope and one ids-only provena/context-request.queued.v1 outbox row in the same transaction. Raises only for a call that breaks the argument rules. Called by the accept door, the Member doors and the sweep.';
+  'Internal helper, no runtime grant: the only writer of context requests. Takes an advisory lock for the scope (Company or Role), so racing callers queue one request. A Company that is not active and unarchived, or a Role of another Company or one that is not draft or active, is not_found. A Company with no active connection is no_active_connection and nothing is written. An open request past its window in the scope is first recorded as expired. A company_initial or role_initial is queued once per scope, ever: a later call answers already_queued with the first. A refresh answers already_open with any open company_initial, role_initial or refresh of the scope, so asks are never duplicated; otherwise it queues. A queued request gets one ask per catalogue code of its scope and one ids-only provena/context-request.queued.v1 outbox row in the same transaction, and ends the answer window of any earlier fulfilled request of the scope so each ask code is open once. Raises only for a call that breaks the argument rules. Called by the accept door, the Member doors and the sweep.';
 
 create function private.queue_initial_context_requests(
   p_company_id uuid, p_queued_by text, p_correlation_id uuid, p_limit integer)
@@ -423,7 +436,7 @@ language sql stable security definer set search_path = '' as $function$
     and request_row.company_id = p_company_id
     and private.context_request_answerable(
       request_row.status, request_row.expires_at, request_row.fulfilled_at,
-      pg_catalog.transaction_timestamp())
+      request_row.superseded_at, pg_catalog.transaction_timestamp())
     and (request_row.role_id is null or role_row.status <> 'archived'::app.role_status)
     and not exists (select 1 from app.context_ask_results as result_row
       where result_row.ask_id = ask_row.id and result_row.connection_id = p_connection_id)
@@ -520,6 +533,16 @@ begin
     return pg_catalog.jsonb_build_object('outcome', 'invalid_request');
   end if;
 
+  for company_to_queue in select candidate.company_id
+    from private.context_request_sweep_companies(p_limit) as candidate(company_id)
+  loop
+    attempt := private.queue_initial_context_requests(
+      company_to_queue, 'sweep', p_correlation_id, remaining);
+    queued_total := queued_total + (attempt->>'queuedCount')::integer;
+    remaining := remaining - (attempt->>'queuedCount')::integer;
+    exit when remaining < 1;
+  end loop;
+
   with due as (
     select request_row.id from app.context_requests as request_row
     where request_row.status in ('queued', 'in_progress') and request_row.expires_at <= now_value
@@ -556,16 +579,6 @@ begin
     returning target.id)
   select pg_catalog.count(*) into cancelled_total from changed;
 
-  for company_to_queue in select candidate.company_id
-    from private.context_request_sweep_companies(p_limit) as candidate(company_id)
-  loop
-    attempt := private.queue_initial_context_requests(
-      company_to_queue, 'sweep', p_correlation_id, remaining);
-    queued_total := queued_total + (attempt->>'queuedCount')::integer;
-    remaining := remaining - (attempt->>'queuedCount')::integer;
-    exit when remaining < 1;
-  end loop;
-
   return pg_catalog.jsonb_build_object('outcome', 'swept', 'expiredCount', expired_total,
     'cancelledCount', cancelled_total, 'queuedCount', queued_total,
     'hasMore', expired_total >= p_limit or cancelled_total >= p_limit
@@ -573,7 +586,7 @@ begin
 end
 $function$;
 comment on function private.sweep_context_requests(integer, uuid) is
-  'Worker door the periodic sweep calls. In order: records the expiry of up to p_limit open requests past their window; cancels up to p_limit open requests whose Role is archived (role_archived) or whose Company is archived (company_archived); then queues the missing company_initial and role_initial requests of connected Companies, oldest Company id first, at most p_limit new requests in total. Rows another transaction holds are skipped and found by the next sweep. Time is authoritative in every other door, so a late sweep delays only the record. Returns counts and whether work was left over; no ids. p_limit outside 1 to 500, or no correlation id, is invalid_request. Outcomes: swept, invalid_request. Worker only.';
+  'Worker door the periodic sweep calls. In order: queues the missing company_initial and role_initial requests of connected Companies, oldest Company id first, at most p_limit new requests in total; then records the expiry of up to p_limit open requests past their window; then cancels up to p_limit open requests whose Role is archived (role_archived) or whose Company is archived (company_archived). Queueing comes first so that every path takes a scope''s advisory lock before that scope''s request rows; the two later steps skip rows another transaction holds and never wait, and the next sweep finds them. Queueing a scope also records the expiry of its own past-due open request, which the expired count then omits. Time is authoritative in every other door, so a late sweep delays only the record. Returns counts and whether work was left over; no ids. p_limit outside 1 to 500, or no correlation id, is invalid_request. Outcomes: swept, invalid_request. Worker only.';
 
 create function private.load_open_context_asks(p_connection_id uuid, p_company_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $function$
@@ -694,7 +707,8 @@ begin
     where role_row.company_id = request_row.company_id and role_row.id = request_row.role_id;
   end if;
   if not private.context_request_answerable(
-      request_row.status, request_row.expires_at, request_row.fulfilled_at, now_value)
+      request_row.status, request_row.expires_at, request_row.fulfilled_at,
+      request_row.superseded_at, now_value)
     or role_state = 'archived'::app.role_status then
     return pg_catalog.jsonb_build_object('outcome', 'request_closed', 'requestId', request_row.id,
       'status', case when request_row.status in ('queued', 'in_progress')
@@ -1160,7 +1174,7 @@ declare f text;
 begin
   foreach f in array array[
     'private.context_ask_codes(text)',
-    'private.context_request_answerable(text,timestamptz,timestamptz,timestamptz)',
+    'private.context_request_answerable(text,timestamptz,timestamptz,timestamptz,timestamptz)',
     'private.queue_context_request(uuid,uuid,text,text,uuid,uuid)',
     'private.queue_initial_context_requests(uuid,text,uuid,integer)',
     'private.context_request_sweep_companies(integer)',
@@ -1197,7 +1211,7 @@ begin
     or pg_catalog.to_regclass('app.context_request_asks') is null
     or pg_catalog.to_regclass('app.context_ask_results') is null
     or pg_catalog.to_regprocedure('private.context_ask_codes(text)') is null
-    or pg_catalog.to_regprocedure('private.context_request_answerable(text,timestamptz,timestamptz,timestamptz)') is null
+    or pg_catalog.to_regprocedure('private.context_request_answerable(text,timestamptz,timestamptz,timestamptz,timestamptz)') is null
     or pg_catalog.to_regprocedure('private.queue_context_request(uuid,uuid,text,text,uuid,uuid)') is null
     or pg_catalog.to_regprocedure('private.queue_initial_context_requests(uuid,text,uuid,integer)') is null
     or pg_catalog.to_regprocedure('private.context_request_sweep_companies(integer)') is null

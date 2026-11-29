@@ -101,7 +101,7 @@ select ok(exists(select 1 from app.schema_revisions where revision = '2026112915
   'the context request revision is additive and keeps the runtime floor');
 
 select has_function('private', 'context_ask_codes', array['text'], 'the code list exists');
-select has_function('private', 'context_request_answerable', array['text', 'timestamp with time zone', 'timestamp with time zone', 'timestamp with time zone'], 'the answerability rule exists');
+select has_function('private', 'context_request_answerable', array['text', 'timestamp with time zone', 'timestamp with time zone', 'timestamp with time zone', 'timestamp with time zone'], 'the answerability rule exists');
 select has_function('private', 'queue_context_request', array['uuid', 'uuid', 'text', 'text', 'uuid', 'uuid'], 'the one request writer exists');
 select has_function('private', 'queue_initial_context_requests', array['uuid', 'text', 'uuid', 'integer'], 'the initial queue helper exists');
 select has_function('private', 'context_request_sweep_companies', array['integer'], 'the sweep candidate helper exists');
@@ -139,7 +139,7 @@ select ok(pg_catalog.has_function_privilege('provena_worker', 'private.sweep_con
 select ok(not exists(
   select 1 from (values
     ('private.context_ask_codes(text)'),
-    ('private.context_request_answerable(text,timestamptz,timestamptz,timestamptz)'),
+    ('private.context_request_answerable(text,timestamptz,timestamptz,timestamptz,timestamptz)'),
     ('private.queue_context_request(uuid,uuid,text,text,uuid,uuid)'),
     ('private.queue_initial_context_requests(uuid,text,uuid,integer)'),
     ('private.context_request_sweep_companies(integer)'),
@@ -169,7 +169,7 @@ select is((select pg_catalog.array_agg(proc.provolatile::text || proc.prosecdef:
 select ok(not exists(select 1 from pg_catalog.pg_proc as proc
   where proc.oid = any(array[
     'private.context_ask_codes(text)'::regprocedure,
-    'private.context_request_answerable(text,timestamptz,timestamptz,timestamptz)'::regprocedure,
+    'private.context_request_answerable(text,timestamptz,timestamptz,timestamptz,timestamptz)'::regprocedure,
     'private.queue_context_request(uuid,uuid,text,text,uuid,uuid)'::regprocedure,
     'private.queue_initial_context_requests(uuid,text,uuid,integer)'::regprocedure,
     'private.context_request_sweep_companies(integer)'::regprocedure,
@@ -181,6 +181,11 @@ select ok(not exists(select 1 from pg_catalog.pg_proc as proc
     'private.record_context_ask_results(uuid,uuid,uuid,jsonb,uuid)'::regprocedure])
     and proc.proconfig is distinct from array['search_path=""']),
   'every new function has an empty search path');
+select ok((select pg_catalog.strpos(proc.prosrc, 'private.queue_initial_context_requests')
+    < pg_catalog.strpos(proc.prosrc, 'skip locked')
+    and pg_catalog.strpos(proc.prosrc, 'skip locked') > 0
+  from pg_catalog.pg_proc as proc where proc.oid = 'private.sweep_context_requests(integer,uuid)'::regprocedure),
+  'the sweep queues, which takes a scope lock first, before it takes any request row');
 select ok(not exists(select 1 from pg_catalog.pg_proc as proc
   where proc.oid = any(array[
     'private.queue_context_request(uuid,uuid,text,text,uuid,uuid)'::regprocedure,
@@ -223,23 +228,29 @@ select is(private.context_ask_codes('role'), array['role_job_description', 'role
   'the role codes are the nine catalogue codes in catalogue order');
 select is(private.context_ask_codes('candidate'), null, 'any other scope has no codes');
 
-select is(private.context_request_answerable('queued', pg_catalog.now() + interval '1 second', null, pg_catalog.now()), true,
+select is(private.context_request_answerable('queued', pg_catalog.now() + interval '1 second', null, null, pg_catalog.now()), true,
   'an open request is answerable before its expiry');
-select is(private.context_request_answerable('in_progress', pg_catalog.now(), null, pg_catalog.now()), false,
+select is(private.context_request_answerable('in_progress', pg_catalog.now(), null, null, pg_catalog.now()), false,
   'an open request is not answerable at its expiry');
 select is(private.context_request_answerable('fulfilled', pg_catalog.now() + interval '1 day',
-  pg_catalog.now() - interval '7 days' + interval '1 second', pg_catalog.now()), true,
+  pg_catalog.now() - interval '7 days' + interval '1 second', null, pg_catalog.now()), true,
   'a fulfilled request is answerable until 7 days after fulfilment');
 select is(private.context_request_answerable('fulfilled', pg_catalog.now() + interval '1 day',
-  pg_catalog.now() - interval '7 days', pg_catalog.now()), false,
+  pg_catalog.now() - interval '7 days', null, pg_catalog.now()), false,
   'a fulfilled request is not answerable exactly 7 days after fulfilment');
-select is(private.context_request_answerable('expired', pg_catalog.now() + interval '1 day', null, pg_catalog.now()), false,
+select is(private.context_request_answerable('fulfilled', pg_catalog.now() + interval '1 day',
+  pg_catalog.now() - interval '1 day', pg_catalog.now() + interval '1 second', pg_catalog.now()), true,
+  'a fulfilled request is answerable until a newer request supersedes it');
+select is(private.context_request_answerable('fulfilled', pg_catalog.now() + interval '1 day',
+  pg_catalog.now() - interval '1 day', pg_catalog.now(), pg_catalog.now()), false,
+  'a fulfilled request is not answerable from the moment a newer request supersedes it');
+select is(private.context_request_answerable('expired', pg_catalog.now() + interval '1 day', null, null, pg_catalog.now()), false,
   'an expired request is never answerable');
-select is(private.context_request_answerable('cancelled', pg_catalog.now() + interval '1 day', null, pg_catalog.now()), false,
+select is(private.context_request_answerable('cancelled', pg_catalog.now() + interval '1 day', null, null, pg_catalog.now()), false,
   'a cancelled request is never answerable');
-select is(private.context_request_answerable('fulfilled', pg_catalog.now() + interval '1 day', null, pg_catalog.now()), false,
+select is(private.context_request_answerable('fulfilled', pg_catalog.now() + interval '1 day', null, null, pg_catalog.now()), false,
   'a fulfilled request with no fulfilment time is not answerable');
-select is(private.context_request_answerable(null, null, null, null), false, 'nulls are not answerable');
+select is(private.context_request_answerable(null, null, null, null, null), false, 'nulls are not answerable');
 
 -- Fixtures: three Companies, Roles in every state, two Members and the assistant client.
 reset role;
@@ -470,6 +481,17 @@ select is(pg_temp.try_sql($sql$do $block$ begin
   values ('36700000-0000-4000-8000-000000000023', 'refresh', 'member', '36700000-0000-4000-8000-000000000011',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900');
 end $block$$sql$), 'none', 'a closed refresh does not block a new open one');
+select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, first_activity_at,
+    superseded_at, expires_at, correlation_id)
+  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'in_progress', 'sweep', pg_catalog.now(), pg_catalog.now(),
+    pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
+  'context_requests_superseded', 'only a fulfilled request can be superseded');
+select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, first_activity_at,
+    fulfilled_at, superseded_at, expires_at, correlation_id)
+  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'fulfilled', 'sweep', pg_catalog.now(), pg_catalog.now(),
+    pg_catalog.now(), pg_catalog.transaction_timestamp() + interval '14 days',
+    '36700000-0000-4000-8000-000000000900')$sql$),
+  'none', 'a fulfilled request can be superseded');
 
 -- On connect: Acme allows through the real accept door and gets its requests in the same transaction.
 select pg_temp.mkinv(1, pg_temp.c(21), 'pat@acme.example');
@@ -1046,6 +1068,28 @@ select is((select pg_catalog.array_agg(name order by name) from r
 select is((select pg_catalog.count(*)::integer from app.context_requests where company_id = pg_temp.c(23)
   and kind <> 'follow_up'), 0, 'the refused refreshes wrote no request for Gamma');
 
+-- A refresh ends the answer window of the earlier fulfilled request of its scope.
+select is((select pg_catalog.jsonb_build_object('roleInitial', superseded_at is not null)
+  from app.context_requests where id = :'req_role_a1'::uuid),
+  pg_catalog.jsonb_build_object('roleInitial', true),
+  'a refresh supersedes the fulfilled request it follows');
+select is((select superseded_at is not null from app.context_requests where id = :'req_company'::uuid), true,
+  'a Company refresh supersedes the fulfilled company_initial');
+select is((select superseded_at is null from app.context_requests where id = :'req_role_a2'::uuid), true,
+  'an open request is not superseded');
+select is(pg_temp.open_count(:'conn_a2'::uuid, pg_temp.c(21), :'req_role_a1'::uuid), 0,
+  'a connection that never reported no longer sees the superseded request''s asks');
+select is((select pg_catalog.jsonb_build_object('asks', pg_catalog.count(*), 'codes', pg_catalog.count(distinct open_ask.ask_code))
+  from private.open_context_asks_for_connection(:'conn_a2'::uuid, pg_temp.c(21)) as open_ask
+  where open_ask.role_id = pg_temp.c(51)),
+  pg_catalog.jsonb_build_object('asks', 9, 'codes', 9), 'the Role''s asks are open once, in the refresh');
+set local role provena_worker;
+insert into r select 'rec-superseded', pg_temp.record(:'conn_a2'::uuid, pg_temp.c(21), :'req_role_a1'::uuid,
+  pg_temp.results(:'req_role_a1'::uuid, 1, 1));
+set local role provena_migrator;
+select is((select v->>'outcome' from r where name = 'rec-superseded'), 'request_closed',
+  'a report on a superseded request is request_closed');
+
 -- A refresh past its window expires, and a new one is queued.
 select (v->>'requestId')::uuid as refresh_role_request from r where name = 'refresh-role-a1'
 \gset
@@ -1189,6 +1233,27 @@ select is((select pg_catalog.count(*)::integer from app.context_requests where c
   'the sweep adds nothing to a Company that already has its requests');
 select is((select pg_catalog.count(*)::integer from app.audit_events where action = 'context_request.queued'), 4,
   'the sweep writes no audit row: only the Role door and the three queued refreshes did');
+
+-- A past-due open Company request and a Role with none, swept together.
+insert into app.companies(id, name, slug, time_zone, created_by_member_id)
+values (pg_temp.c(26), 'Foxtrot Requests', 'foxtrot-requests', 'UTC', pg_temp.c(11));
+select pg_temp.mkconn(pg_temp.c(341), pg_temp.c(26), 'Fay Foxtrot', array['slack']);
+select private.queue_context_request(pg_temp.c(26), null, 'company_initial', 'client_connect', null, pg_temp.c(900));
+insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id)
+values (pg_temp.c(65), pg_temp.c(26), 'Foxtrot Draft Role', 'draft', null, pg_temp.c(11));
+update app.context_requests
+set queued_at = queued_at - interval '15 days', expires_at = expires_at - interval '15 days'
+where company_id = pg_temp.c(26) and kind = 'company_initial';
+set local role provena_worker;
+insert into r select 'sweep-foxtrot', pg_temp.sweep(500);
+set local role provena_migrator;
+select is((select v->>'queuedCount' from r where name = 'sweep-foxtrot'), '1',
+  'a sweep queues the Role''s request while it records the Company request''s expiry');
+select is((select pg_catalog.jsonb_build_object('company', (select status from app.context_requests
+      where company_id = pg_temp.c(26) and kind = 'company_initial'),
+    'role', (select pg_catalog.count(*) from app.context_requests where role_id = pg_temp.c(65) and kind = 'role_initial')))
+  , pg_catalog.jsonb_build_object('company', 'expired', 'role', 1),
+  'the past-due Company request is expired and the Role has its request');
 
 -- openRequest in the replaced doors.
 set local role provena_worker;

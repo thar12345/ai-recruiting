@@ -2429,6 +2429,7 @@ model context_requests {
   expired_at             DateTime?              @db.Timestamptz(6)
   cancelled_at           DateTime?              @db.Timestamptz(6)
   cancel_reason          String?
+  superseded_at          DateTime?              @db.Timestamptz(6)
   correlation_id         String                 @db.Uuid
   context_request_asks   context_request_asks[]
   companies              companies              @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_requests_company_fkey")

@@ -126,11 +126,11 @@ A context request is Provena saying what it needs from a connected Company, as a
 
 ### Tables
 
-| Table                      | Holds                                                                                                                                                                         | Status                                                        |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `app.context_requests`     | One request: Company, optional Role, kind, who queued it (`client_connect`, `member` or `sweep`) and which Member, queue time, expiry, activity, fulfilment and cancel facts. | **status** queued, in_progress, fulfilled, expired, cancelled |
-| `app.context_request_asks` | One row per catalogue ask of the request's scope, with its position: nine for a Company request and nine for a Role request. Only the code is stored.                         | none                                                          |
-| `app.context_ask_results`  | One row per ask per connection: `found`, `nothing_found`, `source_unavailable` or `declined`. The first report wins.                                                          | none                                                          |
+| Table                      | Holds                                                                                                                                                                                    | Status                                                        |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `app.context_requests`     | One request: Company, optional Role, kind, who queued it (`client_connect`, `member` or `sweep`) and which Member, queue time, expiry, activity, fulfilment, supersede and cancel facts. | **status** queued, in_progress, fulfilled, expired, cancelled |
+| `app.context_request_asks` | One row per catalogue ask of the request's scope, with its position: nine for a Company request and nine for a Role request. Only the code is stored.                                    | none                                                          |
+| `app.context_ask_results`  | One row per ask per connection: `found`, `nothing_found`, `source_unavailable` or `declined`. The first report wins.                                                                     | none                                                          |
 
 All three are `exported`, hold no personal data, have no runtime table privilege and are read by `provena_backup` through `backup_select`. `(company_id, role_id)` references `app.roles`, `(request_id, company_id)` and `(ask_id, company_id)` reference their parents and `(connection_id, company_id)` references `app.client_connections`, so a request, ask or result can never pair a Company with another Company's Role, request or connection.
 
@@ -174,7 +174,7 @@ Unique indexes make the initial kinds once per scope, and a partial unique index
 | `expired`     | The window passed. `expired_at` records when something noticed.                                                   |
 | `cancelled`   | The Role (`role_archived`) or Company (`company_archived`) was archived. Ending every connection does not cancel. |
 
-Time is authoritative. An open request can be answered until `expires_at`, 14 days after it was queued. A fulfilled request stays answerable by connections that have not reported on it for 7 days after `fulfilled_at`. Both ends are exclusive, and an expired or cancelled request is never answerable. `private.context_request_answerable` decides this in every read and write, so a request past its window is closed whether or not the sweep has recorded it.
+Time is authoritative. An open request can be answered until `expires_at`, 14 days after it was queued. A fulfilled request stays answerable by connections that have not reported on it for 7 days after `fulfilled_at`, or until a newer request for the same scope is queued, which sets `superseded_at` on it, so a connection sees each ask code of a scope once. Both ends are exclusive, and an expired or cancelled request is never answerable. `private.context_request_answerable` decides this in every read and write, so a request past its window is closed whether or not the sweep has recorded it.
 
 ### Per connection
 
@@ -186,11 +186,11 @@ The application applies the allowed sources. `listOpenContextAsks` in `packages/
 
 ### The sweep
 
-`sweep-context-requests-v1` runs every five minutes, one at a time, and only while MCP Connect is configured. It calls `private.sweep_context_requests` with a limit of 200: it records the expiry of open requests past their window, cancels requests of archived Roles and Companies, then queues the missing `company_initial` and `role_initial` requests of connected Companies, lowest Company id first. Rows another transaction holds are skipped and found by the next sweep. Its answer holds counts and `hasMore`, no identifier.
+`sweep-context-requests-v1` runs every five minutes, one at a time, and only while MCP Connect is configured. It calls `private.sweep_context_requests` with a limit of 200: it queues the missing `company_initial` and `role_initial` requests of connected Companies, lowest Company id first, then records the expiry of open requests past their window, then cancels requests of archived Roles and Companies. Queueing comes first because it takes each scope's advisory lock before that scope's request rows, like every other path. The expiry and cancel steps skip rows another transaction holds and never wait, and the next sweep finds them. Queueing a scope also records the expiry of that scope's own past-due open request, which the sweep's expired count then omits. Its answer holds counts and `hasMore`, no identifier.
 
 ### Locks
 
-Queueing takes the scope advisory lock and then request rows. The sweep takes request rows with `skip locked`. The report door takes the connection `for share` and then the request `for update`. None waits on a connection row while holding a request row, so there is no cycle with a disconnect (grant, then connection) or the item accept door (connection first). `scripts/local/verify-context-request-concurrency.ts` races a Member's Role request against the sweep, two refreshes of one scope, and two connections reporting the last asks of one request, and proves each second session is blocked.
+Every writer of requests takes the scope's advisory lock before any request row of that scope: the Member doors and the accept door through `private.queue_context_request`, which then records the scope's past-due expiry and inserts, and the sweep, which queues before it touches rows. The sweep's expiry and cancel steps take rows with `skip locked` and never wait while holding them. The report door takes the connection `for share` and then one request `for update`, and takes no advisory lock. Nothing waits on a connection row while holding a request row, so there is no cycle with a disconnect (grant, then connection) or the item accept door (connection first), and none between a sweep and a Member's refresh or an Allow. `scripts/local/verify-context-request-concurrency.ts` races a Member's Role request against the sweep, two refreshes of one scope, two connections reporting the last asks of one request, and the sweep against a path that holds a scope's lock and then records its past-due request, and proves each second session is blocked.
 
 ### The event
 
