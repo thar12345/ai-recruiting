@@ -871,6 +871,7 @@ function databaseHandle(
     admitClientConnectionCall: vi.fn(),
     recordClientConnectionCall: vi.fn(),
     loadClientConnectionStatus: vi.fn(),
+    acceptContextItemPart: vi.fn(),
     loadCompanyClientConnections: vi.fn(),
     disconnectClientConnection: vi.fn(),
     narrowClientConnectionSources: vi.fn(),

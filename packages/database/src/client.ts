@@ -51,6 +51,7 @@ import type {
   ClientConnectInvitationPort,
   ClientConnectionCallPort,
   ClientConnectionPort,
+  ClientContextIntakePort,
   McpOAuthStore,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
@@ -68,6 +69,7 @@ import {
 import { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
 import { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
 import { createClientConnectionRepository } from "./client-connection-repository.ts";
+import { createClientContextItemRepository } from "./client-context-item-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
@@ -755,6 +757,7 @@ export interface Database
     ClientConnectInvitationPort,
     ClientConnectionCallPort,
     ClientConnectionPort,
+    ClientContextIntakePort,
     McpOAuthStore,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
@@ -1710,6 +1713,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientConnections = createClientConnectionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextItems = createClientContextItemRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3194,6 +3201,13 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return clientConnectionCalls.loadClientConnectionStatus(...args);
+    },
+    acceptContextItemPart: async (
+      ...args: Parameters<ClientContextIntakePort["acceptContextItemPart"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextItems.acceptContextItemPart(...args);
     },
     claimCalcomConnectionWork: async (
       ...args: Parameters<

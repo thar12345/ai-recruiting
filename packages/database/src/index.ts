@@ -455,6 +455,7 @@ export {
 export { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
 export { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
 export { createClientConnectionRepository } from "./client-connection-repository.ts";
+export { createClientContextItemRepository } from "./client-context-item-repository.ts";
 export { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 export { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 export {
