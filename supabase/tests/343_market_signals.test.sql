@@ -220,9 +220,16 @@ create function pg_temp.fp(p_company integer) returns text language sql as $func
   select pg_temp.q(pg_catalog.format($q$select private.market_signal_input_fingerprint(%L)$q$,
     pg_temp.tid(p_company)))
 $function$;
-create function pg_temp.rules() returns jsonb language sql as $function$
+-- The stored rules document of the current policy: ten fades, which only the validator reads.
+create function pg_temp.document() returns jsonb language sql as $function$
   select pg_temp.q($q$select market_signal_rules_json::text
     from private.current_autonomous_sourcing_policy()$q$)::jsonb
+$function$;
+-- The rules in force, which the read door returns and the apply door compares: the stored document with
+-- the talent intelligence fades merged in.
+create function pg_temp.rules() returns jsonb language sql as $function$
+  select pg_temp.q($q$select private.market_signal_rules_in_force(policy_row)::text
+    from private.current_autonomous_sourcing_policy() as policy_row$q$)::jsonb
 $function$;
 create function pg_temp.policy() returns uuid language sql as $function$
   select pg_temp.q($q$select id::text from private.current_autonomous_sourcing_policy()$q$)::uuid
@@ -331,7 +338,7 @@ language sql as $function$
 $function$;
 grant execute on function pg_temp.mc(integer, text, integer, date),
   pg_temp.sg(integer, integer, text, text, date, boolean, date, text, date), pg_temp.fp(integer),
-  pg_temp.rules(), pg_temp.policy(), pg_temp.r(text, text, text, date),
+  pg_temp.rules(), pg_temp.document(), pg_temp.policy(), pg_temp.r(text, text, text, date),
   pg_temp.der(integer, jsonb, jsonb, jsonb, jsonb), pg_temp.idle(), pg_temp.ids(integer[]),
   pg_temp.ap(integer, jsonb, text, date, jsonb, uuid, text), pg_temp.out(integer, jsonb),
   pg_temp.sig(integer), pg_temp.chg(integer), pg_temp.sc(integer), pg_temp.cnt(integer),
@@ -368,16 +375,16 @@ $function$;
 -- The default rules with one path replaced.
 create function pg_temp.with_rule(p_path text[], p_value jsonb) returns boolean
 language sql as $function$
-  select pg_temp.valid(pg_catalog.jsonb_set(pg_temp.rules(), p_path, p_value))
+  select pg_temp.valid(pg_catalog.jsonb_set(pg_temp.document(), p_path, p_value))
 $function$;
 -- The default rules with one key removed.
 create function pg_temp.without_rule(p_path text[]) returns boolean language sql as $function$
-  select pg_temp.valid(pg_temp.rules() #- p_path)
+  select pg_temp.valid(pg_temp.document() #- p_path)
 $function$;
 grant execute on function pg_temp.valid(jsonb), pg_temp.with_rule(text[], jsonb),
   pg_temp.without_rule(text[]) to public;
 
-select is(pg_temp.valid(pg_temp.rules()), true, 'the validator accepts the default rules');
+select is(pg_temp.valid(pg_temp.document()), true, 'the validator accepts the default rules');
 select is(pg_temp.valid(null), false, 'the validator refuses no document');
 select is(pg_temp.valid('[]'::jsonb), false, 'and an array');
 select is(pg_temp.without_rule('{fadeMonths,layoffs}'), false, 'and a missing kind');

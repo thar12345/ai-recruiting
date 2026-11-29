@@ -1182,7 +1182,13 @@ describe("schema compatibility", () => {
     // the active run through worker doors that exist only from this migration, so the worker minimum
     // moves with the head. No web build calls the new web doors yet and every database change is
     // additive, so the ledger floor and the web minimum stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129095038");
+    // News signal kinds: the worker now reads the market rules in force, twelve fades with the two
+    // talent intelligence ones merged in, and sends the function of an arrival to the record door,
+    // both of which exist only from this migration, so the worker minimum moves with the head. No web
+    // door changes shape and every database change widens, so the ledger floor and the web minimum
+    // stay. A deployed web build's review metrics page cannot read the two new signal buckets until the
+    // web build of this release is deployed, a window the release accepts.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129125525");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1356,7 +1362,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129095038");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129125525");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

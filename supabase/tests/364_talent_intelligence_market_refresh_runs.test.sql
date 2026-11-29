@@ -221,7 +221,8 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
     and constraint_row.convalidated), 1, 'the job run shape check exists and is validated');
 select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
     - 'daily_cap_micro_usd' - 'reservation_timeout_minutes' - 'company_lookup_reserve_micro_usd'
-    - 'peer_tracking_daily_limit'
+    - 'peer_tracking_daily_limit' - 'market_leadership_arrival_fade_months'
+    - 'market_tender_offer_fade_months'
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,
@@ -919,7 +920,7 @@ begin
   alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
   update app.ai_prompt_versions
   set activated_at = case when p_active then pg_catalog.transaction_timestamp() end
-  where id = 'aa000000-0000-4000-8000-000000000001';
+  where id = 'aa000000-0000-4000-8000-000000000002';
   alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
   execute pg_catalog.format('set local role %I', caller);
 end
@@ -2096,7 +2097,8 @@ returns jsonb language sql as $function$
       %L, %L, %L, %L, %L::jsonb, 'market-signal-rules-v1', %L::jsonb)$q$,
     p_company, coalesce(p_fingerprint, pg_temp.fp(p_company)), pg_temp.today(),
     pg_temp.q($q$select id::text from private.current_autonomous_sourcing_policy()$q$)::uuid,
-    pg_temp.q($q$select market_signal_rules_json::text from private.current_autonomous_sourcing_policy()$q$),
+    pg_temp.q($q$select private.market_signal_rules_in_force(policy_row)::text
+      from private.current_autonomous_sourcing_policy() as policy_row$q$),
     p_derivation))
 $function$;
 -- What a company's openness log holds, oldest first: previous>new.

@@ -847,8 +847,8 @@ create function pg_temp.fp(p_company integer) returns text language sql as $func
     pg_temp.tid(p_company)))
 $function$;
 create function pg_temp.rules() returns jsonb language sql as $function$
-  select pg_temp.q($q$select market_signal_rules_json::text
-    from private.current_autonomous_sourcing_policy()$q$)::jsonb
+  select pg_temp.q($q$select private.market_signal_rules_in_force(policy_row)::text
+    from private.current_autonomous_sourcing_policy() as policy_row$q$)::jsonb
 $function$;
 create function pg_temp.r(p_kind text, p_state text, p_strength text default null,
   p_occurred date default null) returns jsonb language sql as $function$

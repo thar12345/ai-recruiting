@@ -1106,8 +1106,8 @@ language sql as $function$
       'market-signal-rules-v1',
       %L::jsonb)$q$,
     pg_temp.tid(p_company), p_fingerprint, pg_temp.today(),
-    pg_temp.q($q$select market_signal_rules_json::text
-      from private.current_autonomous_sourcing_policy()$q$),
+    pg_temp.q($q$select private.market_signal_rules_in_force(policy_row)::text
+      from private.current_autonomous_sourcing_policy() as policy_row$q$),
     pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 0, 'liveSignalIds', '[]'::jsonb,
       'rules', pg_catalog.jsonb_build_array(
         pg_catalog.jsonb_build_object('kind', 'stalled_funding', 'state', 'unknown', 'strength', null,
