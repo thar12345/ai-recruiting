@@ -982,3 +982,10 @@ export {
   type McpOAuthErrorCode,
   type McpTokenResponse,
 } from "./mcp-oauth.ts";
+
+export {
+  mcpSyncPromptDescription,
+  mcpSyncPromptName,
+  mcpSyncPromptText,
+  mcpSyncPromptTitle,
+} from "./mcp-sync-prompt.ts";
