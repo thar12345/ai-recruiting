@@ -1173,7 +1173,13 @@ describe("schema compatibility", () => {
     // floor stays at the authority migration.
     // The company workspace link adds one operator-only door that no runtime
     // role calls, so every runtime minimum stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127081700");
+    // The persona mode adds defaulted columns, widened checks and replaced
+    // helpers of the same signature, which a deployed worker never notices, and
+    // two web doors: the move to role personas and the read of a Role's mode.
+    // The web build calls both and decodes the policy document by exact keys,
+    // which now include the eighteen new settings, so only the web minimum moves
+    // and the ledger floor stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129053016");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1346,7 +1352,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129053016");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081600");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
