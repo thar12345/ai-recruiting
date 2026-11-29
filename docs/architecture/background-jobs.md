@@ -18,7 +18,8 @@ Producers are `private.*` doors that insert the row in the same transaction as
 the state change. Examples are `private.request_sourcing_run`,
 `private.request_campaign_copy_draft`, `private.setup_role_sending`,
 `private.record_reply`, `private.accept_webhook_event`,
-`private.accept_context_item_part` and `private.request_autonomous_sourcing_cycle`.
+`private.accept_context_item_part`, `private.store_member_context_item`,
+`private.remove_member_context_item` and `private.request_autonomous_sourcing_cycle`.
 
 ### Envelope and registry
 
@@ -235,6 +236,10 @@ dispatch and provider reconcile. See
   and listed in `genericOutboxEventNames`. `private.accept_context_item_part`
   writes it. No Inngest function consumes it, so the dispatcher publishes it and
   nothing listens. See [client-context.md](client-context.md).
+- `provena/context-item.removed.v1` is registered in lane `interactive` and
+  listed in `genericOutboxEventNames`. `private.remove_member_context_item`
+  writes it with ids only. No Inngest function consumes it, so the dispatcher
+  publishes it and nothing listens. See [client-context.md](client-context.md).
 - `provena/context-request.queued.v1` is registered in lane `interactive` and
   listed in `genericOutboxEventNames`. `private.queue_context_request` writes it
   for every queued request. No Inngest function consumes it, so the dispatcher

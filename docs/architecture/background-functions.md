@@ -111,9 +111,9 @@ See [booking-sync.md](booking-sync.md).
 
 See [client-context.md](client-context.md#the-sweep).
 
-| Id                          | Trigger               | Purpose                                                                                                                                 |
-| --------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `sweep-context-requests-v1` | cron, every 5 minutes | Expire and cancel context requests and queue the missing initial requests of connected Companies. Runs only with `MCP_CONNECT_ENABLED`. |
+| Id                          | Trigger               | Purpose                                                                                                                                                                                                         |
+| --------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sweep-context-requests-v1` | cron, every 5 minutes | Expire and cancel context requests, queue the missing initial requests of connected Companies, then mirror Role job descriptions and intake transcripts as context items. Runs only with `MCP_CONNECT_ENABLED`. |
 
 ## Agent chat
 
