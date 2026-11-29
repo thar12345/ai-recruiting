@@ -128,6 +128,8 @@ export const careerFactsStintMaximum = 40;
 /** A month figure above this reads as a data error, as in `candidate-career.ts`. */
 export const careerFactsMonthsMaximum = 1200;
 export const careerFactsTextMaximum = 300;
+/** An Exa company id is stored up to this long; a longer one reads as missing. */
+export const careerFactsExaCompanyIdMaximum = 200;
 /** The latest year the stored month columns hold. */
 export const careerFactsYearMaximum = 2100;
 
@@ -252,7 +254,9 @@ function readEntries(
           ? crustCompanyIdPattern.test(companyIdText)
             ? companyIdText
             : null
-          : companyIdText;
+          : companyIdText.length <= careerFactsExaCompanyIdMaximum
+            ? companyIdText
+            : null;
     const normalizedDomain =
       provider === "crust" && typeof raw.employerDomain === "string"
         ? normalizeMarketCompanyDomain(raw.employerDomain)

@@ -8,6 +8,7 @@ export {
   careerFactsClaimOutcomes,
   careerFactsClaimReasons,
   careerFactsDeleteOutcomes,
+  careerFactsExaCompanyIdMaximum,
   careerFactsFiguresAsOf,
   careerFactsJobsPerSourceMaximum,
   careerFactsMonthsMaximum,

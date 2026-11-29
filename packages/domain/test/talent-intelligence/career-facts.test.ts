@@ -846,6 +846,22 @@ describe("readCareerHistory", () => {
     }
   });
 
+  it("keeps an Exa company id up to 200 characters", () => {
+    const read = readCareerHistory(
+      claim({
+        currentEmployment: [
+          entry({ providerCompanyId: "e".repeat(200) }),
+          entry({ providerCompanyId: "e".repeat(201) }),
+        ],
+        evidence: null,
+        provider: "exa",
+        schemaVersion: 5,
+      }),
+    );
+    expect(read?.jobs[0]?.providerCompanyId).toBe("e".repeat(200));
+    expect(read?.jobs[1]?.providerCompanyId).toBeNull();
+  });
+
   it("keeps a Crustdata company id only in its stored form", () => {
     const ids = (values: readonly (string | null)[]) =>
       readCareerHistory(
