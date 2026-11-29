@@ -146,6 +146,13 @@ test("an integration child past its deadline is stopped and named", async () => 
   ]);
 });
 
+test("the expected functions are listed in the order the registry check compares them", () => {
+  const sorted = [...workflowRuntimeExpectedFunctions].sort(([left], [right]) =>
+    left.localeCompare(right),
+  );
+  assert.deepEqual(workflowRuntimeExpectedFunctions, sorted);
+});
+
 test("local workflow smoke expects the current function registry", () => {
   assert.equal(workflowRuntimeFunctionCount, 100);
   assert.equal(
