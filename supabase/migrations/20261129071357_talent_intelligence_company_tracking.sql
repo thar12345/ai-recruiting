@@ -1760,9 +1760,7 @@ begin
   where request_row.entry_reason = 'peer'
     and request_row.lookup_queued
     and request_row.status <> 'not_sent'
-    and request_row.created_at >= pg_catalog.timezone('UTC', today::pg_catalog.timestamp)
-    and request_row.created_at
-      < pg_catalog.timezone('UTC', (today + 1)::pg_catalog.timestamp);
+    and pg_catalog.date(pg_catalog.timezone('UTC', request_row.created_at)) = today;
   if queued_today >= daily_limit then
     return query select 'limit_reached'::text, null::uuid, null::uuid, false;
     return;
