@@ -13,6 +13,7 @@ import {
   calcomBookingAlertRequestedEventName,
   calcomConnectionSetupRequestedEventName,
   contextBrainBuildRequestedEventName,
+  contextBrainComposeRequestedEventName,
   contextItemExtractionRequestedEventName,
   contextItemRemovedEventName,
   contextRequestQueuedEventName,
@@ -64,6 +65,7 @@ describe("outbox event registry", () => {
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
       "provena/context-brain.build.requested.v1",
+      "provena/context-brain.compose.requested.v1",
       "provena/context-item.extraction.requested.v1",
       "provena/context-item.removed.v1",
       "provena/context-request.queued.v1",
@@ -886,6 +888,7 @@ describe("outbox event registry", () => {
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/context-brain.build.requested.v1",
+      "provena/context-brain.compose.requested.v1",
       "provena/context-item.extraction.requested.v1",
       "provena/context-item.removed.v1",
       "provena/context-request.queued.v1",
@@ -955,6 +958,7 @@ describe("outbox event registry", () => {
       "provena/campaign-copy.draft.requested.v1": true,
       "provena/company-brain.generate.requested.v1": true,
       "provena/context-brain.build.requested.v1": true,
+      "provena/context-brain.compose.requested.v1": true,
       "provena/context-item.extraction.requested.v1": true,
       "provena/context-item.removed.v1": true,
       "provena/context-request.queued.v1": true,
@@ -1724,6 +1728,50 @@ describe("validateOutboxEvent", () => {
     expect(
       validateOutboxEvent(
         contextBrainBuildRequestedEventName,
+        1,
+        envelope({ candidacyId: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f" }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  /**
+   * `private.queue_context_brain_build` builds exactly this payload, so the producer and the
+   * registration are checked as one.
+   */
+  it("accepts the payload the build queue builds", () => {
+    for (const roleId of [null, "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"]) {
+      const result = validateOutboxEvent(
+        contextBrainComposeRequestedEventName,
+        1,
+        envelope({ roleId }),
+      );
+      expect(result.ok).toBe(true);
+    }
+    expect(genericOutboxEventNames).toContain(
+      contextBrainComposeRequestedEventName,
+    );
+    expect(
+      outboxEventRegistry[contextBrainComposeRequestedEventName].lane,
+    ).toBe("bulk");
+  });
+
+  it("refuses a compose request that carries text, lacks its Company or has a candidacy", () => {
+    expect(
+      validateOutboxEvent(contextBrainComposeRequestedEventName, 1, {
+        ...envelope(),
+        statement: "Northwind sells freight software to carriers",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateOutboxEvent(
+        contextBrainComposeRequestedEventName,
+        1,
+        envelope({ companyId: null }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateOutboxEvent(
+        contextBrainComposeRequestedEventName,
         1,
         envelope({ candidacyId: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f" }),
       ).ok,

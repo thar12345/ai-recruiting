@@ -70,6 +70,12 @@ export {
   type ContextItemExtractionOutput,
 } from "./context-item-extraction.ts";
 export {
+  contextBrainCompositionJsonSchema,
+  contextBrainCompositionOutputSchema,
+  contextBrainCompositionSchemaVersion,
+  type ContextBrainCompositionOutput,
+} from "./context-brain-composition.ts";
+export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   autonomousSourcingCycleRequestedEnvelopeSchema,
@@ -161,6 +167,9 @@ export {
   type InterestedReplyNotifyRequestedEnvelope,
   contextBrainBuildRequestedEnvelopeSchema,
   contextBrainBuildRequestedEventName,
+  contextBrainComposeRequestedEnvelopeSchema,
+  contextBrainComposeRequestedEventName,
+  type ContextBrainComposeRequestedEnvelope,
   contextItemExtractionRequestedEnvelopeSchema,
   contextItemExtractionRequestedEventName,
   contextItemRemovedEnvelopeSchema,

@@ -400,7 +400,8 @@ export const contextBrainBuildRequestedEventName =
  * Company Brain when a Company fact was kept and one for each Role Brain with a Role fact. The
  * build that composes a Brain from checked facts is its consumer. `recordId` is the
  * `app.context_item_extractions.id`, so the build reads the facts of that extraction and nothing
- * else here carries them. Produced by MC-14; consumed by MC-15 and MC-16.
+ * else here carries them. Produced by MC-14; consumed by `build-context-brain-v1` for a Company
+ * Brain (MC-15) and by the Role Brain build (MC-16).
  *
  * `roleId` is the Role whose Brain is to be built, or null for the Company Brain.
  */
@@ -419,6 +420,34 @@ export type ContextBrainBuildRequestedEnvelope = z.infer<
   typeof contextBrainBuildRequestedEnvelopeSchema
 >;
 
+export const contextBrainComposeRequestedEventName =
+  "provena/context-brain.compose.requested.v1" as const;
+
+/**
+ * One queued Company Brain build asking for its run. The producers are the context sweep, which
+ * queues a build when the research version changed or an extraction finished after the last build,
+ * the Member door that asks for a rebuild, and the settle door when a stale Brain ends a build and
+ * a new one is queued, all through `private.queue_context_brain_build`. `recordId` is the
+ * `app.context_brain_builds.id`, so the consumer reads nothing from the event but ids.
+ * Consumed by `build-context-brain-v1`.
+ *
+ * `roleId` is null for a Company Brain build; the Role branch arrives with MC-16.
+ */
+export const contextBrainComposeRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextBrainComposeRequestedEnvelope = z.infer<
+  typeof contextBrainComposeRequestedEnvelopeSchema
+>;
+
 export const contextItemRemovedEventName =
   "provena/context-item.removed.v1" as const;
 
@@ -427,7 +456,8 @@ export const contextItemRemovedEventName =
  * `private.remove_member_context_item`, is the producer for this event. The
  * Brain builds that must forget the item's text are its consumers. `recordId`
  * is the `app.context_items.id`, whose text is already cleared by the time the
- * event exists. Produced by MC-10; consumed by the Brain builds (MC-15, MC-16).
+ * event exists. Produced by MC-10; consumed by `build-context-brain-v1` for the Company Brain
+ * (MC-15) and by the Role Brain build (MC-16).
  *
  * `roleId` is the Role the item was about, or null for a Company-wide item.
  */
@@ -1076,6 +1106,11 @@ const outboxEventRegistrySource = {
   [contextBrainBuildRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: contextBrainBuildRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextBrainComposeRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextBrainComposeRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [contextItemExtractionRequestedEventName]: Object.freeze({
