@@ -180,6 +180,9 @@ import type {
   MarketNewsWorkerPort,
   MarketSignalPort,
   MarketSignalScreensPort,
+  TalentIntelligencePolicyPort,
+  TalentIntelligenceSpendLedgerPort,
+  TalentIntelligenceSpendReadPort,
   AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
@@ -354,6 +357,10 @@ import { createAutonomousJudgeReplayWorkerRepository } from "./autonomous-sourci
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
+import {
+  createTalentIntelligencePolicyRepository,
+  createTalentIntelligenceSpendRepository,
+} from "./talent-intelligence/index.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
 import { createAutonomousSourcingReviewRepository } from "./autonomous-sourcing-review-repository.ts";
 import { createRoleActivationRepository } from "./role-activation-repository.ts";
@@ -627,6 +634,9 @@ export interface Database
     MarketNewsWorkerPort,
     MarketSignalPort,
     MarketSignalScreensPort,
+    TalentIntelligencePolicyPort,
+    TalentIntelligenceSpendLedgerPort,
+    TalentIntelligenceSpendReadPort,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
@@ -1318,6 +1328,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const marketSignalsRead = createMarketSignalsReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const talentIntelligencePolicy = createTalentIntelligencePolicyRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const talentIntelligenceSpend = createTalentIntelligenceSpendRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6078,6 +6096,70 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return marketSignalsRead.setMarketCompanyListedOn(...arguments_);
+    },
+    loadTalentIntelligencePolicy: async (
+      ...arguments_: Parameters<
+        TalentIntelligencePolicyPort["loadTalentIntelligencePolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentIntelligencePolicy.loadTalentIntelligencePolicy(
+        ...arguments_,
+      );
+    },
+    saveTalentIntelligencePolicy: async (
+      ...arguments_: Parameters<
+        TalentIntelligencePolicyPort["saveTalentIntelligencePolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentIntelligencePolicy.saveTalentIntelligencePolicy(
+        ...arguments_,
+      );
+    },
+    loadTalentIntelligenceSpend: async (
+      ...arguments_: Parameters<
+        TalentIntelligenceSpendReadPort["loadTalentIntelligenceSpend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentIntelligenceSpend.loadTalentIntelligenceSpend(...arguments_);
+    },
+    reserveTalentIntelligenceSpend: async (
+      ...arguments_: Parameters<
+        TalentIntelligenceSpendLedgerPort["reserveTalentIntelligenceSpend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return talentIntelligenceSpend.reserveTalentIntelligenceSpend(
+        ...arguments_,
+      );
+    },
+    settleTalentIntelligenceSpend: async (
+      ...arguments_: Parameters<
+        TalentIntelligenceSpendLedgerPort["settleTalentIntelligenceSpend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return talentIntelligenceSpend.settleTalentIntelligenceSpend(
+        ...arguments_,
+      );
+    },
+    releaseStaleTalentIntelligenceReservations: async (
+      ...arguments_: Parameters<
+        TalentIntelligenceSpendLedgerPort["releaseStaleTalentIntelligenceReservations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return talentIntelligenceSpend.releaseStaleTalentIntelligenceReservations(
+        ...arguments_,
+      );
     },
     enqueueDueAutonomousSourcingLearningRuns: async (
       ...arguments_: Parameters<

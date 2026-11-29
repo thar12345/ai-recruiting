@@ -276,6 +276,7 @@ export {
   type DatabaseSchemaState,
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";
+export * from "./talent-intelligence/index.ts";
 export {
   createEnrollmentControlRepository,
   EnrollmentControlRepositoryError,
