@@ -3050,6 +3050,18 @@ export {
   type RevokeClientConnectInvitationCommand,
 } from "./client-connect-invitation.ts";
 export {
+  acceptClientConnection,
+  declineClientConnectConsent,
+  loadClientConnectConsent,
+  type AcceptClientConnectionCommand,
+  type AcceptClientConnectionPortCommand,
+  type AcceptClientConnectionResult,
+  type ClientConnectConsentPort,
+  type ClientConnectConsentReady,
+  type DeclineClientConnectConsentResult,
+  type LoadClientConnectConsentResult,
+} from "./client-connect-consent.ts";
+export {
   createCompany,
   type CompanyCreationPort,
   type CreateCompanyCommand,
