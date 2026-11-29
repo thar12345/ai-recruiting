@@ -1628,6 +1628,37 @@ export {
 } from "./client-context-source.ts";
 
 export {
+  contextItemCallRefusalReasons,
+  contextItemDailyByteCap,
+  contextItemDailyItemCap,
+  contextItemKinds,
+  contextItemMaximumBytes,
+  contextItemMaximumParts,
+  contextItemMaximumSegments,
+  contextItemPartMaximumCharacters,
+  contextItemReceivingLifetimeHours,
+  contextItemRefusalReasons,
+  contextItemSegmentMaximumCharacters,
+  contextItemSegmentMode,
+  contextItemSegmentModes,
+  contextItemSourceGroups,
+  contextItemStatuses,
+  isContextItemKind,
+  normalizeConnectorContextItemPart,
+  provenaContextSourceGroups,
+  type ConnectorContextItemPart,
+  type ConnectorContextItemPartInput,
+  type ConnectorContextItemPartResult,
+  type ContextItemCallRefusalReason,
+  type ContextItemKind,
+  type ContextItemRefusalReason,
+  type ContextItemSegmentMode,
+  type ContextItemSourceGroup,
+  type ContextItemStatus,
+  type ProvenaContextSourceGroup,
+} from "./client-context-item.ts";
+
+export {
   consentRequesterHosts,
   normalizeClientContactName,
   normalizeClientContactTitle,
