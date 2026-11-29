@@ -447,7 +447,7 @@ test("the lane races the market news research after the market signals, each pro
   // runs after this lane still finds the database as migrated.
   assert.match(
     cleanup,
-    /select applied_at from app\.schema_revisions where revision='20261129214918'/u,
+    /select applied_at from app\.schema_revisions where revision='20261129225016'/u,
   );
   assert.ok(
     cleanup.indexOf("disable trigger market_signal_changes_immutable") <

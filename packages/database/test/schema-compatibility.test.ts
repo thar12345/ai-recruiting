@@ -1205,7 +1205,11 @@ describe("schema compatibility", () => {
     // Company as of: three defaulted policy columns and a worker door that reads stored figures and that nothing
     // calls yet, so the head moves and every floor stays; the change that first calls the door moves the worker
     // minimum.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129214918");
+    // Tenure baselines: the weekly compute cron claims, writes and reads through three worker doors that exist
+    // only from this migration, so the worker minimum moves with the head. The six defaulted policy columns,
+    // the table and the replaced limits body are additive and no deployed web build reads them, so the ledger
+    // floor and the web minimum stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129225016");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1379,7 +1383,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129184629");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129225016");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

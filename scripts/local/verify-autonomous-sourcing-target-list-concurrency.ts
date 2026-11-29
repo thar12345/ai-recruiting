@@ -4149,7 +4149,7 @@ async function newsCleanup(owner: Client) {
   );
   await owner.query(
     `update app.ai_prompt_versions set activated_at=
-       (select applied_at from app.schema_revisions where revision='20261129214918')
+       (select applied_at from app.schema_revisions where revision='20261129225016')
      where id=$1::uuid`,
     [newsPromptId],
   );
