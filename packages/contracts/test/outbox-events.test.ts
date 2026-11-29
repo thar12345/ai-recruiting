@@ -13,6 +13,7 @@ import {
   calcomBookingAlertRequestedEventName,
   calcomConnectionSetupRequestedEventName,
   contextItemExtractionRequestedEventName,
+  contextItemRemovedEventName,
   contextRequestQueuedEventName,
   marketCompanyRefreshRequestedEventName,
   marketHeadcountBackfillRequestedEventName,
@@ -62,6 +63,7 @@ describe("outbox event registry", () => {
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
       "provena/context-item.extraction.requested.v1",
+      "provena/context-item.removed.v1",
       "provena/context-request.queued.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
@@ -882,6 +884,7 @@ describe("outbox event registry", () => {
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/context-item.extraction.requested.v1",
+      "provena/context-item.removed.v1",
       "provena/context-request.queued.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
@@ -949,6 +952,7 @@ describe("outbox event registry", () => {
       "provena/campaign-copy.draft.requested.v1": true,
       "provena/company-brain.generate.requested.v1": true,
       "provena/context-item.extraction.requested.v1": true,
+      "provena/context-item.removed.v1": true,
       "provena/context-request.queued.v1": true,
       "provena/enrollment.resume.requested.v1": true,
       "provena/enrollment.stop.requested.v1": true,
@@ -1672,6 +1676,48 @@ describe("validateOutboxEvent", () => {
     expect(
       validateOutboxEvent(
         contextItemExtractionRequestedEventName,
+        1,
+        envelope({ candidacyId: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f" }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  /**
+   * `private.remove_member_context_item` builds exactly this payload, so the
+   * producer and the registration are checked as one.
+   */
+  it("accepts the payload the Member removal door builds", () => {
+    for (const roleId of [null, "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"]) {
+      const result = validateOutboxEvent(
+        contextItemRemovedEventName,
+        1,
+        envelope({ roleId }),
+      );
+      expect(result.ok).toBe(true);
+    }
+    expect(genericOutboxEventNames).toContain(contextItemRemovedEventName);
+    expect(outboxEventRegistry[contextItemRemovedEventName].lane).toBe(
+      "interactive",
+    );
+  });
+
+  it("refuses a removal event that carries text, lacks its Company or has a candidacy", () => {
+    expect(
+      validateOutboxEvent(contextItemRemovedEventName, 1, {
+        ...envelope(),
+        content: "Northwind wants a platform engineer",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateOutboxEvent(
+        contextItemRemovedEventName,
+        1,
+        envelope({ companyId: null }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateOutboxEvent(
+        contextItemRemovedEventName,
         1,
         envelope({ candidacyId: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f" }),
       ).ok,

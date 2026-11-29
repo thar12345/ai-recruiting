@@ -150,6 +150,8 @@ export {
   type InterestedReplyNotifyRequestedEnvelope,
   contextItemExtractionRequestedEnvelopeSchema,
   contextItemExtractionRequestedEventName,
+  contextItemRemovedEnvelopeSchema,
+  contextItemRemovedEventName,
   contextRequestQueuedEnvelopeSchema,
   contextRequestQueuedEventName,
   webhookProcessRequestedEnvelopeSchema,

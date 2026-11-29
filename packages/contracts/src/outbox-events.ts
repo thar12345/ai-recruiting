@@ -391,6 +391,32 @@ export type ContextItemExtractionRequestedEnvelope = z.infer<
   typeof contextItemExtractionRequestedEnvelopeSchema
 >;
 
+export const contextItemRemovedEventName =
+  "provena/context-item.removed.v1" as const;
+
+/**
+ * A Member removing a Member or imported context item, through
+ * `private.remove_member_context_item`, is the producer for this event. The
+ * Brain builds that must forget the item's text are its consumers. `recordId`
+ * is the `app.context_items.id`, whose text is already cleared by the time the
+ * event exists. Produced by MC-10; consumed by the Brain builds (MC-15, MC-16).
+ *
+ * `roleId` is the Role the item was about, or null for a Company-wide item.
+ */
+export const contextItemRemovedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid().nullable(),
+  })
+  .strict();
+
+export type ContextItemRemovedEnvelope = z.infer<
+  typeof contextItemRemovedEnvelopeSchema
+>;
+
 export const contextRequestQueuedEventName =
   "provena/context-request.queued.v1" as const;
 
@@ -1022,6 +1048,11 @@ const outboxEventRegistrySource = {
   [contextItemExtractionRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: contextItemExtractionRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextItemRemovedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: contextItemRemovedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [contextRequestQueuedEventName]: Object.freeze({
