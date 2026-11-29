@@ -93,6 +93,17 @@ select ok(not exists(select 1 from information_schema.columns
     and column_name in ('ended_by_member_id', 'disconnect_reason') and is_nullable = 'NO'),
   'both new columns are nullable, so an older build still writes connections');
 
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+
 grant provena_web, provena_worker to postgres with inherit false, set true;
 insert into auth.users(id) values (pg_temp.c(1)), (pg_temp.c(2));
 set local role provena_migrator;
@@ -197,8 +208,16 @@ create function pg_temp.narrow(p_company uuid, p_connection uuid, p_groups text[
 returns jsonb language sql as $fn$
   select private.narrow_client_connection_sources(p_member, p_auth, p_company, p_connection, p_groups, p_version, p_corr);
 $fn$;
-grant execute on function pg_temp.load(uuid, uuid, uuid), pg_temp.disc(uuid, uuid, text, bigint, uuid, uuid, uuid),
-  pg_temp.narrow(uuid, uuid, text[], bigint, uuid, uuid, uuid) to provena_web;
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
 
 -- Constraints, by direct update as the owner.
 select is(pg_temp.try_sql($sql$update app.client_connections set status = 'inactive', ended_at = pg_catalog.now(),
