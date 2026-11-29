@@ -4,6 +4,7 @@ import {
   findPersonalDataMatches,
   findUnsafeEventValues,
   defaultMarketSignalRules,
+  emptyMarketCompanyEnrichmentFacts,
   type MarketHeadcountPoint,
   type MarketSignalRecord,
   type MarketSignalRules,
@@ -39,6 +40,7 @@ function company(
   change: Partial<MarketSignalCompanyInputs> = {},
 ): MarketSignalCompanyInputs {
   return {
+    enrichment: emptyMarketCompanyEnrichmentFacts,
     funding: null,
     inputFingerprint: fingerprint(n),
     listedOn: null,
@@ -118,6 +120,7 @@ const applied = (
 const openShrinking: MarketSignalRecord = {
   dedupeKey: "headcount_shrinking:2026-11-10",
   endedOn: null,
+  functionKey: null,
   id: id(900),
   isLive: true,
   kind: "headcount_shrinking",
@@ -133,6 +136,70 @@ const shrinkingPoints = (now: number) => [
 ];
 
 describe("recomputeMarketSignalBatch", () => {
+  it("hands the stored enrichment to the domain, so a recent raise and a team signal are derived from it", async () => {
+    const month = (back: number) =>
+      back === 0
+        ? "2026-11-01"
+        : `2026-${String(11 - back).padStart(2, "0")}-01`;
+    const team = (periodMonth: string, headcount: number, key: string) => ({
+      functionKey: "sales" as const,
+      headcount,
+      observedOn: periodMonth.replace(/-01$/u, "-28"),
+      periodMonth,
+      providerLabel: key,
+    });
+    const enrichment = {
+      ...emptyMarketCompanyEnrichmentFacts,
+      fundingRounds: [
+        { amountUsd: 5, announcedOn: "2026-10-01", roundType: "seed" },
+      ],
+      fundingStoredOn: "2026-11-10",
+      functionHeadcount: [
+        team(month(6), 40, "Sales"),
+        team(month(0), 28, "Sales"),
+        {
+          functionKey: "operations" as const,
+          headcount: 200,
+          observedOn: "2026-05-28",
+          periodMonth: month(6),
+          providerLabel: "Operations",
+        },
+        {
+          functionKey: "operations" as const,
+          headcount: 200,
+          observedOn: "2026-11-28",
+          periodMonth: month(0),
+          providerLabel: "Operations",
+        },
+      ],
+      functionHeadcountStoredOn: "2026-11-10",
+    };
+    const { applies, implementation } = port({
+      applies: [applied(2, 0, 20)],
+      reads: [read([company(1, { enrichment })])],
+    });
+    await recomputeMarketSignalBatch(implementation, {
+      after: null,
+      limit: 25,
+    });
+    const rules = applies[0]!.derivation.rules;
+    expect(rules.find((rule) => rule.kind === "recent_raise")).toMatchObject({
+      dedupeKey: "recent_raise:2026-10-01",
+      live: true,
+    });
+    expect(
+      rules.find(
+        (rule) =>
+          rule.kind === "function_shrinking" && rule.functionKey === "sales",
+      ),
+    ).toMatchObject({
+      dedupeKey: "function_shrinking:sales:2026-11-20",
+      live: true,
+      strength: "high",
+    });
+    expect(applies[0]!.derivation.score).toBe(20);
+  });
+
   it("reads a page, derives each company in the domain and applies it with its fence", async () => {
     const { applies, implementation, reads } = port({
       applies: [applied(1, 0, 30), applied(0, 0, 0)],
@@ -155,13 +222,28 @@ describe("recomputeMarketSignalBatch", () => {
       rules: defaultMarketSignalRules,
     });
     expect(applies[0]!.derivation.score).toBe(30);
+    expect(applies[0]!.derivation.rules).toHaveLength(17);
     expect(
-      applies[0]!.derivation.rules.map((rule) => `${rule.kind}:${rule.state}`),
+      applies[0]!.derivation.rules
+        .slice(0, 5)
+        .map((rule) => `${rule.kind}:${rule.state}`),
     ).toEqual([
       "stalled_funding:unknown",
       "headcount_shrinking:true",
       "vesting_cohort:unknown",
+      "recent_raise:unknown",
+      "hiring_slowdown:unknown",
     ]);
+    expect(
+      applies[0]!.derivation.rules
+        .slice(5)
+        .every(
+          (rule) =>
+            rule.kind === "function_shrinking" &&
+            rule.functionKey !== null &&
+            rule.state === "unknown",
+        ),
+    ).toBe(true);
     expect(applies[1]!.derivation.score).toBe(0);
     expect(result).toEqual({
       expired: 0,
@@ -228,6 +310,7 @@ describe("recomputeMarketSignalBatch", () => {
     const layoffs: MarketSignalRecord = {
       dedupeKey: "news:1",
       endedOn: null,
+      functionKey: null,
       id: id(901),
       isLive: false,
       kind: "layoffs",
@@ -281,7 +364,7 @@ describe("recomputeMarketSignalBatch", () => {
     expect(applies[0]!.derivation).toEqual({
       liveSignalIds: [],
       rules: [],
-      schemaVersion: 1,
+      schemaVersion: 2,
       score: 0,
     });
   });

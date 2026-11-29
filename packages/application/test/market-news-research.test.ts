@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { defaultMarketSignalRules, type ModelUsage } from "@provena/domain";
+import {
+  defaultMarketSignalRules,
+  emptyMarketCompanyEnrichmentFacts,
+  type ModelUsage,
+} from "@provena/domain";
 
 import {
   buildMarketNewsResearchInput,
@@ -1321,6 +1325,7 @@ function signalPort(
         asOf: "2026-11-23",
         companies: [
           {
+            enrichment: emptyMarketCompanyEnrichmentFacts,
             funding: null,
             inputFingerprint: "0".repeat(32),
             listedOn: null,
