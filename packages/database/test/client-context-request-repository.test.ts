@@ -5,6 +5,7 @@ import { createClientContextRequestRepository } from "../src/client-context-requ
 const memberId = "10000000-0000-4000-8000-000000000001";
 const authUserId = "10000000-0000-4000-8000-000000000002";
 const companyId = "10000000-0000-4000-8000-000000000003";
+const roleReference = "10000000-0000-4000-8000-0000000000ab";
 const roleId = "10000000-0000-4000-8000-000000000004";
 const connectionId = "10000000-0000-4000-8000-000000000005";
 const requestId = "10000000-0000-4000-8000-000000000006";
@@ -50,6 +51,7 @@ const openAsk = {
   askCode: "role_job_description",
   roleId,
   roleTitle: "Staff Engineer",
+  roleReference,
 };
 const companyAsk = {
   ...openAsk,
@@ -57,9 +59,11 @@ const companyAsk = {
   askCode: "company_overview_product",
   roleId: null,
   roleTitle: null,
+  roleReference: null,
 };
 const loadedAnswer = {
   outcome: "loaded",
+  companyName: "Acme",
   allowedSourceGroups: ["google_drive", "slack"],
   asks: [openAsk, companyAsk],
   truncated: false,
@@ -307,6 +311,7 @@ describe("load_open_context_asks", () => {
   it("maps an empty list with nothing allowed", async () => {
     const value = {
       outcome: "loaded",
+      companyName: "Acme",
       allowedSourceGroups: [],
       asks: [],
       truncated: true,
@@ -352,6 +357,24 @@ describe("load_open_context_asks", () => {
       "a Role ask with no title",
       { ...loadedAnswer, asks: [{ ...openAsk, roleTitle: null }] },
     ],
+    [
+      "a Role ask with no reference",
+      { ...loadedAnswer, asks: [{ ...openAsk, roleReference: null }] },
+    ],
+    [
+      "a company ask with a reference",
+      { ...loadedAnswer, asks: [{ ...companyAsk, roleReference }] },
+    ],
+    [
+      "a Role reference that is not a uuid",
+      { ...loadedAnswer, asks: [{ ...openAsk, roleReference: "x" }] },
+    ],
+    [
+      "an ask missing its Role reference",
+      { ...loadedAnswer, asks: [{ ...openAsk, roleReference: undefined }] },
+    ],
+    ["a missing Company name", { ...loadedAnswer, companyName: undefined }],
+    ["an empty Company name", { ...loadedAnswer, companyName: "" }],
     [
       "a company ask with a title",
       { ...loadedAnswer, asks: [{ ...companyAsk, roleTitle: "Staff" }] },

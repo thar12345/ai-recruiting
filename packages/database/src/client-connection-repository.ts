@@ -53,6 +53,21 @@ function sourceGroupList(value: unknown): readonly ClientContextSourceGroup[] {
   return value.map((item) => readMember(item, clientContextSourceGroups));
 }
 
+/** Null until the assistant first reported; otherwise unique known groups in name order. */
+function reportedGroups(
+  value: unknown,
+): readonly ClientContextSourceGroup[] | null {
+  if (value === null) return null;
+  const groups = sourceGroupList(value);
+  for (let index = 1; index < groups.length; index += 1) {
+    const previous = groups[index - 1];
+    const current = groups[index];
+    if (previous === undefined || current === undefined || previous >= current)
+      fail();
+  }
+  return groups;
+}
+
 const sourceGrantKeys = [
   "sourceGroup",
   "granted",
@@ -93,6 +108,8 @@ const connectionKeys = [
   "pendingCodeExpiresAt",
   "callsLast7Days",
   "openRequest",
+  "reportedSourceGroups",
+  "sourcesReportedAt",
   "sourceGroups",
 ] as const;
 
@@ -112,8 +129,15 @@ function connection(value: unknown): CompanyClientConnectionRecord {
     pendingCodeExpiresAt: readNullableTimestampText(row.pendingCodeExpiresAt),
     callsLast7Days: readInteger(row.callsLast7Days, 0),
     openRequest: readBoolean(row.openRequest),
+    reportedSourceGroups: reportedGroups(row.reportedSourceGroups),
+    sourcesReportedAt: readNullableTimestampText(row.sourcesReportedAt),
     sourceGroups: sourceGrants(row.sourceGroups),
   };
+  if (
+    (base.reportedSourceGroups === null) !==
+    (base.sourcesReportedAt === null)
+  )
+    fail();
   const status = readMember(row.status, ["active", "inactive"]);
   if (status === "active") {
     if (

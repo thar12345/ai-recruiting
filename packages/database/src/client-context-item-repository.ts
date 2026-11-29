@@ -1,6 +1,7 @@
-import type {
-  ClientContextIntakePort,
-  ContextItemPartResult,
+import {
+  contextItemAskStatuses,
+  type ClientContextIntakePort,
+  type ContextItemPartResult,
 } from "@provena/application";
 
 import {
@@ -40,11 +41,17 @@ function identifier(value: string): string {
 function partResult(value: unknown): ContextItemPartResult {
   const outcome = outcomeOf(value);
   if (outcome === "accepted") {
-    const row = readRecord(value, ["outcome", "itemId", "outboxEventId"]);
+    const row = readRecord(value, [
+      "outcome",
+      "itemId",
+      "outboxEventId",
+      "askStatus",
+    ]);
     return {
       outcome: "accepted",
       itemId: readUuid(row.itemId),
       outboxEventId: readNullableUuid(row.outboxEventId),
+      askStatus: readMember(row.askStatus, contextItemAskStatuses),
     };
   }
   if (outcome === "received") {
@@ -53,6 +60,7 @@ function partResult(value: unknown): ContextItemPartResult {
       "itemId",
       "receivedPartCount",
       "partCount",
+      "askStatus",
     ]);
     const partCount = readInteger(row.partCount, 2, 50);
     return {
@@ -60,11 +68,16 @@ function partResult(value: unknown): ContextItemPartResult {
       itemId: readUuid(row.itemId),
       receivedPartCount: readInteger(row.receivedPartCount, 1, partCount - 1),
       partCount,
+      askStatus: readMember(row.askStatus, contextItemAskStatuses),
     };
   }
   if (outcome === "duplicate") {
-    const row = readRecord(value, ["outcome", "itemId"]);
-    return { outcome: "duplicate", itemId: readUuid(row.itemId) };
+    const row = readRecord(value, ["outcome", "itemId", "askStatus"]);
+    return {
+      outcome: "duplicate",
+      itemId: readUuid(row.itemId),
+      askStatus: readMember(row.askStatus, contextItemAskStatuses),
+    };
   }
   return {
     outcome: readMember(readRecord(value, ["outcome"]).outcome, bareOutcomes),
@@ -93,8 +106,11 @@ export function createClientContextItemRepository(
   return {
     acceptContextItemPart: (command) =>
       run(async () => {
-        const roleId =
-          command.roleId === null ? null : identifier(command.roleId);
+        const askId = command.askId === null ? null : identifier(command.askId);
+        const roleReference =
+          command.roleReference === null
+            ? null
+            : identifier(command.roleReference);
         if (
           !Number.isInteger(command.partIndex) ||
           !Number.isInteger(command.partCount) ||
@@ -103,7 +119,7 @@ export function createClientContextItemRepository(
           fail();
         }
         const value = readSingleRow(
-          await execute`select private.accept_context_item_part(${identifier(command.connectionId)}::uuid, ${identifier(command.companyId)}::uuid, ${roleId}::uuid, ${command.kind}::text, ${command.sourceGroup}::text, ${command.originLabel}::text, ${command.title}::text, ${command.sourceUrl}::text, ${command.sourceDatedOn}::date, ${command.itemKey}::text, ${command.partIndex}::integer, ${command.partCount}::integer, ${command.content}::text, ${command.idempotencyKey}::text, ${identifier(command.correlationId)}::uuid)::jsonb as value`,
+          await execute`select private.accept_context_item_part(${identifier(command.connectionId)}::uuid, ${identifier(command.companyId)}::uuid, ${askId}::uuid, ${roleReference}::uuid, ${command.kind}::text, ${command.sourceGroup}::text, ${command.originLabel}::text, ${command.title}::text, ${command.sourceUrl}::text, ${command.sourceDatedOn}::date, ${command.itemKey}::text, ${command.partIndex}::integer, ${command.partCount}::integer, ${command.content}::text, ${command.idempotencyKey}::text, ${identifier(command.correlationId)}::uuid)::jsonb as value`,
           ["value"],
         ).value;
         return partResult(value);

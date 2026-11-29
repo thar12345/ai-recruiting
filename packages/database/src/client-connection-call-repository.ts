@@ -9,6 +9,7 @@ import type {
   ClientConnectionCallPort,
   LoadClientConnectionStatusResult,
   RecordClientConnectionCallResult,
+  RecordReportedContextSourcesResult,
 } from "@provena/application";
 
 import {
@@ -98,6 +99,26 @@ function statusResult(value: unknown): LoadClientConnectionStatusResult {
   };
 }
 
+function reportedSourcesResult(
+  value: unknown,
+): RecordReportedContextSourcesResult {
+  if (outcomeOf(value) === "recorded") {
+    const row = readRecord(value, ["outcome", "reportedSourceGroups"]);
+    if (!Array.isArray(row.reportedSourceGroups)) fail();
+    const groups = row.reportedSourceGroups.map((group) =>
+      readMember(group, clientContextSourceGroups),
+    );
+    if (new Set(groups).size !== groups.length) fail();
+    return { outcome: "recorded", sourceGroups: groups };
+  }
+  return {
+    outcome: readMember(readRecord(value, ["outcome"]).outcome, [
+      "not_found",
+      "invalid_request",
+    ] as const),
+  };
+}
+
 /**
  * The worker doors behind a connector tool call. Nothing here takes an
  * argument or a result of a tool: the log gets a tool name, a closed outcome
@@ -145,6 +166,14 @@ export function createClientConnectionCallRepository(
         statusResult(
           document(
             await execute`select private.load_client_connection_status(${identifier(command.connectionId)}::uuid, ${identifier(command.companyId)}::uuid) as value`,
+          ),
+        ),
+      ),
+    recordReportedContextSources: (command) =>
+      run(async () =>
+        reportedSourcesResult(
+          document(
+            await execute`select private.record_reported_context_sources(${identifier(command.connectionId)}::uuid, ${identifier(command.companyId)}::uuid, ${[...command.sourceGroups]}::text[]) as value`,
           ),
         ),
       ),

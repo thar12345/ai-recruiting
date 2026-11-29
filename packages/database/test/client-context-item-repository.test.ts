@@ -5,7 +5,8 @@ import { createClientContextItemRepository } from "../src/client-context-item-re
 
 const connectionId = "10000000-0000-4000-8000-000000000001";
 const companyId = "10000000-0000-4000-8000-000000000002";
-const roleId = "10000000-0000-4000-8000-000000000003";
+const roleReference = "10000000-0000-4000-8000-000000000003";
+const askId = "10000000-0000-4000-8000-000000000007";
 const correlationId = "10000000-0000-4000-8000-000000000004";
 const itemId = "10000000-0000-4000-8000-000000000005";
 const eventId = "10000000-0000-4000-8000-000000000006";
@@ -20,7 +21,8 @@ const callValues = (execute: ReturnType<typeof vi.fn>) =>
 const command: ContextItemPartCommand = {
   connectionId,
   companyId,
-  roleId,
+  askId,
+  roleReference,
   kind: "chat_thread",
   sourceGroup: "slack",
   originLabel: "Slack · Hiring",
@@ -48,12 +50,14 @@ describe("context item database boundary", () => {
       itemId,
       receivedPartCount: 2,
       partCount: 3,
+      askStatus: "linked",
     });
     await repository(execute).acceptContextItemPart(command);
     expect(callValues(execute)).toStrictEqual([
       connectionId,
       companyId,
-      roleId,
+      askId,
+      roleReference,
       "chat_thread",
       "slack",
       "Slack · Hiring",
@@ -74,10 +78,11 @@ describe("context item database boundary", () => {
   });
 
   it("sends nulls for a Company-wide single part with no link, date or key", async () => {
-    const execute = rows({ outcome: "duplicate", itemId });
+    const execute = rows({ outcome: "duplicate", itemId, askStatus: "none" });
     await repository(execute).acceptContextItemPart({
       ...command,
-      roleId: null,
+      askId: null,
+      roleReference: null,
       sourceUrl: null,
       sourceDatedOn: null,
       itemKey: null,
@@ -86,9 +91,10 @@ describe("context item database boundary", () => {
     });
     const values = callValues(execute);
     expect(values[2]).toBeNull();
-    expect(values[7]).toBeNull();
+    expect(values[3]).toBeNull();
     expect(values[8]).toBeNull();
     expect(values[9]).toBeNull();
+    expect(values[10]).toBeNull();
   });
 
   it("sends identifiers lowercase whatever case they arrive in", async () => {
@@ -97,14 +103,22 @@ describe("context item database boundary", () => {
       ...command,
       connectionId: connectionId.toUpperCase(),
       companyId: companyId.toUpperCase(),
-      roleId: roleId.toUpperCase(),
+      askId: askId.toUpperCase(),
+      roleReference: roleReference.toUpperCase(),
       correlationId: correlationId.toUpperCase(),
     });
     const values = callValues(execute);
-    expect([values[0], values[1], values[2], values[14]]).toStrictEqual([
+    expect([
+      values[0],
+      values[1],
+      values[2],
+      values[3],
+      values[15],
+    ]).toStrictEqual([
       connectionId,
       companyId,
-      roleId,
+      askId,
+      roleReference,
       correlationId,
     ]);
   });
@@ -112,17 +126,37 @@ describe("context item database boundary", () => {
   it.each([
     [
       "an accepted item",
-      { outcome: "accepted", itemId, outboxEventId: eventId },
+      {
+        outcome: "accepted",
+        itemId,
+        outboxEventId: eventId,
+        askStatus: "linked",
+      },
     ],
     [
       "a late part of a complete item",
-      { outcome: "accepted", itemId, outboxEventId: null },
+      { outcome: "accepted", itemId, outboxEventId: null, askStatus: "none" },
+    ],
+    [
+      "an item for a closed ask",
+      {
+        outcome: "accepted",
+        itemId,
+        outboxEventId: eventId,
+        askStatus: "closed",
+      },
     ],
     [
       "a part with more to come",
-      { outcome: "received", itemId, receivedPartCount: 2, partCount: 3 },
+      {
+        outcome: "received",
+        itemId,
+        receivedPartCount: 2,
+        partCount: 3,
+        askStatus: "linked",
+      },
     ],
-    ["a duplicate", { outcome: "duplicate", itemId }],
+    ["a duplicate", { outcome: "duplicate", itemId, askStatus: "linked" }],
     ["a source the client did not allow", { outcome: "source_not_allowed" }],
     ["a part that is too large", { outcome: "too_large" }],
     ["a daily cap", { outcome: "limit_reached" }],
@@ -140,12 +174,42 @@ describe("context item database boundary", () => {
     ["an unknown outcome", { outcome: "pending" }],
     [
       "an accepted item with an extra key",
-      { outcome: "accepted", itemId, outboxEventId: null, content: "x" },
+      {
+        outcome: "accepted",
+        itemId,
+        outboxEventId: null,
+        askStatus: "none",
+        content: "x",
+      },
     ],
     ["an accepted item missing its event key", { outcome: "accepted", itemId }],
     [
+      "an accepted item missing its ask status",
+      { outcome: "accepted", itemId, outboxEventId: null },
+    ],
+    [
+      "an accepted item with an unknown ask status",
+      { outcome: "accepted", itemId, outboxEventId: null, askStatus: "open" },
+    ],
+    [
+      "a received result with an unknown ask status",
+      {
+        outcome: "received",
+        itemId,
+        receivedPartCount: 1,
+        partCount: 3,
+        askStatus: null,
+      },
+    ],
+    ["a duplicate missing its ask status", { outcome: "duplicate", itemId }],
+    [
       "an accepted item with a bad id",
-      { outcome: "accepted", itemId: "x", outboxEventId: null },
+      {
+        outcome: "accepted",
+        itemId: "x",
+        outboxEventId: null,
+        askStatus: "none",
+      },
     ],
     [
       "an accepted item with an uppercase id",
@@ -153,27 +217,46 @@ describe("context item database boundary", () => {
         outcome: "accepted",
         itemId: "ABCDEF00-0000-4000-8000-000000000005",
         outboxEventId: null,
+        askStatus: "none",
       },
     ],
     [
       "a received result missing a count",
-      { outcome: "received", itemId, partCount: 3 },
+      { outcome: "received", itemId, partCount: 3, askStatus: "none" },
     ],
     [
       "a received result with every part",
-      { outcome: "received", itemId, receivedPartCount: 3, partCount: 3 },
+      {
+        outcome: "received",
+        itemId,
+        receivedPartCount: 3,
+        partCount: 3,
+        askStatus: "none",
+      },
     ],
     [
       "a received result with no part",
-      { outcome: "received", itemId, receivedPartCount: 0, partCount: 3 },
+      {
+        outcome: "received",
+        itemId,
+        receivedPartCount: 0,
+        partCount: 3,
+        askStatus: "none",
+      },
     ],
     [
       "a received result over fifty parts",
-      { outcome: "received", itemId, receivedPartCount: 2, partCount: 51 },
+      {
+        outcome: "received",
+        itemId,
+        receivedPartCount: 2,
+        partCount: 51,
+        askStatus: "none",
+      },
     ],
     [
       "a duplicate with an extra key",
-      { outcome: "duplicate", itemId, content: "x" },
+      { outcome: "duplicate", itemId, askStatus: "none", content: "x" },
     ],
     ["a duplicate without an id", { outcome: "duplicate" }],
     ["a bare outcome with an extra key", { outcome: "too_large", itemId }],
@@ -209,7 +292,8 @@ describe("context item database boundary", () => {
   it.each([
     ["a bad connection id", { connectionId: "x" }],
     ["a bad Company id", { companyId: "x" }],
-    ["a bad Role id", { roleId: "x" }],
+    ["a bad Role reference", { roleReference: "x" }],
+    ["a bad ask id", { askId: "x" }],
     ["a bad correlation id", { correlationId: "x" }],
     ["a fractional part index", { partIndex: 1.5 }],
     ["a non-string text", { content: 5 as unknown as string }],
@@ -248,7 +332,12 @@ describe("context item database boundary", () => {
 
   it("replaces a reader failure with the fixed error too", async () => {
     const caught = await repository(
-      rows({ outcome: "accepted", itemId: submittedText, outboxEventId: null }),
+      rows({
+        outcome: "accepted",
+        itemId: submittedText,
+        outboxEventId: null,
+        askStatus: "none",
+      }),
     )
       .acceptContextItemPart(command)
       .catch((thrown: unknown) => thrown);

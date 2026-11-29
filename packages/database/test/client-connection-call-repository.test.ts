@@ -26,6 +26,96 @@ const loaded = {
   openRequest: false,
 };
 
+describe("recordReportedContextSources", () => {
+  const command = { ...scope, sourceGroups: ["slack", "gmail"] } as const;
+
+  it("sends the scope and the groups as bound values and maps what was stored", async () => {
+    const execute = rows({
+      outcome: "recorded",
+      reportedSourceGroups: ["gmail", "slack"],
+    });
+    await expect(
+      createClientConnectionCallRepository(
+        execute,
+        error,
+      ).recordReportedContextSources(command),
+    ).resolves.toStrictEqual({
+      outcome: "recorded",
+      sourceGroups: ["gmail", "slack"],
+    });
+    expect(callValues(execute)).toStrictEqual([
+      connectionId,
+      companyId,
+      ["slack", "gmail"],
+    ]);
+  });
+
+  it("maps an empty report", async () => {
+    await expect(
+      createClientConnectionCallRepository(
+        rows({ outcome: "recorded", reportedSourceGroups: [] }),
+        error,
+      ).recordReportedContextSources({ ...scope, sourceGroups: [] }),
+    ).resolves.toStrictEqual({ outcome: "recorded", sourceGroups: [] });
+  });
+
+  it.each(["not_found", "invalid_request"])("maps %s", async (outcome) => {
+    await expect(
+      createClientConnectionCallRepository(
+        rows({ outcome }),
+        error,
+      ).recordReportedContextSources(command),
+    ).resolves.toStrictEqual({ outcome });
+  });
+
+  it.each([
+    ["an unknown outcome", { outcome: "pending" }],
+    ["a recorded answer with no groups", { outcome: "recorded" }],
+    [
+      "a recorded answer with an extra key",
+      { outcome: "recorded", reportedSourceGroups: [], at: "now" },
+    ],
+    [
+      "an unknown group",
+      { outcome: "recorded", reportedSourceGroups: ["dropbox"] },
+    ],
+    [
+      "a repeated group",
+      { outcome: "recorded", reportedSourceGroups: ["slack", "slack"] },
+    ],
+    [
+      "groups that are not a list",
+      { outcome: "recorded", reportedSourceGroups: "slack" },
+    ],
+    ["a refusal with an extra key", { outcome: "not_found", extra: 1 }],
+    ["a non-object", "recorded"],
+  ])("fails closed on %s", async (_label, value) => {
+    await expect(
+      createClientConnectionCallRepository(
+        rows(value),
+        error,
+      ).recordReportedContextSources(command),
+    ).rejects.toThrow("database_unavailable");
+  });
+
+  it("refuses a malformed scope before calling the database and hides a driver failure", async () => {
+    const execute = vi.fn();
+    await expect(
+      createClientConnectionCallRepository(
+        execute,
+        error,
+      ).recordReportedContextSources({ ...command, connectionId: "x" }),
+    ).rejects.toThrow("database_unavailable");
+    expect(execute).not.toHaveBeenCalled();
+    await expect(
+      createClientConnectionCallRepository(
+        vi.fn().mockRejectedValue(new Error("connection string leaked")),
+        error,
+      ).recordReportedContextSources(command),
+    ).rejects.toThrow("database_unavailable");
+  });
+});
+
 describe("client connection call database boundary", () => {
   it("admits a call and sends only the two identifiers", async () => {
     const execute = rows({ outcome: "admitted" });

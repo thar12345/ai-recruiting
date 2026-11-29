@@ -22,6 +22,7 @@ import {
   readBoolean,
   readInteger,
   readMember,
+  readNonEmptyString,
   readNullableString,
   readNullableTimestampText,
   readRecord,
@@ -138,6 +139,7 @@ const openAskKeys = [
   "askCode",
   "roleId",
   "roleTitle",
+  "roleReference",
 ] as const;
 
 function openAsk(value: unknown): OpenContextAskRecord {
@@ -152,6 +154,8 @@ function openAsk(value: unknown): OpenContextAskRecord {
     askCode: readMember(row.askCode, contextAskCodes),
     roleId: row.roleId === null ? null : readUuid(row.roleId),
     roleTitle: readNullableString(row.roleTitle),
+    roleReference:
+      row.roleReference === null ? null : readUuid(row.roleReference),
   };
 }
 
@@ -160,6 +164,7 @@ function loadResult(value: unknown): LoadOpenContextAsksPortResult {
     return { outcome: bare(value, ["not_found", "invalid_request"]) };
   const row = readRecord(value, [
     "outcome",
+    "companyName",
     "allowedSourceGroups",
     "asks",
     "truncated",
@@ -173,11 +178,16 @@ function loadResult(value: unknown): LoadOpenContextAsksPortResult {
   if (new Set(allowedSourceGroups).size !== allowedSourceGroups.length) fail();
   const asks = row.asks.map(openAsk);
   for (const ask of asks) {
-    // A Role ask names its Role and a Company ask does not.
-    if ((ask.roleId === null) !== (ask.roleTitle === null)) fail();
+    // A Role ask names its Role and its reference, and a Company ask names neither.
+    if (
+      (ask.roleId === null) !== (ask.roleTitle === null) ||
+      (ask.roleId === null) !== (ask.roleReference === null)
+    )
+      fail();
   }
   return {
     outcome: "loaded",
+    companyName: readNonEmptyString(row.companyName),
     allowedSourceGroups,
     asks,
     truncated: readBoolean(row.truncated),

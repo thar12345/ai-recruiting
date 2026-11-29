@@ -3209,6 +3209,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return clientConnectionCalls.loadClientConnectionStatus(...args);
     },
+    recordReportedContextSources: async (
+      ...args: Parameters<
+        ClientConnectionCallPort["recordReportedContextSources"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientConnectionCalls.recordReportedContextSources(...args);
+    },
     acceptContextItemPart: async (
       ...args: Parameters<ClientContextIntakePort["acceptContextItemPart"]>
     ) => {

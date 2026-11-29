@@ -45,6 +45,8 @@ const activeConnection = {
   pendingCodeExpiresAt: null,
   callsLast7Days: 3,
   openRequest: false,
+  reportedSourceGroups: null,
+  sourcesReportedAt: null,
   sourceGroups,
 };
 const disconnectedConnection = {
@@ -108,6 +110,25 @@ function narrow(value: unknown) {
 describe("client connection database boundary: read", () => {
   it("reads a Company's connections, keeping timestamps as the database wrote them", async () => {
     await expect(load(loaded)).resolves.toStrictEqual(loaded);
+  });
+
+  it("reads the groups an assistant reported and when", async () => {
+    const reported = {
+      ...loaded,
+      connections: [
+        {
+          ...activeConnection,
+          reportedSourceGroups: ["gmail", "slack"],
+          sourcesReportedAt: stamp,
+        },
+        {
+          ...activeConnection,
+          reportedSourceGroups: [],
+          sourcesReportedAt: stamp,
+        },
+      ],
+    };
+    await expect(load(reported)).resolves.toStrictEqual(reported);
   });
 
   it("reads an empty Company", async () => {
@@ -284,6 +305,66 @@ describe("client connection database boundary: read", () => {
             sourceGroups: [sourceGroups[0], ...sourceGroups.slice(0, 5)],
           },
         ],
+      },
+    ],
+    [
+      "reported groups with no report time",
+      {
+        ...loaded,
+        connections: [{ ...activeConnection, reportedSourceGroups: ["slack"] }],
+      },
+    ],
+    [
+      "a report time with no groups",
+      {
+        ...loaded,
+        connections: [{ ...activeConnection, sourcesReportedAt: stamp }],
+      },
+    ],
+    [
+      "an unknown reported group",
+      {
+        ...loaded,
+        connections: [
+          {
+            ...activeConnection,
+            reportedSourceGroups: ["dropbox"],
+            sourcesReportedAt: stamp,
+          },
+        ],
+      },
+    ],
+    [
+      "reported groups out of name order",
+      {
+        ...loaded,
+        connections: [
+          {
+            ...activeConnection,
+            reportedSourceGroups: ["slack", "gmail"],
+            sourcesReportedAt: stamp,
+          },
+        ],
+      },
+    ],
+    [
+      "a repeated reported group",
+      {
+        ...loaded,
+        connections: [
+          {
+            ...activeConnection,
+            reportedSourceGroups: ["slack", "slack"],
+            sourcesReportedAt: stamp,
+          },
+        ],
+      },
+    ],
+    [
+      "a connection missing the reported groups key",
+      {
+        ...loaded,
+        connections: [{ ...activeConnection, reportedSourceGroups: undefined }],
       },
     ],
     [
