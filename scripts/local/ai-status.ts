@@ -38,6 +38,7 @@ export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
   expectedPrompt("context_item_extraction", "ac", "1", "luna"),
+  expectedPrompt("company_context_brain_composition", "ac", "2", "luna"),
   [
     "company_brain_generation",
     "a3000000-0000-4000-8000-000000000008",
@@ -55,6 +56,8 @@ const aiEventTypes = [
   "provena/role-brain.diff.requested.v1",
   "provena/company-brain.generate.requested.v1",
   "provena/context-item.extraction.requested.v1",
+  "provena/context-brain.build.requested.v1",
+  "provena/context-brain.compose.requested.v1",
 ] as const;
 
 // The initial Role Brain seed hashes its raw schema literal. Later prompt seeds

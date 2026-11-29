@@ -222,3 +222,16 @@ test("Context item extraction readiness pins the reviewed prompt, its job and it
     ],
   );
 });
+
+test("Company Brain composition readiness pins the reviewed prompt and its two events", () => {
+  assert.deepEqual(
+    localAiPromptExpectations.find(
+      ([capability]) => capability === "company_context_brain_composition",
+    ),
+    [
+      "company_context_brain_composition",
+      "ac000000-0000-4000-8000-000000000002",
+      "gpt-5.6-luna",
+    ],
+  );
+});
