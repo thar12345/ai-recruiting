@@ -111,7 +111,7 @@ test.describe("v2 chat role brain on desktop", () => {
     await expect(toggle(page)).toHaveText("Show all 5 sections");
   });
 
-  test("v2 chat role brain answers with Checked, Open in Roles and a Next chip", async ({
+  test("v2 chat role brain answers with Checked, Open in Clients and a Next chip", async ({
     page,
   }) => {
     await openBrain(page);
@@ -124,7 +124,7 @@ test.describe("v2 chat role brain on desktop", () => {
     ).toBeVisible();
     await expect(
       answer
-        .getByRole("link", { name: v2.Shell.nav.roles, exact: true })
+        .getByRole("link", { name: v2.Shell.nav.clients, exact: true })
         .last(),
     ).toBeVisible();
     await expect(

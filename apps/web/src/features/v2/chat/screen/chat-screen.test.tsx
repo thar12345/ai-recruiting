@@ -226,10 +226,9 @@ describe("ChatScreen", () => {
     await wait();
 
     expect(showToast).toHaveBeenCalledWith("Draft role created");
-    expect(screen.getByRole("link", { name: "Open in Roles" })).toHaveAttribute(
-      "href",
-      "/v2/roles?company=harbor&view=draft",
-    );
+    expect(
+      screen.getByRole("link", { name: "Open in Clients" }),
+    ).toHaveAttribute("href", "/v2/clients?company=harbor&view=draft");
   });
 
   it("opens each picker on its own, picks a company and its first role, and closes on Escape", () => {

@@ -98,14 +98,16 @@ test.describe("v2 chat company card on desktop", () => {
     ).toHaveCount(0);
   });
 
-  test("v2 chat company card opens the Companies screen", async ({ page }) => {
+  test("v2 chat company card opens the Clients screen on that company", async ({
+    page,
+  }) => {
     await openChat(page);
     await askV2Chat(page, stringPrompt);
     await companyCard(page)
       .getByRole("link", { name: copy.open, exact: true })
       .click();
 
-    await expect(page).toHaveURL(/\/v2\/companies(?:\?|$)/u);
+    await expect(page).toHaveURL(/\/v2\/clients\?company=string$/u);
   });
 });
 

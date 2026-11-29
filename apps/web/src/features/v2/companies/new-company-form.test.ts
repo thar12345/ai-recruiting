@@ -1,22 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  sampleCompanyCards,
-  type SampleCompanyCard,
-} from "../sample-data/companies";
-import { parseCompaniesState } from "./companies-state";
+import { sampleCompanyCards } from "../sample-data/companies";
 import {
   isValidSampleCompanyDomain,
-  matchesCompanySearch,
   normalizeSampleCompanyName,
   sampleCompanyCreationOutcome,
 } from "./new-company-form";
-
-function card(key: string): SampleCompanyCard {
-  const found = sampleCompanyCards.find((candidate) => candidate.key === key);
-  if (found === undefined) throw new Error(`No sample card ${key}`);
-  return found;
-}
 
 function outcome(name: string, domain: string) {
   return sampleCompanyCreationOutcome({ name, domain }, sampleCompanyCards);
@@ -142,30 +131,5 @@ describe("sampleCompanyCreationOutcome", () => {
       code,
       fields: [],
     });
-  });
-});
-
-describe("matchesCompanySearch", () => {
-  it("matches the name or the domain, ignoring case", () => {
-    expect(matchesCompanySearch(card("string"), "STR")).toBe(true);
-    expect(matchesCompanySearch(card("northwind"), "northwind.ex")).toBe(true);
-    expect(matchesCompanySearch(card("lumen"), "  ")).toBe(true);
-    expect(matchesCompanySearch(card("lumen"), "zzz")).toBe(false);
-  });
-
-  it("does not match a card that has no domain", () => {
-    expect(matchesCompanySearch({ ...card("string"), domain: null }, "x")).toBe(
-      false,
-    );
-  });
-});
-
-describe("parseCompaniesState", () => {
-  it("reads the two preview states and falls back to the sample companies", () => {
-    expect(parseCompaniesState("empty")).toBe("empty");
-    expect(parseCompaniesState("unavailable")).toBe("unavailable");
-    expect(parseCompaniesState("loading")).toBe("default");
-    expect(parseCompaniesState(undefined)).toBe("default");
-    expect(parseCompaniesState(["empty"])).toBe("default");
   });
 });

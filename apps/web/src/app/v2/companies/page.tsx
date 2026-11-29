@@ -1,19 +1,13 @@
-import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { redirect } from "next/navigation";
 
-import { parseCompaniesState } from "@/features/v2/companies/companies-state";
-import { CompaniesScreen } from "@/features/v2/companies/components/companies-screen";
+import {
+  clientsHrefFromCompanies,
+  clientsQueryOf,
+} from "@/features/v2/clients/clients-focus";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("V2.Companies");
-
-  return { title: t("documentTitle") };
-}
-
+/** Companies moved into Clients; an old address lands on the matching view. */
 export default async function V2CompaniesPage(
   props: PageProps<"/v2/companies">,
 ) {
-  const { state } = await props.searchParams;
-
-  return <CompaniesScreen state={parseCompaniesState(state)} />;
+  redirect(clientsHrefFromCompanies(clientsQueryOf(await props.searchParams)));
 }

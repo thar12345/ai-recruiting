@@ -123,10 +123,10 @@ describe("chatTargetHref", () => {
   it("keeps a company the target names and drops the snapshot's role", () => {
     expect(
       chatTargetHref(
-        { screen: "roles", company: "harbor", view: "draft" },
+        { screen: "clients", company: "harbor", view: "draft" },
         snapshot,
       ),
-    ).toBe("/v2/roles?company=harbor&view=draft");
+    ).toBe("/v2/clients?company=harbor&view=draft");
   });
 
   it("fills the role when the target names the snapshot's company", () => {

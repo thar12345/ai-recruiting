@@ -23,8 +23,7 @@ const companyIds = [
 
 export const v2ChatTargetScreens = [
   "home",
-  "roles",
-  "companies",
+  "clients",
   "sourcing",
   "candidates",
   "outreach",

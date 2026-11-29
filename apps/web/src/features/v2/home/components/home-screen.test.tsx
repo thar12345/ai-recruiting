@@ -103,7 +103,7 @@ describe("HomeScreen with the default sample data", () => {
     expect(within(region).getByText(copy.roles.progress.reached)).toBeVisible();
     expect(
       within(region).getByRole("link", { name: copy.roles.allRoles }),
-    ).toHaveAttribute("href", "/v2/roles");
+    ).toHaveAttribute("href", "/v2/clients");
     expect(
       within(region).getByRole("region", { name: copy.roles.scrollLabel }),
     ).toHaveAttribute("tabindex", "0");

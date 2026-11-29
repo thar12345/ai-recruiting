@@ -1,6 +1,5 @@
 import {
   BriefcaseIcon,
-  Building2Icon,
   ChartColumnIcon,
   DatabaseIcon,
   HouseIcon,
@@ -24,16 +23,10 @@ export const v2NavItems = [
     icon: MessageCircleIcon,
   },
   {
-    key: "roles",
-    href: v2Routes.roles,
-    labelKey: "nav.roles",
+    key: "clients",
+    href: v2Routes.clients,
+    labelKey: "nav.clients",
     icon: BriefcaseIcon,
-  },
-  {
-    key: "companies",
-    href: v2Routes.companies,
-    labelKey: "nav.companies",
-    icon: Building2Icon,
   },
   {
     key: "sourcing",

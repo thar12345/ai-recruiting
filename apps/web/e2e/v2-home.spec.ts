@@ -82,7 +82,7 @@ test.describe("v2 home on desktop", () => {
     await page.goto("/v2");
     await page.getByRole("link", { name: home.roles.allRoles }).click();
 
-    await expect(page).toHaveURL("/v2/roles");
+    await expect(page).toHaveURL("/v2/clients");
   });
 
   test("v2 home shows zeros and empty lists with ?state=empty", async ({

@@ -33,14 +33,15 @@ describe("the proxy session gate on /v2", () => {
     refreshProxySession.mockReset();
   });
 
-  it.each(["/v2", "/v2/settings", "/v2/roles/anything"])(
-    "matches %s so the proxy runs",
-    (pathname) => {
-      expect(unstable_doesMiddlewareMatch({ config, url: pathname })).toBe(
-        true,
-      );
-    },
-  );
+  it.each([
+    "/v2",
+    "/v2/settings",
+    "/v2/clients",
+    "/v2/clients/anything",
+    "/v2/roles/anything",
+  ])("matches %s so the proxy runs", (pathname) => {
+    expect(unstable_doesMiddlewareMatch({ config, url: pathname })).toBe(true);
+  });
 
   it.each(["/v2", "/v2/settings"])(
     "sends an anonymous visitor to %s to the login page",

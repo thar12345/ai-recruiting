@@ -27,6 +27,8 @@ import {
 import { v2Href, v2Routes } from "@/features/v2/shell/routes";
 import { cn } from "@/lib/utils";
 
+import { RoleStageTag } from "./role-stage-tag";
+
 const outcomeTone = {
   hired: "positive",
   cancelled: "neutral",
@@ -137,26 +139,6 @@ function HeaderRow({ children }: Readonly<{ children: ReactNode }>) {
   );
 }
 
-function StageTag({ stage }: Readonly<{ stage: ActiveRole["stage"] }>) {
-  const t = useTranslations("V2.Roles.stage");
-  const table = useTranslations("Product.Roles.table");
-
-  switch (stage.kind) {
-    case "sourcing":
-      return (
-        <V2Tag tone="positive">{t("sourcing", { round: stage.round })}</V2Tag>
-      );
-    case "outreach":
-      return (
-        <V2Tag tone="positive">{t("outreach", { round: stage.round })}</V2Tag>
-      );
-    case "interviewing":
-      return <V2Tag tone="positive">{t("interviewing")}</V2Tag>;
-    case "paused":
-      return <V2Tag tone="neutral">{table("paused")}</V2Tag>;
-  }
-}
-
 function ActiveRow({ role }: Readonly<{ role: ActiveRole }>) {
   const t = useTranslations("V2.Roles");
   const health = useTranslations("Product.Roles.table.health");
@@ -172,7 +154,7 @@ function ActiveRow({ role }: Readonly<{ role: ActiveRole }>) {
         title={role.title}
       />
       <V2TableCell>
-        <StageTag stage={role.stage} />
+        <RoleStageTag stage={role.stage} />
       </V2TableCell>
       <V2TableCell className="min-w-35">
         <V2Progress

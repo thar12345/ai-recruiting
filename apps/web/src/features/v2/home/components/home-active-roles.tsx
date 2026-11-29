@@ -83,7 +83,7 @@ export function HomeActiveRoles({
     <V2SectionCard
       title={t("title")}
       action={
-        <V2ActionLink href={v2Routes.roles}>{t("allRoles")}</V2ActionLink>
+        <V2ActionLink href={v2Routes.clients}>{t("allRoles")}</V2ActionLink>
       }
     >
       {loading ? <TableSkeleton /> : null}

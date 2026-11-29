@@ -113,7 +113,7 @@ export function CompanyCardPart({
         ) : null}
         <Link
           href={actions.linkTo({
-            screen: "companies",
+            screen: "clients",
             company: data.companyId,
           })}
           aria-describedby={nameId}

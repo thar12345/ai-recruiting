@@ -3,8 +3,8 @@ import { useTranslations } from "next-intl";
 import { V2Card } from "@/features/v2/kit/v2-card";
 import { V2PageHeader } from "@/features/v2/kit/v2-page-header";
 
-export default function V2RolesLoading() {
-  const t = useTranslations("V2.Roles");
+export default function V2ClientsLoading() {
+  const t = useTranslations("V2.Clients");
 
   return (
     <div className="flex flex-col gap-6">

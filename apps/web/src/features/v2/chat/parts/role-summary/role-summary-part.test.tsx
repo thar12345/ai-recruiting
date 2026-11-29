@@ -184,11 +184,11 @@ describe("RoleSummaryPart", () => {
     const link = screen.getByRole("link", { name: copy.openRole });
 
     expect(calls.linkTo).toEqual([
-      { screen: "roles", company: "string", role: "fe" },
+      { screen: "clients", company: "string", role: "fe" },
     ]);
     expect(link).toHaveAttribute(
       "href",
-      v2Href(v2Routes.roles, { company: "string", role: "fe" }),
+      v2Href(v2Routes.clients, { company: "string", role: "fe" }),
     );
     expect(link).toHaveAccessibleDescription("Founding Engineer");
   });
@@ -196,10 +196,10 @@ describe("RoleSummaryPart", () => {
   it("links a draft's Open role to the Draft tab", () => {
     const { calls } = renderPart(roleSummaryOfDraft("draft-growth-marketer"));
 
-    expect(calls.linkTo).toEqual([{ screen: "roles", view: "draft" }]);
+    expect(calls.linkTo).toEqual([{ screen: "clients", view: "draft" }]);
     expect(screen.getByRole("link", { name: copy.openRole })).toHaveAttribute(
       "href",
-      v2Href(v2Routes.roles, { view: "draft" }),
+      v2Href(v2Routes.clients, { view: "draft" }),
     );
   });
 
