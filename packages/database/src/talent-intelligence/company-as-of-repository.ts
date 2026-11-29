@@ -49,8 +49,8 @@ function fail(): never {
 
 const maximumPolicyVersion = 2_147_483_647;
 const maximumHeadcount = 10_000_000;
-const maximumTeamHeadcount = 400_000_000;
 const maximumLabelCount = 10_000;
+const maximumTeamHeadcount = maximumHeadcount * maximumLabelCount;
 const maximumAmountUsd = 10_000_000_000_000;
 const maximumRoundsPerCompany = 1000;
 const dayPattern = /^\d{4}-\d{2}-\d{2}$/u;
