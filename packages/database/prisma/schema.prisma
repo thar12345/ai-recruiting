@@ -2385,8 +2385,8 @@ model context_items {
   ask_linked            Boolean?
   context_item_parts    context_item_parts[]
   context_item_segments context_item_segments[]
-  companies             companies               @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_items_company_fkey")
   context_request_asks  context_request_asks?   @relation(fields: [ask_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_ask_fkey")
+  companies             companies               @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_items_company_fkey")
   client_connections    client_connections?     @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_connection_fkey")
   context_items         context_items?          @relation("context_itemsTocontext_items", fields: [duplicate_of_item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_duplicate_fkey")
   other_context_items   context_items[]         @relation("context_itemsTocontext_items")

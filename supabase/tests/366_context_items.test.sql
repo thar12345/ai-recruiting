@@ -666,7 +666,7 @@ set local role provena_worker;
 select pg_temp.sub_into('reuse-title', pg_temp.sub('Delta line', 'reuse-title', p_kind => 'chat_thread', p_key => 'thread-key',
   p_idx => 3, p_count => 3, p_title => 'A different document'));
 select pg_temp.sub_into('reuse-role', pg_temp.sub('Delta line', 'reuse-role', p_kind => 'chat_thread', p_key => 'thread-key',
-  p_idx => 3, p_count => 3, p_title => 'Long thread', p_role => pg_temp.c(51)));
+  p_idx => 3, p_count => 3, p_title => 'Long thread', p_role => pg_temp.ref(51)));
 select pg_temp.sub_into('reuse-text', pg_temp.sub('A different delta', 'reuse-text', p_kind => 'chat_thread', p_key => 'thread-key',
   p_idx => 3, p_count => 3, p_title => 'Long thread'));
 select pg_temp.sub_into('reuse-count', pg_temp.sub('Delta line', 'reuse-count', p_kind => 'chat_thread', p_key => 'thread-key',
