@@ -93,6 +93,9 @@ jobs:
       - name: Verify client connect consent concurrency
         run: pnpm test:client-connect-consent-concurrency
 
+      - name: Verify MCP call admission concurrency
+        run: pnpm test:mcp-call-admission-concurrency
+
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 
