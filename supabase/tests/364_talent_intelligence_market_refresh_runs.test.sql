@@ -233,6 +233,8 @@ select is((select private.talent_intelligence_policy_settings(policy_row)::pg_ca
     - 'market_hiring_slowdown_min_drop_percent'
     - 'market_hiring_slowdown_min_average_open_jobs'
     - 'market_hiring_slowdown_strength_level' - 'market_enrichment_fresh_days'
+    - 'company_as_of_headcount_tolerance_months' - 'company_early_joiner_headcount_under'
+    - 'company_early_joiner_before_stage_rank'
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,

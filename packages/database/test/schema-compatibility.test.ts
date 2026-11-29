@@ -1202,7 +1202,10 @@ describe("schema compatibility", () => {
     // additive. A web build before this release cannot read a market signal that carries a function or the
     // sixteen metrics rows until its own build is deployed, a window the release accepts, so the ledger floor
     // and the web minimum stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129184629");
+    // Company as of: three defaulted policy columns and a worker door that reads stored figures and that nothing
+    // calls yet, so the head moves and every floor stays; the change that first calls the door moves the worker
+    // minimum.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129214918");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits

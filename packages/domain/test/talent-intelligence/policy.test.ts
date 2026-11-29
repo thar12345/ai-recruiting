@@ -46,6 +46,9 @@ describe("talent intelligence policy catalogue", () => {
       "market_hiring_slowdown_min_average_open_jobs",
       "market_hiring_slowdown_strength_level",
       "market_enrichment_fresh_days",
+      "company_as_of_headcount_tolerance_months",
+      "company_early_joiner_headcount_under",
+      "company_early_joiner_before_stage_rank",
     ]);
   });
 
@@ -59,7 +62,7 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
@@ -88,6 +91,9 @@ describe("talent intelligence policy catalogue", () => {
       market_hiring_slowdown_min_average_open_jobs: 10,
       market_hiring_slowdown_strength_level: 1,
       market_enrichment_fresh_days: 62,
+      company_as_of_headcount_tolerance_months: 3,
+      company_early_joiner_headcount_under: 50,
+      company_early_joiner_before_stage_rank: 5,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -217,6 +223,9 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "market_hiring_slowdown_min_average_open_jobs",
         "market_hiring_slowdown_strength_level",
         "market_enrichment_fresh_days",
+        "company_as_of_headcount_tolerance_months",
+        "company_early_joiner_headcount_under",
+        "company_early_joiner_before_stage_rank",
       ].map((setting) => ({
         setting,
         code: "missing_setting",

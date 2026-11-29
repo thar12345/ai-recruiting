@@ -36,6 +36,7 @@ export const talentIntelligencePolicyUnits = [
   "days",
   "strength_level",
   "jobs",
+  "stage_rank",
 ] as const;
 export type TalentIntelligencePolicyUnit =
   (typeof talentIntelligencePolicyUnits)[number];
@@ -316,6 +317,33 @@ export const talentIntelligencePolicySettings: readonly TalentIntelligencePolicy
       365,
       "next_read",
       "PRO-755",
+    ),
+    integer(
+      "company_as_of_headcount_tolerance_months",
+      "months",
+      3,
+      1,
+      12,
+      "next_read",
+      "PRO-758",
+    ),
+    integer(
+      "company_early_joiner_headcount_under",
+      "people",
+      50,
+      2,
+      100_000,
+      "next_read",
+      "PRO-758",
+    ),
+    integer(
+      "company_early_joiner_before_stage_rank",
+      "stage_rank",
+      5,
+      1,
+      11,
+      "next_read",
+      "PRO-758",
     ),
   ]);
 

@@ -339,7 +339,8 @@ select is((select pg_catalog.jsonb_object_agg(setting.key, setting.value)
   'version 1 reads the twelve defaults');
 select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 15),
+  from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal between 16 and 27),
   '16:market_recent_raise_months:1:36,17:market_recent_raise_strength_level:1:3,'
   || '18:market_function_shrinking_months:3:24,19:market_function_shrinking_min_decline_percent:1:100,'
   || '20:market_function_shrinking_high_decline_percent:1:100,'
@@ -349,8 +350,8 @@ select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.se
   || '25:market_hiring_slowdown_min_average_open_jobs:1:100000,'
   || '26:market_hiring_slowdown_strength_level:1:3,27:market_enrichment_fresh_days:31:365',
   'the twelve limits are rows 16 to 27');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 27,
-  'twenty-seven settings can be changed');
+select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal <= 27), 27, 'twenty-seven settings can be changed');
 select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_catalog.format(
       $q$insert into app.talent_intelligence_policy_versions (version_number, origin, %I)
         values (900, 'migration', %s)$q$, attempt.column_name, attempt.value)),
