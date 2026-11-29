@@ -2,7 +2,12 @@
 
 import { useId, useRef, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { CheckIcon, CopyIcon, PlugZapIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ClipboardCopyIcon,
+  CopyIcon,
+  PlugZapIcon,
+} from "lucide-react";
 
 import { DocumentTitle } from "@/components/document-title";
 import { ProvenaMark } from "@/components/product/provena-mark";
@@ -17,6 +22,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 import type { PublicClientConnectData } from "../client-connect-view";
 
@@ -30,10 +36,15 @@ export function PublicClientConnect({
   const format = useFormatter();
   const addressId = useId();
   const sectionId = useId();
+  const promptId = useId();
   const addressRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">(
     "idle",
   );
+  const [promptCopyState, setPromptCopyState] = useState<
+    "idle" | "copied" | "manual"
+  >("idle");
   const view = data.status === "ready" ? data.view : null;
 
   async function copyAddress(address: string) {
@@ -43,6 +54,16 @@ export function PublicClientConnect({
     } catch {
       addressRef.current?.select();
       setCopyState("manual");
+    }
+  }
+
+  async function copyPrompt(prompt: string) {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setPromptCopyState("copied");
+    } catch {
+      promptRef.current?.select();
+      setPromptCopyState("manual");
     }
   }
 
@@ -175,6 +196,56 @@ export function PublicClientConnect({
                   </ol>
                   <p className="text-sm text-muted-foreground">
                     {t("teamNote")}
+                  </p>
+                </section>
+
+                <section
+                  aria-labelledby={`${sectionId}-sync`}
+                  className="flex min-w-0 flex-col gap-3"
+                >
+                  <h2
+                    id={`${sectionId}-sync`}
+                    className="type-section-title font-semibold"
+                  >
+                    {t("syncTitle")}
+                  </h2>
+                  <p className="text-sm text-muted-foreground">
+                    {t("syncDescription")}
+                  </p>
+                  <Label htmlFor={promptId} className="sr-only">
+                    {t("syncPromptLabel")}
+                  </Label>
+                  <Textarea
+                    id={promptId}
+                    ref={promptRef}
+                    readOnly
+                    value={t("syncPrompt")}
+                    spellCheck={false}
+                    className="max-h-72 overflow-y-auto"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full sm:w-fit"
+                    onClick={() => void copyPrompt(t("syncPrompt"))}
+                  >
+                    {promptCopyState === "copied" ? (
+                      <CheckIcon aria-hidden="true" />
+                    ) : (
+                      <ClipboardCopyIcon aria-hidden="true" />
+                    )}
+                    {t("copySyncPrompt")}
+                  </Button>
+                  <p
+                    role="status"
+                    className="min-h-5 type-caption text-muted-foreground"
+                  >
+                    {promptCopyState === "copied"
+                      ? t("syncPromptCopied")
+                      : promptCopyState === "manual"
+                        ? t("syncPromptCopyManual")
+                        : null}
                   </p>
                 </section>
 

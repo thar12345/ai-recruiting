@@ -7404,6 +7404,13 @@
         "finish": "Choose Add."
       },
       "teamNote": "On a Team or Enterprise plan, an owner adds it under Organization settings, then Connectors.",
+      "syncTitle": "Sync context with Provena",
+      "syncDescription": "After you add the connector, send this to Claude whenever you want it to pass Provena what it asked for. It works only when you send it.",
+      "syncPromptLabel": "Sync prompt",
+      "syncPrompt": "Sync context with Provena. 1. Call provena_start_sync and pass the kinds of source you can reach in this chat. 2. For each open ask, look only in the sources I allowed Provena to ask about, using the apps I have connected here, for material that answers it. Do not look anywhere else and do not send anything no ask covers, unless I tell you to. 3. Send each item with provena_submit_context exactly as written, word for word. Never summarise, shorten or rewrite it. Give its kind, source group, where it came from (for example the channel, folder or file), its title, and its link and date when you have them. Include the ask id, and the Role reference for a role ask. 4. Split anything longer than 100,000 characters into consecutive parts of at most 100,000 characters and send each part with the same item key, its part number and the number of parts. 5. Use a new idempotency key for every new call and the same key when you retry one. 6. When a request is done, call provena_finish_request with found, nothing_found, source_unavailable or declined for each of its asks. 7. Then tell me briefly what you sent and what you could not reach.",
+      "copySyncPrompt": "Copy prompt",
+      "syncPromptCopied": "Prompt copied.",
+      "syncPromptCopyManual": "Your browser blocked copying. The prompt is selected: press Ctrl+C or Cmd+C to copy it.",
       "noEmail": "Provena never emails you. This link came from {member}.",
       "expires": "This link expires {date}.",
       "noLogin": "You do not need a Provena account.",

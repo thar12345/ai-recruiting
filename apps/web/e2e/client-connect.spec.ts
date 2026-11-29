@@ -1,3 +1,5 @@
+import { mcpSyncPromptText } from "@provena/contracts";
+
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, syntheticMemberDisplayName, test } from "./authenticated-test";
@@ -120,10 +122,36 @@ for (const width of [1440, 320]) {
         expect(overflow).toBeLessThanOrEqual(0);
 
         await main.getByRole("button", { name: copy.addToClaude }).click();
-        await expect(main.getByRole("status")).toContainText(copy.copied);
+        await expect(
+          main
+            .getByRole("region", { name: copy.connectorTitle })
+            .getByRole("status"),
+        ).toContainText(copy.copied);
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
           connectorAddress,
         );
+
+        const sync = main.getByRole("region", { name: copy.syncTitle });
+        await expect(sync.getByText(copy.syncDescription)).toBeVisible();
+        await expect(sync.getByLabel(copy.syncPromptLabel)).toHaveValue(
+          mcpSyncPromptText,
+        );
+        await sync
+          .getByRole("button", { name: copy.copySyncPrompt })
+          .scrollIntoViewIfNeeded();
+        await sync.getByRole("button", { name: copy.copySyncPrompt }).click();
+        await expect(sync.getByRole("status")).toContainText(
+          copy.syncPromptCopied,
+        );
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+          mcpSyncPromptText,
+        );
+        const afterCopy = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        );
+        expect(afterCopy).toBeLessThanOrEqual(0);
 
         await expectNoAccessibilityViolations({
           page,

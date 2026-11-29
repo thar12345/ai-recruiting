@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { mcpSyncPromptText } from "@provena/contracts";
+
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -22,6 +24,16 @@ const ready: PublicClientConnectData = {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** The status line of the connector address section, never the sync prompt's. */
+function addressStatus() {
+  return within(
+    screen.getByRole("region", { name: copy.connectorTitle }),
+  ).getByRole("status");
+}
+function syncSection() {
+  return screen.getByRole("region", { name: copy.syncTitle });
+}
 
 describe("public client connect page", () => {
   it("shows who invited the client, for which company, and what Provena asks for", () => {
@@ -96,7 +108,7 @@ describe("public client connect page", () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith(
       "https://mcp.example.test/mcp",
     );
-    expect(screen.getByRole("status")).toHaveTextContent(copy.copied);
+    expect(addressStatus()).toHaveTextContent(copy.copied);
   });
 
   it("selects the address and explains how to copy when the browser blocks copying", async () => {
@@ -107,7 +119,7 @@ describe("public client connect page", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: copy.addToClaude }));
     });
-    expect(screen.getByRole("status")).toHaveTextContent(copy.copyManual);
+    expect(addressStatus()).toHaveTextContent(copy.copyManual);
     const field = screen.getByLabelText<HTMLInputElement>(copy.connectorLabel);
     expect(field.selectionStart).toBe(0);
     expect(field.selectionEnd).toBe(field.value.length);
@@ -119,7 +131,79 @@ describe("public client connect page", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: copy.addToClaude }));
     });
-    expect(screen.getByRole("status")).toHaveTextContent(copy.copyManual);
+    expect(addressStatus()).toHaveTextContent(copy.copyManual);
+  });
+
+  it("shows the sync prompt after the steps, in a labelled read-only field with a copy button", () => {
+    renderWithIntl(<PublicClientConnect data={ready} />);
+    const section = syncSection();
+    expect(
+      within(section).getByRole("heading", { level: 2, name: copy.syncTitle }),
+    ).toBeVisible();
+    expect(within(section).getByText(copy.syncDescription)).toBeVisible();
+    const field = within(section).getByLabelText(copy.syncPromptLabel);
+    expect(field).toHaveAttribute("readonly");
+    expect(field).toHaveValue(mcpSyncPromptText);
+    expect(
+      within(section).getByRole("button", { name: copy.copySyncPrompt }),
+    ).toBeVisible();
+    const regions = screen
+      .getAllByRole("region")
+      .map((region) => region.textContent);
+    expect(
+      regions.findIndex((text) => text?.includes(copy.steps.open)),
+    ).toBeLessThan(
+      regions.findIndex((text) => text?.includes(copy.syncDescription)),
+    );
+  });
+
+  it("offers exactly the words the connector's server prompt carries", () => {
+    expect(copy.syncPrompt).toBe(mcpSyncPromptText);
+  });
+
+  it("copies the sync prompt exactly and says so in its own status line", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    renderWithIntl(<PublicClientConnect data={ready} />);
+    await act(async () => {
+      fireEvent.click(
+        within(syncSection()).getByRole("button", {
+          name: copy.copySyncPrompt,
+        }),
+      );
+    });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(mcpSyncPromptText);
+    expect(within(syncSection()).getByRole("status")).toHaveTextContent(
+      copy.syncPromptCopied,
+    );
+    expect(addressStatus()).toBeEmptyDOMElement();
+  });
+
+  it("selects the sync prompt and explains how to copy it when the browser blocks copying", async () => {
+    vi.stubGlobal("navigator", {
+      clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+    });
+    renderWithIntl(<PublicClientConnect data={ready} />);
+    await act(async () => {
+      fireEvent.click(
+        within(syncSection()).getByRole("button", {
+          name: copy.copySyncPrompt,
+        }),
+      );
+    });
+    expect(within(syncSection()).getByRole("status")).toHaveTextContent(
+      copy.syncPromptCopyManual,
+    );
+    const field = within(syncSection()).getByLabelText<HTMLTextAreaElement>(
+      copy.syncPromptLabel,
+    );
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe(field.value.length);
+  });
+
+  it("leaves the sync prompt out of the unavailable state", () => {
+    renderWithIntl(<PublicClientConnect data={{ status: "unavailable" }} />);
+    expect(screen.queryByLabelText(copy.syncPromptLabel)).toBeNull();
   });
 
   it("draws the unavailable state with no company or member and no connector", () => {
