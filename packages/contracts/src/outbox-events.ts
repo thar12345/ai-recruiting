@@ -632,6 +632,32 @@ export type MarketCompanyRefreshRequestedEnvelope = z.infer<
   typeof marketCompanyRefreshRequestedEnvelopeSchema
 >;
 
+export const marketCompanyTrackRequestedEventName =
+  "provena/market-company.track.requested.v1" as const;
+
+/**
+ * `private.queue_market_tracking_request` is the producer for this event, called by
+ * `private.request_market_company_tracking` for a Member and by
+ * `private.request_market_company_peer_tracking` for a job. `recordId` is the pending
+ * `track-market-company-v1` job run id. The request is the job's subject, so the company's
+ * name and domain, a peer's Crustdata id and every Exa answer stay off this envelope and are
+ * reloaded from the tracking request in the claim.
+ */
+export const marketCompanyTrackRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketCompanyTrackRequestedEnvelope = z.infer<
+  typeof marketCompanyTrackRequestedEnvelopeSchema
+>;
+
 export const marketNewsResearchRequestedEventName =
   "provena/market-news.research.requested.v1" as const;
 
@@ -1009,6 +1035,11 @@ const outboxEventRegistrySource = {
   [marketCompanyRefreshRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: marketCompanyRefreshRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketCompanyTrackRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: marketCompanyTrackRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [marketHeadcountBackfillRequestedEventName]: Object.freeze({

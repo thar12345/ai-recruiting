@@ -13,6 +13,7 @@ import {
   calcomBookingAlertRequestedEventName,
   calcomConnectionSetupRequestedEventName,
   marketCompanyRefreshRequestedEventName,
+  marketCompanyTrackRequestedEventName,
   marketHeadcountBackfillRequestedEventName,
   marketNewsResearchRequestedEventName,
   messageDraftGenerateRequestedEventName,
@@ -68,6 +69,7 @@ describe("outbox event registry", () => {
       "provena/linkedin.enrollment.admitted.v1",
       "provena/linkedin.stage.prepare.requested.v1",
       "provena/market-company.refresh.requested.v1",
+      "provena/market-company.track.requested.v1",
       "provena/market-headcount.backfill.requested.v1",
       "provena/market-news.research.requested.v1",
       "provena/message-draft.generate.requested.v1",
@@ -404,6 +406,7 @@ describe("outbox event registry", () => {
     });
     expect(marketCompanyRefreshRequestedEventName).toBe(
       "provena/market-company.refresh.requested.v1",
+      "provena/market-company.track.requested.v1",
     );
     expect(
       validateOutboxEvent(marketCompanyRefreshRequestedEventName, 1, payload),
@@ -435,6 +438,52 @@ describe("outbox event registry", () => {
     }
     expect(
       validateOutboxEvent(marketCompanyRefreshRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a market company tracking request through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(marketCompanyTrackRequestedEventName).toBe(
+      "provena/market-company.track.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(marketCompanyTrackRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(
+      marketCompanyTrackRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      marketCompanyTrackRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      marketCompanyTrackRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // The company a request names never travels in the event: a strict envelope keeps it out.
+      { ...payload, name: "Example Company" },
+      { ...payload, domain: "example.com" },
+      { ...payload, crustCompanyId: "3630001" },
+    ]) {
+      expect(
+        validateOutboxEvent(marketCompanyTrackRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(marketCompanyTrackRequestedEventName, 2, payload),
     ).toMatchObject({
       error: { code: "unsupported_schema_version" },
       ok: false,
@@ -886,6 +935,7 @@ describe("outbox event registry", () => {
       "provena/linkedin.enrollment.admitted.v1",
       "provena/linkedin.stage.prepare.requested.v1",
       "provena/market-company.refresh.requested.v1",
+      "provena/market-company.track.requested.v1",
       "provena/market-headcount.backfill.requested.v1",
       "provena/market-news.research.requested.v1",
       "provena/message-draft.generate.requested.v1",
@@ -951,6 +1001,7 @@ describe("outbox event registry", () => {
       "provena/linkedin.enrollment.admitted.v1": true,
       "provena/linkedin.stage.prepare.requested.v1": true,
       "provena/market-company.refresh.requested.v1": true,
+      "provena/market-company.track.requested.v1": true,
       "provena/market-headcount.backfill.requested.v1": true,
       "provena/market-news.research.requested.v1": true,
       "provena/message-draft.generate.requested.v1": true,
