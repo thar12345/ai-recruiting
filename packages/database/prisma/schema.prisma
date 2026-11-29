@@ -5984,6 +5984,9 @@ model talent_intelligence_policy_versions {
   market_hiring_slowdown_min_average_open_jobs Int                              @default(10)
   market_hiring_slowdown_strength_level    Int                              @default(1) @db.SmallInt
   market_enrichment_fresh_days             Int                              @default(62) @db.SmallInt
+  company_as_of_headcount_tolerance_months Int                              @default(3) @db.SmallInt
+  company_early_joiner_headcount_under     Int                              @default(50)
+  company_early_joiner_before_stage_rank   Int                              @default(5) @db.SmallInt
   members                                  members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
   talent_intelligence_spend_days           talent_intelligence_spend_days[]
 
