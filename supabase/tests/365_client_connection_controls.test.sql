@@ -680,6 +680,149 @@ select is((select pg_catalog.count(*)::integer
 select is((select pg_catalog.count(*)::integer from app.client_connection_calls where connection_id = pg_temp.c(34)), 2,
   'revocations left the call log alone');
 
+-- A revocation ends a connection only when the revoked grant ever issued tokens. A refused or burnt
+-- code leaves the connection active, so its client can resume, and a revoked session takes every
+-- other live grant of its connection with it.
+select pg_temp.mkconn(pg_temp.c(43), pg_temp.c(21), 'Bea Burnt');
+select pg_temp.mkconn(pg_temp.c(44), pg_temp.c(21), 'Sid Sibling');
+select pg_temp.mkconn(pg_temp.c(45), pg_temp.c(21), 'Rita Refresh');
+select pg_temp.mkconn(pg_temp.c(46), pg_temp.c(21), 'Cass Code');
+select pg_temp.mkconn(pg_temp.c(47), pg_temp.c(21), 'Reese Resume');
+select pg_temp.mkconn(pg_temp.c(48), pg_temp.c(21), 'Dan Duo');
+select pg_temp.mkgrant('burn', pg_temp.c(43), pg_temp.c(21), false);
+select pg_temp.mkgrant('siba', pg_temp.c(44), pg_temp.c(21));
+select pg_temp.mkgrant('sibb', pg_temp.c(44), pg_temp.c(21), false);
+select pg_temp.mkgrant('rfa', pg_temp.c(45), pg_temp.c(21));
+select pg_temp.mkgrant('rfb', pg_temp.c(45), pg_temp.c(21));
+select pg_temp.mkgrant('cda', pg_temp.c(46), pg_temp.c(21));
+select pg_temp.mkgrant('cdb', pg_temp.c(46), pg_temp.c(21), false);
+select pg_temp.mkgrant('resa', pg_temp.c(47), pg_temp.c(21), false);
+select pg_temp.mkgrant('dua', pg_temp.c(48), pg_temp.c(21));
+select pg_temp.mkgrant('dub', pg_temp.c(48), pg_temp.c(21));
+create function pg_temp.cstate(p_connection uuid) returns jsonb language sql stable as $fn$
+  select pg_catalog.jsonb_build_object('status', c.status, 'reason', c.end_reason, 'lock', c.lock_version,
+    'grants', (select pg_catalog.jsonb_agg(coalesce(g.revoke_reason, 'live') order by g.created_at, g.code_hash)
+      from app.mcp_oauth_grants g where g.connection_id = c.id))
+  from app.client_connections c where c.id = p_connection;
+$fn$;
+create function pg_temp.audits(p_connection uuid) returns integer language sql stable as $fn$
+  select pg_catalog.count(*)::integer from app.audit_events
+  where action = 'mcp_oauth.grant_revoked'
+    and resource_id in (select id from app.mcp_oauth_grants where connection_id = p_connection);
+$fn$;
+create function pg_temp.burn(p_name text, p_redirect text) returns jsonb language sql as $fn$
+  select private.exchange_mcp_authorization_code(pg_temp.h('code-' || p_name),
+    'https://controls.example.test/meta', p_redirect, pg_temp.chal('v-' || p_name),
+    'https://mcp.example.test/mcp', pg_temp.h('a-' || p_name || '-x'), pg_temp.h('r-' || p_name || '-x'),
+    pg_temp.c(96));
+$fn$;
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and not pg_catalog.has_function_privilege('provena_worker', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+insert into r (grp, name, v) values ('flow', 'siba-before', pg_temp.authn('siba'));
+insert into r (grp, name, v) values ('flow', 'rfb-before', pg_temp.authn('rfb'));
+select is((select v->>'outcome' from flow_run where name = 'siba-before'), 'authenticated', 'before: the first session authenticates');
+select is((select v->>'outcome' from flow_run where name = 'rfb-before'), 'authenticated', 'before: the second session authenticates');
+
+set local role provena_worker;
+insert into r (grp, name, v) values
+  ('flow', 'burn-wrong', pg_temp.burn('burn', 'https://claude.ai/api/mcp/other'));
+insert into r (grp, name, v) values
+  ('flow', 'burn-retry', pg_temp.burn('burn', 'https://claude.ai/api/mcp/auth_callback'));
+insert into r (grp, name, v) values
+  ('flow', 'siba-revoke', private.revoke_mcp_grant(pg_temp.h('a-siba'), 'https://controls.example.test/meta', pg_temp.c(97)));
+insert into r (grp, name, v) values
+  ('flow', 'rfa-refresh', private.refresh_mcp_token(pg_temp.h('r-rfa'), 'https://controls.example.test/meta',
+    'https://mcp.example.test/mcp', null, pg_temp.h('a-rfa2'), pg_temp.h('r-rfa2'), pg_temp.c(98)));
+insert into r (grp, name, v) values
+  ('flow', 'rfa-reuse', private.refresh_mcp_token(pg_temp.h('r-rfa'), 'https://controls.example.test/meta',
+    'https://mcp.example.test/mcp', null, pg_temp.h('a-rfa3'), pg_temp.h('r-rfa3'), pg_temp.c(98)));
+insert into r (grp, name, v) values
+  ('flow', 'cda-replay', private.exchange_mcp_authorization_code(pg_temp.h('code-cda'),
+    'https://controls.example.test/meta', 'https://claude.ai/api/mcp/auth_callback', pg_temp.chal('v-cda'),
+    'https://mcp.example.test/mcp', pg_temp.h('a-cda2'), pg_temp.h('r-cda2'), pg_temp.c(99)));
+insert into r (grp, name, v) values
+  ('flow', 'resa-burn', pg_temp.burn('resa', 'https://claude.ai/api/mcp/other'));
+set local role provena_migrator;
+
+-- Burnt code: the retry revokes only that grant and the connection stays active and resumable.
+select is((select v->>'outcome' from flow_run where name = 'burn-wrong'), 'invalid_grant', 'a mismatched exchange is refused');
+select is((select v->>'outcome' from flow_run where name = 'burn-retry'), 'invalid_grant', 'the retry of a burnt code is refused');
+select is(pg_temp.cstate(pg_temp.c(43)),
+  pg_catalog.jsonb_build_object('status', 'active', 'reason', null, 'lock', 0,
+    'grants', pg_catalog.jsonb_build_array('authorization_code_reuse')),
+  'a retried burnt code revokes its grant and leaves the connection active, with its version unchanged');
+select is(private.client_connection_resumable(pg_temp.c(43)), true,
+  'the connection is still resumable after the burnt code was retried');
+select is(pg_temp.audits(pg_temp.c(43)), 1, 'the burnt grant has its one audit row');
+
+-- A client revocation of a session that had tokens takes its sibling grant and the connection.
+select is((select v->>'outcome' from flow_run where name = 'siba-revoke'), 'revoked', 'the client revokes a session with tokens');
+select is(pg_temp.cstate(pg_temp.c(44)),
+  pg_catalog.jsonb_build_object('status', 'inactive', 'reason', 'client_revocation', 'lock', 1,
+    'grants', pg_catalog.jsonb_build_array('client_revocation', 'client_revocation')),
+  'revoking a grant that had tokens revokes its sibling and ends the connection once');
+select is(pg_temp.audits(pg_temp.c(44)), 2, 'each revoked grant has one audit row');
+
+-- A refresh reuse does the same.
+select is((select v->>'outcome' from flow_run where name = 'rfa-refresh'), 'issued', 'the first session rotates once');
+select is((select v->>'outcome' from flow_run where name = 'rfa-reuse'), 'invalid_grant', 'the rotated token is refused');
+select is(pg_temp.cstate(pg_temp.c(45)),
+  pg_catalog.jsonb_build_object('status', 'inactive', 'reason', 'refresh_token_reuse', 'lock', 1,
+    'grants', pg_catalog.jsonb_build_array('refresh_token_reuse', 'refresh_token_reuse')),
+  'a refresh token reuse ends the connection and revokes the other session');
+select is(pg_temp.audits(pg_temp.c(45)), 2, 'both grants of the reused session are audited once');
+
+-- A replay of a redeemed code does the same, even for a sibling that never redeemed its own.
+select is((select v->>'outcome' from flow_run where name = 'cda-replay'), 'invalid_grant', 'a redeemed code is refused');
+select is(pg_temp.cstate(pg_temp.c(46)),
+  pg_catalog.jsonb_build_object('status', 'inactive', 'reason', 'authorization_code_reuse', 'lock', 1,
+    'grants', pg_catalog.jsonb_build_array('authorization_code_reuse', 'authorization_code_reuse')),
+  'a redeemed code replayed ends the connection and revokes its unredeemed sibling');
+
+set local role provena_worker;
+insert into r (grp, name, v) values ('worker', 'sibling-auth', pg_temp.authn('rfb'));
+set local role provena_migrator;
+select is((select v from worker_run where name = 'sibling-auth'), '{"outcome":"unauthenticated"}'::jsonb,
+  'the sibling session that was live before is refused after its connection ended');
+
+-- After a resume the old burnt code cannot touch the live session on the connection.
+select pg_temp.mkgrant('resb', pg_temp.c(47), pg_temp.c(21));
+set local role provena_worker;
+insert into r (grp, name, v) values
+  ('flow', 'resa-replay', pg_temp.burn('resa', 'https://claude.ai/api/mcp/auth_callback'));
+insert into r (grp, name, v) values ('worker', 'resb-auth', pg_temp.authn('resb'));
+set local role provena_migrator;
+select is((select v->>'outcome' from flow_run where name = 'resa-burn'), 'invalid_grant', 'the first sign-in burnt its code');
+select is((select v->>'outcome' from flow_run where name = 'resa-replay'), 'invalid_grant', 'replaying the old code is refused');
+select is(pg_temp.cstate(pg_temp.c(47)),
+  pg_catalog.jsonb_build_object('status', 'active', 'reason', null, 'lock', 0,
+    'grants', pg_catalog.jsonb_build_array('authorization_code_reuse', 'live')),
+  'replaying the old burnt code revokes only that grant, not the live session of the resumed sign-in');
+select is((select v->>'outcome' from worker_run where name = 'resb-auth'), 'authenticated',
+  'the resumed session still authenticates');
+
+-- A Member disconnect still ends every live grant itself, and counts each one.
+set local role provena_web;
+insert into r (grp, name, v) values ('disc', 'duo', pg_temp.disc(pg_temp.c(21), pg_temp.c(48), 'other', 0, pg_temp.c(851)));
+set local role provena_migrator;
+select is((select v->>'outcome' from disc_run where name = 'duo'), 'disconnected', 'a connection with two sessions is disconnected');
+select is(pg_temp.cstate(pg_temp.c(48)),
+  pg_catalog.jsonb_build_object('status', 'inactive', 'reason', 'member_disconnect', 'lock', 1,
+    'grants', pg_catalog.jsonb_build_array('member_disconnect', 'member_disconnect')),
+  'a Member disconnect revokes both sessions with the Member reason');
+select is((select after_json->>'revokedGrantCount' from app.audit_events
+  where action = 'client_connection.disconnected' and resource_id = pg_temp.c(48)), '2',
+  'the audit row counts both revoked grants');
+select is(pg_temp.audits(pg_temp.c(48)), 2, 'each grant has one audit row');
+
 -- Narrowing. Nia's client allowed Slack, Drive, Gmail and Notion.
 set local role provena_web;
 insert into r (grp, name, v) values

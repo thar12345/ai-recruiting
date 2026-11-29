@@ -865,6 +865,10 @@ select is(pg_temp.xchg('ex3', pg_temp.cid('d1'))->>'outcome', 'invalid_grant',
 set local role provena_migrator;
 select is((select revoke_reason from app.mcp_oauth_grants where code_hash = pg_temp.h('code-ex3')),
   'authorization_code_reuse', 'retrying a burned code revokes the grant');
+select is((select pg_catalog.jsonb_build_object('status', status, 'reason', end_reason, 'lock', lock_version)
+  from app.client_connections where id = pg_temp.c(37)),
+  pg_catalog.jsonb_build_object('status', 'active', 'reason', null, 'lock', 0),
+  'retrying a burned code leaves the connection active, because that grant never issued tokens');
 
 set local role provena_worker;
 select is(pg_temp.xchg('ex-nobody', 'https://unknown.example.test/meta')->>'outcome', 'invalid_client',

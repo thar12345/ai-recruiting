@@ -49,6 +49,7 @@ create or replace function private.mcp_revoke_grant(p_grant_id uuid, p_reason te
 returns boolean language plpgsql volatile security definer set search_path = '' as $function$
 declare
   grant_row app.mcp_oauth_grants%rowtype;
+  sibling record;
   now_value timestamptz := pg_catalog.transaction_timestamp();
 begin
   if p_grant_id is null or p_reason is null or p_reason not in (
@@ -70,21 +71,42 @@ begin
   end if;
   update app.mcp_oauth_grants set revoked_at = now_value, revoke_reason = p_reason
   where id = grant_row.id;
-  update app.client_connections
-  set status = 'inactive', ended_at = now_value, end_reason = p_reason,
-    lock_version = lock_version + 1
-  where id = grant_row.connection_id and company_id = grant_row.company_id
-    and status = 'active';
   insert into app.audit_events (
     action, resource_type, resource_id, actor_kind, correlation_id, after_json, occurred_at)
   values ('mcp_oauth.grant_revoked', 'mcp_oauth_grant', grant_row.id,
     'system'::app.actor_kind, p_correlation_id,
     pg_catalog.jsonb_build_object('reason', p_reason, 'companyId', grant_row.company_id), now_value);
+
+  -- A grant that never issued a token pair is a code that was refused or burnt, and its client may
+  -- still resume the same connection from a new sign-in. Only a grant that issued tokens ends it.
+  if p_reason <> 'member_disconnect' and exists (
+    select 1 from app.mcp_oauth_tokens as token_row where token_row.grant_id = grant_row.id) then
+    for sibling in
+      select other_grant.id from app.mcp_oauth_grants as other_grant
+      where other_grant.connection_id = grant_row.connection_id
+        and other_grant.company_id = grant_row.company_id
+        and other_grant.id <> grant_row.id and other_grant.revoked_at is null
+      order by other_grant.id for update
+    loop
+      update app.mcp_oauth_grants set revoked_at = now_value, revoke_reason = p_reason
+      where id = sibling.id;
+      insert into app.audit_events (
+        action, resource_type, resource_id, actor_kind, correlation_id, after_json, occurred_at)
+      values ('mcp_oauth.grant_revoked', 'mcp_oauth_grant', sibling.id,
+        'system'::app.actor_kind, p_correlation_id,
+        pg_catalog.jsonb_build_object('reason', p_reason, 'companyId', grant_row.company_id), now_value);
+    end loop;
+    update app.client_connections
+    set status = 'inactive', ended_at = now_value, end_reason = p_reason,
+      lock_version = lock_version + 1
+    where id = grant_row.connection_id and company_id = grant_row.company_id
+      and status = 'active';
+  end if;
   return true;
 end
 $function$;
 comment on function private.mcp_revoke_grant(uuid, text, uuid) is
-  'Internal helper, no runtime grant. Locks the grant and, only if it is still live, records the revocation reason and a system audit row holding the reason and the Company id, then ends the grant''s connection with the same reason so a revoked grant never leaves an active connection behind. Idempotent: it returns false for an unknown, already revoked or badly reasoned call. Lock order is the grant, then the connection, in every caller. member_disconnect is refused with an exception while the connection is still active, because the disconnect door ends the connection itself first and carries the Member and the reason.';
+  'Internal helper, no runtime grant. Locks the grant and, only if it is still live, records the revocation reason and a system audit row holding the reason and the Company id. When the grant ever issued a token pair it also revokes every other live grant of the connection with the same reason, and ends the connection with that reason, so a revoked session never leaves an active connection behind. A grant that never issued tokens is revoked alone and its connection stays active, so the client can resume from a new sign-in. Idempotent: it returns false for an unknown, already revoked or badly reasoned call. Lock order is the grant, then its siblings by id, then the connection, in every caller. member_disconnect revokes only the grant and is refused with an exception while the connection is still active, because the disconnect door ends the connection and revokes every live grant itself.';
 
 create function private.load_company_client_connections(
   p_actor_member_id uuid, p_actor_auth_user_id uuid, p_company_id uuid)
