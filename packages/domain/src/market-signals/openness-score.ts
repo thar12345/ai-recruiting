@@ -17,6 +17,8 @@ export type MarketScoredSignal = Readonly<{
   kind: MarketSignalKind;
   strength: MarketSignalStrength;
   occurredOn: string;
+  /** The team a signal is about, or null for a company-wide signal. */
+  functionKey: string | null;
 }>;
 
 /**
@@ -53,7 +55,11 @@ export function marketSignalWeight(
   return Math.max(1, roundHalfUpDivide(base * factorBp, 10_000));
 }
 
-/** The sum of the weights of the signals that are live, capped. */
+/**
+ * The sum of the weights of the company-wide signals that are live, capped. A team signal does not
+ * change the company score: the score orders companies for every role, and a sales team's signal
+ * says nothing about an engineering role. Openness for a role on that team scores it separately.
+ */
 export function marketOpennessScore(
   liveSignals: readonly MarketScoredSignal[],
   rules: MarketSignalRules,
@@ -61,6 +67,7 @@ export function marketOpennessScore(
 ): number {
   let score = 0;
   for (const signal of liveSignals) {
+    if (signal.functionKey !== null) continue;
     score += marketSignalWeight(signal, rules, asOf);
   }
   return Math.min(score, marketOpennessScoreCap);

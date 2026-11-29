@@ -31,14 +31,12 @@ import {
   normalizePublicSourceUrl,
   pageWithoutTracking,
 } from "../public-source-url.ts";
-import {
-  talentFunctionKeys,
-  type TalentFunctionKey,
-} from "../talent-intelligence/role-function.ts";
+import type { TalentFunctionKey } from "../talent-intelligence/role-function.ts";
 import { calendarDayNumber, parseCalendarDay } from "./signal-days.ts";
 import {
   isMarketSignalLive,
   marketSignalDataRuleKinds,
+  marketSignalFunctionKeys,
   marketSignalKinds,
   type MarketSignalDataRuleKind,
   type MarketSignalKind,
@@ -168,7 +166,7 @@ export const marketNewsFunctionDetails = Object.freeze([
  * Member may choose.
  */
 export const marketNewsFunctionKeys: readonly TalentFunctionKey[] =
-  Object.freeze(talentFunctionKeys.filter((key) => key !== "other"));
+  marketSignalFunctionKeys;
 
 function detailTakesFunction(detail: string): boolean {
   return (marketNewsFunctionDetails as readonly string[]).includes(detail);

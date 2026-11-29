@@ -34,6 +34,18 @@ describe("talent intelligence policy catalogue", () => {
       "crustdata_credit_price_micro_usd",
       "company_enrichment_daily_limit_micro_usd",
       "company_enrichment_not_found_retry_days",
+      "market_recent_raise_months",
+      "market_recent_raise_strength_level",
+      "market_function_shrinking_months",
+      "market_function_shrinking_min_decline_percent",
+      "market_function_shrinking_high_decline_percent",
+      "market_function_shrinking_min_team_headcount",
+      "market_function_shrinking_min_gap_percent",
+      "market_hiring_slowdown_average_months",
+      "market_hiring_slowdown_min_drop_percent",
+      "market_hiring_slowdown_min_average_open_jobs",
+      "market_hiring_slowdown_strength_level",
+      "market_enrichment_fresh_days",
     ]);
   });
 
@@ -47,7 +59,7 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
@@ -64,6 +76,18 @@ describe("talent intelligence policy catalogue", () => {
       crustdata_credit_price_micro_usd: 300_000,
       company_enrichment_daily_limit_micro_usd: 40_000_000,
       company_enrichment_not_found_retry_days: 90,
+      market_recent_raise_months: 6,
+      market_recent_raise_strength_level: 2,
+      market_function_shrinking_months: 6,
+      market_function_shrinking_min_decline_percent: 15,
+      market_function_shrinking_high_decline_percent: 30,
+      market_function_shrinking_min_team_headcount: 10,
+      market_function_shrinking_min_gap_percent: 5,
+      market_hiring_slowdown_average_months: 6,
+      market_hiring_slowdown_min_drop_percent: 50,
+      market_hiring_slowdown_min_average_open_jobs: 10,
+      market_hiring_slowdown_strength_level: 1,
+      market_enrichment_fresh_days: 62,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -181,6 +205,18 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "crustdata_credit_price_micro_usd",
         "company_enrichment_daily_limit_micro_usd",
         "company_enrichment_not_found_retry_days",
+        "market_recent_raise_months",
+        "market_recent_raise_strength_level",
+        "market_function_shrinking_months",
+        "market_function_shrinking_min_decline_percent",
+        "market_function_shrinking_high_decline_percent",
+        "market_function_shrinking_min_team_headcount",
+        "market_function_shrinking_min_gap_percent",
+        "market_hiring_slowdown_average_months",
+        "market_hiring_slowdown_min_drop_percent",
+        "market_hiring_slowdown_min_average_open_jobs",
+        "market_hiring_slowdown_strength_level",
+        "market_enrichment_fresh_days",
       ].map((setting) => ({
         setting,
         code: "missing_setting",

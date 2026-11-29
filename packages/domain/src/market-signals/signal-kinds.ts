@@ -6,13 +6,16 @@
  * live, and what the company's openness score is, are worked out here and nowhere else. SQL
  * stores the event day (`occurred_on`), the day a data rule stopped holding (`ended_on`) and the
  * result of the last evaluation (`is_live`, `openness_score`), and never evaluates a fade or a
- * rule. The thresholds, strengths and fade months come from two places. The stored document,
+ * rule. The thresholds, strengths and fade months come from three places. The stored document,
  * `market_signal_rules_json` on the autonomous sourcing policy row, holds the fades of the first
- * ten kinds and every threshold; the migration seeds it with `defaultMarketSignalRulesDocument`
- * and `parseMarketSignalRulesDocument` reads it. The fades of the two kinds talent intelligence
- * added are settings of the talent intelligence policy. `private.market_signal_rules_in_force` in
- * SQL merges the two into the one document of twelve fades that `parseMarketSignalRules` reads, and
- * that every scoring path, the grounding of news and the apply door's comparison use.
+ * ten kinds and every threshold of the three original data rules; the migration seeds it with
+ * `defaultMarketSignalRulesDocument` and `parseMarketSignalRulesDocument` reads it. The fades of the
+ * two news kinds talent intelligence added, and the thresholds of the three data rules it added
+ * (`recentRaise`, `functionShrinking`, `hiringSlowdown`, and the `enrichment` freshness they share),
+ * are settings of the talent intelligence policy. `private.market_signal_rules_in_force` in SQL
+ * merges the three into the one document of fifteen fades and four more groups that
+ * `parseMarketSignalRules` reads, and that every scoring path, the grounding of news and the apply
+ * door's comparison use.
  *
  * Every tuple below, the ranges and the default rules document are also literals in
  * `supabase/migrations/*_market_signals.sql` and the migrations that widened them.
@@ -21,9 +24,13 @@
 
 import { wholeMonthsBetweenDays } from "../partial-date-months.ts";
 import { talentIntelligencePolicyDefaults } from "../talent-intelligence/policy.ts";
+import {
+  talentFunctionKeys,
+  type TalentFunctionKey,
+} from "../talent-intelligence/role-function.ts";
 import { parseCalendarDay } from "./signal-days.ts";
 
-/** Twelve kinds of signal. The first ten are the kinds of the stored rules document. */
+/** Fifteen kinds of signal. The first ten are the kinds of the stored rules document. */
 export const marketSignalKinds = Object.freeze([
   "layoffs",
   "stalled_funding",
@@ -37,6 +44,9 @@ export const marketSignalKinds = Object.freeze([
   "strategy_change",
   "leadership_arrival",
   "tender_offer",
+  "recent_raise",
+  "function_shrinking",
+  "hiring_slowdown",
 ] as const);
 export type MarketSignalKind = (typeof marketSignalKinds)[number];
 
@@ -69,21 +79,78 @@ export type MarketSignalTalentIntelligenceFadeKind =
   (typeof marketSignalTalentIntelligenceFadeKinds)[number];
 
 /**
- * The kinds a signal may carry a function for, the closed role-function list without `other`.
- * Every other kind is company-wide.
+ * The functions a signal may name: the closed role-function list without `other`, which only a
+ * Member may choose. The same twelve are the functions of a team signal and of a news arrival.
+ */
+export const marketSignalFunctionKeys: readonly Exclude<
+  TalentFunctionKey,
+  "other"
+>[] = Object.freeze(
+  talentFunctionKeys.filter(
+    (key): key is Exclude<TalentFunctionKey, "other"> => key !== "other",
+  ),
+);
+export type MarketSignalFunctionKey = (typeof marketSignalFunctionKeys)[number];
+
+/**
+ * The kinds a signal may carry a function for. Every other kind is company-wide. A signal with a
+ * function never counts in the company's openness score, never puts the company first in the
+ * queue and is never recorded on a search.
  */
 export const marketSignalFunctionKinds = Object.freeze([
   "leadership_arrival",
+  "function_shrinking",
 ] as const);
 
-/** The three kinds a rule over stored figures writes. The other nine are news research. */
+/** The kinds that always carry a function. */
+export const marketSignalFunctionRequiredKinds = Object.freeze([
+  "function_shrinking",
+] as const);
+
+/** The kinds that are company-wide only, the ones a search records when it is dispatched. */
+export type MarketSignalSearchKind = Exclude<
+  MarketSignalKind,
+  (typeof marketSignalFunctionRequiredKinds)[number]
+>;
+
+/**
+ * The kinds a search records in `market_signal_kinds`: every kind except those that always name a
+ * team, because a team's signal says nothing about the search of a role on another team. The
+ * search-kinds check in SQL lists the same fourteen.
+ */
+export const marketSignalSearchKinds: readonly MarketSignalSearchKind[] =
+  Object.freeze(
+    marketSignalKinds.filter(
+      (kind): kind is MarketSignalSearchKind =>
+        !(marketSignalFunctionRequiredKinds as readonly string[]).includes(
+          kind,
+        ),
+    ),
+  );
+
+/** The kinds a rule over stored figures writes. The other nine are news research. */
 export const marketSignalDataRuleKinds = Object.freeze([
   "stalled_funding",
   "headcount_shrinking",
   "vesting_cohort",
+  "recent_raise",
+  "function_shrinking",
+  "hiring_slowdown",
 ] as const);
 export type MarketSignalDataRuleKind =
   (typeof marketSignalDataRuleKinds)[number];
+
+/**
+ * The data rules whose thresholds are talent intelligence policy settings. Their `fadeMonths` are
+ * null in the rules in force, like every data rule's, and are not keys of the stored document.
+ */
+export const marketSignalTalentIntelligenceDataRuleKinds = Object.freeze([
+  "recent_raise",
+  "function_shrinking",
+  "hiring_slowdown",
+] as const);
+export type MarketSignalTalentIntelligenceDataRuleKind =
+  (typeof marketSignalTalentIntelligenceDataRuleKinds)[number];
 
 export const marketSignalOrigins = Object.freeze([
   "data_rule",
@@ -168,7 +235,7 @@ export const marketSignalRulesVersion = "market-signal-rules-v1";
 export const marketSignalRuleVersionPattern = /^market-signal-rules-v[0-9]+$/u;
 
 /** The version a derivation document states. */
-export const marketSignalDerivationSchemaVersion = 1;
+export const marketSignalDerivationSchemaVersion = 2;
 
 const roundTokenPattern = /^[a-z0-9][a-z0-9_]{0,79}$/u;
 
@@ -220,11 +287,30 @@ export type MarketSignalRulesDocument = MarketSignalRulesBody &
     fadeMonths: Readonly<Record<MarketSignalRulesDocumentKind, number | null>>;
   }>;
 
-/** The rules in force: the stored document with the talent intelligence fades merged in. */
+/**
+ * The rules in force: the stored document with the talent intelligence fades and the thresholds of
+ * the talent intelligence data rules merged in.
+ */
 export type MarketSignalRules = MarketSignalRulesBody &
   Readonly<{
     /** Whole months a signal stays live after `occurred_on`, null while it holds. */
     fadeMonths: Readonly<Record<MarketSignalKind, number | null>>;
+    recentRaise: Readonly<{ months: number; strength: MarketSignalStrength }>;
+    functionShrinking: Readonly<{
+      months: number;
+      minimumDeclinePercent: number;
+      highDeclinePercent: number;
+      minimumTeamHeadcount: number;
+      minimumGapPercent: number;
+    }>;
+    hiringSlowdown: Readonly<{
+      averageMonths: number;
+      minimumDropPercent: number;
+      minimumAverageOpenJobs: number;
+      strength: MarketSignalStrength;
+    }>;
+    /** How old a stored enrichment may be before a rule that reads it cannot be judged. */
+    enrichment: Readonly<{ freshDays: number }>;
   }>;
 
 /**
@@ -269,6 +355,38 @@ export const marketSignalRuleRanges = Object.freeze({
     surgeStartMonthsAgo: range(1, 60),
   }),
 });
+
+/**
+ * The limits of the talent intelligence data rule groups. They are the Member limits of the policy
+ * settings each key is read from, and the catalogue test holds them equal.
+ */
+export const marketSignalTalentIntelligenceRuleRanges = Object.freeze({
+  recentRaise: Object.freeze({ months: range(1, 36) }),
+  functionShrinking: Object.freeze({
+    months: range(3, 24),
+    minimumDeclinePercent: range(1, 100),
+    highDeclinePercent: range(1, 100),
+    minimumTeamHeadcount: range(1, 10000),
+    minimumGapPercent: range(1, 100),
+  }),
+  hiringSlowdown: Object.freeze({
+    averageMonths: range(3, 12),
+    minimumDropPercent: range(1, 100),
+    minimumAverageOpenJobs: range(1, 100000),
+  }),
+  enrichment: Object.freeze({ freshDays: range(31, 365) }),
+});
+
+/** The strength a policy level names: 1 is low, 2 medium, 3 high. */
+export function marketSignalStrengthForLevel(
+  level: number,
+): MarketSignalStrength {
+  if (level === 1) return "low";
+  if (level === 2) return "medium";
+  if (level === 3) return "high";
+  throw new Error("A strength level is 1, 2 or 3.");
+}
+
 export const marketSignalFadeMonthsRange = Object.freeze([1, 120] as const);
 export const marketSignalWeightRange = Object.freeze([1, 1000] as const);
 export const marketSignalUnknownGraceDaysRange = Object.freeze([
@@ -346,19 +464,58 @@ export const defaultMarketSignalRulesDocument: MarketSignalRulesDocument =
     weights: Object.freeze({ high: 30, low: 10, medium: 20 }),
   });
 
+function policyDefault(key: string): number {
+  return Number(talentIntelligencePolicyDefaults[key]);
+}
+
 /**
- * The rules in force on a database that has never changed a talent intelligence fade: the seeded
- * document with the two policy defaults merged in. Each default is the policy catalogue's own.
+ * The rules in force on a database that has never changed a talent intelligence setting: the
+ * seeded document with the policy defaults merged in. Each default is the policy catalogue's own.
  */
 export const defaultMarketSignalRules: MarketSignalRules = Object.freeze({
   ...defaultMarketSignalRulesDocument,
+  enrichment: Object.freeze({
+    freshDays: policyDefault("market_enrichment_fresh_days"),
+  }),
   fadeMonths: Object.freeze({
     ...defaultMarketSignalRulesDocument.fadeMonths,
-    leadership_arrival: Number(
-      talentIntelligencePolicyDefaults.market_leadership_arrival_fade_months,
+    function_shrinking: null,
+    hiring_slowdown: null,
+    leadership_arrival: policyDefault("market_leadership_arrival_fade_months"),
+    recent_raise: null,
+    tender_offer: policyDefault("market_tender_offer_fade_months"),
+  }),
+  functionShrinking: Object.freeze({
+    highDeclinePercent: policyDefault(
+      "market_function_shrinking_high_decline_percent",
     ),
-    tender_offer: Number(
-      talentIntelligencePolicyDefaults.market_tender_offer_fade_months,
+    minimumDeclinePercent: policyDefault(
+      "market_function_shrinking_min_decline_percent",
+    ),
+    minimumGapPercent: policyDefault(
+      "market_function_shrinking_min_gap_percent",
+    ),
+    minimumTeamHeadcount: policyDefault(
+      "market_function_shrinking_min_team_headcount",
+    ),
+    months: policyDefault("market_function_shrinking_months"),
+  }),
+  hiringSlowdown: Object.freeze({
+    averageMonths: policyDefault("market_hiring_slowdown_average_months"),
+    minimumAverageOpenJobs: policyDefault(
+      "market_hiring_slowdown_min_average_open_jobs",
+    ),
+    minimumDropPercent: policyDefault(
+      "market_hiring_slowdown_min_drop_percent",
+    ),
+    strength: marketSignalStrengthForLevel(
+      policyDefault("market_hiring_slowdown_strength_level"),
+    ),
+  }),
+  recentRaise: Object.freeze({
+    months: policyDefault("market_recent_raise_months"),
+    strength: marketSignalStrengthForLevel(
+      policyDefault("market_recent_raise_strength_level"),
     ),
   }),
 });
@@ -574,40 +731,121 @@ export function parseMarketSignalRulesDocument(
   });
 }
 
+const rulesInForceGroupKeys = Object.freeze([
+  "recentRaise",
+  "functionShrinking",
+  "hiringSlowdown",
+  "enrichment",
+] as const);
+
+function isStrength(value: unknown): value is MarketSignalStrength {
+  return (marketSignalStrengths as readonly unknown[]).includes(value);
+}
+
 /**
- * Reads the rules in force: the stored document's shape with a fade for every one of the twelve
- * kinds. The two talent intelligence fades must be whole months in the fade range, like every other
- * fade. A document of ten fades is refused, so a caller that was given the stored document and not
- * the merged one fails closed.
+ * Reads the rules in force: the stored document's shape with a fade for every one of the fifteen
+ * kinds and the four groups of the talent intelligence data rules. The two news fades must be whole
+ * months in the fade range, like every other fade, and the three data rules' must be null. A
+ * document of ten fades is refused, so a caller that was given the stored document and not the
+ * merged one fails closed. A high threshold below the minimum is accepted: every signal is then high.
  */
 export function parseMarketSignalRules(
   value: unknown,
 ): MarketSignalRules | null {
-  if (!isRecord(value) || !isRecord(value.fadeMonths)) return null;
+  if (
+    !isRecord(value) ||
+    !isRecord(value.fadeMonths) ||
+    !rulesInForceGroupKeys.every((key) => key in value)
+  ) {
+    return null;
+  }
   const fadeInput = value.fadeMonths;
   if (!hasExactKeys(fadeInput, marketSignalKinds)) return null;
   const arrival = fadeInput.leadership_arrival;
   const tender = fadeInput.tender_offer;
   if (
     !integerIn(arrival, marketSignalFadeMonthsRange) ||
-    !integerIn(tender, marketSignalFadeMonthsRange)
+    !integerIn(tender, marketSignalFadeMonthsRange) ||
+    marketSignalTalentIntelligenceDataRuleKinds.some(
+      (kind) => fadeInput[kind] !== null,
+    )
   ) {
     return null;
   }
+
+  const ranges = marketSignalTalentIntelligenceRuleRanges;
+  const raiseInput = value.recentRaise;
+  const slowdownInput = value.hiringSlowdown;
+  if (
+    !isRecord(raiseInput) ||
+    !hasExactKeys(raiseInput, ["months", "strength"]) ||
+    !isStrength(raiseInput.strength) ||
+    !isRecord(slowdownInput) ||
+    !hasExactKeys(slowdownInput, [
+      ...Object.keys(ranges.hiringSlowdown),
+      "strength",
+    ]) ||
+    !isStrength(slowdownInput.strength)
+  ) {
+    return null;
+  }
+  const raise = readIntegerGroup(
+    { months: raiseInput.months },
+    ranges.recentRaise,
+  );
+  const shrinking = readIntegerGroup(
+    value.functionShrinking,
+    ranges.functionShrinking,
+  );
+  const { strength: slowdownStrength, ...slowdownNumbers } = slowdownInput;
+  const slowdown = readIntegerGroup(slowdownNumbers, ranges.hiringSlowdown);
+  const enrichment = readIntegerGroup(value.enrichment, ranges.enrichment);
+  if (
+    raise === null ||
+    shrinking === null ||
+    slowdown === null ||
+    enrichment === null
+  ) {
+    return null;
+  }
+
   const documentFades = Object.fromEntries(
     marketSignalRulesDocumentKinds.map((kind) => [kind, fadeInput[kind]]),
   );
+  const documentInput: Record<string, unknown> = { ...value };
+  for (const key of rulesInForceGroupKeys) delete documentInput[key];
   const document = parseMarketSignalRulesDocument({
-    ...value,
+    ...documentInput,
     fadeMonths: documentFades,
   });
   if (document === null) return null;
   return Object.freeze({
     ...document,
+    enrichment: Object.freeze({ freshDays: enrichment.freshDays! }),
     fadeMonths: Object.freeze({
       ...document.fadeMonths,
+      function_shrinking: null,
+      hiring_slowdown: null,
       leadership_arrival: arrival,
+      recent_raise: null,
       tender_offer: tender,
+    }),
+    functionShrinking: Object.freeze({
+      highDeclinePercent: shrinking.highDeclinePercent!,
+      minimumDeclinePercent: shrinking.minimumDeclinePercent!,
+      minimumGapPercent: shrinking.minimumGapPercent!,
+      minimumTeamHeadcount: shrinking.minimumTeamHeadcount!,
+      months: shrinking.months!,
+    }),
+    hiringSlowdown: Object.freeze({
+      averageMonths: slowdown.averageMonths!,
+      minimumAverageOpenJobs: slowdown.minimumAverageOpenJobs!,
+      minimumDropPercent: slowdown.minimumDropPercent!,
+      strength: slowdownStrength,
+    }),
+    recentRaise: Object.freeze({
+      months: raise.months!,
+      strength: raiseInput.strength,
     }),
   });
 }

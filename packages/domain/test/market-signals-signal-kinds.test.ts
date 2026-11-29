@@ -6,9 +6,17 @@ import {
   defaultMarketSignalRulesDocument,
   isMarketSignalLive,
   marketSignalFadeMonthsRange,
+  marketSignalFunctionKeys,
   marketSignalFunctionKinds,
+  marketSignalFunctionRequiredKinds,
   marketSignalRulesDocumentKinds,
+  marketSignalSearchKinds,
+  marketSignalStrengthForLevel,
+  marketSignalTalentIntelligenceDataRuleKinds,
   marketSignalTalentIntelligenceFadeKinds,
+  marketSignalTalentIntelligenceRuleRanges,
+  talentFunctionKeys,
+  talentIntelligencePolicySettings,
   parseMarketSignalRulesDocument,
   talentIntelligencePolicyDefaults,
   marketSignalApplyOutcomes,
@@ -36,7 +44,7 @@ function clone(): Record<string, unknown> {
 }
 
 describe("market signal vocabulary", () => {
-  it("names the twelve kinds and the three a rule writes", () => {
+  it("names the fifteen kinds and the six a rule writes", () => {
     expect([...marketSignalKinds]).toEqual([
       "layoffs",
       "stalled_funding",
@@ -50,11 +58,17 @@ describe("market signal vocabulary", () => {
       "strategy_change",
       "leadership_arrival",
       "tender_offer",
+      "recent_raise",
+      "function_shrinking",
+      "hiring_slowdown",
     ]);
     expect([...marketSignalDataRuleKinds]).toEqual([
       "stalled_funding",
       "headcount_shrinking",
       "vesting_cohort",
+      "recent_raise",
+      "function_shrinking",
+      "hiring_slowdown",
     ]);
     expect(
       marketSignalDataRuleKinds.every((kind) =>
@@ -71,13 +85,50 @@ describe("market signal vocabulary", () => {
       "leadership_arrival",
       "tender_offer",
     ]);
+    expect([...marketSignalTalentIntelligenceDataRuleKinds]).toEqual([
+      "recent_raise",
+      "function_shrinking",
+      "hiring_slowdown",
+    ]);
     expect(
       [
         ...marketSignalRulesDocumentKinds,
         ...marketSignalTalentIntelligenceFadeKinds,
+        ...marketSignalTalentIntelligenceDataRuleKinds,
       ].sort(),
     ).toEqual([...marketSignalKinds].sort());
-    expect([...marketSignalFunctionKinds]).toEqual(["leadership_arrival"]);
+  });
+
+  it("lets two kinds carry a function and requires it of one", () => {
+    expect([...marketSignalFunctionKinds]).toEqual([
+      "leadership_arrival",
+      "function_shrinking",
+    ]);
+    expect([...marketSignalFunctionRequiredKinds]).toEqual([
+      "function_shrinking",
+    ]);
+    expect([...marketSignalFunctionKeys]).toEqual(
+      talentFunctionKeys.filter((key) => key !== "other"),
+    );
+    expect(marketSignalFunctionKeys).toHaveLength(12);
+  });
+
+  it("records every kind on a search except the one that always names a team", () => {
+    expect(marketSignalSearchKinds).toHaveLength(14);
+    expect(marketSignalSearchKinds).not.toContain("function_shrinking");
+    expect(marketSignalSearchKinds).toEqual(
+      marketSignalKinds.filter((kind) => kind !== "function_shrinking"),
+    );
+  });
+
+  it("reads a strength level as low, medium or high and nothing else", () => {
+    expect([1, 2, 3].map(marketSignalStrengthForLevel)).toEqual([
+      "low",
+      "medium",
+      "high",
+    ]);
+    expect(() => marketSignalStrengthForLevel(0)).toThrow();
+    expect(() => marketSignalStrengthForLevel(4)).toThrow();
   });
 
   it("names the origins, strengths and the closed change vocabulary", () => {
@@ -154,7 +205,10 @@ describe("market signal rules", () => {
     });
     expect(defaultMarketSignalRules.fadeMonths).toEqual({
       ...defaultMarketSignalRulesDocument.fadeMonths,
+      function_shrinking: null,
+      hiring_slowdown: null,
       leadership_arrival: 9,
+      recent_raise: null,
       tender_offer: 6,
     });
     expect(defaultMarketSignalRules.fadeMonths.leadership_arrival).toBe(
@@ -168,6 +222,67 @@ describe("market signal rules", () => {
       low: 10,
       medium: 20,
     });
+  });
+
+  it("seeds the talent intelligence data rules from the policy defaults", () => {
+    expect(defaultMarketSignalRules.recentRaise).toEqual({
+      months: 6,
+      strength: "medium",
+    });
+    expect(defaultMarketSignalRules.functionShrinking).toEqual({
+      highDeclinePercent: 30,
+      minimumDeclinePercent: 15,
+      minimumGapPercent: 5,
+      minimumTeamHeadcount: 10,
+      months: 6,
+    });
+    expect(defaultMarketSignalRules.hiringSlowdown).toEqual({
+      averageMonths: 6,
+      minimumAverageOpenJobs: 10,
+      minimumDropPercent: 50,
+      strength: "low",
+    });
+    expect(defaultMarketSignalRules.enrichment).toEqual({ freshDays: 62 });
+  });
+
+  it("holds each data rule range to the policy limits of its setting", () => {
+    const limit = (key: string) => {
+      const setting = talentIntelligencePolicySettings.find(
+        (item) => item.key === key,
+      )!;
+      return [setting.minimum, setting.maximum];
+    };
+    const ranges = marketSignalTalentIntelligenceRuleRanges;
+    expect([...ranges.recentRaise.months]).toEqual(
+      limit("market_recent_raise_months"),
+    );
+    expect([...ranges.functionShrinking.months]).toEqual(
+      limit("market_function_shrinking_months"),
+    );
+    expect([...ranges.functionShrinking.minimumDeclinePercent]).toEqual(
+      limit("market_function_shrinking_min_decline_percent"),
+    );
+    expect([...ranges.functionShrinking.highDeclinePercent]).toEqual(
+      limit("market_function_shrinking_high_decline_percent"),
+    );
+    expect([...ranges.functionShrinking.minimumTeamHeadcount]).toEqual(
+      limit("market_function_shrinking_min_team_headcount"),
+    );
+    expect([...ranges.functionShrinking.minimumGapPercent]).toEqual(
+      limit("market_function_shrinking_min_gap_percent"),
+    );
+    expect([...ranges.hiringSlowdown.averageMonths]).toEqual(
+      limit("market_hiring_slowdown_average_months"),
+    );
+    expect([...ranges.hiringSlowdown.minimumDropPercent]).toEqual(
+      limit("market_hiring_slowdown_min_drop_percent"),
+    );
+    expect([...ranges.hiringSlowdown.minimumAverageOpenJobs]).toEqual(
+      limit("market_hiring_slowdown_min_average_open_jobs"),
+    );
+    expect([...ranges.enrichment.freshDays]).toEqual(
+      limit("market_enrichment_fresh_days"),
+    );
   });
 
   it("seeds the vesting window the headcount probe supports", () => {
@@ -334,6 +449,101 @@ describe("market signal rules", () => {
           61),
     ],
     [
+      "a fade on recent raise",
+      (rules: Record<string, unknown>) =>
+        ((rules.fadeMonths as Record<string, unknown>).recent_raise = 6),
+    ],
+    [
+      "a fade on function shrinking",
+      (rules: Record<string, unknown>) =>
+        ((rules.fadeMonths as Record<string, unknown>).function_shrinking = 6),
+    ],
+    [
+      "a fade on hiring slowdown",
+      (rules: Record<string, unknown>) =>
+        ((rules.fadeMonths as Record<string, unknown>).hiring_slowdown = 6),
+    ],
+    [
+      "a missing recent raise group",
+      (rules: Record<string, unknown>) => delete rules.recentRaise,
+    ],
+    [
+      "a missing enrichment group",
+      (rules: Record<string, unknown>) => delete rules.enrichment,
+    ],
+    [
+      "an unknown recent raise key",
+      (rules: Record<string, unknown>) =>
+        ((rules.recentRaise as Record<string, unknown>).extra = 1),
+    ],
+    [
+      "a recent raise of 37 months",
+      (rules: Record<string, unknown>) =>
+        ((rules.recentRaise as Record<string, unknown>).months = 37),
+    ],
+    [
+      "a recent raise of no months",
+      (rules: Record<string, unknown>) =>
+        ((rules.recentRaise as Record<string, unknown>).months = 0),
+    ],
+    [
+      "a recent raise strength that is not a strength",
+      (rules: Record<string, unknown>) =>
+        ((rules.recentRaise as Record<string, unknown>).strength = "extreme"),
+    ],
+    [
+      "a team window of 2 months",
+      (rules: Record<string, unknown>) =>
+        ((rules.functionShrinking as Record<string, unknown>).months = 2),
+    ],
+    [
+      "a team decline of 101 percent",
+      (rules: Record<string, unknown>) =>
+        ((
+          rules.functionShrinking as Record<string, unknown>
+        ).minimumDeclinePercent = 101),
+    ],
+    [
+      "a fractional team size",
+      (rules: Record<string, unknown>) =>
+        ((
+          rules.functionShrinking as Record<string, unknown>
+        ).minimumTeamHeadcount = 10.5),
+    ],
+    [
+      "a team gap given as text",
+      (rules: Record<string, unknown>) =>
+        ((
+          rules.functionShrinking as Record<string, unknown>
+        ).minimumGapPercent = "5"),
+    ],
+    [
+      "a missing hiring slowdown strength",
+      (rules: Record<string, unknown>) =>
+        delete (rules.hiringSlowdown as Record<string, unknown>).strength,
+    ],
+    [
+      "a hiring slowdown average of 13 months",
+      (rules: Record<string, unknown>) =>
+        ((rules.hiringSlowdown as Record<string, unknown>).averageMonths = 13),
+    ],
+    [
+      "a hiring slowdown drop of zero percent",
+      (rules: Record<string, unknown>) =>
+        ((rules.hiringSlowdown as Record<string, unknown>).minimumDropPercent =
+          0),
+    ],
+    [
+      "freshness of 30 days",
+      (rules: Record<string, unknown>) =>
+        ((rules.enrichment as Record<string, unknown>).freshDays = 30),
+    ],
+    [
+      "freshness of 366 days",
+      (rules: Record<string, unknown>) =>
+        ((rules.enrichment as Record<string, unknown>).freshDays = 366),
+    ],
+    [
       "a medium vesting growth below the minimum",
       (rules: Record<string, unknown>) =>
         ((rules.vestingCohort as Record<string, unknown>).mediumGrowthBp =
@@ -383,6 +593,15 @@ describe("market signal rules", () => {
     },
   );
 
+  it("accepts a team high threshold below its minimum, so every team signal is high", () => {
+    const rules = clone();
+    (rules.functionShrinking as Record<string, unknown>).highDeclinePercent = 1;
+    expect(parseMarketSignalRules(rules)?.functionShrinking).toMatchObject({
+      highDeclinePercent: 1,
+      minimumDeclinePercent: 15,
+    });
+  });
+
   it("refuses the stored ten-fade document as rules in force", () => {
     expect(
       parseMarketSignalRules(
@@ -391,7 +610,7 @@ describe("market signal rules", () => {
     ).toBeNull();
   });
 
-  it("reads the stored document and refuses the twelve-fade rules in force as a document", () => {
+  it("reads the stored document and refuses the rules in force as a document", () => {
     const document = JSON.parse(
       JSON.stringify(defaultMarketSignalRulesDocument),
     );
