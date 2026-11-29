@@ -588,8 +588,12 @@ declare
   sql_text text;
 begin
   for limit_row in
-    select limits.setting_key, limits.minimum, limits.maximum
-    from private.autonomous_sourcing_policy_limits() as limits where limits.kind = 'integer' and limits.ordinal > 37
+    select split_part(entry, ':', 1) as setting_key, split_part(entry, ':', 2)::integer as minimum,
+      split_part(entry, ':', 3)::integer as maximum
+    from pg_catalog.unnest(pg_catalog.string_to_array(pg_temp.q($q$select pg_catalog.string_agg(
+        limits.setting_key || ':' || limits.minimum || ':' || limits.maximum, ',' order by limits.ordinal)
+      from private.autonomous_sourcing_policy_limits() as limits
+      where limits.kind = 'integer' and limits.ordinal > 37$q$), ',')) as listed (entry)
   loop
     foreach sql_text in array array[limit_row.minimum::text, limit_row.maximum::text] loop
       if pg_temp.trap(pg_catalog.format(
