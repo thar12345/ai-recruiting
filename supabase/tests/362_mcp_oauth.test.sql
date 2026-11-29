@@ -676,6 +676,14 @@ select pg_temp.mkconn(pg_temp.c(31), pg_temp.c(21), (select id from app.mcp_oaut
 select pg_temp.mkconn(pg_temp.c(32), pg_temp.c(22), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
 select pg_temp.mkconn(pg_temp.c(34), pg_temp.c(24), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
 select pg_temp.mkconn(pg_temp.c(35), pg_temp.c(25), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+-- Revoking a grant ends its connection, so each grant a case revokes has a connection of its own and
+-- the cases that follow still find their connections active.
+select pg_temp.mkconn(pg_temp.c(36), pg_temp.c(21), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+select pg_temp.mkconn(pg_temp.c(37), pg_temp.c(21), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+select pg_temp.mkconn(pg_temp.c(38), pg_temp.c(21), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+select pg_temp.mkconn(pg_temp.c(39), pg_temp.c(21), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+select pg_temp.mkconn(pg_temp.c(40), pg_temp.c(21), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
+select pg_temp.mkconn(pg_temp.c(41), pg_temp.c(22), (select id from app.mcp_oauth_clients where client_id = pg_temp.cid('d1')));
 
 -- Issue helper.
 select is(private.issue_mcp_authorization_code(pg_temp.h('handle-nope'), pg_temp.c(21), pg_temp.c(31), pg_temp.h('code-x'))->>'outcome',
@@ -733,9 +741,9 @@ select is((select pg_catalog.count(*)::integer from app.mcp_oauth_grants where c
   'an expired request created no grant');
 
 -- Exchange.
-insert into k select 'grant-ex1', pg_catalog.to_jsonb(pg_temp.mkgrant('ex1', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
+insert into k select 'grant-ex1', pg_catalog.to_jsonb(pg_temp.mkgrant('ex1', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(36)));
 insert into k select 'grant-ex2', pg_catalog.to_jsonb(pg_temp.mkgrant('ex2', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
-insert into k select 'grant-ex3', pg_catalog.to_jsonb(pg_temp.mkgrant('ex3', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
+insert into k select 'grant-ex3', pg_catalog.to_jsonb(pg_temp.mkgrant('ex3', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(37)));
 insert into k select 'grant-ex4', pg_catalog.to_jsonb(pg_temp.mkgrant('ex4', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
 insert into k select 'grant-ex5', pg_catalog.to_jsonb(pg_temp.mkgrant('ex5', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
 insert into k select 'grant-ex6', pg_catalog.to_jsonb(pg_temp.mkgrant('ex6', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
@@ -782,6 +790,12 @@ select is((select pg_catalog.jsonb_build_object('actor', actor_kind::text, 'reso
     'after', pg_catalog.jsonb_build_object('reason', 'authorization_code_reuse', 'companyId', pg_temp.c(21)),
     'member', null, 'correlation', pg_temp.c(90)),
   'the revocation audit row is a system row holding only the reason and the Company id');
+select is((select pg_catalog.jsonb_build_object('status', status, 'reason', end_reason, 'ended', ended_at is not null,
+    'member', ended_by_member_id, 'lock', lock_version)
+  from app.client_connections where id = pg_temp.c(36)),
+  pg_catalog.jsonb_build_object('status', 'inactive', 'reason', 'authorization_code_reuse', 'ended', true,
+    'member', null, 'lock', 1),
+  'reusing a code ends the grant''s connection with the same reason, once');
 
 update app.mcp_oauth_grants
 set created_at = created_at - interval '6 minutes', code_expires_at = code_expires_at - interval '6 minutes'
@@ -852,7 +866,7 @@ select is(private.exchange_mcp_authorization_code(pg_temp.h('code-ex1'), null, '
 set local role provena_migrator;
 
 -- Refresh.
-insert into k select 'grant-rf1', pg_catalog.to_jsonb(pg_temp.mkgrant('rf1', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
+insert into k select 'grant-rf1', pg_catalog.to_jsonb(pg_temp.mkgrant('rf1', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(38)));
 insert into k select 'grant-rf2', pg_catalog.to_jsonb(pg_temp.mkgrant('rf2', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31), null, array['context:write']));
 insert into k select 'grant-rf3', pg_catalog.to_jsonb(pg_temp.mkgrant('rf3', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
 insert into k select 'grant-rf4', pg_catalog.to_jsonb(pg_temp.mkgrant('rf4', pg_temp.cid('d1'), pg_temp.c(25), pg_temp.c(35)));
@@ -938,6 +952,10 @@ select is((select after_json from app.audit_events where action = 'mcp_oauth.gra
     and resource_id = (select id from app.mcp_oauth_grants where code_hash = pg_temp.h('code-rf1'))),
   pg_catalog.jsonb_build_object('reason', 'refresh_token_reuse', 'companyId', pg_temp.c(21)),
   'the reuse audit row holds the reason and the Company id only');
+select is((select pg_catalog.jsonb_build_object('status', status, 'reason', end_reason, 'lock', lock_version)
+  from app.client_connections where id = pg_temp.c(38)),
+  pg_catalog.jsonb_build_object('status', 'inactive', 'reason', 'refresh_token_reuse', 'lock', 1),
+  'reusing a refresh token ends the grant''s connection with the same reason, once');
 
 set local role provena_worker;
 insert into k select 'rf2-wide', pg_temp.rfsh('rf2', pg_temp.cid('d1'), 'rf2x', null, array['context:write', 'offline_access']);
@@ -1016,10 +1034,10 @@ set local role provena_migrator;
 select is(pg_temp.authn('au2x')->>'outcome', 'authenticated', 'the refreshed access token authenticates');
 
 -- Revoke.
-insert into k select 'grant-rv1', pg_catalog.to_jsonb(pg_temp.mkgrant('rv1', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
-insert into k select 'grant-rv2', pg_catalog.to_jsonb(pg_temp.mkgrant('rv2', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(31)));
+insert into k select 'grant-rv1', pg_catalog.to_jsonb(pg_temp.mkgrant('rv1', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(39)));
+insert into k select 'grant-rv2', pg_catalog.to_jsonb(pg_temp.mkgrant('rv2', pg_temp.cid('d1'), pg_temp.c(21), pg_temp.c(40)));
 insert into k select 'grant-rv3', pg_catalog.to_jsonb(pg_temp.mkgrant('rv3', pg_temp.cid('d1'), pg_temp.c(22), pg_temp.c(32)));
-insert into k select 'grant-rv4', pg_catalog.to_jsonb(pg_temp.mkgrant('rv4', pg_temp.cid('d1'), pg_temp.c(22), pg_temp.c(32)));
+insert into k select 'grant-rv4', pg_catalog.to_jsonb(pg_temp.mkgrant('rv4', pg_temp.cid('d1'), pg_temp.c(22), pg_temp.c(41)));
 set local role provena_worker;
 insert into k select 'rv1', pg_temp.xchg('rv1', pg_temp.cid('d1'));
 insert into k select 'rv2', pg_temp.xchg('rv2', pg_temp.cid('d1'));
@@ -1047,6 +1065,14 @@ select is((select pg_catalog.jsonb_build_object('rv1', g1.revoke_reason, 'rv2', 
     and g3.code_hash = pg_temp.h('code-rv3') and g4.code_hash = pg_temp.h('code-rv4')),
   pg_catalog.jsonb_build_object('rv1', 'client_revocation', 'rv2', 'client_revocation', 'rv3', true, 'rv4', true),
   'revocation ends only the presenting client''s grant and ignored requests change nothing');
+select is((select pg_catalog.jsonb_build_object('rv1', c1.status || ':' || c1.end_reason || ':' || c1.lock_version,
+    'rv2', c2.status || ':' || c2.end_reason || ':' || c2.lock_version,
+    'rv3', c3.status, 'rv4', c4.status)
+  from app.client_connections c1, app.client_connections c2, app.client_connections c3, app.client_connections c4
+  where c1.id = pg_temp.c(39) and c2.id = pg_temp.c(40) and c3.id = pg_temp.c(32) and c4.id = pg_temp.c(41)),
+  pg_catalog.jsonb_build_object('rv1', 'inactive:client_revocation:1', 'rv2', 'inactive:client_revocation:1',
+    'rv3', 'active', 'rv4', 'active'),
+  'a client revocation ends only the revoked grant''s connection, with the revocation reason');
 select is((select pg_catalog.count(*)::integer from app.audit_events where action = 'mcp_oauth.grant_revoked'
   and resource_id = (select id from app.mcp_oauth_grants where code_hash = pg_temp.h('code-rv1'))), 1,
   'revoking twice writes one audit row');
@@ -1076,8 +1102,33 @@ select is((select pg_catalog.count(*)::integer from app.audit_events where actio
 select is(private.mcp_revoke_grant(null, 'client_revocation', pg_temp.c(93)), false, 'revoking no grant does nothing');
 select is(private.mcp_revoke_grant((select id from app.mcp_oauth_grants where code_hash = pg_temp.h('code-rv4')),
   'because', pg_temp.c(93)), false, 'an unknown reason does nothing');
+create function pg_temp.member_revoke_message(p_code text) returns text language plpgsql as $fn$
+begin
+  perform private.mcp_revoke_grant((select id from app.mcp_oauth_grants where code_hash = pg_temp.h(p_code)),
+    'member_disconnect', pg_temp.c(93));
+  return 'accepted';
+exception when others then
+  return sqlerrm;
+end
+$fn$;
+select is(pg_temp.member_revoke_message('code-rv4'),
+  'member disconnect must end the connection before it revokes the grant',
+  'a Member disconnect is refused while the connection is still active');
+select is((select pg_catalog.jsonb_build_object('revoked', g.revoked_at is not null, 'status', c.status,
+    'audit', (select pg_catalog.count(*)::integer from app.audit_events
+      where action = 'mcp_oauth.grant_revoked' and resource_id = g.id))
+  from app.mcp_oauth_grants g join app.client_connections c on c.id = g.connection_id
+  where g.code_hash = pg_temp.h('code-rv4')),
+  pg_catalog.jsonb_build_object('revoked', false, 'status', 'active', 'audit', 0),
+  'the refused Member disconnect changed nothing');
+update app.client_connections
+set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'member_disconnect',
+  ended_by_member_id = pg_temp.c(11), disconnect_reason = 'other'
+where id = pg_temp.c(41);
 select is(private.mcp_revoke_grant((select id from app.mcp_oauth_grants where code_hash = pg_temp.h('code-rv4')),
-  'member_disconnect', pg_temp.c(93)), true, 'a Member disconnect revokes a live grant');
+  'member_disconnect', pg_temp.c(93)), true, 'a Member disconnect revokes a live grant once its connection has ended');
+select is((select lock_version from app.client_connections where id = pg_temp.c(41)), 0::bigint,
+  'the helper leaves a connection the Member door already ended as it was');
 select is(private.mcp_revoke_grant((select id from app.mcp_oauth_grants where code_hash = pg_temp.h('code-rv4')),
   'client_revocation', pg_temp.c(93)), false, 'a grant already revoked is not revoked again');
 select is((select revoke_reason from app.mcp_oauth_grants where code_hash = pg_temp.h('code-rv4')), 'member_disconnect',

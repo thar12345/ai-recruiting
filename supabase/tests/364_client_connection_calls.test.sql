@@ -165,7 +165,7 @@ select pg_temp.c(35), group_name, false, 'client'
 from (values ('slack'), ('google_drive'), ('gmail'), ('notion'), ('meeting_notes'), ('other_documents')) g(group_name);
 
 update app.client_connections
-set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'member_disconnect'
+set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'client_revocation'
 where id = pg_temp.c(34);
 
 -- Table constraints, by direct insert as the owner.
@@ -478,7 +478,7 @@ select is((select v->'scopes' from auth_run where name = 'acme'), '["context:wri
 
 -- An ended connection stops authenticating although its grant is not revoked.
 update app.client_connections
-set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'member_disconnect' where id = pg_temp.c(35);
+set status = 'inactive', ended_at = pg_catalog.now(), end_reason = 'client_revocation' where id = pg_temp.c(35);
 set local role provena_worker;
 insert into r (grp, name, v)
 select 'auth-after', name, v from (

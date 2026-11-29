@@ -1190,7 +1190,12 @@ describe("schema compatibility", () => {
     // the ledger floor stay, and only the worker minimum moves, so an older
     // database fails the connector worker's readiness instead of an
     // assistant's tool call.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129094335");
+    // Connection controls add three web-only Member doors and two nullable
+    // columns, and replace the grant revocation helper under the same
+    // signature. The ledger floor and the worker minimum stay, and only the web
+    // minimum moves, so an older database fails the web build's readiness
+    // instead of a Member's disconnect click.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129120139");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1363,7 +1368,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129074021");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129120139");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129094335");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
