@@ -118,7 +118,9 @@ create function pg_temp.load(p_req text, p_inv integer) returns jsonb language s
 $fn$;
 
 -- Temp-schema functions are not executable by other roles, so the helpers the web
--- runtime calls are opened to it before the first role switch.
+-- runtime calls are opened to it before the first role switch. The functions made by
+-- the session user are not the owner role's to grant, so this runs as the session user.
+reset role;
 do $grant_helpers$
 declare helper regprocedure;
 begin
@@ -129,6 +131,7 @@ begin
   end loop;
 end
 $grant_helpers$;
+set local role provena_migrator;
 
 -- Table constraints, by direct insert as the owner.
 select pg_temp.mkinv(1, pg_temp.c(21), p_status => 'accepted');
