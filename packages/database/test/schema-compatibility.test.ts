@@ -1190,7 +1190,10 @@ describe("schema compatibility", () => {
     // An older worker has no such function, so the worker's minimum cannot be left behind a
     // database that the function's doors are missing from, while the web build calls nothing of
     // it: only the head and the worker minimum move, and the ledger floor stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129133957");
+    // The Member persona edits add one table, a check no row breaks, a trigger function that allows one
+    // more transition and doors nothing calls yet, so only the head moves and every minimum, the
+    // worker's included, stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129145229");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits

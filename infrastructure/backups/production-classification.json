@@ -166,6 +166,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_role_persona_actions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_role_persona_companies",
       "disposition": "exported"
     },
