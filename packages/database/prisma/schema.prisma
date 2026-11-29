@@ -3528,6 +3528,7 @@ model members {
   suppression_events                                                                                      suppression_events[]
   talent_intelligence_policy_changes                                                                      talent_intelligence_policy_changes[]
   talent_intelligence_policy_versions                                                                     talent_intelligence_policy_versions[]
+  talent_role_function_assignments                                                                        talent_role_function_assignments[]
   training_dataset_releases                                                                               training_dataset_releases[]
   triage_edge_cases                                                                                       triage_edge_cases[]
   triage_reply_send_history_corrections                                                                   triage_reply_send_history_corrections[]
@@ -4545,6 +4546,7 @@ model roles {
   strategy_expansion_proposals                                                           strategy_expansion_proposals[]
   strategy_feedback_reviews                                                              strategy_feedback_reviews[]
   submissions                                                                            submissions[]
+  talent_role_function_assignments                                                       talent_role_function_assignments?
   triage_reply_sends                                                                     triage_reply_sends[]
 
   @@unique([company_id, id])
@@ -5678,6 +5680,19 @@ model talent_intelligence_spend_reservations {
 
   @@index([spend_day_id, status], map: "talent_intelligence_spend_reservations_day_idx")
   @@index([status, release_after], map: "talent_intelligence_spend_reservations_release_idx")
+  @@schema("app")
+}
+
+model talent_role_function_assignments {
+  role_id               String   @id @db.Uuid
+  function_key          String
+  assigned_by_member_id String   @db.Uuid
+  lock_version          BigInt   @default(1)
+  created_at            DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at            DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members               members  @relation(fields: [assigned_by_member_id], references: [id], onUpdate: NoAction, map: "talent_role_function_assignments_member_fkey")
+  roles                 roles    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "talent_role_function_assignments_role_fkey")
+
   @@schema("app")
 }
 
