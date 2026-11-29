@@ -211,6 +211,8 @@ export {
   isValidOptionalRoleJobDescriptionUrl,
   isValidOptionalRoleSchedulingUrl,
   isValidRoleCompanyName,
+  normalizeCompanyName,
+  normalizeCompanyPrimaryDomain,
   normalizeRoleCompanySelection,
   normalizeRoleIntake,
   normalizeRoleSchedulingUrl,
@@ -1616,3 +1618,20 @@ export {
   type McpOAuthScope,
   type McpScopeResult,
 } from "./mcp-oauth.ts";
+
+export {
+  clientContextSourceGroups,
+  isClientContextSourceGroup,
+  normalizeClientSourceGroupSelection,
+  type ClientContextSourceGroup,
+  type ClientSourceGroupSelection,
+} from "./client-context-source.ts";
+
+export {
+  consentRequesterHosts,
+  normalizeClientContactName,
+  normalizeClientContactTitle,
+  suggestedCompanyDomain,
+  type ConsentRequesterHosts,
+  type NormalizedClientContactField,
+} from "./client-connect-consent.ts";
