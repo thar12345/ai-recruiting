@@ -258,6 +258,7 @@ model ai_prompt_versions {
   autonomous_sourcing_judgements                                                                                     autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs                                                                                  autonomous_sourcing_learning_runs[]
   autonomous_sourcing_target_list_builds                                                                             autonomous_sourcing_target_list_builds[]
+  context_brain_builds                                                                                               context_brain_builds[]
   context_item_extractions                                                                                           context_item_extractions[]
   market_news_tasks                                                                                                  market_news_tasks[]
 
@@ -327,6 +328,7 @@ model ai_runs {
   campaign_versions                          campaign_versions[]
   candidate_evaluations                      candidate_evaluations[]
   company_brain_versions                     company_brain_versions?
+  context_brain_builds                       context_brain_builds[]
   context_brain_versions                     context_brain_versions[]
   context_facts                              context_facts[]
   context_item_extraction_windows            context_item_extraction_windows?
@@ -1941,19 +1943,19 @@ model client_connections {
 }
 
 model companies {
-  id                                                                                        String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                                                                                        String                                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                                                                                      String
-  slug                                                                                      String                              @unique @db.Citext
-  primary_domain                                                                            String?                             @db.Citext
-  status                                                                                    company_status                      @default(active)
+  slug                                                                                      String                                    @unique @db.Citext
+  primary_domain                                                                            String?                                   @db.Citext
+  status                                                                                    company_status                            @default(active)
   time_zone                                                                                 String?
-  business_calendar_code                                                                    String                              @default("US_WEEKDAYS")
-  created_by_member_id                                                                      String                              @db.Uuid
-  lock_version                                                                              BigInt                              @default(0)
-  created_at                                                                                DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                                DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  archived_at                                                                               DateTime?                           @db.Timestamptz(6)
-  current_data_use_policy_id                                                                String?                             @db.Uuid
+  business_calendar_code                                                                    String                                    @default("US_WEEKDAYS")
+  created_by_member_id                                                                      String                                    @db.Uuid
+  lock_version                                                                              BigInt                                    @default(0)
+  created_at                                                                                DateTime                                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                DateTime                                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  archived_at                                                                               DateTime?                                 @db.Timestamptz(6)
+  current_data_use_policy_id                                                                String?                                   @db.Uuid
   agent_conversations                                                                       agent_conversations[]
   agent_proposed_actions                                                                    agent_proposed_actions[]
   autonomous_sourcing_stage_lookups                                                         autonomous_sourcing_stage_lookups[]
@@ -1962,20 +1964,21 @@ model companies {
   calcom_bookings                                                                           calcom_bookings[]
   calcom_connect_invitations                                                                calcom_connect_invitations[]
   client_company_stages                                                                     client_company_stages?
-  client_connect_invitations_client_connect_invitations_company_idTocompanies               client_connect_invitations[]        @relation("client_connect_invitations_company_idTocompanies")
-  client_connect_invitations_client_connect_invitations_review_company_idTocompanies        client_connect_invitations[]        @relation("client_connect_invitations_review_company_idTocompanies")
+  client_connect_invitations_client_connect_invitations_company_idTocompanies               client_connect_invitations[]              @relation("client_connect_invitations_company_idTocompanies")
+  client_connect_invitations_client_connect_invitations_review_company_idTocompanies        client_connect_invitations[]              @relation("client_connect_invitations_review_company_idTocompanies")
   client_connections                                                                        client_connections[]
   client_mailbox_invitations                                                                client_mailbox_invitations[]
-  members                                                                                   members                             @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
-  company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?          @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
+  members                                                                                   members                                   @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
+  company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?                @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
   company_brains                                                                            company_brains?
-  company_data_use_policies_company_data_use_policies_company_idTocompanies                 company_data_use_policies[]         @relation("company_data_use_policies_company_idTocompanies")
+  company_data_use_policies_company_data_use_policies_company_idTocompanies                 company_data_use_policies[]               @relation("company_data_use_policies_company_idTocompanies")
   company_logos                                                                             company_logos?
   company_profile_facts                                                                     company_profile_facts[]
   company_sending_domains                                                                   company_sending_domains[]
   company_suppressions                                                                      company_suppressions[]
   contact_safety_checks                                                                     contact_safety_checks[]
   contact_safety_subjects                                                                   contact_safety_subjects[]
+  context_brain_composition_daily_counters                                                  context_brain_composition_daily_counters?
   context_brains                                                                            context_brains[]
   context_extraction_daily_counters                                                         context_extraction_daily_counters?
   context_items                                                                             context_items[]
@@ -2309,6 +2312,85 @@ model context_ask_results {
   @@schema("app")
 }
 
+model context_brain_build_inputs {
+  build_id             String               @db.Uuid
+  company_id           String               @db.Uuid
+  context_item_id      String               @db.Uuid
+  fact_count           Int
+  context_brain_builds context_brain_builds @relation(fields: [build_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_brain_build_inputs_build_fkey")
+  context_items        context_items        @relation(fields: [context_item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_brain_build_inputs_item_fkey")
+
+  @@id([build_id, context_item_id])
+  @@index([context_item_id], map: "context_brain_build_inputs_item_idx")
+  @@schema("app")
+}
+
+model context_brain_builds {
+  id                                                                                               String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  brain_id                                                                                         String                       @unique(map: "context_brain_builds_composing_key", where: raw("(status = 'composing'::text)")) @db.Uuid
+  company_id                                                                                       String                       @db.Uuid
+  role_id                                                                                          String?                      @db.Uuid
+  scope                                                                                            String
+  reason                                                                                           String
+  request_count                                                                                    Int                          @default(1)
+  last_requested_at                                                                                DateTime                     @db.Timestamptz(6)
+  status                                                                                           String                       @default("queued")
+  driver_outbox_event_id                                                                           String?                      @db.Uuid
+  workflow_run_id                                                                                  String?
+  lease_expires_at                                                                                 DateTime?                    @db.Timestamptz(6)
+  compose_attempt_count                                                                            Int                          @default(0) @db.SmallInt
+  prompt_version_id                                                                                String?                      @db.Uuid
+  ai_run_id                                                                                        String?                      @db.Uuid
+  composition_path                                                                                 String?
+  research_version_id                                                                              String?                      @db.Uuid
+  previous_version_id                                                                              String?                      @db.Uuid
+  version_id                                                                                       String?                      @db.Uuid
+  brain_lock_version                                                                               BigInt?
+  input_checksum                                                                                   String?
+  call_count                                                                                       Int                          @default(0)
+  fact_count                                                                                       Int                          @default(0)
+  web_item_count                                                                                   Int                          @default(0)
+  carried_item_count                                                                               Int                          @default(0)
+  proposed_item_count                                                                              Int                          @default(0)
+  kept_item_count                                                                                  Int                          @default(0)
+  dropped_item_count                                                                               Int                          @default(0)
+  refused_item_count                                                                               Int                          @default(0)
+  conflict_count                                                                                   Int                          @default(0)
+  error_code                                                                                       String?
+  requested_by_member_id                                                                           String?                      @db.Uuid
+  created_at                                                                                       DateTime                     @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  started_at                                                                                       DateTime?                    @db.Timestamptz(6)
+  read_at                                                                                          DateTime?                    @db.Timestamptz(6)
+  completed_at                                                                                     DateTime?                    @db.Timestamptz(6)
+  updated_at                                                                                       DateTime                     @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  correlation_id                                                                                   String                       @db.Uuid
+  context_brain_build_inputs                                                                       context_brain_build_inputs[]
+  ai_runs                                                                                          ai_runs?                     @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_builds_ai_run_fkey")
+  context_brains_context_brain_builds_brain_id_company_id_scopeTocontext_brains                    context_brains               @relation("context_brain_builds_brain_id_company_id_scopeTocontext_brains", fields: [brain_id, company_id, scope], references: [id, company_id, scope], onUpdate: NoAction, map: "context_brain_builds_brain_fkey")
+  context_brains_context_brain_builds_brain_id_role_idTocontext_brains                             context_brains?              @relation("context_brain_builds_brain_id_role_idTocontext_brains", fields: [brain_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "context_brain_builds_brain_role_fkey")
+  members                                                                                          members?                     @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_builds_member_fkey")
+  context_brain_versions_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions context_brain_versions?      @relation("context_brain_builds_previous_version_id_brain_idTocontext_brain_versions", fields: [previous_version_id, brain_id], references: [id, brain_id], onUpdate: NoAction, map: "context_brain_builds_previous_version_fkey")
+  ai_prompt_versions                                                                               ai_prompt_versions?          @relation(fields: [prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_builds_prompt_fkey")
+  context_brain_versions_context_brain_builds_version_id_brain_idTocontext_brain_versions          context_brain_versions?      @relation("context_brain_builds_version_id_brain_idTocontext_brain_versions", fields: [version_id, brain_id], references: [id, brain_id], onUpdate: NoAction, map: "context_brain_builds_version_fkey")
+
+  @@unique([id, brain_id], map: "context_brain_builds_id_brain_key")
+  @@unique([id, company_id], map: "context_brain_builds_id_company_key")
+  @@index([brain_id, created_at(sort: Desc)], map: "context_brain_builds_brain_idx")
+  @@index([driver_outbox_event_id], map: "context_brain_builds_driver_idx", where: raw("(driver_outbox_event_id IS NOT NULL)"))
+  @@index([status, updated_at], map: "context_brain_builds_open_idx", where: raw("(status = ANY (ARRAY['queued'::text, 'composing'::text]))"))
+  @@schema("app")
+}
+
+model context_brain_composition_daily_counters {
+  company_id     String    @id @db.Uuid
+  day_started_on DateTime  @db.Date
+  call_count     Int
+  updated_at     DateTime  @db.Timestamptz(6)
+  companies      companies @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_brain_composition_daily_counters_company_fkey")
+
+  @@schema("app")
+}
+
 model context_brain_item_evidence {
   id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   item_id               String                 @db.Uuid
@@ -2384,6 +2466,8 @@ model context_brain_versions {
   withdrawn_at                                                                                                  DateTime?                @db.Timestamptz(6)
   created_at                                                                                                    DateTime                 @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
   correlation_id                                                                                                String                   @db.Uuid
+  context_brain_builds_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions                context_brain_builds[]   @relation("context_brain_builds_previous_version_id_brain_idTocontext_brain_versions")
+  context_brain_builds_context_brain_builds_version_id_brain_idTocontext_brain_versions                         context_brain_builds[]   @relation("context_brain_builds_version_id_brain_idTocontext_brain_versions")
   context_brain_items                                                                                           context_brain_items[]
   context_brain_sections                                                                                        context_brain_sections[]
   ai_runs                                                                                                       ai_runs?                 @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_versions_ai_run_fkey")
@@ -2413,6 +2497,8 @@ model context_brains {
   lock_version                                                                            BigInt                   @default(0)
   created_at                                                                              DateTime                 @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
   updated_at                                                                              DateTime                 @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  context_brain_builds_context_brain_builds_brain_id_company_id_scopeTocontext_brains     context_brain_builds[]   @relation("context_brain_builds_brain_id_company_id_scopeTocontext_brains")
+  context_brain_builds_context_brain_builds_brain_id_role_idTocontext_brains              context_brain_builds[]   @relation("context_brain_builds_brain_id_role_idTocontext_brains")
   context_brain_versions_context_brain_versions_brain_id_company_id_scopeTocontext_brains context_brain_versions[] @relation("context_brain_versions_brain_id_company_id_scopeTocontext_brains")
   context_brain_versions_context_brain_versions_brain_id_role_idTocontext_brains          context_brain_versions[] @relation("context_brain_versions_brain_id_role_idTocontext_brains")
   companies                                                                               companies                @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_brains_company_fkey")
@@ -2643,6 +2729,7 @@ model context_items {
   correlation_id              String                        @db.Uuid
   ask_id                      String?                       @db.Uuid
   ask_linked                  Boolean?
+  context_brain_build_inputs  context_brain_build_inputs[]
   context_brain_item_evidence context_brain_item_evidence[]
   context_item_extractions    context_item_extractions[]
   context_item_imports        context_item_imports[]
@@ -4069,6 +4156,7 @@ model members {
   company_suppressions_company_suppressions_created_by_member_idTomembers                                 company_suppressions[]                        @relation("company_suppressions_created_by_member_idTomembers")
   company_suppressions_company_suppressions_revoked_by_member_idTomembers                                 company_suppressions[]                        @relation("company_suppressions_revoked_by_member_idTomembers")
   contact_safety_checks                                                                                   contact_safety_checks[]
+  context_brain_builds                                                                                    context_brain_builds[]
   context_brain_item_evidence                                                                             context_brain_item_evidence[]
   context_brain_versions                                                                                  context_brain_versions[]
   context_item_extractions                                                                                context_item_extractions[]
