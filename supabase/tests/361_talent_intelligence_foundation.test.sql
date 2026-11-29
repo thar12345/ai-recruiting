@@ -183,13 +183,6 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
     and constraint_row.contype = 'f' and constraint_row.confdeltype <> 'r'), 0,
   'every foreign key restricts a delete');
 
--- The sentence about nothing else changing: the counts the tracker holds, taken before any story.
-create temporary table ti_tracker_before on commit drop as
-select (select pg_catalog.count(*) from app.market_refresh_runs) as runs,
-  (select pg_catalog.count(*) from app.market_refresh_spend_reservations) as reservations,
-  (select policy_row.id from private.current_autonomous_sourcing_policy() as policy_row) as policy_id;
-grant select on ti_tracker_before to public;
-
 -- ---------------------------------------------------------------------------
 -- Helpers of this suite
 -- ---------------------------------------------------------------------------
@@ -340,6 +333,14 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
    'ti-revoked@example.test', 'Revoked Member', 'revoked', pg_catalog.now()),
   (pg_temp.tid(13), '00000000-0000-4000-8000-000000036103',
    'ti-second@example.test', null, 'active', null);
+
+-- The counts the tracker holds, taken before any story. Taken as the table owner, because the
+-- login this suite starts as cannot run a private function.
+create temporary table ti_tracker_before on commit drop as
+select (select pg_catalog.count(*) from app.market_refresh_runs) as runs,
+  (select pg_catalog.count(*) from app.market_refresh_spend_reservations) as reservations,
+  (select policy_row.id from private.current_autonomous_sourcing_policy() as policy_row) as policy_id;
+grant select on ti_tracker_before to public;
 
 -- ---------------------------------------------------------------------------
 -- The seeded policy
