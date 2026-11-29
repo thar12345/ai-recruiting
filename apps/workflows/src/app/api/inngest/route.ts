@@ -105,6 +105,7 @@ import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
+import { createComputeTenureBaselines } from "../../../inngest/compute-tenure-baselines";
 import { createDerivePersonCareerFacts } from "../../../inngest/derive-person-career-facts";
 import { createSweepTalentIntelligence } from "../../../inngest/sweep-talent-intelligence";
 import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
@@ -706,6 +707,7 @@ function createHandlers(config: WorkflowsConfig) {
           talentIntelligenceCrustdataAvailable,
         ),
         createDerivePersonCareerFacts(client, database),
+        createComputeTenureBaselines(client, database),
         createSweepTalentIntelligence(client, database),
         createEnqueueMarketDataRefresh(
           client,

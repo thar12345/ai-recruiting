@@ -431,6 +431,17 @@ vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../inngest/compute-tenure-baselines", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/compute-tenure-baselines")
+    >();
+  return {
+    ...actual,
+    createComputeTenureBaselines: vi.fn(actual.createComputeTenureBaselines),
+  };
+});
+
 vi.mock(
   "../../../inngest/derive-person-career-facts",
   async (importOriginal) => {
@@ -602,6 +613,7 @@ import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
+import { createComputeTenureBaselines } from "../../../inngest/compute-tenure-baselines";
 import { createDerivePersonCareerFacts } from "../../../inngest/derive-person-career-facts";
 import { createSweepTalentIntelligence } from "../../../inngest/sweep-talent-intelligence";
 import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
@@ -636,7 +648,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 106,
+      function_count: 107,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1278,6 +1290,12 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createDerivePersonCareerFacts).mock.lastCall![1]).toBe(
       vi.mocked(createSweepTalentIntelligence).mock.lastCall![1],
     );
+    expect(vi.mocked(createComputeTenureBaselines).mock.lastCall).toHaveLength(
+      2,
+    );
+    expect(vi.mocked(createComputeTenureBaselines).mock.lastCall![1]).toBe(
+      vi.mocked(createDerivePersonCareerFacts).mock.lastCall![1],
+    );
   });
 
   it("selects the monthly company enrichment only with the talent intelligence gate and the Crustdata key together", async () => {
@@ -1804,6 +1822,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-check-slack-channels-v1", 2],
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],
+        ["provena-workflows-compute-tenure-baselines-v1", 1],
         ["provena-workflows-confirm-autonomous-sourcing-target-company-v1", 1],
         [
           "provena-workflows-confirm-autonomous-sourcing-target-company-v1-failure",

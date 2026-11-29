@@ -78,7 +78,7 @@ case "$url" in
     printf '%s' "$((count + 1))" > "$PROBE_FIXTURE/count"
     if [[ "$count" == 0 || "$STALE_FOREVER" == 1 ]]; then cat "$PROBE_FIXTURE/stale.json" > "$output"
     else cat "$PROBE_FIXTURE/ready.json" > "$output"; fi ;;
-  */api/inngest) printf '{"authentication_succeeded":true,"function_count":106,"has_event_key":true,"has_signing_key":true,"mode":"cloud"}' > "$output" ;;
+  */api/inngest) printf '{"authentication_succeeded":true,"function_count":107,"has_event_key":true,"has_signing_key":true,"mode":"cloud"}' > "$output" ;;
   *) exit 89 ;;
 esac
 printf '200'
