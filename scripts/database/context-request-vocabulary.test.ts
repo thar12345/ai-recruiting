@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import test from "node:test";
+
+import {
+  contextAskCatalogue,
+  contextAskCodes,
+  contextAskCodesFor,
+  contextAskOutcomes,
+  contextOpenAsksMaximum,
+  contextRequestAnswerableAfterFulfilledDays,
+  contextRequestCancelReasons,
+  contextRequestKinds,
+  contextRequestLifetimeDays,
+  contextRequestQueuedBy,
+  contextRequestResultsMaximum,
+  contextRequestStatuses,
+} from "@provena/domain";
+
+/**
+ * PRO-727. The ask codes, request vocabulary and limits are written in the domain package and as
+ * literals in the context requests migration. Nothing generates one from the other, so this test
+ * reads the migration and fails when a literal differs from the domain value. The wording of an
+ * ask lives only in the domain package.
+ */
+
+const migrationsUrl = new URL("../../supabase/migrations/", import.meta.url);
+
+async function requestsMigration(): Promise<string> {
+  const names = (await readdir(migrationsUrl)).filter((entry) =>
+    entry.endsWith(".sql"),
+  );
+  const creating: string[] = [];
+  for (const name of names.sort()) {
+    const sql = await readFile(new URL(name, migrationsUrl), "utf8");
+    if (sql.includes("create function private.context_ask_codes(")) {
+      creating.push(name);
+    }
+  }
+  const newest = creating.at(-1);
+  assert.ok(newest, "a migration creates the code list");
+  return readFile(new URL(newest, migrationsUrl), "utf8");
+}
+
+/** The text of one `create table`, up to the `\n);` that closes it. */
+function tableBody(sql: string, name: string): string {
+  const start = sql.indexOf(`create table app.${name} (`);
+  assert.notEqual(start, -1, `${name} is created`);
+  return sql.slice(start, sql.indexOf("\n);", start));
+}
+
+/** The body of one function the migration creates, up to its closing `$function$`. */
+function functionBody(sql: string, name: string): string {
+  const start = sql.indexOf(`create function private.${name}(`);
+  assert.notEqual(start, -1, `${name} is created`);
+  const end = sql.indexOf("$function$;", sql.indexOf("$function$", start) + 1);
+  assert.notEqual(end, -1, `${name} ends`);
+  return sql.slice(start, end);
+}
+
+/** The quoted words of the first parenthesised list after an anchor. */
+function wordsAfter(text: string, anchor: string): string[] {
+  const at = text.indexOf(anchor);
+  assert.notEqual(at, -1, `${anchor} is present`);
+  const open = text.indexOf("(", at + anchor.length - 1);
+  const list = text.slice(open + 1, text.indexOf(")", open));
+  return Array.from(list.matchAll(/'([a-z_]+)'/gu), (match) => match[1]!);
+}
+
+/** The quoted words of the first `array[...]` after an anchor. */
+function wordsInArray(text: string, anchor: string): string[] {
+  const at = text.indexOf(anchor);
+  assert.notEqual(at, -1, `${anchor} is present`);
+  const open = text.indexOf("array[", at) + "array".length;
+  const list = text.slice(open + 1, text.indexOf("]", open));
+  return Array.from(list.matchAll(/'([a-z_]+)'/gu), (match) => match[1]!);
+}
+
+/** The day counts of every `interval 'N days'` in a text. */
+function dayIntervals(text: string): number[] {
+  return Array.from(text.matchAll(/interval '(\d+) days'/gu), (match) =>
+    Number(match[1]),
+  );
+}
+
+test("the code lists in SQL are the domain's nine codes per scope, in order", async () => {
+  const codes = functionBody(await requestsMigration(), "context_ask_codes");
+  assert.deepEqual(wordsInArray(codes, "when 'company' then"), [
+    ...contextAskCodesFor("company"),
+  ]);
+  assert.deepEqual(wordsInArray(codes, "when 'role' then"), [
+    ...contextAskCodesFor("role"),
+  ]);
+});
+
+test("the ask table checks exactly the catalogue's codes and keeps no wording", async () => {
+  const asks = tableBody(await requestsMigration(), "context_request_asks");
+  assert.deepEqual(
+    wordsAfter(asks, "context_request_asks_code_check check ("),
+    [...contextAskCodes],
+  );
+  for (const entry of contextAskCatalogue) {
+    assert.equal(asks.includes(entry.text), false, entry.code);
+  }
+  assert.equal(asks.includes("question_text"), false);
+  assert.match(
+    asks,
+    new RegExp(
+      `context_request_asks_position_check check \\(position between 1 and ${String(contextRequestResultsMaximum)}\\)`,
+      "u",
+    ),
+  );
+});
+
+test("a request has exactly the domain's kinds, states, sources and cancel reasons", async () => {
+  const requests = tableBody(await requestsMigration(), "context_requests");
+  assert.deepEqual(
+    wordsAfter(requests, "context_requests_kind_check check ("),
+    [...contextRequestKinds],
+  );
+  assert.deepEqual(
+    wordsAfter(requests, "context_requests_status_check check ("),
+    [...contextRequestStatuses],
+  );
+  assert.deepEqual(
+    wordsAfter(requests, "context_requests_queued_by_check check ("),
+    [...contextRequestQueuedBy],
+  );
+  assert.deepEqual(
+    wordsAfter(
+      requests,
+      "context_requests_cancel_reason_check check (\n    cancel_reason is null or cancel_reason in (",
+    ),
+    [...contextRequestCancelReasons],
+  );
+});
+
+test("a result has exactly the domain's outcomes, in the table and in the report door", async () => {
+  const sql = await requestsMigration();
+  assert.deepEqual(
+    wordsAfter(
+      tableBody(sql, "context_ask_results"),
+      "context_ask_results_outcome_check check (",
+    ),
+    [...contextAskOutcomes],
+  );
+  assert.deepEqual(
+    wordsInArray(
+      functionBody(sql, "record_context_ask_results"),
+      "<> all (array[",
+    ),
+    [...contextAskOutcomes],
+  );
+});
+
+test("the request lifetime and the answerable window are the domain's days", async () => {
+  const sql = await requestsMigration();
+  assert.deepEqual(dayIntervals(tableBody(sql, "context_requests")), [
+    contextRequestLifetimeDays,
+  ]);
+  assert.deepEqual(dayIntervals(functionBody(sql, "queue_context_request")), [
+    contextRequestLifetimeDays,
+  ]);
+  assert.deepEqual(
+    dayIntervals(functionBody(sql, "context_request_answerable")),
+    [contextRequestAnswerableAfterFulfilledDays],
+  );
+});
+
+test("the report and read limits are the domain's", async () => {
+  const sql = await requestsMigration();
+  assert.match(
+    functionBody(sql, "record_context_ask_results"),
+    new RegExp(
+      `jsonb_array_length\\(p_results\\) not between 1 and ${String(contextRequestResultsMaximum)}`,
+      "u",
+    ),
+  );
+  const load = functionBody(sql, "load_open_context_asks");
+  assert.match(
+    load,
+    new RegExp(`limit ${String(contextOpenAsksMaximum)}\\)`, "u"),
+  );
+  assert.match(
+    load,
+    new RegExp(`probe_count > ${String(contextOpenAsksMaximum)}`, "u"),
+  );
+  assert.match(
+    load,
+    new RegExp(`limit ${String(contextOpenAsksMaximum + 1)}\\)`, "u"),
+  );
+  assert.match(
+    functionBody(sql, "sweep_context_requests"),
+    /p_limit not between 1 and 500/u,
+  );
+});
