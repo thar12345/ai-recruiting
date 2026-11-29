@@ -48,6 +48,7 @@ import type {
   CalcomConnectionPort,
   CalcomConnectionWorkerPort,
   ClientConnectInvitationPort,
+  McpOAuthStore,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
   CalcomRetentionStore,
@@ -62,6 +63,7 @@ import {
   createCalcomConnectionWorkerRepository,
 } from "./calcom-connection-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
+import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
   createCalcomBookingRepository,
   type CalcomWebhookIntakeStore,
@@ -737,6 +739,7 @@ export interface Database
     ClientMailboxWorkerPort,
     CalcomConnectionPort,
     ClientConnectInvitationPort,
+    McpOAuthStore,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
     CalcomInboxStore,
@@ -1658,6 +1661,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientConnectInvitations = createClientConnectInvitationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const mcpOAuth = createMcpOAuthRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3030,6 +3037,55 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return clientConnectInvitations.openClientConnectInvitation(...args);
+    },
+    registerMcpOAuthClient: async (
+      ...args: Parameters<McpOAuthStore["registerMcpOAuthClient"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.registerMcpOAuthClient(...args);
+    },
+    loadMcpOAuthClient: async (
+      ...args: Parameters<McpOAuthStore["loadMcpOAuthClient"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.loadMcpOAuthClient(...args);
+    },
+    beginMcpAuthorization: async (
+      ...args: Parameters<McpOAuthStore["beginMcpAuthorization"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.beginMcpAuthorization(...args);
+    },
+    exchangeMcpAuthorizationCode: async (
+      ...args: Parameters<McpOAuthStore["exchangeMcpAuthorizationCode"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.exchangeMcpAuthorizationCode(...args);
+    },
+    refreshMcpToken: async (
+      ...args: Parameters<McpOAuthStore["refreshMcpToken"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.refreshMcpToken(...args);
+    },
+    revokeMcpGrant: async (
+      ...args: Parameters<McpOAuthStore["revokeMcpGrant"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.revokeMcpGrant(...args);
+    },
+    authenticateMcpToken: async (
+      ...args: Parameters<McpOAuthStore["authenticateMcpToken"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.authenticateMcpToken(...args);
     },
     claimCalcomConnectionWork: async (
       ...args: Parameters<
