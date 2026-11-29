@@ -78,6 +78,9 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "APP_VERSION",
   "APP_ORIGIN",
   "WORKFLOWS_ORIGIN",
+  "MCP_CONNECT_ENABLED",
+  "MCP_PUBLIC_ORIGIN",
+  "MCP_OAUTH_REDIRECT_ALLOWLIST",
   "LOG_LEVEL",
   "OTEL_SERVICE_NAME",
   "WORKER_DATABASE_URL",
@@ -178,6 +181,9 @@ const workflowsSchema = z.object({
   APP_VERSION: nonEmptyStringSchema,
   APP_ORIGIN: nonEmptyStringSchema,
   WORKFLOWS_ORIGIN: optionalStringSchema,
+  MCP_CONNECT_ENABLED: optionalEnabledSchema,
+  MCP_PUBLIC_ORIGIN: optionalStringSchema,
+  MCP_OAUTH_REDIRECT_ALLOWLIST: optionalStringSchema,
   LOG_LEVEL: logLevelSchema,
   OTEL_SERVICE_NAME: z.literal("provena-workflows"),
   WORKER_DATABASE_URL: nonEmptyStringSchema,
@@ -318,12 +324,25 @@ export interface WebServerConfig {
   readonly inngestBaseUrl?: string;
 }
 
+export interface McpConnectConfig {
+  /** A bare origin: the issuer, and with `/mcp` the one resource a token is bound to. */
+  readonly publicOrigin: string;
+  /** https URLs matched exactly, and portless loopback http URLs matched on any port. */
+  readonly redirectAllowlist: readonly string[];
+}
+
 export interface WorkflowsConfig
   extends ScopedSendingRuntimeConfig, TriageReplyDrillConfig {
   readonly appEnv: AppEnv;
   readonly appVersion: string;
   readonly appOrigin: string;
   readonly workflowsOrigin?: string;
+  /**
+   * Present only when `MCP_CONNECT_ENABLED` is exactly `1`, which also needs
+   * `MCP_PUBLIC_ORIGIN` and a non-empty `MCP_OAUTH_REDIRECT_ALLOWLIST`. Unset,
+   * every OAuth and discovery route answers 404 and nothing is stored.
+   */
+  readonly mcpConnect?: McpConnectConfig;
   readonly logLevel: "debug" | "info" | "warn";
   readonly otelServiceName: "provena-workflows";
   readonly workerDatabaseUrl: string;
@@ -559,6 +578,107 @@ function isCalcomEncryptionKey(value: string): boolean {
     /^[A-Za-z0-9+/]{43}=$/u.test(value) &&
     Buffer.from(value, "base64").byteLength === 32
   );
+}
+
+const maximumMcpRedirectAllowlistEntries = 20;
+const loopbackAllowlistHosts: readonly string[] = [
+  "127.0.0.1",
+  "localhost",
+  "[::1]",
+];
+
+/** One allow-list entry: https, or a portless loopback http URL with a path. */
+function isMcpRedirectAllowlistEntry(entry: string): boolean {
+  if (/[\s*#?]/u.test(entry) || entry.length > 2048) return false;
+  const url = parseAbsoluteUrl(entry);
+  if (url === undefined || url.username !== "" || url.password !== "") {
+    return false;
+  }
+  if (url.protocol === "https:") return true;
+  return (
+    url.protocol === "http:" &&
+    loopbackAllowlistHosts.includes(url.hostname) &&
+    url.port === "" &&
+    url.pathname.length > 1 &&
+    entry === `http://${url.hostname}${url.pathname}`
+  );
+}
+
+/**
+ * The connector's OAuth switch. Exactly `1` turns it on and then needs its
+ * public origin and its redirect allow-list; any other value fails parsing by
+ * name. The two other values are validated whenever they are set, so a bad
+ * value never waits for the gate to reveal itself.
+ */
+function parseMcpConnect(
+  parsed: {
+    readonly APP_ENV: AppEnv;
+    readonly MCP_CONNECT_ENABLED?: "1" | undefined;
+    readonly MCP_PUBLIC_ORIGIN?: string | undefined;
+    readonly MCP_OAUTH_REDIRECT_ALLOWLIST?: string | undefined;
+  },
+  issues: ConfigIssue[],
+): McpConnectConfig | undefined {
+  const enabled = parsed.MCP_CONNECT_ENABLED === "1";
+  if (parsed.MCP_PUBLIC_ORIGIN === undefined) {
+    if (enabled) {
+      issues.push(
+        configIssue(
+          "MCP_PUBLIC_ORIGIN",
+          "is required with MCP_CONNECT_ENABLED",
+        ),
+      );
+    }
+  } else {
+    pushIssue(
+      issues,
+      validateEnvironmentUrl(parsed.MCP_PUBLIC_ORIGIN, {
+        path: "MCP_PUBLIC_ORIGIN",
+        appEnv: parsed.APP_ENV,
+        localPort: "3001",
+        localAlternativePorts: ["3103"],
+        requireOriginShape: true,
+      }),
+    );
+  }
+
+  let redirectAllowlist: readonly string[] | undefined;
+  if (parsed.MCP_OAUTH_REDIRECT_ALLOWLIST === undefined) {
+    if (enabled) {
+      issues.push(
+        configIssue(
+          "MCP_OAUTH_REDIRECT_ALLOWLIST",
+          "is required with MCP_CONNECT_ENABLED",
+        ),
+      );
+    }
+  } else {
+    const entries = parsed.MCP_OAUTH_REDIRECT_ALLOWLIST.split(",").map(
+      (entry) => entry.trim(),
+    );
+    if (
+      entries.length > maximumMcpRedirectAllowlistEntries ||
+      !entries.every(isMcpRedirectAllowlistEntry)
+    ) {
+      issues.push(
+        configIssue(
+          "MCP_OAUTH_REDIRECT_ALLOWLIST",
+          `must be at most ${maximumMcpRedirectAllowlistEntries} comma-separated https URLs or portless loopback http URLs with a path, with no query, fragment, userinfo or wildcard`,
+        ),
+      );
+    } else {
+      redirectAllowlist = Object.freeze([...new Set(entries)]);
+    }
+  }
+
+  return enabled &&
+    parsed.MCP_PUBLIC_ORIGIN !== undefined &&
+    redirectAllowlist !== undefined
+    ? Object.freeze({
+        publicOrigin: parsed.MCP_PUBLIC_ORIGIN,
+        redirectAllowlist,
+      })
+    : undefined;
 }
 
 function validateCalcom(
@@ -848,6 +968,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     APP_VERSION: environment.APP_VERSION,
     APP_ORIGIN: environment.APP_ORIGIN,
     WORKFLOWS_ORIGIN: environment.WORKFLOWS_ORIGIN,
+    MCP_CONNECT_ENABLED: environment.MCP_CONNECT_ENABLED,
+    MCP_PUBLIC_ORIGIN: environment.MCP_PUBLIC_ORIGIN,
+    MCP_OAUTH_REDIRECT_ALLOWLIST: environment.MCP_OAUTH_REDIRECT_ALLOWLIST,
     LOG_LEVEL: environment.LOG_LEVEL,
     OTEL_SERVICE_NAME: environment.OTEL_SERVICE_NAME,
     WORKER_DATABASE_URL: environment.WORKER_DATABASE_URL,
@@ -1099,6 +1222,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     issues,
   );
   validateCalcom(parsed, issues);
+  const mcpConnect = parseMcpConnect(parsed, issues);
   throwForIssues(scope, issues);
 
   return Object.freeze({
@@ -1110,6 +1234,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.WORKFLOWS_ORIGIN === undefined
       ? {}
       : { workflowsOrigin: parsed.WORKFLOWS_ORIGIN }),
+    ...(mcpConnect === undefined ? {} : { mcpConnect }),
     logLevel: parsed.LOG_LEVEL,
     otelServiceName: parsed.OTEL_SERVICE_NAME,
     workerDatabaseUrl: parsed.WORKER_DATABASE_URL,

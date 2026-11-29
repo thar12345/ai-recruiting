@@ -10,6 +10,12 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   APP_VERSION: "preserve",
   APP_ORIGIN: "preserve",
   WORKFLOWS_ORIGIN: "preserve",
+  // The connector's OAuth routes are a local control, not a provider: only the
+  // gate is blanked, so provider-free runs answer 404 and the origin and
+  // allow-list keep validating.
+  MCP_CONNECT_ENABLED: "blank",
+  MCP_PUBLIC_ORIGIN: "preserve",
+  MCP_OAUTH_REDIRECT_ALLOWLIST: "preserve",
   LOG_LEVEL: "preserve",
   OTEL_SERVICE_NAME: "preserve",
   WORKER_DATABASE_URL: "preserve",
@@ -80,6 +86,7 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   CRUSTDATA_API_KEY: "",
   EXA_API_KEY: "",
   MARKET_REFRESH_ENABLED: "",
+  MCP_CONNECT_ENABLED: "",
   SLACK_CLIENT_APPROVAL_ENABLED: "",
   SLACK_SIGNING_SECRET: "",
   HEYREACH_WORKSPACE_ID: "",

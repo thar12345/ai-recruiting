@@ -991,6 +991,9 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
     "MARKET_REFRESH_ENABLED",
+    "MCP_CONNECT_ENABLED",
+    "MCP_OAUTH_REDIRECT_ALLOWLIST",
+    "MCP_PUBLIC_ORIGIN",
     "OPENAI_API_KEY",
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -1026,6 +1029,20 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     /MARKET_REFRESH_ENABLED: \$\{\{ vars[.]MARKET_REFRESH_ENABLED \}\}/u,
   );
   assert.doesNotMatch(deployment, /MARKET_REFRESH_ENABLED: \$\{\{ secrets[.]/u);
+  for (const gateName of [
+    "MCP_CONNECT_ENABLED",
+    "MCP_OAUTH_REDIRECT_ALLOWLIST",
+    "MCP_PUBLIC_ORIGIN",
+  ]) {
+    assert.match(
+      deployment,
+      new RegExp(`${gateName}: \\$\\{\\{ vars[.]${gateName} \\}\\}`, "u"),
+    );
+    assert.doesNotMatch(
+      deployment,
+      new RegExp(`${gateName}: \\$\\{\\{ secrets[.]`, "u"),
+    );
+  }
   assert.match(
     deployment,
     /VERCEL_WORKFLOWS_ORIGIN: \$\{\{ vars[.]VERCEL_WORKFLOWS_ORIGIN \}\}/u,
@@ -1385,6 +1402,20 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     /MARKET_REFRESH_ENABLED: \$\{\{ vars[.]MARKET_REFRESH_ENABLED \}\}/u,
   );
   assert.doesNotMatch(preflight, /MARKET_REFRESH_ENABLED: \$\{\{ secrets[.]/u);
+  for (const gateName of [
+    "MCP_CONNECT_ENABLED",
+    "MCP_OAUTH_REDIRECT_ALLOWLIST",
+    "MCP_PUBLIC_ORIGIN",
+  ]) {
+    assert.match(
+      preflight,
+      new RegExp(`${gateName}: \\$\\{\\{ vars[.]${gateName} \\}\\}`, "u"),
+    );
+    assert.doesNotMatch(
+      preflight,
+      new RegExp(`${gateName}: \\$\\{\\{ secrets[.]`, "u"),
+    );
+  }
   assert.match(
     preflight,
     /CRUSTDATA_API_KEY: \$\{\{ secrets[.]CRUSTDATA_API_KEY \}\}/u,

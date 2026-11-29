@@ -827,3 +827,184 @@ describe("Crust workflows-only configuration", () => {
     expect(config.slackClientApprovalEnabled).toBe(false);
   });
 });
+
+describe("MCP OAuth workflows configuration", () => {
+  const allowlist =
+    "https://claude.ai/api/mcp/auth_callback,http://localhost/callback,http://127.0.0.1/callback";
+  const enabledHosted = {
+    ...hostedWorkflowsEnv,
+    MCP_CONNECT_ENABLED: "1",
+    MCP_PUBLIC_ORIGIN: "https://mcp.provena.example",
+    MCP_OAUTH_REDIRECT_ALLOWLIST: allowlist,
+  };
+
+  it("is off and exposes nothing when the gate is unset or blank", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).mcpConnect).toBeUndefined();
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, MCP_CONNECT_ENABLED: "" })
+        .mcpConnect,
+    ).toBeUndefined();
+    expect(
+      "mcpConnect" in
+        parseWorkflowsEnv({ ...hostedWorkflowsEnv, MCP_CONNECT_ENABLED: "" }),
+    ).toBe(false);
+  });
+
+  it("stays off with an origin and allow-list but no gate", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_CONNECT_ENABLED: undefined,
+      }).mcpConnect,
+    ).toBeUndefined();
+  });
+
+  it("turns on at exactly 1 and returns the frozen origin and allow-list", () => {
+    const config = parseWorkflowsEnv(enabledHosted);
+    expect(config.mcpConnect).toStrictEqual({
+      publicOrigin: "https://mcp.provena.example",
+      redirectAllowlist: [
+        "https://claude.ai/api/mcp/auth_callback",
+        "http://localhost/callback",
+        "http://127.0.0.1/callback",
+      ],
+    });
+    expect(Object.isFrozen(config.mcpConnect)).toBe(true);
+    expect(Object.isFrozen(config.mcpConnect?.redirectAllowlist)).toBe(true);
+  });
+
+  it.each(["0", "true", "false", "yes", " ", " 1", "1 ", "01"])(
+    "rejects the non-literal gate %j by name",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({ ...enabledHosted, MCP_CONNECT_ENABLED: value }),
+      ).toThrow(/MCP_CONNECT_ENABLED/u);
+    },
+  );
+
+  it("requires the origin and the allow-list with the gate", () => {
+    expect(() =>
+      parseWorkflowsEnv({ ...enabledHosted, MCP_PUBLIC_ORIGIN: undefined }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+    expect(() =>
+      parseWorkflowsEnv({ ...enabledHosted, MCP_PUBLIC_ORIGIN: "" }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: undefined,
+      }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+    expect(() =>
+      parseWorkflowsEnv({ ...enabledHosted, MCP_OAUTH_REDIRECT_ALLOWLIST: "" }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+  });
+
+  it.each([
+    ["a path", "https://mcp.provena.example/mcp"],
+    ["a trailing slash", "https://mcp.provena.example/"],
+    ["plain http", "http://mcp.provena.example"],
+    ["loopback when hosted", "https://127.0.0.1"],
+    ["a query", "https://mcp.provena.example?x=1"],
+    ["userinfo", "https://user@mcp.provena.example"],
+    ["no URL", "mcp.provena.example"],
+  ])("rejects the hosted origin with %s", (_label, value) => {
+    expect(() =>
+      parseWorkflowsEnv({ ...enabledHosted, MCP_PUBLIC_ORIGIN: value }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+  });
+
+  it("validates the origin and the allow-list even while the gate is off", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        MCP_PUBLIC_ORIGIN: "http://mcp.provena.example",
+      }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: "https://claude.ai/*",
+      }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+  });
+
+  it("accepts the local connector origin on the workflows port", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...localWorkflowsEnv,
+        MCP_CONNECT_ENABLED: "1",
+        MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
+        MCP_OAUTH_REDIRECT_ALLOWLIST: allowlist,
+      }).mcpConnect?.publicOrigin,
+    ).toBe("http://127.0.0.1:3001");
+    expect(() =>
+      parseWorkflowsEnv({
+        ...localWorkflowsEnv,
+        MCP_CONNECT_ENABLED: "1",
+        MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3999",
+        MCP_OAUTH_REDIRECT_ALLOWLIST: allowlist,
+      }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+  });
+
+  it("trims and de-duplicates the allow-list", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST:
+          " https://claude.ai/api/mcp/auth_callback , http://localhost/callback,https://claude.ai/api/mcp/auth_callback",
+      }).mcpConnect?.redirectAllowlist,
+    ).toStrictEqual([
+      "https://claude.ai/api/mcp/auth_callback",
+      "http://localhost/callback",
+    ]);
+  });
+
+  it.each([
+    ["an empty entry", "https://claude.ai/cb,,http://localhost/cb"],
+    ["a trailing comma", "https://claude.ai/cb,"],
+    ["plain http off loopback", "http://claude.ai/cb"],
+    ["a loopback entry with a port", "http://localhost:8080/callback"],
+    ["a loopback entry without a path", "http://localhost"],
+    ["a loopback entry with only a slash", "http://localhost/"],
+    ["a look-alike loopback host", "http://localhost.evil.com/callback"],
+    ["https on loopback with a port-free mismatch", "http://[::2]/callback"],
+    ["a query", "https://claude.ai/cb?x=1"],
+    ["a fragment", "https://claude.ai/cb#x"],
+    ["userinfo", "https://user:pass@claude.ai/cb"],
+    ["a wildcard host", "https://*.claude.ai/cb"],
+    ["a wildcard path", "https://claude.ai/*"],
+    ["a custom scheme", "myapp://callback"],
+    ["a script URL", "javascript:alert(1)"],
+    ["whitespace inside", "https://claude.ai/a b"],
+    ["not a URL", "claude"],
+  ])("rejects an allow-list with %s", (_label, value) => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: value,
+      }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+  });
+
+  it("accepts twenty entries and rejects twenty-one", () => {
+    const entries = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => `https://c${index}.example.test/cb`,
+      );
+    expect(
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: entries(20).join(","),
+      }).mcpConnect?.redirectAllowlist,
+    ).toHaveLength(20);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: entries(21).join(","),
+      }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+  });
+});
