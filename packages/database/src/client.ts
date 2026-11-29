@@ -50,6 +50,7 @@ import type {
   ClientConnectConsentPort,
   ClientConnectInvitationPort,
   ClientConnectionCallPort,
+  ClientConnectionPort,
   McpOAuthStore,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
@@ -66,6 +67,7 @@ import {
 } from "./calcom-connection-repository.ts";
 import { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
 import { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
+import { createClientConnectionRepository } from "./client-connection-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
@@ -745,6 +747,7 @@ export interface Database
     ClientConnectConsentPort,
     ClientConnectInvitationPort,
     ClientConnectionCallPort,
+    ClientConnectionPort,
     McpOAuthStore,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
@@ -1679,6 +1682,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientConnectionCalls = createClientConnectionCallRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientConnections = createClientConnectionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3051,6 +3058,24 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return clientConnectInvitations.openClientConnectInvitation(...args);
+    },
+    loadCompanyClientConnections: async (
+      ...args: Parameters<ClientConnectionPort["loadCompanyClientConnections"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnections.loadCompanyClientConnections(...args);
+    },
+    disconnectClientConnection: async (
+      ...args: Parameters<ClientConnectionPort["disconnectClientConnection"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnections.disconnectClientConnection(...args);
+    },
+    narrowClientConnectionSources: async (
+      ...args: Parameters<ClientConnectionPort["narrowClientConnectionSources"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnections.narrowClientConnectionSources(...args);
     },
     loadClientConnectConsent: async (
       ...args: Parameters<ClientConnectConsentPort["loadClientConnectConsent"]>
