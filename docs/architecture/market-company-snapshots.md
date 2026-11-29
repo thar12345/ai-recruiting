@@ -14,8 +14,10 @@ lookup. The daily function still evaluates the market signals, which calls no pr
 
 ## Flow
 
-1. `enqueue-market-data-refresh-v1` runs at 03:37 UTC. It calls `private.enqueue_market_data_refresh` in
-   batches of 250 until the door says it has no more, at most thirty times.
+1. `enqueue-market-data-refresh-v1` runs at 03:37 UTC. When the refresh is available it first opens the day's
+   scheduled run with `private.open_scheduled_market_refresh`, and waits a minute at a time while a manual run is
+   running. It then calls `private.enqueue_market_data_refresh` in batches of 250 until the door says it has no
+   more, at most thirty times. See [market-refresh-runs.md](market-refresh-runs.md).
 2. The door locks the day's run row, settles the dormancy pass once, and queues one job run and one
    `provena/market-company.refresh.requested.v1` event for each tracked company that has no job today.
 3. `refresh-market-company-v1` runs one job. `private.claim_market_company_refresh` leases it for 660
@@ -104,6 +106,10 @@ The provider has no idempotency key, so the snapshot row is the fence.
   `snapshots_cap_deferred`. They come first the next day.
 - Each event carries identifiers only: the eight envelope keys, a null company, Role and candidacy, and the job
   as its record.
+- A manual refresh is a second producer. `private.queue_market_refresh_snapshots` writes the same job and event for the
+  tracked companies a Member's run admitted that have no job today, and a link row for each. It takes the day's run row
+  as the daily door does, so the two queues serialize and a company never has two jobs. It never stamps the run row. A
+  company a manual run queued is skipped by the daily door, and one the daily door queued is skipped by the run.
 
 ## Recording an answer
 

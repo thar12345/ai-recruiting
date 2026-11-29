@@ -106,17 +106,20 @@ change is `floor((a - b) * 10000 / b)` in basis points, and every threshold is i
 
 ## Tables
 
-| Table                       | Purpose                                                                                                            |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `app.market_signals`        | One row per dated signal. Event day, end day for a data rule, strength, source link for news, evidence, `is_live`. |
-| `app.market_signal_changes` | The append-only change log. One `gained` or `lost` row for every change in liveness, with its reason and day.      |
+| Table                                 | Purpose                                                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `app.market_signals`                  | One row per dated signal. Event day, end day for a data rule, strength, source link for news, evidence, `is_live`. |
+| `app.market_signal_changes`           | The append-only change log. One `gained` or `lost` row for every change in liveness, with its reason and day.      |
+| `app.market_company_openness_changes` | A company's score before and after. One row each time the apply door changes the score, including its first score. |
 
 - At most one data rule signal of a kind is open for a company.
 - A signal's changes alternate, starting with `gained`, and its latest change is `gained` exactly when it is live.
 - `market_companies` gains `openness_policy_version_id`, `openness_rule_version` and `listed_on`. The score,
   its day and the two versions are null together. The listing day has an origin, described in
   [market-signal-screens.md](market-signal-screens.md).
-- Both tables are exported and no login holds a table privilege.
+- The openness log has no immutable trigger, and its rows are deleted with their company. A market refresh run reads its window of
+  it, as described in [market-refresh-runs.md](market-refresh-runs.md).
+- All three tables are exported and no login holds a table privilege.
 
 ## The apply door
 
@@ -129,6 +132,8 @@ derivation that is not consistent. Closed outcomes: `applied`, `stale`, `policy_
 - A rule found true restates an open signal with the same key, ends one with another key and inserts or
   reopens the new one. One found false ends its signal as `no_longer_true`, one found stale as `data_stale`.
 - A dormant company ends every open data signal as `company_dormant`.
+- A changed score also appends one openness change row with the score it replaced, null for a first score. A dormant company that
+  goes to zero writes one too, and a score that does not change writes none.
 - Every flip writes one change row: `faded` for a news signal whose fade passed, `fade_extended` for one that
   came back, `recorded` for a news signal counted for the first time.
 - The fingerprint covers the company's lock version, status, listing day and the origin of that day, its points, its

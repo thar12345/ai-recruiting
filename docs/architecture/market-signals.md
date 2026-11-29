@@ -18,6 +18,10 @@ research function queues one task for each industry and top company and stores s
 TypeScript code, Inngest function or adapter calls the tracking or spend doors, and the only screens that read these
 tables do it through the web doors in [market-signal-screens.md](market-signal-screens.md).
 
+A refresh is a run: the 03:37 cron opens the day's scheduled run, and a Member can ask for a manual one. Each run is a row
+that records what it did and changed, and a manual run reuses the doors above under the same cap, as described in
+[market-refresh-runs.md](market-refresh-runs.md).
+
 ## Flow
 
 1. Exa confirms a company. A lookup of a Role Brain company or a Member's company settles through
@@ -32,21 +36,25 @@ tables do it through the web doors in [market-signal-screens.md](market-signal-s
    paid call, and settles the call with `private.settle_market_refresh_spend`.
 5. The daily snapshot door, `private.enqueue_market_data_refresh`, runs
    `private.settle_market_company_tracking` once for the UTC day, inside its own transaction.
+6. A manual refresh queues the day's snapshot jobs through `private.queue_market_refresh_snapshots` and asks for the day's news
+   through `private.queue_market_refresh_news`. Both lock the day's run row first of the rows they share with the daily doors.
+   They run no dormancy pass and never stamp the day's run row.
 
 ## Components
 
-| Layer             | File                                                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Domain vocabulary | `packages/domain/src/market-signals/tracking.ts`                                                                                           |
-| Migration         | `supabase/migrations/20261122154202_market_company_tracking.sql`                                                                           |
-| Entry reasons     | `supabase/migrations/20261129071357_talent_intelligence_company_tracking.sql`, which replaces the check and `private.track_market_company` |
-| Database tests    | `supabase/tests/340_market_company_tracking.test.sql`                                                                                      |
-| Catalogue test    | `scripts/database/market-signals-tracking-catalogue.test.ts`                                                                               |
-| Fit rule          | `packages/domain/src/market-signals/fit.ts`                                                                                                |
-| Group migration   | `supabase/migrations/20261123191615_autonomous_sourcing_market_group.sql`                                                                  |
-| Group tests       | `supabase/tests/349_autonomous_sourcing_market_group.test.sql`                                                                             |
-| Group scripts     | `scripts/database/market-signals-fit-vectors.test.ts` and `scripts/database/market-signals-fit-catalogue.test.ts`                          |
-| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                                      |
+| Layer             | File                                                                                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain vocabulary | `packages/domain/src/market-signals/tracking.ts`                                                                                                |
+| Migration         | `supabase/migrations/20261122154202_market_company_tracking.sql`                                                                                |
+| Entry reasons     | `supabase/migrations/20261129071357_talent_intelligence_company_tracking.sql`, which replaces the check and `private.track_market_company`      |
+| Database tests    | `supabase/tests/340_market_company_tracking.test.sql`                                                                                           |
+| Catalogue test    | `scripts/database/market-signals-tracking-catalogue.test.ts`                                                                                    |
+| Fit rule          | `packages/domain/src/market-signals/fit.ts`                                                                                                     |
+| Group migration   | `supabase/migrations/20261123191615_autonomous_sourcing_market_group.sql`                                                                       |
+| Group tests       | `supabase/tests/349_autonomous_sourcing_market_group.test.sql`                                                                                  |
+| Group scripts     | `scripts/database/market-signals-fit-vectors.test.ts` and `scripts/database/market-signals-fit-catalogue.test.ts`                               |
+| Refresh runs      | `supabase/migrations/20261129095038_talent_intelligence_market_refresh_runs.sql`, described in [market-refresh-runs.md](market-refresh-runs.md) |
+| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                                           |
 
 The signals and the score are in [market-openness-score.md](market-openness-score.md). The domain file
 holds the closed lists only. The numbers are in the policy row. The catalogue test fails when a literal in the migration differs from a list in the domain file.

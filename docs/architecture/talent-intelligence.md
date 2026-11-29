@@ -1,6 +1,6 @@
 # Talent intelligence
 
-The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
+The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing.
 
 ## Flow
 
@@ -119,12 +119,17 @@ Any active Member may save the policy or correct a Role's function. There is no 
 
 ## Policy settings
 
-| Setting                            | Default    | Member limits            | Takes effect         |
-| ---------------------------------- | ---------- | ------------------------ | -------------------- |
-| `daily_cap_micro_usd`              | 50,000,000 | 1,000,000 to 500,000,000 | the next UTC day     |
-| `reservation_timeout_minutes`      | 30         | 5 to 1,440               | the next reservation |
-| `company_lookup_reserve_micro_usd` | 7,000      | 1,000 to 100,000         | the next reservation |
-| `peer_tracking_daily_limit`        | 25         | 0 to 200                 | the next request     |
+| Setting                              | Default    | Member limits            | Takes effect         |
+| ------------------------------------ | ---------- | ------------------------ | -------------------- |
+| `daily_cap_micro_usd`                | 50,000,000 | 1,000,000 to 500,000,000 | the next UTC day     |
+| `reservation_timeout_minutes`        | 30         | 5 to 1,440               | the next reservation |
+| `company_lookup_reserve_micro_usd`   | 7,000      | 1,000 to 100,000         | the next reservation |
+| `peer_tracking_daily_limit`          | 25         | 0 to 200                 | the next request     |
+| `manual_refresh_daily_limit`         | 3          | 0 to 10                  | the next request     |
+| `manual_refresh_max_companies`       | 500        | 1 to 2,000               | the next request     |
+| `refresh_headcount_move_min_percent` | 10         | 1 to 100                 | the next load        |
+| `refresh_headcount_move_min_people`  | 5          | 1 to 10,000              | the next load        |
+| `refresh_openness_move_min_points`   | 10         | 1 to 100                 | the next load        |
 
 `private.talent_intelligence_policy_limits` and `packages/domain/src/talent-intelligence/policy.ts` hold the same table. The catalogue test fails when a column, a default or a limit differs, or when a limit lies outside its column's own check. The purposes `company_enrichment`, `role_study`, `profile_refresh` and `company_lookup` are one helper, `private.talent_intelligence_spend_purpose_is_known`, which the table check and the reserve door both read. The same test checks it against the domain list.
 

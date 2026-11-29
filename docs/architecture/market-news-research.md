@@ -21,7 +21,9 @@ queues nothing. Retirement is one-way, so that is also where a rollback ends.
 
 ## Flow
 
-1. `enqueue-market-news-research-v1` runs at 05:13 UTC. It calls `private.enqueue_market_news_research` once.
+1. `enqueue-market-news-research-v1` runs at 05:13 UTC. When the research is available it waits a minute at a time while a
+   manual refresh is running, which `private.load_active_market_refresh` reports. It then calls
+   `private.enqueue_market_news_research` once.
 2. The door locks the day's run row. With no active `market_news_research` prompt, a retired row or a database
    that missed the activation, it stamps the day `prompt_unavailable` and queues nothing. Otherwise it queues
    one task, one job run and one
@@ -96,6 +98,9 @@ domain value.
   then by the Roles that point at them, then by the day they were last researched, then by Exa id. At most
   `market_top_companies` are queued. Only a task that reached a research call counts as researched.
 - The door answers `already_enqueued` once the day is stamped, and `nothing_to_research` when no subject exists.
+- A manual refresh may call the same door before the 05:13 cron does, through `private.queue_market_refresh_news`. It links the tasks
+  the call queued to the run, and the cron then answers `already_enqueued`. A day whose news was already asked adds no task, so a
+  manual refresh never researches a subject twice in a day. See [market-refresh-runs.md](market-refresh-runs.md).
 
 ## Grounding and recording
 
