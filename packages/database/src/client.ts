@@ -6383,15 +6383,6 @@ export function createDatabase(
         ...arguments_,
       );
     },
-    readMarketCompanyEnrichment: async (
-      ...arguments_: Parameters<
-        MarketCompanyEnrichmentWorkerPort["readMarketCompanyEnrichment"]
-      >
-    ) => {
-      if (closed || options.runtime !== "worker")
-        throw new RuntimeDatabaseError();
-      return marketCompanyEnrichment.readMarketCompanyEnrichment(...arguments_);
-    },
     claimPeopleForCareerFacts: async (
       ...arguments_: Parameters<
         PersonCareerFactsWorkerPort["claimPeopleForCareerFacts"]

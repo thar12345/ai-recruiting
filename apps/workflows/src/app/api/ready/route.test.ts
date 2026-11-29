@@ -1010,7 +1010,6 @@ function databaseHandle(
     beginMarketCompanyEnrichment: vi.fn(),
     recordMarketCompanyEnrichmentIdentity: vi.fn(),
     recordMarketCompanyEnrichment: vi.fn(),
-    readMarketCompanyEnrichment: vi.fn(),
     claimPeopleForCareerFacts: vi.fn(),
     writePersonCareerFacts: vi.fn(),
     deletePersonCareerFacts: vi.fn(),
