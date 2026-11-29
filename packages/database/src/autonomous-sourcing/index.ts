@@ -3,6 +3,13 @@ export {
   type AutonomousSourcingBriefQueryExecutor,
 } from "./brief-repository.ts";
 export {
+  createAutonomousSourcingCyclePanelRepository,
+  createAutonomousSourcingPersonaCycleRepository,
+  readAutonomousSourcingCyclePanel,
+  readAutonomousSourcingPersonaCycleCounts,
+  type AutonomousSourcingPersonaCycleQueryExecutor,
+} from "./persona-cycle-repository.ts";
+export {
   createAutonomousSourcingPersonaModeRepository,
   type AutonomousSourcingPersonaModeQueryExecutor,
 } from "./persona-mode-repository.ts";

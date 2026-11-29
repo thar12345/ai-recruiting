@@ -78,7 +78,7 @@ const startBlockers = [
   "monthly_cap_reached",
   "no_target_companies",
 ] as const satisfies readonly AutonomousSourcingStartBlocker[];
-const stopReasons = [
+export const stopReasons = [
   "not_enabled",
   "role_inactive",
   "cycle_cap_reached",
@@ -95,7 +95,7 @@ const stopReasons = [
   "judge_unavailable",
   "judge_budget_exhausted",
 ] as const satisfies readonly AutonomousSourcingStopReason[];
-const cycleStatuses = [
+export const cycleStatuses = [
   "queued",
   "planning",
   "searching",
@@ -475,7 +475,7 @@ export function createAutonomousSourcingCycleRepository(
   });
 }
 
-const claimKeys = [
+export const claimKeys = [
   "outcome",
   "cycleId",
   "roleId",
@@ -539,7 +539,7 @@ function readPendingLookup(value: unknown): AutonomousSourcingPendingLookup {
   });
 }
 
-function readClaim(
+export function readClaim(
   row: Readonly<Record<string, unknown>>,
 ): ClaimAutonomousSourcingCyclePortResult {
   const outcome = readMember(row.outcome, [
@@ -636,7 +636,7 @@ function readFinalize(
   return Object.freeze({ outcome });
 }
 
-function readDeadLetter(
+export function readDeadLetter(
   row: Readonly<Record<string, unknown>>,
 ): DeadLetterAutonomousSourcingCyclePortResult {
   const outcome = readMember(row.outcome, deadLetterOutcomes);
