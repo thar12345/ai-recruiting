@@ -105,8 +105,9 @@ select is((select pg_catalog.string_agg(trigger_row.tgname || ':' || trigger_row
       'app.autonomous_sourcing_role_personas'::pg_catalog.regclass)
     and not trigger_row.tgisinternal and trigger_row.tgenabled = 'O'),
   'autonomous_sourcing_role_persona_actions_immutable:private.reject_immutable_product_row,'
+  || 'autonomous_sourcing_role_personas_exhaustion_guard:private.guard_autonomous_sourcing_role_persona_exhaustion,'
   || 'autonomous_sourcing_role_personas_guard:private.guard_autonomous_sourcing_role_persona',
-  'the action rows are immutable and the persona guard is still bound to the replaced function');
+  'the action rows are immutable and the persona guard is still bound to the replaced function, beside the exhaustion guard');
 select is((select pg_catalog.pg_get_constraintdef(constraint_row.oid)
   from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conname = 'autonomous_sourcing_role_personas_held_active_check'),

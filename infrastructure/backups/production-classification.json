@@ -138,6 +138,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_persona_upkeep_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_upkeeps",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_persona_versions",
       "disposition": "exported"
     },

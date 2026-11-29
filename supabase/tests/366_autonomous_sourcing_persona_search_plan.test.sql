@@ -175,8 +175,9 @@ select is((select pg_catalog.string_agg(trigger_row.tgname || ':' || trigger_row
       'app.autonomous_sourcing_persona_searches'::pg_catalog.regclass)
     and not trigger_row.tgisinternal and trigger_row.tgenabled = 'O'),
   'autonomous_sourcing_cycle_role_personas_immutable:private.reject_immutable_product_row,'
+  || 'autonomous_sourcing_persona_searches_exhausted_persona:private.refuse_exhausted_autonomous_sourcing_persona_search,'
   || 'autonomous_sourcing_persona_searches_guard:private.guard_autonomous_sourcing_persona_search',
-  'a persona row is immutable and a search is guarded');
+  'a persona row is immutable and a search is guarded, and refused for a persona the upkeep found exhausted');
 select is((select pg_catalog.string_agg(attribute_row.attname || ':'
     || pg_catalog.format_type(attribute_row.atttypid, attribute_row.atttypmod), ',' order by attribute_row.attname collate pg_catalog."C")
   from pg_catalog.pg_attribute as attribute_row
@@ -609,13 +610,13 @@ select is((select pg_catalog.string_agg(entry.value ->> 'personaId', ',' order b
   'the active personas are listed by age and the retired one is not');
 select is((pg_temp.load(pg_temp.tid(112)) -> 'inputs' -> 'personas' -> 0) - 'sourceCompanies',
   pg_catalog.jsonb_build_object('personaId', pg_temp.pid(1), 'versionId', pg_temp.vid(1), 'approvedCount', 0,
-    'rejectedCount', 0,
+    'rejectedCount', 0, 'exhausted', false,
     'createdAt', pg_catalog.to_char(pg_catalog.timezone('UTC',
       (select persona_row.created_at from app.autonomous_sourcing_role_personas as persona_row where persona_row.id = pg_temp.pid(1))),
       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
     'titles', '["Payments Engineer", "Platform Engineer"]'::jsonb, 'employment', 'current',
     'locations', '["London", "Leeds"]'::jsonb),
-  'a persona carries its numbers, its age as a fixed width UTC time and the fields of its current version');
+  'a persona carries its numbers, whether it is exhausted, its age as a fixed width UTC time and the fields of its current version');
 select is(pg_temp.load(pg_temp.tid(112)) -> 'inputs' -> 'personas' -> 1 ->> 'approvedCount', '3', 'the counters of a judged persona are carried');
 select is((select pg_catalog.string_agg((entry.value ->> 'listPosition') || ':' || (entry.value ->> 'name'), ',' order by entry.ordinality)
   from pg_catalog.jsonb_array_elements(pg_temp.load(pg_temp.tid(112)) -> 'inputs' -> 'personas' -> 0 -> 'sourceCompanies') with ordinality as entry (value, ordinality)),

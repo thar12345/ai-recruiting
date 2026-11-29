@@ -100,14 +100,14 @@ select is((select pg_catalog.string_agg(attribute_row.attname || ':'
   from pg_catalog.pg_attribute as attribute_row
   where attribute_row.attrelid = 'app.autonomous_sourcing_role_personas'::pg_catalog.regclass
     and attribute_row.attnum > 0 and not attribute_row.attisdropped),
-  'id:uuid:true,role_id:uuid:true,status:text:true,retired_reason:text:false,retired_at:timestamp with time zone:false,retired_by_member_id:uuid:false,retired_by_run_id:uuid:false,held_by_member_id:uuid:false,held_at:timestamp with time zone:false,current_version_id:uuid:false,created_by_run_id:uuid:false,found_count:integer:true,code_passed_count:integer:true,strong_count:integer:true,maybe_count:integer:true,no_count:integer:true,approved_count:integer:true,rejected_count:integer:true,lock_version:bigint:true,created_at:timestamp with time zone:true,updated_at:timestamp with time zone:true',
+  'id:uuid:true,role_id:uuid:true,status:text:true,retired_reason:text:false,retired_at:timestamp with time zone:false,retired_by_member_id:uuid:false,retired_by_run_id:uuid:false,held_by_member_id:uuid:false,held_at:timestamp with time zone:false,current_version_id:uuid:false,created_by_run_id:uuid:false,found_count:integer:true,code_passed_count:integer:true,strong_count:integer:true,maybe_count:integer:true,no_count:integer:true,approved_count:integer:true,rejected_count:integer:true,lock_version:bigint:true,created_at:timestamp with time zone:true,updated_at:timestamp with time zone:true,exhausted_version_id:uuid:false,exhausted_at:timestamp with time zone:false,exhausted_cycle_id:uuid:false',
   'the persona table has the columns the doors read and write');
 select is((select pg_catalog.string_agg(constraint_row.conname || ':' || constraint_row.contype::text,
     ',' order by constraint_row.conname collate pg_catalog."C")
   from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.autonomous_sourcing_role_personas'::pg_catalog.regclass
     and constraint_row.convalidated and pg_catalog.char_length(constraint_row.conname) <= 63),
-  'autonomous_sourcing_role_personas_counts_check:c,autonomous_sourcing_role_personas_created_run_fkey:f,autonomous_sourcing_role_personas_current_version_fkey:f,autonomous_sourcing_role_personas_held_active_check:c,autonomous_sourcing_role_personas_held_check:c,autonomous_sourcing_role_personas_held_member_fkey:f,autonomous_sourcing_role_personas_id_role_key:u,autonomous_sourcing_role_personas_lock_check:c,autonomous_sourcing_role_personas_pkey:p,autonomous_sourcing_role_personas_retired_check:c,autonomous_sourcing_role_personas_retired_member_check:c,autonomous_sourcing_role_personas_retired_member_fkey:f,autonomous_sourcing_role_personas_retired_reason_check:c,autonomous_sourcing_role_personas_retired_run_check:c,autonomous_sourcing_role_personas_retired_run_fkey:f,autonomous_sourcing_role_personas_role_fkey:f,autonomous_sourcing_role_personas_status_check:c,autonomous_sourcing_role_personas_version_check:c',
+  'autonomous_sourcing_role_personas_counts_check:c,autonomous_sourcing_role_personas_created_run_fkey:f,autonomous_sourcing_role_personas_current_version_fkey:f,autonomous_sourcing_role_personas_exhausted_check:c,autonomous_sourcing_role_personas_exhausted_cycle_fkey:f,autonomous_sourcing_role_personas_exhausted_version_fkey:f,autonomous_sourcing_role_personas_held_active_check:c,autonomous_sourcing_role_personas_held_check:c,autonomous_sourcing_role_personas_held_member_fkey:f,autonomous_sourcing_role_personas_id_role_key:u,autonomous_sourcing_role_personas_lock_check:c,autonomous_sourcing_role_personas_pkey:p,autonomous_sourcing_role_personas_retired_check:c,autonomous_sourcing_role_personas_retired_member_check:c,autonomous_sourcing_role_personas_retired_member_fkey:f,autonomous_sourcing_role_personas_retired_reason_check:c,autonomous_sourcing_role_personas_retired_run_check:c,autonomous_sourcing_role_personas_retired_run_fkey:f,autonomous_sourcing_role_personas_role_fkey:f,autonomous_sourcing_role_personas_status_check:c,autonomous_sourcing_role_personas_version_check:c',
   'the persona table has its named, validated constraints');
 select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_row.indexname collate pg_catalog."C")
   from pg_catalog.pg_indexes as index_row
@@ -116,7 +116,7 @@ select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_
   'the persona table has its indexes');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.autonomous_sourcing_role_personas'::pg_catalog.regclass
-    and constraint_row.contype = 'f' and constraint_row.confdeltype = 'r'), 6,
+    and constraint_row.contype = 'f' and constraint_row.confdeltype = 'r'), 8,
   'every foreign key of the persona table restricts deletes');
 select is((select pg_catalog.string_agg(attribute_row.attname || ':'
     || pg_catalog.format_type(attribute_row.atttypid, attribute_row.atttypmod) || ':'
