@@ -4208,6 +4208,14 @@ export {
 } from "./client-connection-calls.ts";
 
 export {
+  acceptClientContextItemPart,
+  type AcceptClientContextItemPartInput,
+  type ClientContextIntakePort,
+  type ContextItemPartCommand,
+  type ContextItemPartResult,
+} from "./client-context-intake.ts";
+
+export {
   disconnectClientConnection,
   loadCompanyClientConnections,
   narrowClientConnectionSources,
