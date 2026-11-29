@@ -42,6 +42,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "APP_VERSION",
   "APP_ORIGIN",
   "WORKFLOWS_ORIGIN",
+  "MCP_PUBLIC_ORIGIN",
   "WORKFLOWS_INTERNAL_BASE_URL",
   "LOG_LEVEL",
   "OTEL_SERVICE_NAME",
@@ -135,6 +136,7 @@ const webServerSchema = z.object({
   APP_VERSION: nonEmptyStringSchema,
   APP_ORIGIN: nonEmptyStringSchema,
   WORKFLOWS_ORIGIN: nonEmptyStringSchema,
+  MCP_PUBLIC_ORIGIN: optionalStringSchema,
   WORKFLOWS_INTERNAL_BASE_URL: nonEmptyStringSchema,
   LOG_LEVEL: logLevelSchema,
   OTEL_SERVICE_NAME: z.literal("provena-web"),
@@ -237,6 +239,12 @@ export interface WebServerConfig {
   readonly appVersion: string;
   readonly appOrigin: string;
   readonly workflowsOrigin: string;
+  /**
+   * `MCP_PUBLIC_ORIGIN`: the public origin of the MCP connector, a bare origin
+   * with no path. The client connect page advertises `<origin>/mcp`. Unset, the
+   * page and the invite command fail closed as unavailable.
+   */
+  readonly mcpPublicOrigin?: string;
   readonly workflowsInternalBaseUrl: string;
   readonly logLevel: "debug" | "info" | "warn";
   readonly otelServiceName: "provena-web";
@@ -618,6 +626,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     APP_VERSION: environment.APP_VERSION,
     APP_ORIGIN: environment.APP_ORIGIN,
     WORKFLOWS_ORIGIN: environment.WORKFLOWS_ORIGIN,
+    MCP_PUBLIC_ORIGIN: environment.MCP_PUBLIC_ORIGIN,
     WORKFLOWS_INTERNAL_BASE_URL: environment.WORKFLOWS_INTERNAL_BASE_URL,
     LOG_LEVEL: environment.LOG_LEVEL,
     OTEL_SERVICE_NAME: environment.OTEL_SERVICE_NAME,
@@ -671,6 +680,19 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
       requireOriginShape: true,
     }),
   );
+
+  if (parsed.MCP_PUBLIC_ORIGIN !== undefined) {
+    pushIssue(
+      issues,
+      validateEnvironmentUrl(parsed.MCP_PUBLIC_ORIGIN, {
+        path: "MCP_PUBLIC_ORIGIN",
+        appEnv: parsed.APP_ENV,
+        localPort: "3001",
+        localAlternativePorts: ["3103"],
+        requireOriginShape: true,
+      }),
+    );
+  }
 
   pushIssue(
     issues,
@@ -761,6 +783,9 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     appVersion: parsed.APP_VERSION,
     appOrigin: parsed.APP_ORIGIN,
     workflowsOrigin: parsed.WORKFLOWS_ORIGIN,
+    ...(parsed.MCP_PUBLIC_ORIGIN === undefined
+      ? {}
+      : { mcpPublicOrigin: parsed.MCP_PUBLIC_ORIGIN }),
     workflowsInternalBaseUrl: parsed.WORKFLOWS_INTERNAL_BASE_URL,
     logLevel: parsed.LOG_LEVEL,
     otelServiceName: parsed.OTEL_SERVICE_NAME,

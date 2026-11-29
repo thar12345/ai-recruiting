@@ -1010,6 +1010,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "INNGEST_EVENT_KEY",
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
+    "MCP_PUBLIC_ORIGIN",
     "NEXT_PUBLIC_APP_ENV",
     "NEXT_PUBLIC_SENTRY_DSN",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",

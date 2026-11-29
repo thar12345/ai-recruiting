@@ -215,6 +215,15 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows the connector origin on hosted web only", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["MCP_PUBLIC_ORIGIN"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", ["MCP_PUBLIC_ORIGIN"]),
+    ).toThrow("MCP_PUBLIC_ORIGIN");
+  });
+
   it("allows the shared internal service token on both hosted sides", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["INTERNAL_SERVICE_TOKEN"]),

@@ -50,6 +50,11 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.root.EXA_SEARCH_AVAILABLE, "");
   assert.equal(bundle.root.TRIAGE_CLASSIFIER_ENABLED, "");
   assert.equal(bundle.root.TRIAGE_INBOX_ENABLED, "");
+  // Only the web reads the connector origin. Local setup points it at the
+  // workflows origin, where the connector will be served.
+  assert.equal(bundle.web.MCP_PUBLIC_ORIGIN, "http://127.0.0.1:3001");
+  assert.equal(bundle.root.MCP_PUBLIC_ORIGIN, "http://127.0.0.1:3001");
+  assert.equal("MCP_PUBLIC_ORIGIN" in bundle.workflows, false);
   assert.equal(bundle.web.SLACK_CLIENT_APPROVAL_ENABLED, "");
   assert.equal(bundle.web.SLACK_SIGNING_SECRET, "");
   assert.equal(bundle.web.HEYREACH_API_KEY, "");
