@@ -20,7 +20,6 @@ import {
   type MarketCompanyEnrichmentClaimOutcome,
   type MarketCompanyEnrichmentIdentityOutcome,
   type MarketCompanyEnrichmentIdentityState,
-  type MarketCompanyEnrichmentReadOutcome,
   type MarketCompanyEnrichmentRecordOutcome,
   type MarketCompanyEnrichmentRecordPayload,
   type MarketCompanyEnrichmentStage,
