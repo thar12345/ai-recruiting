@@ -460,7 +460,9 @@ describe("OpenAI market news research adapter", () => {
   });
 
   it("passes an answer with no function through for the contract to refuse", async () => {
-    const { function: _function, ...withoutFunction } = answer.events[0]!;
+    const withoutFunction = Object.fromEntries(
+      Object.entries(answer.events[0]!).filter(([key]) => key !== "function"),
+    );
     const sender = {
       create: vi.fn().mockResolvedValue(
         response({

@@ -291,7 +291,9 @@ describe("an answer that obeys a planted instruction", () => {
   });
 
   it("is refused as a whole when an event leaves the function out", () => {
-    const { function: _function, ...withoutFunction } = event;
+    const withoutFunction = Object.fromEntries(
+      Object.entries(event).filter(([key]) => key !== "function"),
+    );
     expect(
       marketNewsResearchOutputSchema.safeParse({ events: [withoutFunction] })
         .success,
