@@ -921,7 +921,7 @@ test("the lane races direct and peer company tracking last, each proven by who i
     const body = source.slice(
       start,
       scenarios[index + 1] === undefined
-        ? undefined
+        ? source.indexOf("// Market refresh runs")
         : source.indexOf(`async function ${scenarios[index + 1]}(`),
     );
     assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
@@ -947,9 +947,92 @@ test("the lane races direct and peer company tracking last, each proven by who i
   );
   assert.match(peers, /finally \{\s+await setPeerLimit\(owner, world, 25\);/u);
   // Every scenario starts from a clean tracking state and leaves one: two calls each.
-  const tracking = source.slice(marker);
+  const tracking = source.slice(
+    marker,
+    source.indexOf("// Market refresh runs"),
+  );
   assert.equal(
     tracking.match(/await trackingCleanup\(owner\);/gu)?.length,
     scenarios.length * 2,
+  );
+});
+
+test("the lane races market refresh runs last, each proven by who it waits for", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(source.indexOf("async function main()"));
+  const scenarios = [
+    "manualRequestAgainstScheduledOpen",
+    "twoManualRequests",
+    "manualQueueAgainstDailyQueue",
+    "expiryAgainstSettle",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the four refresh scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await passAgainstMemberTracking(") < positions[0]!,
+    "after the last tracking scenario",
+  );
+  assert.ok(
+    positions[3]! <
+      lane.indexOf('console.log("Autonomous sourcing target list'),
+    "and before the lane reports",
+  );
+  const marker = source.indexOf("// Market refresh runs");
+  assert.ok(
+    marker > source.indexOf("async function passAgainstMemberTracking("),
+  );
+  const section = source.slice(marker);
+  assert.doesNotMatch(section, /setTimeout/u, "the section never sleeps");
+  for (const [index, name] of scenarios.entries()) {
+    const start = source.indexOf(`async function ${name}(`);
+    assert.ok(start > marker, `${name} follows the refresh section marker`);
+    const body = source.slice(
+      start,
+      scenarios[index + 1] === undefined
+        ? undefined
+        : source.indexOf(`async function ${scenarios[index + 1]}(`),
+    );
+    assert.ok(
+      body.match(/await blockedBy\(owner,/gu),
+      `${name} proves its wait with pg_blocking_pids`,
+    );
+    assert.match(body, /await refreshCleanup\(owner\);/u);
+  }
+  // Both orders of the three scenarios that have an order wait for the other holder once each.
+  const orders = [
+    "manualRequestAgainstScheduledOpen",
+    "manualQueueAgainstDailyQueue",
+    "expiryAgainstSettle",
+  ];
+  for (const name of orders) {
+    const start = source.indexOf(`async function ${name}(`);
+    const next = source.indexOf("\nasync function ", start + 1);
+    const body = source.slice(start, next === -1 ? undefined : next);
+    assert.equal(body.match(/await blockedBy\(owner,/gu)?.length, 2, name);
+    assert.match(
+      body,
+      /for \(const \w+ of \[true, false\]\)/u,
+      `${name} runs both orders`,
+    );
+  }
+  // Every cleanup that deletes the jobs of a day starts by deleting the runs that link them.
+  assert.match(
+    source,
+    /async function snapshotCleanup\(owner: Client\) \{\s+await refreshRunCleanup\(owner\);/u,
+  );
+  assert.match(
+    source,
+    /async function newsCleanup\(owner: Client\) \{\s+await refreshRunCleanup\(owner\);/u,
   );
 });

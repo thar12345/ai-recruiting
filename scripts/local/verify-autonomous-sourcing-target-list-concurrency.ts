@@ -54,7 +54,11 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * races of direct and peer company tracking: two records of one new company, a Member's record against
  * a Role's record of the same Exa id in both orders, two peer requests at a daily limit of one, two
  * companies that claim one domain (the second skips the busy identifier and waits for nobody), and a
- * Member's record against the dormancy pass in both orders.
+ * Member's record against the dormancy pass in both orders. It proves the races of market refresh runs:
+ * a manual request against the scheduled open and two Members' requests (one advisory lock, so exactly
+ * one run is active either way), a manual run's snapshot queue against the daily door in both orders
+ * (every company in scope has one job a day), and a run past its deadline settled by its function while
+ * another Member's request closes it, in both orders.
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -3024,6 +3028,10 @@ async function main() {
     await twoPeersAtTheDailyLimit(owner, first, second, world);
     await twoCompaniesClaimOneDomain(owner, first, second);
     await passAgainstMemberTracking(owner, first, second, world);
+    await manualRequestAgainstScheduledOpen(owner, first, second, world);
+    await twoManualRequests(owner, first, second, world);
+    await manualQueueAgainstDailyQueue(owner, first, second, world);
+    await expiryAgainstSettle(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -3055,6 +3063,7 @@ const completeMissSql =
  * is immutable, so nothing refuses this.
  */
 async function snapshotCleanup(owner: Client) {
+  await refreshRunCleanup(owner);
   await marketGroupCleanup(owner);
   await newsCleanup(owner);
   await owner.query("begin");
@@ -4064,6 +4073,7 @@ const noNewsDrops = JSON.stringify(
  * the prompt row back to active, stamped as the activation migration left it.
  */
 async function newsCleanup(owner: Client) {
+  await refreshRunCleanup(owner);
   await owner.query("begin");
   await owner.query("set local role provena_migrator");
   await owner.query("delete from app.market_news_company_candidates");
@@ -7290,4 +7300,482 @@ async function passAgainstMemberTracking(
     });
   }
   await trackingCleanup(owner);
+}
+
+// ---------------------------------------------------------------------------
+// Market refresh runs: the request and open doors, which share one advisory lock, the queue doors,
+// which share the day's run row with the daily door, and the lazy expiry against a settle. They follow
+// the tracking scenarios because nothing above names them.
+// ---------------------------------------------------------------------------
+
+const requestRefreshSql =
+  "select outcome, request_id, was_replayed from private.request_market_refresh($1::uuid,$2::uuid,$3::uuid,$4::uuid)";
+const openRefreshSql =
+  "select outcome, request_id, wait_until::text as wait_until from private.open_scheduled_market_refresh($1::uuid)";
+const claimRefreshSql =
+  "select outcome, trigger from private.claim_market_refresh_request($1::uuid)";
+const queueRefreshSnapshotsSql =
+  "select outcome, queued_count, cap_deferred_count, has_more from private.queue_market_refresh_snapshots($1::uuid,$2::integer)";
+const settleRefreshSql =
+  "select outcome, status from private.settle_market_refresh_request($1::uuid,$2::text)";
+
+/**
+ * Every run of an earlier scenario or run, its links, its job runs and its events. The links name the
+ * snapshot jobs a manual run queued, and a job run a link names cannot be deleted, so this runs before
+ * the cleanups that delete the jobs of the daily door.
+ */
+async function refreshRunCleanup(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query("delete from app.market_refresh_requests");
+  await owner.query(
+    "delete from app.job_runs where job_type='run-market-refresh-request-v1'",
+  );
+  await owner.query(
+    "delete from app.outbox_events where event_type='provena/market-refresh.requested.v1'",
+  );
+  await owner.query("commit");
+}
+
+/** The runs, the day's jobs and spend, and the companies a refresh scenario wrote, gone. */
+async function refreshCleanup(owner: Client) {
+  await snapshotCleanup(owner);
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    "delete from app.market_companies where exa_company_id like 'exa-lane-mr-%'",
+  );
+  await owner.query("commit");
+}
+
+/** A tracked company a Member tracks, which is in the scope of a manual run. */
+async function refreshCompany(owner: Client, person: Person, label: string) {
+  const exa = marketId(`mr-${label}`);
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.market_companies(exa_company_id,name,entry_reason,tracked_by_member_id,tracked_by_member_at)
+     values($1,$2,'member',$3::uuid,pg_catalog.now())`,
+    [exa, `Lane Refresh ${label}`, person.member],
+  );
+  return exa;
+}
+
+/** A Member's request for a manual run, committed, and its run's job. */
+async function refreshRequested(owner: Client, person: Person) {
+  const asked = await as<{ outcome: string; request_id: string }>(
+    owner,
+    "provena_web",
+    requestRefreshSql,
+    [person.member, person.auth, randomUUID(), randomUUID()],
+  );
+  assert.equal(asked.rows[0]?.outcome, "queued");
+  const requestId = asked.rows[0]!.request_id;
+  const job = await as<{ job_run_id: string }>(
+    owner,
+    "provena_migrator",
+    "select job_run_id from app.market_refresh_requests where id=$1::uuid",
+    [requestId],
+  );
+  return { jobId: job.rows[0]!.job_run_id, requestId };
+}
+
+/** A manual run that has been requested and claimed by its function. */
+async function refreshClaimed(owner: Client, person: Person) {
+  const requested = await refreshRequested(owner, person);
+  const claimed = await as<{ outcome: string; trigger: string }>(
+    owner,
+    "provena_worker",
+    claimRefreshSql,
+    [requested.jobId],
+  );
+  assert.deepEqual(claimed.rows[0], { outcome: "claimed", trigger: "manual" });
+  return requested;
+}
+
+/** How many runs are active, by trigger. */
+async function refreshActive(owner: Client) {
+  const active = await as<{ status: string; trigger: string }>(
+    owner,
+    "provena_migrator",
+    `select trigger, status from app.market_refresh_requests
+      where status in ('queued','running') order by requested_at`,
+  );
+  return active.rows;
+}
+
+/**
+ * A scheduled open and a Member's request for a manual run, in both orders. They take one advisory
+ * lock, so the second waits for the first and then sees its row, with no deadlock. The open held
+ * first: the request is refused with already_running. The request held first: the open answers
+ * manual_running with that run's deadline and writes no row. Either way exactly one run is active.
+ */
+async function manualRequestAgainstScheduledOpen(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const openFirst of [true, false]) {
+    await refreshCleanup(owner);
+    await refreshCompany(owner, world.first, `open-${String(openFirst)}`);
+    const openerPid = await backendPid(first);
+    const askerPid = await backendPid(second);
+    const ask = [
+      world.second.member,
+      world.second.auth,
+      randomUUID(),
+      randomUUID(),
+    ];
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    await second.query("begin");
+    await second.query("set local role provena_web");
+    if (openFirst) {
+      const opened = await first.query<{ outcome: string }>(openRefreshSql, [
+        randomUUID(),
+      ]);
+      assert.equal(opened.rows[0]?.outcome, "opened");
+      const waiting = second.query<{ outcome: string }>(requestRefreshSql, ask);
+      try {
+        await blockedBy(owner, askerPid, openerPid);
+        await first.query("commit");
+      } catch (error) {
+        await first.query("rollback");
+        await waiting.catch(() => undefined);
+        await second.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      const refused = await waiting;
+      await second.query("commit");
+      assert.equal(refused.rows[0]?.outcome, "already_running");
+      assert.deepEqual(await refreshActive(owner), [
+        { status: "running", trigger: "scheduled" },
+      ]);
+    } else {
+      const asked = await second.query<{ outcome: string }>(
+        requestRefreshSql,
+        ask,
+      );
+      assert.equal(asked.rows[0]?.outcome, "queued");
+      const waiting = first.query<{
+        outcome: string;
+        wait_until: string | null;
+      }>(openRefreshSql, [randomUUID()]);
+      try {
+        await blockedBy(owner, openerPid, askerPid);
+        await second.query("commit");
+      } catch (error) {
+        await second.query("rollback");
+        await waiting.catch(() => undefined);
+        await first.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      const answered = await waiting;
+      await first.query("commit");
+      assert.equal(answered.rows[0]?.outcome, "manual_running");
+      const same = await as<{ same: boolean }>(
+        owner,
+        "provena_migrator",
+        "select deadline_at::text = $1 as same from app.market_refresh_requests where trigger='manual'",
+        [answered.rows[0]?.wait_until],
+      );
+      assert.deepEqual(same.rows, [{ same: true }]);
+      assert.deepEqual(await refreshActive(owner), [
+        { status: "queued", trigger: "manual" },
+      ]);
+      const scheduled = await as<{ rows: number }>(
+        owner,
+        "provena_migrator",
+        "select pg_catalog.count(*)::integer as rows from app.market_refresh_requests where trigger='scheduled'",
+      );
+      assert.deepEqual(scheduled.rows, [{ rows: 0 }]);
+    }
+  }
+  await refreshCleanup(owner);
+}
+
+/**
+ * Two Members ask for a manual run at once. The first holds its request open, so the second waits for
+ * the advisory lock and then sees the active run: one is queued and the other is refused with
+ * already_running, with no deadlock and one row.
+ */
+async function twoManualRequests(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  await refreshCleanup(owner);
+  await refreshCompany(owner, world.first, "two-requests");
+  const holderPid = await backendPid(first);
+  const waiterPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const asked = await first.query<{ outcome: string }>(requestRefreshSql, [
+    world.first.member,
+    world.first.auth,
+    randomUUID(),
+    randomUUID(),
+  ]);
+  assert.equal(asked.rows[0]?.outcome, "queued");
+
+  await second.query("begin");
+  await second.query("set local role provena_web");
+  const waiting = second.query<{ outcome: string }>(requestRefreshSql, [
+    world.second.member,
+    world.second.auth,
+    randomUUID(),
+    randomUUID(),
+  ]);
+  try {
+    await blockedBy(owner, waiterPid, holderPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    await second.query("rollback").catch(() => undefined);
+    throw error;
+  }
+  const refused = await waiting;
+  await second.query("commit");
+  assert.equal(refused.rows[0]?.outcome, "already_running");
+  assert.deepEqual(await refreshActive(owner), [
+    { status: "queued", trigger: "manual" },
+  ]);
+  const rows = await as<{ rows: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as rows from app.market_refresh_requests",
+  );
+  assert.deepEqual(rows.rows, [{ rows: 1 }]);
+  await refreshCleanup(owner);
+}
+
+/** How many refresh jobs today each of the companies has, as one line. */
+async function refreshJobsToday(owner: Client, exas: readonly string[]) {
+  const jobs = await as<{ jobs: string }>(
+    owner,
+    "provena_migrator",
+    `select pg_catalog.string_agg(coalesce(jobs.total,0)::text, ',' order by company_row.exa_company_id) as jobs
+       from app.market_companies as company_row
+       left join (
+         select subject_id, pg_catalog.count(*) as total from app.job_runs
+          where job_type='refresh-market-company-v1' and refresh_bucket=${marketToday}
+          group by subject_id) as jobs on jobs.subject_id = company_row.id
+      where company_row.exa_company_id = any($1::text[])`,
+    [exas],
+  );
+  return jobs.rows[0]?.jobs;
+}
+
+/**
+ * A manual run's snapshot queue against the daily door, on a day nobody has queued, in both orders.
+ * Both lock the day's run row first of the rows they share (the daily door creates it, the queue
+ * waits for it), so the second waits for the first and then sees its jobs, with no deadlock. The queue
+ * held first: the daily door queues only what the run did not. The daily door held first: the queue
+ * finds no company left, queues none and finishes. Either way every company in scope has exactly one
+ * job today.
+ */
+async function manualQueueAgainstDailyQueue(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const queueFirst of [true, false]) {
+    await refreshCleanup(owner);
+    const exas = [
+      await refreshCompany(owner, world.first, `queue-a-${String(queueFirst)}`),
+      await refreshCompany(owner, world.first, `queue-b-${String(queueFirst)}`),
+      await refreshCompany(owner, world.first, `queue-c-${String(queueFirst)}`),
+    ];
+    const run = await refreshClaimed(owner, world.first);
+    const queuePid = await backendPid(first);
+    const dailyPid = await backendPid(second);
+    const queue = [run.jobId, 250];
+    const daily = [randomUUID()];
+    const dailySql =
+      "select outcome, queued_count from private.enqueue_market_data_refresh(250,$1::uuid)";
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    let queued: { outcome: string; queued_count: number };
+    let dailyQueued: { outcome: string; queued_count: number };
+    if (queueFirst) {
+      const held = await first.query<{ outcome: string; queued_count: number }>(
+        queueRefreshSnapshotsSql,
+        queue,
+      );
+      queued = held.rows[0]!;
+      const waiting = second.query<{ outcome: string; queued_count: number }>(
+        dailySql,
+        daily,
+      );
+      try {
+        await blockedBy(owner, dailyPid, queuePid);
+        await first.query("commit");
+      } catch (error) {
+        await first.query("rollback");
+        await waiting.catch(() => undefined);
+        await second.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      dailyQueued = (await waiting).rows[0]!;
+      await second.query("commit");
+    } else {
+      const held = await second.query<{
+        outcome: string;
+        queued_count: number;
+      }>(dailySql, daily);
+      dailyQueued = held.rows[0]!;
+      const waiting = first.query<{ outcome: string; queued_count: number }>(
+        queueRefreshSnapshotsSql,
+        queue,
+      );
+      try {
+        await blockedBy(owner, queuePid, dailyPid);
+        await second.query("commit");
+      } catch (error) {
+        await second.query("rollback");
+        await waiting.catch(() => undefined);
+        await first.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      queued = (await waiting).rows[0]!;
+      await first.query("commit");
+    }
+    assert.equal(queued.outcome, "queued");
+    assert.equal(dailyQueued.outcome, "queued");
+    assert.equal(await refreshJobsToday(owner, exas), "1,1,1");
+    const links = await as<{ queued: number; links: number }>(
+      owner,
+      "provena_migrator",
+      `select request_row.snapshots_queued as queued,
+              (select pg_catalog.count(*)::integer from app.market_refresh_request_jobs where request_id=request_row.id) as links
+         from app.market_refresh_requests as request_row where request_row.id=$1::uuid`,
+      [run.requestId],
+    );
+    assert.equal(links.rows[0]?.queued, queued.queued_count);
+    assert.equal(links.rows[0]?.links, queued.queued_count);
+    if (!queueFirst) assert.equal(queued.queued_count, 0);
+    if (queueFirst) assert.ok(queued.queued_count >= 3);
+  }
+  await refreshCleanup(owner);
+}
+
+/** A manual run claimed and then made overdue, so the next request or open closes it. */
+async function overdueRefreshRun(owner: Client, person: Person) {
+  const run = await refreshClaimed(owner, person);
+  await as(
+    owner,
+    "provena_migrator",
+    `update app.market_refresh_requests set
+        requested_at = pg_catalog.transaction_timestamp() - interval '3 hours',
+        started_at = pg_catalog.transaction_timestamp() - interval '2 hours',
+        deadline_at = pg_catalog.transaction_timestamp() - interval '1 hour'
+      where id = $1::uuid`,
+    [run.requestId],
+  );
+  return run;
+}
+
+/**
+ * A run past its deadline, settled by its function while another Member's request closes it, in both
+ * orders. The request locks the job run and then the request, as the settle does, so neither can wait
+ * for the other's second lock. The settle held first: the request waits for the job run, finds the run
+ * ended and queues its own. The request held first: it closed the run as failed with deadline_passed,
+ * and the settle waits for the job run and answers unchanged. Either way the run ends exactly once,
+ * the request is queued, and one run is active.
+ */
+async function expiryAgainstSettle(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const settleFirst of [true, false]) {
+    await refreshCleanup(owner);
+    await refreshCompany(owner, world.first, `expiry-${String(settleFirst)}`);
+    const old = await overdueRefreshRun(owner, world.first);
+    const settlerPid = await backendPid(first);
+    const askerPid = await backendPid(second);
+    const ask = [
+      world.second.member,
+      world.second.auth,
+      randomUUID(),
+      randomUUID(),
+    ];
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    await second.query("begin");
+    await second.query("set local role provena_web");
+    let settled: { outcome: string; status: string };
+    let requested: { outcome: string };
+    if (settleFirst) {
+      const held = await first.query<{ outcome: string; status: string }>(
+        settleRefreshSql,
+        [old.jobId, null],
+      );
+      settled = held.rows[0]!;
+      const waiting = second.query<{ outcome: string }>(requestRefreshSql, ask);
+      try {
+        await blockedBy(owner, askerPid, settlerPid);
+        await first.query("commit");
+      } catch (error) {
+        await first.query("rollback");
+        await waiting.catch(() => undefined);
+        await second.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      requested = (await waiting).rows[0]!;
+      await second.query("commit");
+    } else {
+      const held = await second.query<{ outcome: string }>(
+        requestRefreshSql,
+        ask,
+      );
+      requested = held.rows[0]!;
+      const waiting = first.query<{ outcome: string; status: string }>(
+        settleRefreshSql,
+        [old.jobId, null],
+      );
+      try {
+        await blockedBy(owner, settlerPid, askerPid);
+        await second.query("commit");
+      } catch (error) {
+        await second.query("rollback");
+        await waiting.catch(() => undefined);
+        await first.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      settled = (await waiting).rows[0]!;
+      await first.query("commit");
+    }
+    assert.equal(requested.outcome, "queued");
+    const ended = await as<{ code: string | null; status: string }>(
+      owner,
+      "provena_migrator",
+      "select status, result_code as code from app.market_refresh_requests where id=$1::uuid",
+      [old.requestId],
+    );
+    if (settleFirst) {
+      assert.deepEqual(settled, { outcome: "settled", status: "completed" });
+      assert.deepEqual(ended.rows, [{ code: null, status: "completed" }]);
+    } else {
+      assert.deepEqual(settled, { outcome: "unchanged", status: "failed" });
+      assert.deepEqual(ended.rows, [
+        { code: "deadline_passed", status: "failed" },
+      ]);
+    }
+    assert.deepEqual(await refreshActive(owner), [
+      { status: "queued", trigger: "manual" },
+    ]);
+  }
+  await refreshCleanup(owner);
 }
