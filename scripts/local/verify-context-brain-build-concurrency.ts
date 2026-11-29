@@ -415,7 +415,7 @@ export async function verifyContextBrainBuildRaces(
     // Eight triggers at once for one Company.
     {
       const fixture = await createFixture(owner);
-      const events = [];
+      const events: Readonly<{ eventId: string; recordId: string }>[] = [];
       for (let index = 0; index < contenders.length; index += 1)
         events.push(await buildEvent(owner, fixture));
       const outcomes = await Promise.all(
