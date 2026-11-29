@@ -4207,3 +4207,25 @@ export {
   type RecordClientConnectionCallCommand,
   type RecordClientConnectionCallResult,
 } from "./client-connection-calls.ts";
+
+export {
+  disconnectClientConnection,
+  loadCompanyClientConnections,
+  narrowClientConnectionSources,
+  type ClientConnectionAssistant,
+  type ClientConnectionPort,
+  type ClientConnectionRefusal,
+  type ClientConnectionSourceGrant,
+  type CompanyClientConnection,
+  type CompanyClientConnectionInvitation,
+  type CompanyClientConnectionRecord,
+  type DisconnectClientConnectionCommand,
+  type DisconnectClientConnectionPortCommand,
+  type DisconnectClientConnectionResult,
+  type LoadCompanyClientConnectionsCommand,
+  type LoadCompanyClientConnectionsPortResult,
+  type LoadCompanyClientConnectionsResult,
+  type NarrowClientConnectionSourcesCommand,
+  type NarrowClientConnectionSourcesPortCommand,
+  type NarrowClientConnectionSourcesResult,
+} from "./client-connection.ts";
