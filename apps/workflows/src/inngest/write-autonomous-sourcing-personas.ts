@@ -41,6 +41,10 @@ const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
  * repair the first one stored. Concurrency is 2 overall, to bound the model spend of a burst of
  * rounds, and 1 for a Role, which the store's one open run per Role already enforces.
  *
+ * Each attempt reads, before its AI run is written, the feedback the persona upkeep froze for the run:
+ * the numbers and the rewrite reasons of each persona, as codes and counts. A run no upkeep asked for,
+ * such as a Member's, has none and the model sees the stored counters and no reasons.
+ *
  * A step holds the brief, the companies, the lessons, the labels and the model's answer, so each
  * attempt is one `step.run`: Inngest persists step inputs and outputs, and the claim token never
  * leaves a step. Step outputs and logs carry ids, codes and counts. A brief, a company, a lesson, a
@@ -74,6 +78,7 @@ export function createWriteAutonomousSourcingPersonas(
         agent_called: result.agentCalled,
         counts: result.counts,
         error_code: result.errorCode,
+        feedback_loaded: result.feedbackLoaded,
         hints_unavailable: result.hintsUnavailable,
         outcome: result.outcome,
         run_id: runId,

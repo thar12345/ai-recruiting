@@ -218,6 +218,9 @@ function database(overrides: Partial<Doors> = {}): Doors {
     failAutonomousSourcingPersonaWriting: vi
       .fn<Doors["failAutonomousSourcingPersonaWriting"]>()
       .mockResolvedValue({ outcome: "failed" }),
+    loadAutonomousSourcingPersonaRunFeedback: vi
+      .fn<Doors["loadAutonomousSourcingPersonaRunFeedback"]>()
+      .mockResolvedValue({ outcome: "none" }),
     recordAutonomousSourcingPersonaWritingAttempt: vi
       .fn<Doors["recordAutonomousSourcingPersonaWritingAttempt"]>()
       .mockResolvedValue({ outcome: "retry" }),
@@ -378,6 +381,79 @@ describe("write autonomous sourcing personas workflow", () => {
     expect(complete.uncoveredTargetCompanyIds).toEqual([]);
   });
 
+  it("gives the model the numbers and the reject reasons the upkeep froze for the run", async () => {
+    vi.mocked(db.loadAutonomousSourcingPersonaRunFeedback).mockResolvedValue({
+      feedback: {
+        personas: [
+          {
+            action: "kept",
+            clusters: [{ code: "wrong_level", ofRejects: 5, rejects: 4 }],
+            held: false,
+            numbers: {
+              approved: 3,
+              codePassed: 11,
+              found: 40,
+              maybe: 1,
+              no: 2,
+              rejected: 5,
+              sampleApproved: 0,
+              sampleRejected: 2,
+              strong: 8,
+            },
+            personaId: ids.agentPersona,
+            rejectReasons: [
+              { code: "wrong_level", count: 4 },
+              { code: "location", count: 1 },
+            ],
+            versionId: "00000000-0000-4000-8000-000000000c11",
+          },
+        ],
+        reasons: ["feedback"],
+        upkeepId: "00000000-0000-4000-8000-000000000c30",
+      },
+      outcome: "loaded",
+    });
+    const agent = agentReturning(answered(validAnswer));
+
+    const result = await workflow(db, agent).execute({ events: [event()] });
+
+    expect(result.result).toMatchObject({ outcome: "completed" });
+    expect(db.loadAutonomousSourcingPersonaRunFeedback).toHaveBeenCalledWith(
+      ids.run,
+    );
+    expect(agent.requests[0]!.input.personas[0]).toMatchObject({
+      numbers: {
+        approved: 3,
+        codePassed: 11,
+        found: 40,
+        maybe: 1,
+        no: 2,
+        rejected: 5,
+        strong: 8,
+      },
+      rejectReasons: [
+        { clustered: true, code: "wrong_level", count: 4 },
+        { clustered: false, code: "location", count: 1 },
+      ],
+    });
+    expect(JSON.stringify(result.result)).not.toContain("wrong_level");
+    expect(JSON.stringify(logged)).not.toContain("wrong_level");
+    expect(logged[0]?.fields).toMatchObject({ feedback_loaded: true });
+  });
+
+  it("leaves the reject reasons empty for a run no upkeep asked for", async () => {
+    const agent = agentReturning(answered(validAnswer));
+
+    await workflow(db, agent).execute({ events: [event()] });
+
+    expect(agent.requests[0]!.input.personas[0]?.rejectReasons).toEqual([]);
+    expect(agent.requests[0]!.input.personas[0]?.numbers).toMatchObject({
+      found: 0,
+      strong: 0,
+    });
+    expect(logged[0]?.fields).toMatchObject({ feedback_loaded: false });
+  });
+
   it("asks a second time, as its own step, only when the first answer was refused, with the reasons", async () => {
     const agent = agentReturning(
       answered(refusedAnswer),
@@ -461,6 +537,7 @@ describe("write autonomous sourcing personas workflow", () => {
             agentCalled: true,
             counts: null,
             errorCode: null,
+            feedbackLoaded: false,
             hintsUnavailable: false,
             outcome: "completed",
             retryAt: null,
