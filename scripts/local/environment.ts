@@ -86,6 +86,7 @@ export function createLocalEnvironmentBundle(
     INSTANTLY_WEBHOOK_SECRET: "",
     EXA_API_KEY: "",
     MARKET_REFRESH_ENABLED: "",
+    TALENT_INTELLIGENCE_ENABLED: "",
     SLACK_CLIENT_APPROVAL_ENABLED: "",
     HEYREACH_WORKSPACE_ID: "",
     HEYREACH_API_KEY: "",

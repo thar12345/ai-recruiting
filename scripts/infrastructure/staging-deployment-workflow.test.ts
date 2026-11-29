@@ -1006,6 +1006,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SLACK_INTERESTED_REPLY_CHANNEL_ID",
     "SLACK_SIGNING_SECRET",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
+    "TALENT_INTELLIGENCE_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_DRILL_EXPIRES_AT",
     "TRIAGE_REPLY_DRILL_SEND_ID",
@@ -1026,6 +1027,14 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     /MARKET_REFRESH_ENABLED: \$\{\{ vars[.]MARKET_REFRESH_ENABLED \}\}/u,
   );
   assert.doesNotMatch(deployment, /MARKET_REFRESH_ENABLED: \$\{\{ secrets[.]/u);
+  assert.match(
+    deployment,
+    /TALENT_INTELLIGENCE_ENABLED: \$\{\{ vars[.]TALENT_INTELLIGENCE_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    deployment,
+    /TALENT_INTELLIGENCE_ENABLED: \$\{\{ secrets[.]/u,
+  );
   assert.match(
     deployment,
     /VERCEL_WORKFLOWS_ORIGIN: \$\{\{ vars[.]VERCEL_WORKFLOWS_ORIGIN \}\}/u,
@@ -1384,6 +1393,14 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     /MARKET_REFRESH_ENABLED: \$\{\{ vars[.]MARKET_REFRESH_ENABLED \}\}/u,
   );
   assert.doesNotMatch(preflight, /MARKET_REFRESH_ENABLED: \$\{\{ secrets[.]/u);
+  assert.match(
+    preflight,
+    /TALENT_INTELLIGENCE_ENABLED: \$\{\{ vars[.]TALENT_INTELLIGENCE_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    preflight,
+    /TALENT_INTELLIGENCE_ENABLED: \$\{\{ secrets[.]/u,
+  );
   assert.match(
     preflight,
     /CRUSTDATA_API_KEY: \$\{\{ secrets[.]CRUSTDATA_API_KEY \}\}/u,

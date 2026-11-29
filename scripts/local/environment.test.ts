@@ -36,6 +36,8 @@ test("builds validated web and worker environment projections", () => {
   assert.equal("SND06_INACTIVE_CAMPAIGN_ENABLED" in bundle.web, false);
   assert.equal(bundle.workflows.EXA_API_KEY, "");
   assert.equal(bundle.workflows.MARKET_REFRESH_ENABLED, "");
+  assert.equal(bundle.workflows.TALENT_INTELLIGENCE_ENABLED, "");
+  assert.equal("TALENT_INTELLIGENCE_ENABLED" in bundle.web, false);
   assert.equal("EXA_API_KEY" in bundle.web, false);
   assert.equal(bundle.workflows.TRIAGE_CLASSIFIER_ENABLED, "");
   // Both apps read the classifier gate; only the web reads the inbox gate.

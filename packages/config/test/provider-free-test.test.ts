@@ -46,6 +46,7 @@ describe("provider-free test environment", () => {
       CRUSTDATA_API_KEY: "",
       EXA_API_KEY: "",
       MARKET_REFRESH_ENABLED: "",
+      TALENT_INTELLIGENCE_ENABLED: "",
       OPENAI_API_KEY: "",
       SLACK_CLIENT_APPROVAL_ENABLED: "",
       SLACK_SIGNING_SECRET: "",
@@ -76,6 +77,7 @@ describe("provider-free test environment", () => {
       CRUSTDATA_API_KEY: "synthetic-crust-key",
       EXA_API_KEY: "synthetic-exa-key",
       MARKET_REFRESH_ENABLED: "1",
+      TALENT_INTELLIGENCE_ENABLED: "1",
       OPENAI_API_KEY: "synthetic-openai-key",
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       HEYREACH_WORKSPACE_ID: "123456",
@@ -121,6 +123,7 @@ describe("provider-free test environment", () => {
     expect(parsed.triageClassifierEnabled).toBe(false);
     expect(parsed.triageReplySendEnabled).toBe(false);
     expect(parsed.marketRefreshEnabled).toBe(false);
+    expect(parsed.talentIntelligenceEnabled).toBe(false);
     expect(parsed.slackClientApprovalEnabled).toBe(false);
     expect(parsed.slackBotToken).toBeUndefined();
     expect(parsed.slackCoreMemberUserIds).toEqual([]);

@@ -38,6 +38,7 @@ const workflowsConfigKeys = [
   "sendingReleaseEnabled",
   "slackClientApprovalEnabled",
   "slackCoreMemberUserIds",
+  "talentIntelligenceEnabled",
   "triageClassifierEnabled",
   "triageReplySendEnabled",
   "workerDatabaseUrl",
@@ -711,6 +712,50 @@ describe("market refresh workflows-only configuration", () => {
           MARKET_REFRESH_ENABLED: value,
         }),
       ).toThrow(/MARKET_REFRESH_ENABLED/u);
+    },
+  );
+});
+
+describe("talent intelligence workflows-only configuration", () => {
+  it("defaults the module's paid calls off and enables only the exact literal", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).talentIntelligenceEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        TALENT_INTELLIGENCE_ENABLED: "",
+      }).talentIntelligenceEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        TALENT_INTELLIGENCE_ENABLED: "1",
+      }).talentIntelligenceEnabled,
+    ).toBe(true);
+  });
+  it("leaves the market refresh gate where it was", () => {
+    const config = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      TALENT_INTELLIGENCE_ENABLED: "1",
+    });
+    expect(config.marketRefreshEnabled).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        MARKET_REFRESH_ENABLED: "1",
+      }).talentIntelligenceEnabled,
+    ).toBe(false);
+  });
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects non-literal talent intelligence gate %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          TALENT_INTELLIGENCE_ENABLED: value,
+        }),
+      ).toThrow(/TALENT_INTELLIGENCE_ENABLED/u);
     },
   );
 });
