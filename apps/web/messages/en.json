@@ -8405,6 +8405,7 @@
     "Clients": {
       "documentTitle": "Clients – Provena OS",
       "title": "Clients",
+      "newRole": "New role",
       "loading": "Loading clients",
       "retry": "Try again",
       "unavailable": {

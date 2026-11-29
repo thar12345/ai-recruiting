@@ -68,8 +68,9 @@ test.describe("v2 clients role list on desktop", () => {
     await expect(
       page.getByRole("button", { name: "Archived 1" }),
     ).toBeVisible();
-    await expect(page.getByText("Head of Design")).toBeVisible();
-    await expect(page.getByText("Founding Engineer")).toHaveCount(0);
+    const table = page.getByRole("table");
+    await expect(table.getByText("Head of Design")).toBeVisible();
+    await expect(table.getByText("Founding Engineer")).toHaveCount(0);
   });
 });
 

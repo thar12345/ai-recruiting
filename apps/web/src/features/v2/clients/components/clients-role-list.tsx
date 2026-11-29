@@ -78,9 +78,9 @@ export function ClientsRoleList({
             description={empty(`${view}.description`)}
           />
         ) : (
-          <V2EmptyState
-            title={t(`emptyForCompany.${view}`, { company: companyName })}
-          />
+          <p className="rounded-[1rem] border border-dashed border-v2-input bg-v2-table-header px-6 py-10 text-center text-v2-muted-foreground">
+            {t(`emptyForCompany.${view}`, { company: companyName })}
+          </p>
         )
       ) : (
         <>

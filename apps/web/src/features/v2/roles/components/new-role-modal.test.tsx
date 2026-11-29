@@ -51,7 +51,9 @@ function renderScreen() {
 }
 
 function openModal() {
-  const trigger = screen.getByRole("button", { name: create.trigger });
+  const trigger = screen.getByRole("button", {
+    name: englishMessages.V2.Clients.newRole,
+  });
   trigger.focus();
   fireEvent.click(trigger);
 
