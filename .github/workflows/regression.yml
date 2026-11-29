@@ -102,6 +102,9 @@ jobs:
       - name: Verify context item intake concurrency
         run: pnpm test:context-item-intake-concurrency
 
+      - name: Verify context request concurrency
+        run: pnpm test:context-request-concurrency
+
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 

@@ -371,6 +371,12 @@ async function main() {
         [name],
       );
       assert.equal(companies.companies, 1);
+      const requests = await snapshot<{ requests: number }>(
+        owner,
+        "select count(*)::integer as requests from app.context_requests where company_id = (select id from app.companies where name = $1)",
+        [name],
+      );
+      assert.equal(requests.requests, 1);
       const won = await snapshot<ConsentState>(owner, consentStateSql, [
         sha256(winnerHandle),
         sha256(winnerInvite),
