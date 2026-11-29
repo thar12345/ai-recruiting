@@ -13,7 +13,7 @@ and `OPENAI_API_KEY`.
 | `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx`  | Google sign-in form and denial copy.                                                                                                                                                                                     |
 | `/auth/callback`                                     | `auth/callback/route.ts`                                   | OAuth code exchange, Member binding, redirect.                                                                                                                                                                           |
 | `/dashboard`                                         | `dashboard/page.tsx`                                       | Requires a Member. Opens `/chat` for every active Member.                                                                                                                                                                |
-| `/v2`, `/v2/*`                                       | `v2/`                                                      | Sample-data UI preview of the redesign. Behind the proxy session gate only, with no database read, server action or Route Handler.                                                                                       |
+| `/v2`, `/v2/*`                                       | `v2/`                                                      | UI preview behind the proxy session gate. Wired screens read through `-data.ts` and write through `-actions.ts`; none is wired yet (see [/v2 screens](#v2-screens)).                                                     |
 | `/roles`                                             | `(workspace)/roles/page.tsx`                               | Roles dashboard.                                                                                                                                                                                                         |
 | `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`          | Overview with Role Brain.                                                                                                                                                                                                |
 | `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                               | Role tabs. The Sourcing tab is the chat landing with Calibration, and the Candidates tab names the chat that found a candidate as text.                                                                                  |
@@ -119,8 +119,10 @@ Layouts:
 - `layout.tsx` is the root: intl provider, theme provider, tooltip provider, font
   and metadata from the `App` catalog.
 - `v2/layout.tsx` is the shell of the UI preview. It loads the Figtree and Fraunces
-  fonts for `/v2` only and renders the sidebar and the sample held-reply count. It
-  imports no auth, database or workflow code.
+  fonts for `/v2` only and renders the sidebar. The sidebar's held-reply count is
+  `sampleHeldReplyCountPlaceholder` from `features/v2/shell/`, a sample value until
+  the Triage screen is wired. The layout imports no auth, database, workflow or
+  sample-data code.
 - `(workspace)/layout.tsx` checks the active Member and loads their recent chats.
   `ChatShell` stays mounted across chat, companies, roles, settings, tasks and
   triage. The sidebar keeps its search and More state across workspace
@@ -195,9 +197,11 @@ check. The authoritative Member check runs on the server.
   user without touching the Member stays valid until the access token expires,
   because local verification does not ask Auth.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
-  page except the two auth pages and those under `v2/` calls `requireMember`, the
-  pages under `v2/` must not contain `requireMember` or a backend import (see
-  below), the `route.ts` inventory is exact, `requireActiveMember` runs before params, query and database in the
+  page except the two auth pages and those under `v2/` calls `requireMember`, a
+  page under `v2/` imports a `-data` loader and carries the Member guard if and only
+  if the test's `wiredV2Pages` set lists it (the set is empty today), an unlisted
+  page contains neither `requireMember` nor a backend import (see below), the
+  `route.ts` inventory is exact, `requireActiveMember` runs before params, query and database in the
   status, candidate detail, badges and Company logo routes, the domain
   suggestions route calls `requireActiveMember` before it reads the body or calls
   workflows, the Slack handler checks gate, bounded body, signature, parse and
@@ -205,14 +209,12 @@ check. The authoritative Member check runs on the server.
   body, model key and database in that order, and the `"use server"` module
   inventory is exact with a `requireActiveMember` call in each listed exported
   action.
-- The `/v2` preview is behind the proxy's verified session check like every other
-  non-public path, but its pages do not call `requireMember`: they read no data,
-  so they never query the Member allowlist. A Member revoked while their session
-  is still valid can therefore still open the preview's synthetic screens, and
-  nothing else. Its code may not import the auth, Supabase, `@provena/*` or
-  database modules, declare a server action or Route Handler, or call `fetch`;
-  `apps/web/src/features/v2/boundary.test.ts` and the authorization inventory test
-  enforce this.
+- Every `/v2` page is behind the proxy's verified session check like every other
+  non-public path. An unwired page is a sample-data preview: it calls no
+  `requireMember`, so a Member revoked while their session is still valid can
+  open its synthetic screens and nothing else. A wired page calls `requireMember`
+  like any workspace page, and its loader and actions call `requireActiveMember`.
+  The backend boundary is described under [/v2 screens](#v2-screens).
 - Test users are synthetic. No Google account is involved.
 - `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
   active Member and a password, then turns a password grant into session
@@ -250,6 +252,46 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
    `not_found` and `conflict` become error states.
 8. On success it calls `scheduleCommittedOutboxWake`, then `revalidatePath`, and
    returns a frozen success state.
+
+### /v2 screens
+
+`/v2` code reaches the backend only through two kinds of file directly inside
+`apps/web/src/features/v2/<area>/`. Every other `/v2` file keeps the preview rules.
+`apps/web/src/features/v2/boundary.test.ts` runs
+`apps/web/src/test/policies/v2-boundary-policy.ts` over every file under
+`app/v2` and `features/v2` and fails on any breach.
+
+| File kind                        | May import                                                                                                                                                            | Rules                                                                                                                                                                                                                    |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `<name>-data.ts` (loader)        | The preview imports plus `server-only`, `node:crypto`, `@provena/application`, `config/web-server`, `database`, `domain`, `contracts` and `@/lib/auth/require-member` | Starts with `import "server-only"`, has no directive, exports only async functions and types. Each function awaits `requireActiveMember()` at the top level of its body, outside `try` and before `createDatabase`.      |
+| `<name>-actions.ts` (action)     | The loader imports plus `@/server/a2-outbox-wake`                                                                                                                     | Starts with `"use server";` then `import "server-only"`, imports `zod`, exports only `export async function`. Each function is guarded as a loader is.                                                                   |
+| `page.tsx` under `app/v2`        | The preview imports plus `@/lib/auth/require-member`                                                                                                                  | May value-import a loader. A page that imports a loader imports no sample data. A wired page is listed in `wiredV2Pages` and calls `await requireMember();`.                                                             |
+| Components, hooks, state, layout | The preview imports                                                                                                                                                   | Import a loader with `import type` only, so nothing server-side is bundled. May import an action, whose export is a server action reference. No `@provena/*` import, even type-only, no `fetch` or other network client. |
+| Tests                            | The preview imports plus Vitest, Testing Library, `node:*` and `@/test/*`                                                                                             | A loader or action test may also import the loader imports, so `vi.mock` targets resolve.                                                                                                                                |
+
+No file under `/v2` is a Route Handler, and `app/v2/layout.tsx` and the files in
+`features/v2/sample-data/` stay out of a loader or action. A file named `-data` or
+`-actions` anywhere else under `/v2`, or with a `.tsx` extension, fails the scan.
+`features/v2/sample-data/` and `features/v2/kit/` hold no boundary files.
+
+A loader returns a frozen union a page can draw in full: `ready` with plain,
+serialisable view data, `empty` when the read succeeded and found nothing,
+`unavailable` when the read failed or the actor was refused, and `not_found` where
+a record is addressed. A failed read never renders as an empty list. A wired
+screen drops its `?state=` preview and covers those states with component tests on
+fixtures. The remaining screens keep their sample data until they are wired.
+
+| Route                                                    | Data source                        |
+| -------------------------------------------------------- | ---------------------------------- |
+| `/v2`                                                    | Sample data                        |
+| `/v2/chat`                                               | Sample data                        |
+| `/v2/clients`                                            | Sample data                        |
+| `/v2/companies`, `/v2/roles`                             | Redirect to `/v2/clients`, no data |
+| `/v2/sourcing`                                           | Sample data                        |
+| `/v2/candidates`                                         | Sample data                        |
+| `/v2/outreach`                                           | Sample data                        |
+| `/v2/triage`                                             | Sample data                        |
+| `/v2/metrics`, `/v2/database`, `/v2/mcp`, `/v2/settings` | Sample data                        |
 
 ## Features map
 
