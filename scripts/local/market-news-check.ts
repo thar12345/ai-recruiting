@@ -27,7 +27,7 @@ import {
  * release that activates it. The subjects file lives outside the repository. Without `--execute` the
  * command only says what it would do. With it the command reads the active prompt from the local
  * database, refuses unless that is the reviewed version 2, calls the provider once for each company
- * under the spend limit, and prints the kept and dropped events, the known events found and the cost.
+ * while the spend limit gates each call (it does not cap one), and prints the kept and dropped events, the known events found and the cost.
  * It writes nothing to any database.
  */
 

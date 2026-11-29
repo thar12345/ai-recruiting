@@ -125,9 +125,9 @@ select pg_temp.mc('exa-365-p');
 
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261129125525'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129125525'
     and revision.release_sha is null), 1,
-  'the ledger records the revision and keeps the runtime floor where the previous head left it');
+  'the ledger records the revision and raises the runtime floor to it: both runtimes read what it adds');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision > '20261129095038'
     and revision.revision <= '20261129125525'), 1,
@@ -794,7 +794,7 @@ select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
       prompt_row.prompt_template, 'UTF8'), 'sha256'), 'hex')
   from app.ai_prompt_versions as prompt_row
   where prompt_row.version_number = 2 and prompt_row.capability = 'market_news_research'),
-  '6686db3093a34cdddb2ba1519fe333efc4e62904b126a2b5a51c019ac492d08e', 'the version 2 template is the reviewed text');
+  'f36e164b387710178e261f9768f91162bcae95d2f784653e7c7a172f17282592', 'the version 2 template is the reviewed text');
 select is((select prompt_row.schema_hash from app.ai_prompt_versions as prompt_row
   where prompt_row.version_number = 2 and prompt_row.capability = 'market_news_research'),
   'de001a2df33401533981d039593e66d4db177cb55fcf908bfd25e105c87b43e2', 'and its schema is the reviewed schema');
