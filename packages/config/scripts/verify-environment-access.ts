@@ -623,6 +623,7 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["dispatchEvent"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
+  ["packages/domain/src/autonomous-sourcing/brief.ts", new Set(["crypto"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],
