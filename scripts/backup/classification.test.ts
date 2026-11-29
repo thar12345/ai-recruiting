@@ -77,6 +77,7 @@ test("loads the checked production classification", () => {
   ]);
   assert.equal(exported.length, 286);
   for (const name of [
+    "app.landing_search_requests",
     "app.candidacy_booking_refs",
     "app.calcom_accounts",
     "app.calcom_booking_alerts",

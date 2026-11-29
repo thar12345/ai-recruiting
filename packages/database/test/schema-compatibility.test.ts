@@ -1173,6 +1173,7 @@ describe("schema compatibility", () => {
     // floor stays at the authority migration.
     // The company workspace link adds one operator-only door that no runtime
     // role calls, so every runtime minimum stays where it was.
+    // Landing intake adds both runtime doors. Older deployments keep reading the additive schema.
     // The persona mode adds defaulted columns, widened checks and replaced
     // helpers of the same signature, which a deployed worker never notices, and
     // two web doors: the move to role personas and the read of a Role's mode.
@@ -1355,8 +1356,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129053016");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127081600");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129105209");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129093717");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

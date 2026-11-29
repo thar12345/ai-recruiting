@@ -869,7 +869,7 @@ $check$;
 -- it does not know the new policy keys and would read the policy panel as unavailable. The ledger
 -- floor stays where it was, so a deployed worker keeps running.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129053016', '20261127081500', null);
+values ('20261129105209', '20261127081500', null);
 
 reset search_path;
 reset role;

@@ -7083,6 +7083,23 @@ model calcom_booking_alerts {
   @@schema("app")
 }
 
+model landing_search_requests {
+  id               String    @id @db.Uuid
+  payload          Json
+  status           String    @default("pending")
+  claim_token      String?   @db.Uuid
+  claimed_at       DateTime? @db.Timestamptz(6)
+  attempt_count    Int       @default(0)
+  next_attempt_at  DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  slack_message_ts String?
+  created_at       DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  correlation_id   String    @db.Uuid
+
+  @@index([created_at], map: "landing_search_requests_created_idx")
+  @@index([next_attempt_at], map: "landing_search_requests_due_idx", where: raw("(status = 'pending'::text)"))
+  @@schema("app")
+}
+
 enum message_direction {
   inbound
   outbound
