@@ -52,6 +52,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [triage-replies.md](triage-replies.md)                                                         | Reply drafting and the outbound reply send.                                                                       |
 | [slack-client-approval.md](slack-client-approval.md)                                           | Slack topology, ingress, fail-closed decisions, cards and threads.                                                |
 | [booking-sync.md](booking-sync.md)                                                             | cal.com connections, secrets, webhook intake, the keep-or-drop rule, alerts and tasks, the not-booked task.       |
+| [client-connect-controls.md](client-connect-controls.md)                                       | Connection controls: derived health, the Company read, Member disconnect and source narrowing.                    |
 | [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md)                               | The `/mcp` endpoint: request order, bearer scope, tool runner, call log and rate counters.                        |
 | [client-connect.md](client-connect.md)                                                         | Client connect invite and OAuth sign-in: private link, doors, OAuth endpoints, tables, grant and token lifecycle. |
 | [web-application.md](web-application.md)                                                       | App Router, authentication, feature modules, design system, deploy.                                               |

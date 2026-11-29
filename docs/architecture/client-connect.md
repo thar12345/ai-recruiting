@@ -1,6 +1,6 @@
 # Client connect
 
-A Member invites one client contact to connect Provena to Claude through a seven-day private link. The invite names an existing Company or a proposed new company. This page covers the invite table, its three doors and its states, the OAuth authorization server that signs an assistant in, and the consent page where the client allows the connection and the Company is created.
+A Member invites one client contact to connect Provena to Claude through a seven-day private link. The invite names an existing Company or a proposed new company. This page covers the invite table, its three doors and its states, the OAuth authorization server that signs an assistant in, and the consent page where the client allows the connection and the Company is created. Reading, disconnecting and narrowing a connection are in [client-connect-controls.md](client-connect-controls.md).
 
 ## Flow
 
@@ -124,17 +124,17 @@ The route files are under `apps/workflows/src/app/.well-known` and `apps/workflo
 
 The migration is `supabase/migrations/20261129053752_mcp_oauth.sql`. All four tables are classified `exported`, hold hashes and client metadata and no personal data, and are read by `provena_backup` through `backup_select`. No runtime role holds a table privilege.
 
-| Door                                      | Caller       | Outcomes                                                                        |
-| ----------------------------------------- | ------------ | ------------------------------------------------------------------------------- |
-| `private.register_mcp_oauth_client`       | Worker       | `registered`, `invalid_request`                                                 |
-| `private.load_mcp_oauth_client`           | Worker       | `loaded`, `not_found`                                                           |
-| `private.begin_mcp_authorization`         | Worker       | `accepted`, `unknown_client`, `invalid_request`                                 |
-| `private.exchange_mcp_authorization_code` | Worker       | `issued`, `invalid_client`, `invalid_grant`, `invalid_request`                  |
-| `private.refresh_mcp_token`               | Worker       | `issued`, `invalid_client`, `invalid_grant`, `invalid_scope`, `invalid_request` |
-| `private.revoke_mcp_grant`                | Worker       | `revoked`, `ignored`, `invalid_request`                                         |
-| `private.authenticate_mcp_token`          | Worker       | `authenticated`, `unauthenticated`                                              |
-| `private.issue_mcp_authorization_code`    | Consent step | `issued`, `unavailable`, `invalid_request`. No runtime role can execute it.     |
-| `private.mcp_revoke_grant`                | Door callers | Locks the grant and revokes it once, with a system audit row. No runtime role.  |
+| Door                                      | Caller       | Outcomes                                                                                                                     |
+| ----------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `private.register_mcp_oauth_client`       | Worker       | `registered`, `invalid_request`                                                                                              |
+| `private.load_mcp_oauth_client`           | Worker       | `loaded`, `not_found`                                                                                                        |
+| `private.begin_mcp_authorization`         | Worker       | `accepted`, `unknown_client`, `invalid_request`                                                                              |
+| `private.exchange_mcp_authorization_code` | Worker       | `issued`, `invalid_client`, `invalid_grant`, `invalid_request`                                                               |
+| `private.refresh_mcp_token`               | Worker       | `issued`, `invalid_client`, `invalid_grant`, `invalid_scope`, `invalid_request`                                              |
+| `private.revoke_mcp_grant`                | Worker       | `revoked`, `ignored`, `invalid_request`                                                                                      |
+| `private.authenticate_mcp_token`          | Worker       | `authenticated`, `unauthenticated`                                                                                           |
+| `private.issue_mcp_authorization_code`    | Consent step | `issued`, `unavailable`, `invalid_request`. No runtime role can execute it.                                                  |
+| `private.mcp_revoke_grant`                | Door callers | Locks the grant and revokes it once, with a system audit row, and ends its connection with the same reason. No runtime role. |
 
 Only `provena_worker` can execute the seven doors. The repository is `packages/database/src/mcp-oauth-repository.ts`. A refusal is a closed outcome and never an exception.
 
@@ -207,7 +207,7 @@ The migration is `supabase/migrations/20261129074021_client_connect_consent.sql`
 
 - No Member screen calls the create and revoke doors, and none shows `needs_review`, the matched Company or `company_domain_mismatch`. Nothing sends a new link after `inviter_inactive`.
 - Allow does not queue a first context request, because no request table exists.
-- No Member action calls `private.mcp_revoke_grant`. Nothing ends a connection or narrows a source grant. Only a tool call on `/mcp` writes `last_seen_at`.
+- No Member screen calls the connection doors described in [client-connect-controls.md](client-connect-controls.md). Only a tool call on `/mcp` writes `last_seen_at`.
 - A browser that holds the invite cookie and opens an authorize link someone else forwarded can allow that person's assistant. The ten-minute handle, the shown redirect host and a warning above Allow reduce it, and no OAuth binding prevents it across origins.
 - Nothing deletes expired authorize requests, used grants or old dynamic clients, and every distinct dynamic registration adds a client row.
 - Registration and authorize have no rate limit. A route answers 405 for a method it does not define, even with the gate off.
