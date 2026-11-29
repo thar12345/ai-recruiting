@@ -127,6 +127,7 @@ values
   ('interested_reply_notifications'),
   ('job_description_versions'),
   ('job_runs'),
+  ('landing_search_requests'),
   ('linkedin_action_admissions'),
   ('linkedin_action_refunds'),
   ('linkedin_admission_observations'),

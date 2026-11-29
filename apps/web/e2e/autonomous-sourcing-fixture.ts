@@ -390,6 +390,27 @@ export async function archiveRole(roleId: string): Promise<void> {
   });
 }
 
+/**
+ * Moves a Role to the Role personas mode the way the door does, as the table owner: the settings row
+ * is created switched off when the Role never had one. The guard allows only this one move.
+ */
+export async function moveRoleToRolePersonas(
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  await withMigrator(async (owner) => {
+    await owner.query(
+      `insert into app.autonomous_sourcing_settings
+          (role_id, enabled, enabled_changed_by_member_id, enabled_changed_at, persona_mode, lock_version)
+        values ($1::uuid, false, $2::uuid, pg_catalog.now(), 'role_personas', 1)
+        on conflict (role_id) do update
+          set persona_mode = 'role_personas',
+              lock_version = app.autonomous_sourcing_settings.lock_version + 1`,
+      [roleId, memberId],
+    );
+  });
+}
+
 /** The Company Brain row stays; it just has no current version. */
 export async function clearCompanyBrainVersion(
   companyId: string,

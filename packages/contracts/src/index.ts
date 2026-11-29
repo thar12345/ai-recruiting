@@ -142,6 +142,8 @@ export {
   calcomBookingAlertRequestedEnvelopeSchema,
   calcomBookingAlertRequestedEventName,
   type CalcomBookingAlertRequestedEnvelope,
+  landingSearchNotifyRequestedEnvelopeSchema,
+  landingSearchNotifyRequestedEventName,
   calcomConnectionSetupRequestedEnvelopeSchema,
   calcomConnectionSetupRequestedEventName,
   type CalcomConnectionSetupRequestedEnvelope,
@@ -980,3 +982,9 @@ export {
   type AutonomousSourcingPolicyRequestProblemCode,
   type AutonomousSourcingPolicyRequestResult,
 } from "./autonomous-sourcing-policy.ts";
+
+export {
+  landingSearchRequestSchema,
+  landingSearchSubmissionSchema,
+  type LandingSearchRequest,
+} from "./landing-search-request.ts";

@@ -2,7 +2,7 @@
 -- the cycles that a role_personas cycle must fill and never changes, and three worker doors: one reads
 -- a Role's raw inputs and writes nothing, one saves a brief once, one reads a saved brief.
 begin;
-select plan(120);
+select plan(122);
 
 create temporary table brief_objects (signature text primary key, runtime_role text) on commit drop;
 insert into brief_objects (signature, runtime_role) values
@@ -19,7 +19,7 @@ select is((select pg_catalog.count(*)::integer from brief_objects as object_row
   where pg_catalog.to_regprocedure(object_row.signature) is not null),
   6, 'the three doors, the two helpers and the trigger function exist');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
-  where revision.revision = '20261129092303'
+  where revision.revision = '20261129121209'
     and revision.minimum_runtime_revision = '20261127081500'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor of the revision before it');
@@ -127,6 +127,14 @@ select is((select pg_catalog.string_agg(constraint_row.conname || ':' || constra
     and constraint_row.convalidated),
   'autonomous_sourcing_cycles_brief_fkey:f:r,autonomous_sourcing_cycles_brief_mode_check:c:-',
   'the cycle brief foreign key restricts deletes and the mode check is validated');
+select is((select pg_catalog.pg_get_constraintdef(constraint_row.oid)
+  from pg_catalog.pg_constraint as constraint_row
+  where constraint_row.conname = 'autonomous_sourcing_cycles_brief_fkey'),
+  'FOREIGN KEY (brief_id) REFERENCES app.autonomous_sourcing_briefs(id) ON DELETE RESTRICT',
+  'the cycle foreign key names the brief only, so Prisma does not read it as one-to-one through the unique index on role_id');
+select is((select pg_catalog.pg_get_triggerdef(trigger_row.oid) like '%BEFORE INSERT OR UPDATE OF brief_id ON app.autonomous_sourcing_cycles%'
+  from pg_catalog.pg_trigger as trigger_row where trigger_row.tgname = 'autonomous_sourcing_cycles_brief_pin'),
+  true, 'and the pin trigger runs before an insert and before an update of the column, which is where the same-Role check lives');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'autonomous_sourcing_cycles'
     and index_row.indexname = 'autonomous_sourcing_cycles_brief_idx'), 1,
@@ -205,20 +213,36 @@ insert into app.client_company_stages (company_id, headcount, latest_round, fund
   (pg_temp.tid(22), 80, null, null, null, 'provider');
 insert into app.company_brains (id, company_id) values
   (pg_temp.tid(41), pg_temp.tid(21)), (pg_temp.tid(43), pg_temp.tid(23));
+-- Company 21's version is a schema version 3 version: it is the only one that may hold the growth and
+-- customers sections, and it holds at most ten items of a section. Company 23's is a legacy version 1, which
+-- holds only the five old sections and has no limit on items, so it carries the 21 items the door cuts.
+insert into app.company_brain_versions (id, company_brain_id, version_number, source,
+  schema_version, content_checksum, section_coverage_json, created_by_member_id)
+select pg_temp.tid(51), pg_temp.tid(41), 1, 'human_edit', 3, pg_catalog.repeat('a', 64),
+  pg_catalog.jsonb_object_agg(section.name, pg_catalog.jsonb_build_object(
+    'coverage', case when section.name in ('technology_and_engineering', 'founders_and_team')
+      then 'unknown' else 'supported' end,
+    'provenance', 'cpl_edited', 'researched_at', null, 'human_edit_reason', 'Fixture.')),
+  pg_temp.tid(11)
+from (values ('what_they_do'), ('customers_and_business_model'), ('competitor'),
+  ('technology_and_engineering'), ('stage_and_funding'), ('growth_and_momentum'),
+  ('founders_and_team'), ('selling_point'), ('talent_source')) as section (name);
 insert into app.company_brain_versions (id, company_brain_id, version_number, source,
   schema_version, content_checksum, section_coverage_json, created_by_member_id) values
-  (pg_temp.tid(51), pg_temp.tid(41), 1, 'human_edit', 1, 'brief-fixture-21', '{}'::jsonb, pg_temp.tid(11)),
   (pg_temp.tid(53), pg_temp.tid(43), 1, 'human_edit', 1, 'brief-fixture-23', '{}'::jsonb, pg_temp.tid(11));
-insert into app.company_brain_items (company_brain_version_id, section, display_text, ordinal) values
-  (pg_temp.tid(51), 'what_they_do', 'Builds observability for platform teams', 0),
-  (pg_temp.tid(51), 'customers_and_business_model', 'Sells annual contracts to engineering leaders', 0),
-  (pg_temp.tid(51), 'stage_and_funding', 'Series B led by a large fund', 0),
-  (pg_temp.tid(51), 'competitor', 'Another Observability Co', 0),
-  (pg_temp.tid(51), 'selling_point', 'Strong brand', 0),
-  (pg_temp.tid(51), 'talent_source', 'Platform teams at larger companies', 0),
-  (pg_temp.tid(51), 'what_they_do', '   ', 1);
+insert into app.company_brain_items (company_brain_version_id, section, display_text, ordinal, stable_key,
+  origin_kind, created_by_member_id) values
+  (pg_temp.tid(51), 'what_they_do', 'Builds observability for platform teams', 0, 'what:0', 'human_authored', pg_temp.tid(11)),
+  (pg_temp.tid(51), 'customers_and_business_model', 'Sells annual contracts to engineering leaders', 0, 'cust:0', 'human_authored', pg_temp.tid(11)),
+  (pg_temp.tid(51), 'stage_and_funding', 'Series B led by a large fund', 0, 'stage:0', 'human_authored', pg_temp.tid(11)),
+  (pg_temp.tid(51), 'competitor', 'Another Observability Co', 0, 'comp:0', 'human_authored', pg_temp.tid(11)),
+  (pg_temp.tid(51), 'selling_point', 'Strong brand', 0, 'sell:0', 'human_authored', pg_temp.tid(11)),
+  (pg_temp.tid(51), 'talent_source', 'Platform teams at larger companies', 0, 'talent:0', 'human_authored', pg_temp.tid(11)),
+  (pg_temp.tid(51), 'what_they_do', '   ', 1, 'what:1', 'human_authored', pg_temp.tid(11)),
+  (pg_temp.tid(51), 'growth_and_momentum', 'Growth line 0', 0, 'growth:0', 'human_authored', pg_temp.tid(11)),
+  (pg_temp.tid(51), 'growth_and_momentum', 'Growth line 1', 1, 'growth:1', 'human_authored', pg_temp.tid(11));
 insert into app.company_brain_items (company_brain_version_id, section, display_text, ordinal)
-select pg_temp.tid(51), 'growth_and_momentum', 'Growth line ' || series.n::text, series.n
+select pg_temp.tid(53), 'what_they_do', 'Legacy line ' || series.n::text, series.n
 from pg_catalog.generate_series(0, 20) as series (n);
 update app.company_brains set current_version_id = pg_temp.tid(51) where id = pg_temp.tid(41);
 update app.company_brains set current_version_id = pg_temp.tid(53) where id = pg_temp.tid(43);
@@ -345,15 +369,16 @@ create function pg_temp.brain_line(p_role integer) returns text language sql as 
     || pg_catalog.jsonb_array_length(pg_temp.inp(pg_temp.tid(p_role * 100)) #> '{roleBrain,items}')::text || '|'
     || pg_catalog.jsonb_typeof(pg_temp.inp(pg_temp.tid(p_role * 100)) #> '{roleBrain,seniorityBand}')
 $function$;
--- The distinct sections of Role 1's item list, sorted, and how many items one section has.
-create function pg_temp.sections(p_path text[]) returns text language sql as $function$
+-- The distinct sections of a Role's item list, sorted, and how many items one section has.
+create function pg_temp.sections(p_role integer, p_path text[]) returns text language sql as $function$
   select pg_catalog.string_agg(listed.section, ',' order by listed.section collate pg_catalog."C")
   from (select distinct item ->> 'section' as section
-    from pg_catalog.jsonb_array_elements(pg_temp.inp(pg_temp.tid(100)) #> p_path) as item) as listed
+    from pg_catalog.jsonb_array_elements(pg_temp.inp(pg_temp.tid(p_role * 100)) #> p_path) as item) as listed
 $function$;
-create function pg_temp.section_count(p_path text[], p_section text) returns integer language sql as $function$
+create function pg_temp.section_count(p_role integer, p_path text[], p_section text) returns integer
+language sql as $function$
   select pg_catalog.count(*)::integer
-  from pg_catalog.jsonb_array_elements(pg_temp.inp(pg_temp.tid(100)) #> p_path) as item
+  from pg_catalog.jsonb_array_elements(pg_temp.inp(pg_temp.tid(p_role * 100)) #> p_path) as item
   where item ->> 'section' = p_section
 $function$;
 create function pg_temp.save(p_role uuid, p_kind text, p_rbv uuid, p_cbv uuid, p_lock bigint, p_brief jsonb,
@@ -406,7 +431,7 @@ create function pg_temp.brief_rows(p_role integer) returns integer language sql 
     pg_temp.tid(p_role * 100)))::integer
 $function$;
 grant execute on function pg_temp.inp(uuid), pg_temp.inp_outcome(uuid), pg_temp.brain_line(integer),
-  pg_temp.sections(text[]), pg_temp.section_count(text[], text),
+  pg_temp.sections(integer, text[]), pg_temp.section_count(integer, text[], text),
   pg_temp.save(uuid, text, uuid, uuid, bigint, jsonb, text, integer, integer, integer),
   pg_temp.save1(jsonb, text), pg_temp.outcome_of(text), pg_temp.id_of(text),
   pg_temp.remember(text, text), pg_temp.recalled(text), pg_temp.loaded(uuid, uuid),
@@ -429,7 +454,7 @@ select is(pg_catalog.split_part(pg_temp.brain_line(1), '|', 1) || '|' || pg_cata
   'the approved current version is read, with its band');
 select is(pg_temp.inp(pg_temp.tid(100)) #> '{roleBrain,seniorityBand}',
   '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb, 'and the band is the stored one');
-select is(pg_temp.section_count('{roleBrain,items}', 'must_have'), 50,
+select is(pg_temp.section_count(1, '{roleBrain,items}', 'must_have'), 50,
   '51 must-haves and a blank are cut to 50');
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.jsonb_array_elements(pg_temp.inp(pg_temp.tid(100)) #> '{roleBrain,items}') as item
@@ -440,7 +465,7 @@ select is((select pg_catalog.max((item ->> 'ordinal')::integer)
 select is((select pg_catalog.char_length(item ->> 'text')
   from pg_catalog.jsonb_array_elements(pg_temp.inp(pg_temp.tid(100)) #> '{roleBrain,items}') as item
   where item ->> 'section' = 'nice_to_have'), 5000, 'a 6,000 character item is cut to 5,000');
-select is(pg_temp.sections('{roleBrain,items}'),
+select is(pg_temp.sections(1, '{roleBrain,items}'),
   'anti_pattern,location_rule,must_have,nice_to_have,seniority,target_background,target_company',
   'only the seven sections the brief reads come back, never salary or selling points');
 select is((select item ->> 'sourceKey'
@@ -448,11 +473,11 @@ select is((select item ->> 'sourceKey'
   where item ->> 'section' = 'target_company'), 'target:1', 'every item carries its stable key');
 select is(pg_temp.inp(pg_temp.tid(100)) #>> '{companyBrain,versionId}', pg_temp.tid(51)::text,
   'the Company Brain version of the Role''s Company is read');
-select is(pg_temp.section_count('{companyBrain,items}', 'growth_and_momentum'), 20, 'the 21 growth items are cut to 20');
-select is(pg_temp.sections('{companyBrain,items}'),
+select is(pg_temp.section_count(6, '{companyBrain,items}', 'what_they_do'), 20, 'a legacy Company Brain version with 21 items in a section is cut to 20');
+select is(pg_temp.sections(1, '{companyBrain,items}'),
   'customers_and_business_model,growth_and_momentum,stage_and_funding,what_they_do',
   'only the four company sections come back, never competitors, selling points or talent sources');
-select is(pg_temp.section_count('{companyBrain,items}', 'what_they_do'), 1, 'a blank company item is left out');
+select is(pg_temp.section_count(1, '{companyBrain,items}', 'what_they_do'), 1, 'a blank company item is left out');
 select is(pg_temp.inp(pg_temp.tid(100)) -> 'clientStage',
   '{"headcount": 50, "latestRound": "series_b", "lockVersion": 1, "fundingTotalUsd": 40000000, "growthBasisPoints": 18000}'::jsonb,
   'the client stage is read with its lock version');
@@ -774,7 +799,7 @@ select is(pg_temp.trap(pg_catalog.format($q$select pg_temp.mk_cycle(1, 1, 'role_
 select is(pg_temp.trap(pg_catalog.format($q$select pg_temp.mk_cycle(5, 1, 'per_company', %L)$q$, pg_temp.tid(705))),
   'autonomous_sourcing_cycles_brief_mode_check', 'a per_company cycle with a brief is refused');
 select is(pg_temp.trap(pg_catalog.format($q$select pg_temp.mk_cycle(1, 1, 'role_personas', %L)$q$, pg_temp.tid(708))),
-  'autonomous_sourcing_cycles_brief_fkey', 'a cycle that points at another Role''s brief violates the foreign key');
+  'autonomous_sourcing_cycles_brief_role_check', 'a cycle that points at another Role''s brief is refused by the trigger');
 select is(pg_temp.trap(pg_catalog.format($q$select pg_temp.mk_cycle(1, 1, 'role_personas', %L)$q$,
   pg_temp.id_of(pg_temp.recalled('first')))), 'ok', 'a role_personas cycle with a brief of its own Role is accepted');
 select is(pg_temp.trap(pg_catalog.format($q$select pg_temp.mk_cycle(5, 1, 'per_company', null)$q$)), 'ok',

@@ -310,7 +310,9 @@ Rate and credit handling in code:
   The deploy workflows pass an allowlist to Vercel at deploy time. Instantly secrets
   are forwarded only when the Instantly gate is `1`. Slack secrets only when the
   Slack gate is `1`, except that workflows also receives `SLACK_BOT_TOKEN` when
-  `SLACK_INTERESTED_REPLY_CHANNEL_ID` is set. Release-only values never enter a
+  an internal notification channel is set. The workflow-only channel settings
+  are `SLACK_INTERESTED_REPLY_CHANNEL_ID`, `SLACK_BOOKING_ALERT_CHANNEL_ID`,
+  and `SLACK_SEARCH_REQUEST_CHANNEL_ID`. Release-only values never enter a
   runtime.
 - Web holds `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN`, `OPENAI_API_KEY` (the agent
   chat turn only), `INNGEST_EVENT_KEY`, `DATABASE_URL`, the service tokens and the
