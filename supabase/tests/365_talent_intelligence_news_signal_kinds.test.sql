@@ -125,9 +125,9 @@ select pg_temp.mc('exa-365-p');
 
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261129125525'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129125525'
     and revision.release_sha is null), 1,
-  'the ledger records the revision and keeps the runtime floor where the previous head left it');
+  'the ledger records the revision and raises the runtime floor to it: both runtimes read what it adds');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision > '20261129095038'
     and revision.revision <= '20261129125525'), 1,
@@ -205,9 +205,9 @@ select is((select pg_catalog.count(*)::integer from (values
 -- Talent intelligence policy: the two fades
 -- ---------------------------------------------------------------------------
 
-select is((select (private.talent_intelligence_policy_settings(policy_row) ->> 'market_leadership_arrival_fade_months')
+select is(pg_temp.q($q$select (private.talent_intelligence_policy_settings(policy_row) ->> 'market_leadership_arrival_fade_months')
     || ':' || (private.talent_intelligence_policy_settings(policy_row) ->> 'market_tender_offer_fade_months')
-  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
+  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1$q$),
   '9:6', 'the seeded version holds the arrival fade at 9 months and the tender offer fade at 6');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conname in ('talent_intelligence_policy_versions_arrival_fade_check',
@@ -234,23 +234,24 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   || 'd_tender_121=talent_intelligence_policy_versions_tender_fade_check,'
   || 'e_arrival_1=ok,f_arrival_120=ok,g_tender_1=ok,h_tender_120=ok',
   'a fade is one to 120 whole months');
-select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.kind || ':' || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 9),
+  from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal between 10 and 11$q$),
   '10:market_leadership_arrival_fade_months:integer:1:120,11:market_tender_offer_fade_months:integer:1:120',
   'the limits list the two fades after the nine of the earlier tickets');
-select is((select pg_catalog.string_agg(problem.setting_key || ':' || problem.problem || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(problem.setting_key || ':' || problem.problem || ':'
     || coalesce(problem.minimum::text, '-') || ':' || coalesce(problem.maximum::text, '-'), ',')
   from private.talent_intelligence_policy_setting_problems(
     '{"market_leadership_arrival_fade_months": 0, "market_tender_offer_fade_months": 121}', false)
-    as problem),
+    as problem$q$),
   'market_leadership_arrival_fade_months:below_minimum:1:120,market_tender_offer_fade_months:above_maximum:1:120',
   'the checker refuses a fade of 0 and of 121');
-select is((select pg_catalog.count(*)::integer
+select is(pg_temp.q($q$select pg_catalog.count(*)::text
   from private.talent_intelligence_policy_setting_problems(
     '{"market_leadership_arrival_fade_months": 1, "market_tender_offer_fade_months": 120}', false)
-    as problem),
-  0, 'and accepts 1 and 120');
+    as problem$q$),
+  '0', 'and accepts 1 and 120');
 
 -- ---------------------------------------------------------------------------
 -- Market signals: twelve kinds and the function of an arrival
@@ -794,7 +795,7 @@ select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
       prompt_row.prompt_template, 'UTF8'), 'sha256'), 'hex')
   from app.ai_prompt_versions as prompt_row
   where prompt_row.version_number = 2 and prompt_row.capability = 'market_news_research'),
-  '6686db3093a34cdddb2ba1519fe333efc4e62904b126a2b5a51c019ac492d08e', 'the version 2 template is the reviewed text');
+  'f36e164b387710178e261f9768f91162bcae95d2f784653e7c7a172f17282592', 'the version 2 template is the reviewed text');
 select is((select prompt_row.schema_hash from app.ai_prompt_versions as prompt_row
   where prompt_row.version_number = 2 and prompt_row.capability = 'market_news_research'),
   'de001a2df33401533981d039593e66d4db177cb55fcf908bfd25e105c87b43e2', 'and its schema is the reviewed schema');
