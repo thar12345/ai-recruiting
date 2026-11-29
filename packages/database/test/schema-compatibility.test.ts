@@ -1206,7 +1206,12 @@ describe("schema compatibility", () => {
     // have, so the worker's minimum moves with the head; the plan's load door has no deployed
     // caller and the web's stats door none yet, so the web minimum and the ledger floor stay where
     // they were.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129200342");
+    // The persona round adds a check on a job type nothing writes yet, two helpers and eight doors:
+    // seven for the worker and one panel read for the web. The worker's new function calls the
+    // worker's doors, which an older database does not have, so the worker's minimum moves with the
+    // head. The panel read has no caller yet, so the web minimum and the ledger floor stay where
+    // they were.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129214437");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1380,7 +1385,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129105209");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129200342");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129214437");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
