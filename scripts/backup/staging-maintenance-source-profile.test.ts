@@ -93,6 +93,7 @@ test("review source pins the hosted October 8 contract without changing older pr
     "chat_sourcing_exa",
     "client_mailbox_staging",
     "client_mailbox_production",
+    "linkedin_staging",
   ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
@@ -107,6 +108,78 @@ test("review source pins the hosted October 8 contract without changing older pr
     ["20261009000000", "20261009000000"],
   ])
     assert.throws(() => stagingMaintenanceSourceFromLedger(head!, floor!));
+});
+
+test("LinkedIn recovery is staging-only and pins both serving runtime windows", () => {
+  const profile = "linkedin_staging";
+  const staging = "awlmdhtbmdygijyshhyp";
+  const production = "rnhlaavrhzcjalzhsomi";
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      "refs/heads/main",
+      profile,
+      staging,
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      "refs/heads/main",
+      profile,
+      production,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      "refs/heads/production-release",
+      profile,
+      production,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      "refs/heads/release-candidate/other",
+      profile,
+      staging,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceRuntimeWindowMatches(
+      profile,
+      "staging",
+      false,
+      "20261127080700",
+      "20261127080900",
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceRuntimeWindowMatches(
+      profile,
+      "staging",
+      true,
+      "20261127080900",
+      "20261127080900",
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceRuntimeWindowMatches(
+      profile,
+      "staging",
+      false,
+      "20261127080900",
+      "20261127080900",
+    ),
+    false,
+  );
 });
 
 test("client-mailbox profiles only admit their exact environment, project and runtime windows", () => {
