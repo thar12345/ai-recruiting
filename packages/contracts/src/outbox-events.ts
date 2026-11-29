@@ -364,6 +364,33 @@ export type WebhookProcessRequestedEnvelope = z.infer<
   typeof webhookProcessRequestedEnvelopeSchema
 >;
 
+export const contextItemExtractionRequestedEventName =
+  "provena/context-item.extraction.requested.v1" as const;
+
+/**
+ * A context item completing, through `private.accept_context_item_part`, is the
+ * producer for this event, and extraction is its consumer. `recordId` is the
+ * `app.context_items.id`. The text is read inside the step that uses it, never
+ * carried here. Produced by MC-07; consumed by MC-14.
+ *
+ * `roleId` is the Role the item is about, or null for a Company-wide item.
+ * `companyId` is always set because the door derives it from the connection.
+ */
+export const contextItemExtractionRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextItemExtractionRequestedEnvelope = z.infer<
+  typeof contextItemExtractionRequestedEnvelopeSchema
+>;
+
 /** Publish pins the batch and canonical initial outbox UUID; retries retain IDs-only lineage. */
 export const publicationEnrichmentRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -964,6 +991,11 @@ const outboxEventRegistrySource = {
   "provena/company-brain.generate.requested.v1": Object.freeze({
     lane: "bulk",
     schema: companyBrainGenerationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextItemExtractionRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextItemExtractionRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/enrollment.resume.requested.v1": Object.freeze({

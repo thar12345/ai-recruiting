@@ -148,6 +148,8 @@ export {
   interestedReplyNotifyRequestedEnvelopeSchema,
   interestedReplyNotifyRequestedEventName,
   type InterestedReplyNotifyRequestedEnvelope,
+  contextItemExtractionRequestedEnvelopeSchema,
+  contextItemExtractionRequestedEventName,
   webhookProcessRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
@@ -163,6 +165,7 @@ export {
   type MessageDraftGenerateRequestedEnvelope,
   type TriageClassificationRunRequestedEnvelope,
   type TriageReplySendRequestedEnvelope,
+  type ContextItemExtractionRequestedEnvelope,
   type WebhookProcessRequestedEnvelope,
 } from "./outbox-events.ts";
 export {

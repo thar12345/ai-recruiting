@@ -12,6 +12,7 @@ import {
   interestedReplyNotifyRequestedEventName,
   calcomBookingAlertRequestedEventName,
   calcomConnectionSetupRequestedEventName,
+  contextItemExtractionRequestedEventName,
   marketCompanyRefreshRequestedEventName,
   marketHeadcountBackfillRequestedEventName,
   marketNewsResearchRequestedEventName,
@@ -59,6 +60,7 @@ describe("outbox event registry", () => {
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
+      "provena/context-item.extraction.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
       "provena/interested-reply.notify.requested.v1",
@@ -877,6 +879,7 @@ describe("outbox event registry", () => {
       "provena/calcom.booking.alert.requested.v1",
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
+      "provena/context-item.extraction.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
       "provena/interested-reply.notify.requested.v1",
@@ -942,6 +945,7 @@ describe("outbox event registry", () => {
       "provena/calcom.connection.setup.requested.v1": true,
       "provena/campaign-copy.draft.requested.v1": true,
       "provena/company-brain.generate.requested.v1": true,
+      "provena/context-item.extraction.requested.v1": true,
       "provena/enrollment.resume.requested.v1": true,
       "provena/enrollment.stop.requested.v1": true,
       "provena/interested-reply.notify.requested.v1": true,
@@ -1615,6 +1619,59 @@ describe("validateOutboxEvent", () => {
       },
     );
     expect(result.ok).toBe(false);
+  });
+
+  /**
+   * `private.accept_context_item_part` builds exactly this payload, so the
+   * producer and the registration are checked as one.
+   */
+  it("accepts the payload the context item accept door builds", () => {
+    for (const roleId of [null, "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"]) {
+      const result = validateOutboxEvent(
+        contextItemExtractionRequestedEventName,
+        1,
+        envelope({ roleId }),
+      );
+      expect(result.ok).toBe(true);
+    }
+    expect(genericOutboxEventNames).toContain(
+      contextItemExtractionRequestedEventName,
+    );
+    expect(
+      outboxEventRegistry[contextItemExtractionRequestedEventName].lane,
+    ).toBe("bulk");
+  });
+
+  it("refuses a context item event that carries text or lacks its Company", () => {
+    expect(
+      validateOutboxEvent(contextItemExtractionRequestedEventName, 1, {
+        ...envelope(),
+        content: "Northwind wants a platform engineer",
+      }).ok,
+    ).toBe(false);
+    const withLeak = validateOutboxEvent(
+      contextItemExtractionRequestedEventName,
+      1,
+      {
+        ...envelope(),
+        body: "Hi Dana, I am reaching out about a staff engineering role at Northwind.",
+      },
+    );
+    expect(withLeak.ok).toBe(false);
+    expect(
+      validateOutboxEvent(
+        contextItemExtractionRequestedEventName,
+        1,
+        envelope({ companyId: null }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateOutboxEvent(
+        contextItemExtractionRequestedEventName,
+        1,
+        envelope({ candidacyId: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f" }),
+      ).ok,
+    ).toBe(false);
   });
 
   it("never echoes a rejected value back to the caller", () => {
