@@ -7,9 +7,11 @@
  */
 
 import { autonomousSourcingSearchQueryMentionsProtectedAttribute } from "@provena/contracts";
-import type {
-  AutonomousSourcingStoredPersona,
-  PartialCalendarDate,
+import {
+  autonomousSourcingSearchTextMaximumLength,
+  composeAutonomousSourcingSearchText,
+  type AutonomousSourcingStoredPersona,
+  type PartialCalendarDate,
 } from "@provena/domain";
 
 import {
@@ -23,7 +25,8 @@ import { professionalExperienceMonths } from "./sourcing-professional-experience
 import { titleCloseness } from "./sourcing-title-match.ts";
 
 /** The most characters the Exa adapter and the searches table accept. */
-export const autonomousSourcingSearchQueryMaximumLength = 500;
+export const autonomousSourcingSearchQueryMaximumLength =
+  autonomousSourcingSearchTextMaximumLength;
 
 /** Titles read as near when their closeness reaches this. */
 const nearTitleCloseness = 0.5;
@@ -35,38 +38,13 @@ export type AutonomousSourcingSearchQueryResult =
       reason: "protected_attribute" | "empty" | "too_long";
     }>;
 
-function oneLine(value: string): string {
-  return value.replace(/\s+/gu, " ").trim();
-}
-
-function employmentPhrase(
-  employment: AutonomousSourcingStoredPersona["employment"],
-): string {
-  if (employment === "current") return "currently at";
-  if (employment === "former") return "formerly at";
-  return "at";
-}
-
-function queryText(
-  titles: readonly string[],
-  employment: AutonomousSourcingStoredPersona["employment"],
-  company: string,
-  domain: string | null,
-  locations: readonly string[],
-): string {
-  const place = locations.length === 0 ? "" : ` in ${locations.join(" or ")}`;
-  const site = domain === null ? "" : ` (${domain})`;
-  return `${titles.join(" or ")} ${employmentPhrase(employment)} ${company}${site}${place}`;
-}
-
 /**
  * The one query for a persona: the titles, whether the person is there now or
- * was, the company, its domain when known, and the places. Experience, tenure
- * and education are never in the text; code checks them. A text over 500
- * characters loses its trailing titles first (one stays), then its places, then
- * the domain, and is refused when that is still too long. The protected screen
- * runs last, over the whole text, because the query adds a company name and a
- * place the persona's own screen never read.
+ * was, the company, its domain when known, and the places, written by the
+ * shared sentence builder. Experience, tenure and education are never in the
+ * text; code checks them. The protected screen runs last, over the whole text,
+ * because the query adds a company name and a place the persona's own screen
+ * never read.
  */
 export function compileAutonomousSourcingSearchQuery(input: {
   persona: Pick<
@@ -76,77 +54,25 @@ export function compileAutonomousSourcingSearchQuery(input: {
   companyName: string;
   companyDomain: string | null;
 }): AutonomousSourcingSearchQueryResult {
-  const company = oneLine(input.companyName);
-  const titles = input.persona.titles
-    .map(oneLine)
-    .filter((title) => title !== "");
-  const locations = input.persona.locations
-    .map(oneLine)
-    .filter((location) => location !== "");
-  const domain =
-    input.companyDomain === null ? null : oneLine(input.companyDomain) || null;
-  if (company === "" || titles.length === 0) {
+  const composed = composeAutonomousSourcingSearchText({
+    company: { domain: input.companyDomain, name: input.companyName },
+    employment: input.persona.employment,
+    locations: input.persona.locations,
+    titles: input.persona.titles,
+  });
+  if (composed.outcome === "refused") {
     return Object.freeze({
       outcome: "refused" as const,
-      reason: "empty" as const,
+      reason: composed.reason,
     });
   }
-
-  const fits = (text: string) =>
-    text.length <= autonomousSourcingSearchQueryMaximumLength;
-  let keptTitles = titles;
-  let keptLocations = locations;
-  let keptDomain = domain;
-  let text = queryText(
-    keptTitles,
-    input.persona.employment,
-    company,
-    keptDomain,
-    keptLocations,
-  );
-  while (!fits(text) && keptTitles.length > 1) {
-    keptTitles = keptTitles.slice(0, -1);
-    text = queryText(
-      keptTitles,
-      input.persona.employment,
-      company,
-      keptDomain,
-      keptLocations,
-    );
-  }
-  while (!fits(text) && keptLocations.length > 0) {
-    keptLocations = keptLocations.slice(0, -1);
-    text = queryText(
-      keptTitles,
-      input.persona.employment,
-      company,
-      keptDomain,
-      keptLocations,
-    );
-  }
-  if (!fits(text) && keptDomain !== null) {
-    keptDomain = null;
-    text = queryText(
-      keptTitles,
-      input.persona.employment,
-      company,
-      keptDomain,
-      keptLocations,
-    );
-  }
-  if (!fits(text)) {
-    return Object.freeze({
-      outcome: "refused" as const,
-      reason: "too_long" as const,
-    });
-  }
-  if (autonomousSourcingSearchQueryMentionsProtectedAttribute(text)) {
+  if (autonomousSourcingSearchQueryMentionsProtectedAttribute(composed.text)) {
     return Object.freeze({
       outcome: "refused" as const,
       reason: "protected_attribute" as const,
     });
   }
-  return Object.freeze({ outcome: "compiled" as const, query: text });
+  return Object.freeze({ outcome: "compiled" as const, query: composed.text });
 }
 
 // ---------------------------------------------------------------------------
