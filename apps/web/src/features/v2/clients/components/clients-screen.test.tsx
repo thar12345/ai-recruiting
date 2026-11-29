@@ -108,7 +108,7 @@ describe("ClientsScreen", () => {
         screen.getByRole("button", { name: productCompanies.create.trigger }),
       ).toBeEnabled();
       expect(
-        screen.getByRole("button", { name: productRoles.create.trigger }),
+        screen.getByRole("button", { name: clients.newRole }),
       ).toBeEnabled();
       expect(names(companyChips())).toEqual([
         kit.allCompanies,
@@ -128,9 +128,9 @@ describe("ClientsScreen", () => {
       expect(
         screen.getByRole("button", { name: productCompanies.create.trigger }),
       ).toHaveClass("border-v2-input");
-      expect(
-        screen.getByRole("button", { name: productRoles.create.trigger }),
-      ).toHaveClass("bg-v2-accent");
+      expect(screen.getByRole("button", { name: clients.newRole })).toHaveClass(
+        "bg-v2-accent",
+      );
     });
 
     it("shows every company card, then all roles with the tab counts", () => {
@@ -536,9 +536,7 @@ describe("ClientsScreen", () => {
     it("lands a created Draft on its company's Draft tab with a toast", async () => {
       renderAt();
 
-      fireEvent.click(
-        screen.getByRole("button", { name: productRoles.create.trigger }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: clients.newRole }));
       const dialog = screen.getByRole("dialog", {
         name: productRoles.create.title,
       });
@@ -567,7 +565,7 @@ describe("ClientsScreen", () => {
       expect(names(roleChips())).toContain("Growth Lead");
       await waitFor(() =>
         expect(document.activeElement).toBe(
-          screen.getByRole("button", { name: productRoles.create.trigger }),
+          screen.getByRole("button", { name: clients.newRole }),
         ),
       );
 
@@ -593,7 +591,7 @@ describe("ClientsScreen", () => {
       expect(names(companyChips())).toEqual([kit.allCompanies]);
       expect(pressed(companyChips())).toEqual([kit.allCompanies]);
       expect(
-        screen.getByRole("button", { name: productRoles.create.trigger }),
+        screen.getByRole("button", { name: clients.newRole }),
       ).toBeEnabled();
 
       fireEvent.click(screen.getByRole("button", { name: "Draft 0" }));
@@ -604,9 +602,7 @@ describe("ClientsScreen", () => {
     it("keeps the preview state when a Draft is created", async () => {
       renderAt("?state=empty");
 
-      fireEvent.click(
-        screen.getByRole("button", { name: productRoles.create.trigger }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: clients.newRole }));
       const dialog = screen.getByRole("dialog", {
         name: productRoles.create.title,
       });
@@ -646,7 +642,7 @@ describe("ClientsScreen", () => {
         screen.getByRole("button", { name: productCompanies.create.trigger }),
       ).toBeDisabled();
       expect(
-        screen.getByRole("button", { name: productRoles.create.trigger }),
+        screen.getByRole("button", { name: clients.newRole }),
       ).toBeDisabled();
       expect(cards()).toHaveLength(0);
       expect(screen.queryByRole("table")).toBeNull();

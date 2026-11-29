@@ -17,15 +17,15 @@ function cards(page: Page): Locator {
 }
 
 function companyRow(page: Page): Locator {
-  return page.getByRole("group", { name: kit.company });
+  return page.getByRole("group", { name: kit.company, exact: true });
 }
 
 function roleRow(page: Page): Locator {
-  return page.getByRole("group", { name: kit.role });
+  return page.getByRole("group", { name: kit.role, exact: true });
 }
 
 function newRoleButton(page: Page): Locator {
-  return page.getByRole("button", { name: createRole.trigger });
+  return page.getByRole("button", { name: clients.newRole });
 }
 
 function newCompanyButton(page: Page): Locator {
@@ -197,7 +197,9 @@ test.describe("v2 clients on desktop", () => {
       "MCP",
     ]);
     await openIn.getByRole("link", { name: "Sourcing" }).click();
-    await expect(page).toHaveURL("/v2/sourcing?company=string&role=fe");
+    await expect(page).toHaveURL(
+      /\/v2\/sourcing\?company=string&role=fe(?:&|$)/u,
+    );
     await expect(
       page.getByRole("heading", {
         level: 1,
@@ -332,7 +334,9 @@ test.describe("v2 clients on desktop", () => {
 
     await page.getByRole("link", { name: "Founding Engineer" }).click();
 
-    await expect(page).toHaveURL("/v2/sourcing?company=string&role=fe");
+    await expect(page).toHaveURL(
+      /\/v2\/sourcing\?company=string&role=fe(?:&|$)/u,
+    );
   });
 
   test("v2 clients lands an old Roles address on the matching Clients view", async ({

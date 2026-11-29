@@ -114,20 +114,24 @@ export function turnFocusMatches(
 /**
  * The link for a target in a message. A missing company comes from the focus
  * the message was answered under, and a missing role only when the target is
- * on that company, so a Harbor link never carries String's role.
+ * on that company, so a Harbor link never carries String's role. Clients is
+ * the exception: a role there opens that role's detail instead of the company
+ * and its role list, so only a role the target names is carried.
  */
 export function chatTargetHref(
   target: V2ChatTarget,
   snapshot: ChatFocus,
 ): Route {
   const company = target.company ?? snapshot.companyId;
-  const sameCompany =
-    target.company === undefined || target.company === snapshot.companyId;
+  const inheritsRole =
+    target.screen !== "clients" &&
+    (target.company === undefined || target.company === snapshot.companyId);
 
   return v2Href(v2Routes[target.screen], {
     company,
     role:
-      target.role ?? (sameCompany ? (snapshot.roleId ?? undefined) : undefined),
+      target.role ??
+      (inheritsRole ? (snapshot.roleId ?? undefined) : undefined),
     view: target.view,
   });
 }

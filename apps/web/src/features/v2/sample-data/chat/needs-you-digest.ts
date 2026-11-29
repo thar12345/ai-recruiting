@@ -112,13 +112,16 @@ function briefItems(roleId: SampleRoleId): NeedsYouDigestItem[] {
 
 function clientItems(roleId: SampleRoleId): NeedsYouDigestItem[] {
   const overdue = sampleHomeDashboard.dueToday.find(
-    (item) => item.kind === "overdueChase" && item.roleId === roleId,
+    (item) =>
+      item.kind === "chaseDecision" &&
+      item.due === "overdue" &&
+      item.roleId === roleId,
   );
   const candidate = sampleCandidates.find(
     (person) => person.roleId === roleId && person.stage === "withClient",
   );
 
-  if (overdue?.kind !== "overdueChase" || candidate === undefined) return [];
+  if (overdue?.kind !== "chaseDecision" || candidate === undefined) return [];
 
   const company = companyOf(roleId);
 

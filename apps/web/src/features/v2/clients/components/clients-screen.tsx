@@ -70,7 +70,6 @@ function detailOf(
  */
 export function ClientsScreen() {
   const t = useTranslations("V2.Clients");
-  const createRole = useTranslations("Product.Roles.create");
   const createCompany = useTranslations("Product.Companies.create");
   const companiesEmpty = useTranslations("Product.Companies.empty");
   const { showToast } = useV2Shell();
@@ -140,7 +139,7 @@ export function ClientsScreen() {
             onClick={() => setRoleModalOpen(true)}
           >
             <PlusIcon aria-hidden="true" />
-            {createRole("trigger")}
+            {t("newRole")}
           </V2PillButton>
         </>
       }
