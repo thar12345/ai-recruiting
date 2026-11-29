@@ -1,0 +1,237 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  checkTalentIntelligencePolicySettings,
+  diffTalentIntelligencePolicy,
+  findTalentIntelligencePolicySetting,
+  talentIntelligencePolicyAppliesAt,
+  talentIntelligencePolicyDefaults,
+  talentIntelligencePolicyProblemCodes,
+  talentIntelligencePolicyReasonMaximum,
+  talentIntelligencePolicyRequestProblemCodes,
+  talentIntelligencePolicySettingKeys,
+  talentIntelligencePolicySettings,
+  talentIntelligencePolicyUnits,
+} from "../../src/index.js";
+
+const defaults = talentIntelligencePolicyDefaults;
+
+describe("talent intelligence policy catalogue", () => {
+  it("lists the policy columns once each, in column order", () => {
+    expect(talentIntelligencePolicySettingKeys).toEqual([
+      "daily_cap_micro_usd",
+      "reservation_timeout_minutes",
+    ]);
+  });
+
+  it("gives every setting a known unit, effect time and ticket", () => {
+    for (const setting of talentIntelligencePolicySettings) {
+      expect(talentIntelligencePolicyUnits).toContain(setting.unit);
+      expect(talentIntelligencePolicyAppliesAt).toContain(setting.appliesAt);
+      expect(setting.ticket).toMatch(/^PRO-[0-9]{3}$/u);
+      expect(setting.minimum).toBeLessThanOrEqual(setting.default);
+      expect(setting.default).toBeLessThanOrEqual(setting.maximum);
+    }
+  });
+
+  it("starts at a $50 daily cap and a 30 minute reservation timeout", () => {
+    expect(defaults).toEqual({
+      daily_cap_micro_usd: 50_000_000,
+      reservation_timeout_minutes: 30,
+    });
+    expect(
+      findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
+    ).toMatchObject({
+      minimum: 1_000_000,
+      maximum: 500_000_000,
+      appliesAt: "next_utc_day",
+    });
+    expect(findTalentIntelligencePolicySetting("nothing")).toBeUndefined();
+  });
+
+  it("keeps the reason limit the database holds", () => {
+    expect(talentIntelligencePolicyReasonMaximum).toBe(1000);
+  });
+
+  it("names the malformed-request codes the save door answers with", () => {
+    expect([...talentIntelligencePolicyRequestProblemCodes]).toEqual([
+      "expected_version_invalid",
+      "reason_invalid",
+      "changes_invalid",
+      "correlation_invalid",
+    ]);
+  });
+});
+
+describe("checkTalentIntelligencePolicySettings", () => {
+  it("accepts the defaults", () => {
+    expect(checkTalentIntelligencePolicySettings(defaults)).toEqual([]);
+  });
+
+  it("accepts both bounds of every setting", () => {
+    for (const setting of talentIntelligencePolicySettings) {
+      expect(
+        checkTalentIntelligencePolicySettings({
+          ...defaults,
+          [setting.key]: setting.minimum,
+        }),
+      ).toEqual([]);
+      expect(
+        checkTalentIntelligencePolicySettings({
+          ...defaults,
+          [setting.key]: setting.maximum,
+        }),
+      ).toEqual([]);
+    }
+  });
+
+  it("names a value below its minimum", () => {
+    expect(
+      checkTalentIntelligencePolicySettings({
+        ...defaults,
+        daily_cap_micro_usd: 999_999,
+      }),
+    ).toEqual([
+      {
+        setting: "daily_cap_micro_usd",
+        code: "below_minimum",
+        minimum: 1_000_000,
+        maximum: 500_000_000,
+      },
+    ]);
+  });
+
+  it("names a value above its maximum", () => {
+    expect(
+      checkTalentIntelligencePolicySettings({
+        ...defaults,
+        reservation_timeout_minutes: 1441,
+      }),
+    ).toEqual([
+      {
+        setting: "reservation_timeout_minutes",
+        code: "above_maximum",
+        minimum: 5,
+        maximum: 1440,
+      },
+    ]);
+  });
+
+  it.each([5.5, "50000000", null, Number.NaN, Number.MAX_SAFE_INTEGER + 2])(
+    "names %s as not an integer",
+    (value) => {
+      expect(
+        checkTalentIntelligencePolicySettings({
+          ...defaults,
+          daily_cap_micro_usd: value,
+        }),
+      ).toEqual([
+        {
+          setting: "daily_cap_micro_usd",
+          code: "not_an_integer",
+          minimum: 1_000_000,
+          maximum: 500_000_000,
+        },
+      ]);
+    },
+  );
+
+  it("names a missing setting only when the document must be complete", () => {
+    expect(
+      checkTalentIntelligencePolicySettings({ daily_cap_micro_usd: 1_000_000 }),
+    ).toEqual([
+      {
+        setting: "reservation_timeout_minutes",
+        code: "missing_setting",
+        minimum: null,
+        maximum: null,
+      },
+    ]);
+    expect(
+      checkTalentIntelligencePolicySettings(
+        { daily_cap_micro_usd: 1_000_000 },
+        { complete: false },
+      ),
+    ).toEqual([]);
+  });
+
+  it("names unknown keys in byte order after the known settings", () => {
+    expect(
+      checkTalentIntelligencePolicySettings({
+        ...defaults,
+        zeta: 1,
+        alpha: 2,
+      }).map((problem) => [problem.setting, problem.code]),
+    ).toEqual([
+      ["alpha", "unknown_setting"],
+      ["zeta", "unknown_setting"],
+    ]);
+  });
+
+  it.each([null, undefined, 3, "settings", [1]])(
+    "refuses %s as a settings document",
+    (value) => {
+      expect(checkTalentIntelligencePolicySettings(value)).toEqual([
+        {
+          setting: "settings",
+          code: "unknown_setting",
+          minimum: null,
+          maximum: null,
+        },
+      ]);
+    },
+  );
+
+  it("uses only the codes the database names", () => {
+    expect(talentIntelligencePolicyProblemCodes).toEqual([
+      "unknown_setting",
+      "missing_setting",
+      "not_an_integer",
+      "below_minimum",
+      "above_maximum",
+    ]);
+  });
+});
+
+describe("diffTalentIntelligencePolicy", () => {
+  it("is empty when the changes set the current values again", () => {
+    const diff = diffTalentIntelligencePolicy(defaults, {
+      daily_cap_micro_usd: 50_000_000,
+      reservation_timeout_minutes: 30,
+    });
+    expect(diff.changedKeys).toEqual([]);
+    expect(diff.settings).toEqual(defaults);
+  });
+
+  it("names the changed keys in catalogue order and lays them over the current settings", () => {
+    const diff = diffTalentIntelligencePolicy(defaults, {
+      reservation_timeout_minutes: 60,
+      daily_cap_micro_usd: 25_000_000,
+    });
+    expect(diff.changedKeys).toEqual([
+      "daily_cap_micro_usd",
+      "reservation_timeout_minutes",
+    ]);
+    expect(diff.settings).toEqual({
+      daily_cap_micro_usd: 25_000_000,
+      reservation_timeout_minutes: 60,
+    });
+  });
+
+  it("leaves settings the change does not name alone", () => {
+    const diff = diffTalentIntelligencePolicy(defaults, {
+      daily_cap_micro_usd: 1_000_000,
+    });
+    expect(diff.changedKeys).toEqual(["daily_cap_micro_usd"]);
+    expect(diff.settings.reservation_timeout_minutes).toBe(30);
+  });
+
+  it("lists unknown keys last, in byte order", () => {
+    const diff = diffTalentIntelligencePolicy(defaults, {
+      zeta: 1,
+      daily_cap_micro_usd: 1_000_000,
+      alpha: 1,
+    });
+    expect(diff.changedKeys).toEqual(["daily_cap_micro_usd", "alpha", "zeta"]);
+  });
+});

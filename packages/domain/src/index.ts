@@ -1504,6 +1504,7 @@ export {
   type MarketSignalRules,
   type MarketSignalStrength,
 } from "./market-signals/signal-kinds.ts";
+export * from "./talent-intelligence/index.ts";
 export {
   candidacyOrigins,
   isCandidacyOrigin,

@@ -1,0 +1,223 @@
+/**
+ * The talent intelligence module's tuning numbers: what each setting is, its default and the limits a
+ * Member may move it between. Every column of `app.talent_intelligence_policy_versions` that holds a
+ * number the module reads has one entry, and the entry is the only place its default and limits are
+ * written for TypeScript.
+ *
+ * The Member limits are the database's own: `private.talent_intelligence_policy_setting_problems`
+ * holds the same table and refuses what this module refuses, with the same codes.
+ * `scripts/database/talent-intelligence-policy-catalogue.test.ts` fails when a column, a default or a
+ * bound differs from the entry here, or when a bound lies outside its column's own check.
+ *
+ * Money is in millionths of a US dollar. A limit is narrower than the column's check where one
+ * mistyped number could otherwise authorise too much spend.
+ */
+
+/** When a new value starts to count. A day keeps the cap it opened with. */
+export const talentIntelligencePolicyAppliesAt = [
+  "next_utc_day",
+  "next_reservation",
+] as const;
+export type TalentIntelligencePolicyAppliesAt =
+  (typeof talentIntelligencePolicyAppliesAt)[number];
+
+export const talentIntelligencePolicyUnits = ["micro_usd", "minutes"] as const;
+export type TalentIntelligencePolicyUnit =
+  (typeof talentIntelligencePolicyUnits)[number];
+
+export type TalentIntelligencePolicySetting = Readonly<{
+  key: string;
+  kind: "integer";
+  unit: TalentIntelligencePolicyUnit;
+  default: number;
+  minimum: number;
+  maximum: number;
+  appliesAt: TalentIntelligencePolicyAppliesAt;
+  ticket: string;
+}>;
+
+const integer = (
+  key: string,
+  unit: TalentIntelligencePolicyUnit,
+  defaultValue: number,
+  minimum: number,
+  maximum: number,
+  appliesAt: TalentIntelligencePolicyAppliesAt,
+  ticket: string,
+): TalentIntelligencePolicySetting =>
+  Object.freeze({
+    key,
+    kind: "integer",
+    unit,
+    default: defaultValue,
+    minimum,
+    maximum,
+    appliesAt,
+    ticket,
+  });
+
+/** One entry per policy column, in the table's column order. Later tickets append their own. */
+export const talentIntelligencePolicySettings: readonly TalentIntelligencePolicySetting[] =
+  Object.freeze([
+    integer(
+      "daily_cap_micro_usd",
+      "micro_usd",
+      50_000_000,
+      1_000_000,
+      500_000_000,
+      "next_utc_day",
+      "PRO-750",
+    ),
+    integer(
+      "reservation_timeout_minutes",
+      "minutes",
+      30,
+      5,
+      1440,
+      "next_reservation",
+      "PRO-750",
+    ),
+  ]);
+
+export const talentIntelligencePolicySettingKeys: readonly string[] =
+  Object.freeze(talentIntelligencePolicySettings.map((setting) => setting.key));
+
+/** What the problems of a change are called, in the database as well. */
+export const talentIntelligencePolicyProblemCodes = [
+  "unknown_setting",
+  "missing_setting",
+  "not_an_integer",
+  "below_minimum",
+  "above_maximum",
+] as const;
+export type TalentIntelligencePolicyProblemCode =
+  (typeof talentIntelligencePolicyProblemCodes)[number];
+
+/**
+ * One reason a settings document is refused. `minimum` and `maximum` are the limits the value was held
+ * to, or null where the setting has none to name.
+ */
+export type TalentIntelligencePolicyProblem = Readonly<{
+  setting: string;
+  code: TalentIntelligencePolicyProblemCode;
+  minimum: number | null;
+  maximum: number | null;
+}>;
+
+/** The longest reason a Member may give for a change, in characters. */
+export const talentIntelligencePolicyReasonMaximum = 1000;
+
+/**
+ * What the save door names when the request itself is malformed, before any setting is looked at. A
+ * problem carries one of these codes or one of `talentIntelligencePolicyProblemCodes`.
+ */
+export const talentIntelligencePolicyRequestProblemCodes = [
+  "expected_version_invalid",
+  "reason_invalid",
+  "changes_invalid",
+  "correlation_invalid",
+] as const;
+export type TalentIntelligencePolicyRequestProblemCode =
+  (typeof talentIntelligencePolicyRequestProblemCodes)[number];
+
+export type TalentIntelligencePolicyValues = Readonly<Record<string, unknown>>;
+
+const settingsByKey: ReadonlyMap<string, TalentIntelligencePolicySetting> =
+  new Map(
+    talentIntelligencePolicySettings.map((setting) => [setting.key, setting]),
+  );
+
+/** The seeded version's values, by column name: the settings a Member starts from. */
+export const talentIntelligencePolicyDefaults: TalentIntelligencePolicyValues =
+  Object.freeze(
+    Object.fromEntries(
+      talentIntelligencePolicySettings.map((setting) => [
+        setting.key,
+        setting.default,
+      ]),
+    ),
+  );
+
+export function findTalentIntelligencePolicySetting(
+  key: string,
+): TalentIntelligencePolicySetting | undefined {
+  return settingsByKey.get(key);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Every problem in a settings document, in the order the catalogue lists the settings, then the unknown
+ * keys in byte order. `complete` asks for every setting: a stored snapshot is checked without it, so a
+ * column a later version adds does not make an older snapshot invalid.
+ */
+export function checkTalentIntelligencePolicySettings(
+  values: unknown,
+  options: Readonly<{ complete: boolean }> = { complete: true },
+): readonly TalentIntelligencePolicyProblem[] {
+  if (!isRecord(values)) {
+    return Object.freeze([
+      Object.freeze({
+        setting: "settings",
+        code: "unknown_setting" as const,
+        minimum: null,
+        maximum: null,
+      }),
+    ]);
+  }
+  const problems: TalentIntelligencePolicyProblem[] = [];
+  const problem = (
+    setting: string,
+    code: TalentIntelligencePolicyProblemCode,
+    minimum: number | null,
+    maximum: number | null,
+  ) => problems.push(Object.freeze({ setting, code, minimum, maximum }));
+  for (const setting of talentIntelligencePolicySettings) {
+    if (!Object.hasOwn(values, setting.key)) {
+      if (options.complete) problem(setting.key, "missing_setting", null, null);
+      continue;
+    }
+    const value = values[setting.key];
+    if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+      problem(setting.key, "not_an_integer", setting.minimum, setting.maximum);
+    } else if (value < setting.minimum) {
+      problem(setting.key, "below_minimum", setting.minimum, setting.maximum);
+    } else if (value > setting.maximum) {
+      problem(setting.key, "above_maximum", setting.minimum, setting.maximum);
+    }
+  }
+  for (const key of Object.keys(values).sort()) {
+    if (!settingsByKey.has(key)) problem(key, "unknown_setting", null, null);
+  }
+  return Object.freeze(problems);
+}
+
+export type TalentIntelligencePolicyDiff = Readonly<{
+  /** The current settings with the changes laid over them. */
+  settings: TalentIntelligencePolicyValues;
+  /** The keys whose value differs from the current one, in catalogue order, then any unknown key. */
+  changedKeys: readonly string[];
+}>;
+
+/**
+ * What a change does to the current settings. A key set to the value it already has is not a change,
+ * so setting the current values again changes nothing.
+ */
+export function diffTalentIntelligencePolicy(
+  current: TalentIntelligencePolicyValues,
+  changes: TalentIntelligencePolicyValues,
+): TalentIntelligencePolicyDiff {
+  const settings: Record<string, unknown> = { ...current, ...changes };
+  const known = talentIntelligencePolicySettingKeys.filter(
+    (key) => Object.hasOwn(changes, key) && current[key] !== changes[key],
+  );
+  const unknown = Object.keys(changes)
+    .filter((key) => !settingsByKey.has(key))
+    .sort();
+  return Object.freeze({
+    settings: Object.freeze(settings),
+    changedKeys: Object.freeze([...known, ...unknown]),
+  });
+}
