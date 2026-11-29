@@ -391,6 +391,32 @@ export type ContextItemExtractionRequestedEnvelope = z.infer<
   typeof contextItemExtractionRequestedEnvelopeSchema
 >;
 
+export const contextRequestQueuedEventName =
+  "provena/context-request.queued.v1" as const;
+
+/**
+ * Queueing a context request, through `private.queue_context_request`, is the
+ * producer for this event, and the bell is its consumer. `recordId` is the
+ * `app.context_requests.id`. The request's asks are read by the consumer, never
+ * carried here. Produced by MC-08 (a client connecting, a Member's door and the
+ * sweep); consumed by MC-21.
+ *
+ * `roleId` is the Role a Role request is about, or null for a Company request.
+ */
+export const contextRequestQueuedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid().nullable(),
+  })
+  .strict();
+
+export type ContextRequestQueuedEnvelope = z.infer<
+  typeof contextRequestQueuedEnvelopeSchema
+>;
+
 /** Publish pins the batch and canonical initial outbox UUID; retries retain IDs-only lineage. */
 export const publicationEnrichmentRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -996,6 +1022,11 @@ const outboxEventRegistrySource = {
   [contextItemExtractionRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: contextItemExtractionRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextRequestQueuedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: contextRequestQueuedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/enrollment.resume.requested.v1": Object.freeze({
