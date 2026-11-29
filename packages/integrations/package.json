@@ -9,6 +9,7 @@
     "./autonomous-sourcing/openai-learning-agent": "./src/autonomous-sourcing/openai-learning-agent.ts",
     "./autonomous-sourcing/openai-persona-agent": "./src/autonomous-sourcing/openai-persona-agent.ts",
     "./autonomous-sourcing/openai-profile-judge": "./src/autonomous-sourcing/openai-profile-judge.ts",
+    "./autonomous-sourcing/openai-role-persona-writer": "./src/autonomous-sourcing/openai-role-persona-writer.ts",
     "./autonomous-sourcing/openai-target-company-agent": "./src/autonomous-sourcing/openai-target-company-agent.ts",
     "./calcom/execution": "./src/calcom/execution.ts",
     "./calcom/ingress": "./src/calcom/ingress.ts",
