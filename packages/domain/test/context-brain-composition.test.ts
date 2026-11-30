@@ -10,6 +10,7 @@ import {
   groundContextBrainDraft,
   settleContextBrainConflict,
   type CarriedContextBrainItem,
+  type ContextBrainCarriedMemberItem,
   type ContextBrainCompositionDraftItem,
   type ContextBrainCompositionFact,
   type ContextBrainCompositionPreviousItem,
@@ -107,7 +108,10 @@ function draft(
   });
 }
 
-async function grounded(items: readonly ContextBrainCompositionDraftItem[]) {
+async function grounded(
+  items: readonly ContextBrainCompositionDraftItem[],
+  carriedMemberItems: readonly ContextBrainCarriedMemberItem[] = [],
+) {
   const keyed = await Promise.all(
     items.map(async (candidate) => ({
       ...candidate,
@@ -122,6 +126,7 @@ async function grounded(items: readonly ContextBrainCompositionDraftItem[]) {
   return groundContextBrainDraft(
     { scope: "company", items: keyed, seniorityBand: null },
     segments,
+    carriedMemberItems,
   );
 }
 
@@ -580,9 +585,21 @@ describe("buildContextBrainCompositionDraft", () => {
         }),
       ],
     });
-    const { items: kept } = await grounded(result.items);
+    const carriedMember: ContextBrainCarriedMemberItem = {
+      sectionKey: "what_they_do",
+      stableKey: "c".repeat(32),
+      text: "A Member wrote this.",
+      pinned: false,
+      memberId,
+    };
+    const { items: kept } = await grounded(result.items, [carriedMember]);
     expect(kept.map((candidate) => candidate.text)).toEqual([
       "A Member wrote this.",
+      "Pinned and composed.",
+      "Northwind sells freight software.",
+    ]);
+    const { items: withoutCurrentVersion } = await grounded(result.items);
+    expect(withoutCurrentVersion.map((candidate) => candidate.text)).toEqual([
       "Pinned and composed.",
       "Northwind sells freight software.",
     ]);
