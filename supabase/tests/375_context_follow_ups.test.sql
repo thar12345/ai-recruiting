@@ -917,5 +917,145 @@ select is(pg_temp.try_sql(pg_catalog.format($sql$update app.context_request_asks
   'context_request_asks_question', 'cleared text cannot come back');
 reset role;
 
+-- Which requests end an earlier answer window. Role 56: a refresh and a Member question are both fulfilled, then a
+-- second refresh is queued. Role 58: an open gap follow-up. Role 59: an open Member question. Role 60: a fulfilled
+-- role_initial and then a gap follow-up.
+set local role provena_migrator;
+insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id) values
+  (pg_temp.c(56), pg_temp.c(21), 'Acme Window Role', 'active', 'UTC', pg_temp.c(11)),
+  (pg_temp.c(58), pg_temp.c(21), 'Acme Gap Role', 'active', 'UTC', pg_temp.c(11)),
+  (pg_temp.c(59), pg_temp.c(21), 'Acme Question Role', 'active', 'UTC', pg_temp.c(11)),
+  (pg_temp.c(60), pg_temp.c(21), 'Acme Initial Role', 'active', 'UTC', pg_temp.c(11));
+select pg_temp.mkbuild(62, 21, 58, 'published', 1, array['must_have'], true);
+select pg_temp.mkbuild(61, 21, 60, 'published', 1, array['must_have'], true);
+select (private.queue_context_request(pg_temp.c(21), pg_temp.c(56), 'refresh', 'member', pg_temp.c(11), pg_temp.c(900))
+  ->> 'requestId')::uuid as refresh_one
+\gset
+select private.record_context_ask_results(pg_temp.c(31), pg_temp.c(21), :'refresh_one'::uuid,
+  (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('askId', ask_row.id, 'outcome', 'nothing_found'))
+   from app.context_request_asks as ask_row where ask_row.request_id = :'refresh_one'::uuid), pg_temp.c(900)) as done_one
+\gset
+select (private.queue_context_request(pg_temp.c(21), pg_temp.c(60), 'role_initial', 'client_connect', null, pg_temp.c(900))
+  ->> 'requestId')::uuid as initial_sixty
+\gset
+select private.record_context_ask_results(pg_temp.c(31), pg_temp.c(21), :'initial_sixty'::uuid,
+  (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('askId', ask_row.id, 'outcome', 'nothing_found'))
+   from app.context_request_asks as ask_row where ask_row.request_id = :'initial_sixty'::uuid), pg_temp.c(900)) as done_sixty
+\gset
+reset role;
+set local role provena_web;
+select pg_temp.keep('w-question-56', pg_temp.question('Why did the last two hires leave?', 21, 56));
+select pg_temp.keep('w-question-59', pg_temp.question('Who are the main competitors?', 21, 59));
+reset role;
+set local role provena_migrator;
+select ask_row.id as window_question_ask from app.context_request_asks as ask_row
+where ask_row.request_id = (select (v ->> 'requestId')::uuid from r where name = 'w-question-56')
+\gset
+select private.record_context_ask_results(pg_temp.c(31), pg_temp.c(21),
+  (select (v ->> 'requestId')::uuid from r where name = 'w-question-56'),
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('askId', :'window_question_ask'::uuid, 'outcome', 'found')),
+  pg_temp.c(900)) as done_question
+\gset
+select is((select request_row.status from app.context_requests as request_row
+  where request_row.id = (select (v ->> 'requestId')::uuid from r where name = 'w-question-56')), 'fulfilled',
+  'the Member question is fulfilled by one connection');
+select is((select request_row.status from app.context_requests as request_row where request_row.id = :'refresh_one'::uuid),
+  'fulfilled', 'and so is the first refresh');
+select pg_temp.keep('refresh-two', private.queue_context_request(pg_temp.c(21), pg_temp.c(56), 'refresh', 'member',
+  pg_temp.c(11), pg_temp.c(900)));
+select is(pg_temp.res('refresh-two') ->> 'outcome', 'queued', 'a second refresh is queued once nothing is open');
+select isnt((select request_row.superseded_at from app.context_requests as request_row where request_row.id = :'refresh_one'::uuid),
+  null, 'it ends the answer window of the first refresh');
+select is((select request_row.superseded_at from app.context_requests as request_row
+  where request_row.id = (select (v ->> 'requestId')::uuid from r where name = 'w-question-56')), null,
+  'but not the window of a fulfilled Member question');
+select is((select pg_catalog.count(*)::integer from private.open_context_asks_for_connection(pg_temp.c(32), pg_temp.c(21)) as open_ask
+  where open_ask.request_id = (select (v ->> 'requestId')::uuid from r where name = 'w-question-56')), 1,
+  'another connection can still answer the question');
+select is((select pg_catalog.count(*)::integer from private.open_context_asks_for_connection(pg_temp.c(32), pg_temp.c(21)) as open_ask
+  where open_ask.request_id = :'refresh_one'::uuid), 0, 'and no longer sees the first refresh''s asks');
+select is((select pg_catalog.count(*)::integer from private.open_context_asks_for_connection(pg_temp.c(32), pg_temp.c(21)) as open_ask
+  where open_ask.request_id = (pg_temp.res('refresh-two') ->> 'requestId')::uuid), 9, 'only the second refresh''s asks');
+-- A role_initial ends the window of a fulfilled request too, and the question of a Role stays.
+select pg_temp.keep('initial-fifty-six', private.queue_context_request(pg_temp.c(21), pg_temp.c(56), 'role_initial',
+  'client_connect', null, pg_temp.c(900)));
+select is(pg_temp.res('initial-fifty-six') ->> 'outcome', 'queued', 'a role_initial is queued for the Role');
+select is((select request_row.superseded_at from app.context_requests as request_row
+  where request_row.id = (select (v ->> 'requestId')::uuid from r where name = 'w-question-56')), null,
+  'and the Member question is still not superseded');
+reset role;
+
+-- A gap follow-up ends no earlier window, so codes that no section raises are still asked of a connection that never synced.
+set local role provena_worker;
+select pg_temp.keep('f-sixty', pg_temp.follow_up(61, array['role_job_description']));
+select pg_temp.keep('f-fifty-eight', pg_temp.follow_up(62, array['role_job_description', 'role_location_setup']));
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('f-sixty') ->> 'outcome', 'queued', 'a gap follow-up is queued for a Role with a fulfilled role_initial');
+select is((select request_row.status || ':' || coalesce(request_row.superseded_at::text, 'open')
+  from app.context_requests as request_row where request_row.id = :'initial_sixty'::uuid), 'fulfilled:open',
+  'it leaves that request answerable');
+select is((select pg_catalog.count(*)::integer from private.open_context_asks_for_connection(pg_temp.c(32), pg_temp.c(21)) as open_ask
+  where open_ask.role_id = pg_temp.c(60)), 10,
+  'so another connection is shown the request''s nine asks and the follow-up''s one');
+select is((select pg_catalog.count(*)::integer from app.context_requests as request_row
+  where request_row.superseded_at is not null and request_row.kind = 'follow_up'), 0, 'no follow-up has a superseded request');
+
+-- A refresh waits for an open gap follow-up, but not for an open Member question.
+select pg_temp.keep('refresh-blocked', private.queue_context_request(pg_temp.c(21), pg_temp.c(58), 'refresh', 'member',
+  pg_temp.c(11), pg_temp.c(900)));
+select pg_temp.keep('refresh-free', private.queue_context_request(pg_temp.c(21), pg_temp.c(59), 'refresh', 'member',
+  pg_temp.c(11), pg_temp.c(900)));
+select is(pg_temp.res('refresh-blocked') ->> 'outcome', 'already_open', 'a refresh answers already_open while a gap follow-up is open');
+select is(pg_temp.res('refresh-blocked') ->> 'requestId', pg_temp.res('f-fifty-eight') ->> 'requestId', 'with that follow-up');
+select is(pg_temp.res('refresh-blocked') ->> 'kind', 'follow_up', 'whose kind it names');
+select is(pg_temp.res('refresh-free') ->> 'outcome', 'queued', 'an open Member question does not stop a refresh');
+select is((select pg_catalog.count(*)::integer from app.context_requests as request_row
+  where request_row.role_id = pg_temp.c(58) and request_row.kind = 'refresh'), 0, 'the blocked refresh wrote nothing');
+
+-- Hidden characters, contact details and links never reach the ask table or the door.
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
+  'con' || pg_catalog.chr(8203) || 'nector')), 'context_request_asks_question_text_check', 'a zero-width space is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
+  'ask' || pg_catalog.chr(65279))), 'context_request_asks_question_text_check', 'a byte-order mark is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
+  'ask' || pg_catalog.chr(8238) || 'text')), 'context_request_asks_question_text_check', 'a bidi override is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
+  'ask about hires ' || pg_catalog.chr(917569))), 'context_request_asks_question_text_check', 'a tag character is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
+  'Did they hire ' || pg_catalog.chr(128512) || ' 12 people in 2024?')), 'none', 'ordinary text with a short number is accepted');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, 'Does ada@example.com still work there?')$sql$,
+  :'company_request'::uuid, pg_temp.c(21))), 'context_request_asks_question_text_check', 'an email address is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, 'Call them on +44 20 7946 0958 please')$sql$,
+  :'company_request'::uuid, pg_temp.c(21))), 'context_request_asks_question_text_check', 'a phone-like run of digits is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, 'See https://example.com/offer for details')$sql$,
+  :'company_request'::uuid, pg_temp.c(21))), 'context_request_asks_question_text_check', 'a link is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, 'Read www.example.com first')$sql$,
+  :'company_request'::uuid, pg_temp.c(21))), 'context_request_asks_question_text_check', 'and so is a www address');
+reset role;
+set local role provena_web;
+select pg_temp.keep('x-zero', pg_temp.question('con' || pg_catalog.chr(8203) || 'nector', 21, 60));
+select pg_temp.keep('x-tag', pg_temp.question('hires ' || pg_catalog.chr(917569), 21, 60));
+select pg_temp.keep('x-email', pg_temp.question('Does ada@example.com still work there?', 21, 60));
+select pg_temp.keep('x-phone', pg_temp.question('Is 5551234567 their direct line?', 21, 60));
+select pg_temp.keep('x-link', pg_temp.question('See https://example.com for details', 21, 60));
+reset role;
+set local role provena_migrator;
+select is((select pg_catalog.array_agg(name order by name) from r where name like 'x-%' and v = '{"outcome":"invalid_request"}'::jsonb),
+  array['x-email', 'x-link', 'x-phone', 'x-tag', 'x-zero'], 'the door refuses all five as invalid requests');
+select is((select pg_catalog.count(*)::integer from app.context_request_asks as ask_row
+  join app.context_requests as request_row on request_row.id = ask_row.request_id
+  where request_row.role_id = pg_temp.c(60) and ask_row.ask_code = 'member_question'), 0, 'and stores nothing');
+reset role;
+
 select * from finish();
 rollback;

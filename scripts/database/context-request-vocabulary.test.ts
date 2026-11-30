@@ -185,6 +185,85 @@ test("only the member question holds text, and its length is the domain's", asyn
   ]);
 });
 
+/** The code points a bracket expression of `\\xNN`, `\\uNNNN` and `\\UNNNNNNNN` escapes covers. */
+function coveredCodePoints(expression: string): (codePoint: number) => boolean {
+  const ranges: [number, number][] = [];
+  const escape = /\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8}))/gu;
+  const points = Array.from(expression.matchAll(escape), (match) => ({
+    at: match.index,
+    end: match.index + match[0].length,
+    value: Number.parseInt(match[1] ?? match[2] ?? match[3] ?? "", 16),
+  }));
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index]!;
+    const next = points[index + 1];
+    if (
+      next !== undefined &&
+      expression[point.end] === "-" &&
+      next.at === point.end + 1
+    ) {
+      ranges.push([point.value, next.value]);
+      index += 1;
+    } else {
+      ranges.push([point.value, point.value]);
+    }
+  }
+  return (codePoint) =>
+    ranges.some(([low, high]) => codePoint >= low && codePoint <= high);
+}
+
+test("the question text check refuses every control and format character, in the table and the door", async () => {
+  const { sql } = await newestMigrationWhere(
+    "context_request_asks_question_text_check",
+  );
+  const classes = Array.from(
+    sql.matchAll(/!?~ '(\[\\x01-\\x09[^']*\])'/gu),
+    (match) => match[1]!,
+  );
+  assert.equal(classes.length, 2, "the table check and the door each hold it");
+  assert.equal(classes[0], classes[1], "and it is the same class");
+  const covered = coveredCodePoints(classes[0]!);
+  for (let codePoint = 1; codePoint <= 0x10ffff; codePoint += 1) {
+    if (codePoint === 0x0a || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
+      assert.equal(covered(codePoint), false, `U+${codePoint.toString(16)}`);
+      continue;
+    }
+    if (/[\p{Cc}\p{Cf}]/u.test(String.fromCodePoint(codePoint))) {
+      assert.equal(covered(codePoint), true, `U+${codePoint.toString(16)}`);
+    }
+  }
+  assert.equal(covered(0x41), false);
+  assert.equal(covered(0x1f600), false);
+});
+
+test("the question text check repeats the contact detail patterns, and the domain adds links", async () => {
+  const { sql } = await newestMigrationWhere(
+    "context_request_asks_question_text_check",
+  );
+  const brains = await newestMigrationWhere(
+    "contact_email_pattern constant text :=",
+  );
+  const email = /contact_email_pattern constant text :=\s*'([^']*)'/u.exec(
+    brains.sql,
+  )?.[1];
+  assert.ok(email);
+  const checked = [
+    `!~* '${email}'`,
+    "!~ '\\+?[0-9][0-9 ().-]{7,}[0-9]'",
+    "!~* 'https?://'",
+    "!~* '\\mwww\\.'",
+  ];
+  const door = [
+    `~* '${email}'`,
+    "~ '\\+?[0-9][0-9 ().-]{7,}[0-9]'",
+    "~* 'https?://'",
+    "~* '\\mwww\\.'",
+  ];
+  for (const pattern of [...checked, ...door]) {
+    assert.ok(sql.includes(pattern), pattern);
+  }
+});
+
 test("a follow-up is queued by the build or by a Member, for the domain's lifetime", async () => {
   const { sql } = await newestMigrationWhere(
     "create function private.queue_context_follow_up(",
