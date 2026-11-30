@@ -1441,6 +1441,25 @@ export {
   type AutonomousSourcingUndoRefusal,
 } from "./autonomous-sourcing/review-decision.ts";
 export {
+  autonomousSourcingReviewQueueDecidedLimit,
+  autonomousSourcingReviewQueueFoundByKinds,
+  autonomousSourcingReviewQueueGroupOf,
+  autonomousSourcingReviewQueueGroups,
+  autonomousSourcingReviewQueueOutcomes,
+  autonomousSourcingReviewQueuePageOffsetMaximum,
+  autonomousSourcingReviewQueuePageSizeDefault,
+  autonomousSourcingReviewQueuePageSizeMaximum,
+  autonomousSourcingReviewQueueReadingBases,
+  autonomousSourcingReviewQueueSearchScopes,
+  autonomousSourcingReviewQueueSignalsPerCard,
+  isAutonomousSourcingReviewQueueInGroupOrder,
+  type AutonomousSourcingReviewQueueFoundByKind,
+  type AutonomousSourcingReviewQueueGroup,
+  type AutonomousSourcingReviewQueueOutcome,
+  type AutonomousSourcingReviewQueueReadingBasis,
+  type AutonomousSourcingReviewQueueSearchScope,
+} from "./autonomous-sourcing/review-queue.ts";
+export {
   autonomousSourcingChatComparabilities,
   autonomousSourcingChatComparabilityOf,
   autonomousSourcingLabelSources,
