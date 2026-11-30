@@ -19,6 +19,7 @@
 import {
   careerFactsFiguresAsOf,
   detectPersonProfileMove,
+  personProfileRefreshIdempotencyKeyMaximum,
   type CareerFactsProvider,
   type CareerHistoryInput,
   type PersonProfileMove,
@@ -313,7 +314,6 @@ export interface PersonProfileRefreshMemberPort {
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
-const idempotencyKeyMaximum = 128;
 
 function isUuid(value: unknown): value is string {
   return typeof value === "string" && uuidPattern.test(value);
@@ -323,7 +323,7 @@ function isIdempotencyKey(value: unknown): value is string {
   return (
     typeof value === "string" &&
     value.length > 0 &&
-    [...value].length <= idempotencyKeyMaximum
+    [...value].length <= personProfileRefreshIdempotencyKeyMaximum
   );
 }
 

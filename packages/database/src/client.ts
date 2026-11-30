@@ -176,6 +176,8 @@ import type {
   MarketCompanyAsOfWorkerPort,
   MarketCompanyEnrichmentWorkerPort,
   PersonCareerFactsWorkerPort,
+  PersonProfileRefreshMemberPort,
+  PersonProfileRefreshWorkerPort,
   TenureBaselineWorkerPort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
@@ -373,6 +375,7 @@ import {
   createMarketCompanyTrackingRepository,
   createMarketRefreshRepository,
   createPersonCareerFactsRepository,
+  createPersonProfileRefreshRepository,
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
   createTalentRoleBriefRepository,
@@ -648,6 +651,8 @@ export interface Database
     MarketCompanyAsOfWorkerPort,
     MarketCompanyEnrichmentWorkerPort,
     PersonCareerFactsWorkerPort,
+    PersonProfileRefreshMemberPort,
+    PersonProfileRefreshWorkerPort,
     TenureBaselineWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketCompanyTrackingWebPort,
@@ -1375,6 +1380,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const personCareerFacts = createPersonCareerFactsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const personProfileRefreshes = createPersonProfileRefreshRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6459,6 +6468,92 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return personCareerFacts.readUnlinkedEmployerCounts(...arguments_);
+    },
+    requestPersonProfileRefresh: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshMemberPort["requestPersonProfileRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return personProfileRefreshes.member.requestPersonProfileRefresh(
+        ...arguments_,
+      );
+    },
+    loadPersonProfileRefreshes: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshMemberPort["loadPersonProfileRefreshes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return personProfileRefreshes.member.loadPersonProfileRefreshes(
+        ...arguments_,
+      );
+    },
+    requestPersonProfileRefreshForPoolMatch: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["requestPersonProfileRefreshForPoolMatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.requestPersonProfileRefreshForPoolMatch(
+        ...arguments_,
+      );
+    },
+    queueReadyPoolProfileRefreshes: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["queueReadyPoolProfileRefreshes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.queueReadyPoolProfileRefreshes(
+        ...arguments_,
+      );
+    },
+    claimPersonProfileRefreshes: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["claimPersonProfileRefreshes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.claimPersonProfileRefreshes(
+        ...arguments_,
+      );
+    },
+    beginPersonProfileRefresh: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["beginPersonProfileRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.beginPersonProfileRefresh(
+        ...arguments_,
+      );
+    },
+    readProfileCareerHistory: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["readProfileCareerHistory"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.readProfileCareerHistory(
+        ...arguments_,
+      );
+    },
+    recordPersonProfileRefresh: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["recordPersonProfileRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.recordPersonProfileRefresh(
+        ...arguments_,
+      );
     },
     claimTenureBaselineGroups: async (
       ...arguments_: Parameters<

@@ -219,6 +219,8 @@ export type PersonProfileRefreshStopReason =
 /** The most requests one claim returns, and the most ids a claim is asked to leave out. */
 export const personProfileRefreshClaimLimitMaximum = 20;
 export const personProfileRefreshClaimExcludedMaximum = 500;
+/** The longest idempotency key a request door takes, in characters; each door namespaces it into a longer stored key. */
+export const personProfileRefreshIdempotencyKeyMaximum = 128;
 /** The most open Ready pool requests the hourly queue tops up to. */
 export const personProfileRefreshQueueLimitMaximum = 200;
 /** A request nobody worked in this many days ends `not_sent` / `expired`. */

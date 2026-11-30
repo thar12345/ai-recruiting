@@ -296,6 +296,7 @@ export {
   personProfileRefreshClaimOutcomes,
   personProfileRefreshErrorCodes,
   personProfileRefreshHistoryOutcomes,
+  personProfileRefreshIdempotencyKeyMaximum,
   personProfileRefreshInterruptAfterMinutes,
   personProfileRefreshLoadOutcomes,
   personProfileRefreshMaximumAttempts,
