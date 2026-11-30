@@ -160,6 +160,7 @@ import type {
   AutonomousSourcingBriefSource,
   AutonomousSourcingCyclePort,
   AutonomousSourcingCycleWorkerPort,
+  AutonomousFitJudgeReplayWorkerPort,
   AutonomousJudgeReplayWorkerPort,
   AutonomousSourcingJudgementWorkerPort,
   AutonomousSourcingOutcomeMetricsPort,
@@ -379,6 +380,7 @@ import { createAutonomousJudgeReplayWorkerRepository } from "./autonomous-sourci
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import {
+  createAutonomousFitJudgeReplayWorkerRepository,
   createAutonomousSourcingBriefRepository,
   createAutonomousSourcingCyclePanelRepository,
   createAutonomousSourcingFitJudgeRepository,
@@ -705,6 +707,7 @@ export interface Database
     AutonomousSourcingSearchWorkerPort,
     AutonomousSourcingJudgementWorkerPort,
     AutonomousJudgeReplayWorkerPort,
+    AutonomousFitJudgeReplayWorkerPort,
     RoleSourcingActivationPort,
     SourcingChatExaAdmission,
     SourcingChatTurnEnvelopeStore,
@@ -1530,6 +1533,11 @@ export function createDatabase(
     );
   const autonomousJudgeReplayWorker =
     createAutonomousJudgeReplayWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousFitJudgeReplayWorker =
+    createAutonomousFitJudgeReplayWorkerRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -7497,6 +7505,66 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousJudgeReplayWorker.deadLetterAutonomousJudgeReplay(
+        ...arguments_,
+      );
+    },
+    claimAutonomousFitJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousFitJudgeReplayWorkerPort["claimAutonomousFitJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousFitJudgeReplayWorker.claimAutonomousFitJudgeReplay(
+        ...arguments_,
+      );
+    },
+    pinAutonomousFitJudgeReplayBrief: async (
+      ...arguments_: Parameters<
+        AutonomousFitJudgeReplayWorkerPort["pinAutonomousFitJudgeReplayBrief"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousFitJudgeReplayWorker.pinAutonomousFitJudgeReplayBrief(
+        ...arguments_,
+      );
+    },
+    beginAutonomousFitJudgeReplayBatch: async (
+      ...arguments_: Parameters<
+        AutonomousFitJudgeReplayWorkerPort["beginAutonomousFitJudgeReplayBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousFitJudgeReplayWorker.beginAutonomousFitJudgeReplayBatch(
+        ...arguments_,
+      );
+    },
+    settleAutonomousFitJudgeReplayBatch: async (
+      ...arguments_: Parameters<
+        AutonomousFitJudgeReplayWorkerPort["settleAutonomousFitJudgeReplayBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousFitJudgeReplayWorker.settleAutonomousFitJudgeReplayBatch(
+        ...arguments_,
+      );
+    },
+    finalizeAutonomousFitJudgeReplay: async (
+      ...arguments_: Parameters<
+        AutonomousFitJudgeReplayWorkerPort["finalizeAutonomousFitJudgeReplay"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousFitJudgeReplayWorker.finalizeAutonomousFitJudgeReplay(
         ...arguments_,
       );
     },

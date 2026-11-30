@@ -3,6 +3,10 @@ export {
   type AutonomousSourcingBriefQueryExecutor,
 } from "./brief-repository.ts";
 export {
+  createAutonomousFitJudgeReplayWorkerRepository,
+  type AutonomousFitJudgeReplayQueryExecutor,
+} from "./fit-judge-replay-repository.ts";
+export {
   createAutonomousSourcingFitJudgeRepository,
   type AutonomousSourcingFitJudgeQueryExecutor,
 } from "./fit-judge-repository.ts";

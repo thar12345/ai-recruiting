@@ -109,7 +109,7 @@ const pendingKeys = [
   "resultId",
 ] as const;
 const planKeys = ["outcome", "plannedCount", "waitingCount"] as const;
-const beginKeys = [
+export const beginKeys = [
   "outcome",
   "batchClaimToken",
   "aiRunId",
@@ -353,7 +353,7 @@ function readBrief(value: unknown): AutonomousSourcingBrief {
   return value;
 }
 
-function readBegin(
+export function readBegin(
   row: Readonly<Record<string, unknown>>,
 ): BeginAutonomousSourcingFitJudgementPortResult {
   if (row.outcome !== "admitted") {
