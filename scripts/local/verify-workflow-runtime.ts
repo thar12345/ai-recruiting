@@ -59,6 +59,8 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
+const functionsPageLimit = 100;
+const maximumFunctionPages = 5;
 export const workflowRuntimeFunctionCount = 102;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
@@ -441,11 +443,39 @@ async function runInngestApi(
   }
 }
 
+/**
+ * Inngest caps one page of the functions listing at 100 entries, so a larger
+ * registry is read by following `page.cursor` until `page.hasMore` clears.
+ */
+async function registeredFunctionEntries(): Promise<
+  readonly unknown[] | undefined
+> {
+  const entries: unknown[] = [];
+  let cursor: string | undefined;
+  for (let pageNumber = 0; pageNumber < maximumFunctionPages; pageNumber += 1) {
+    const query = new URLSearchParams({ limit: String(functionsPageLimit) });
+    if (cursor !== undefined) query.set("cursor", cursor);
+    const response = await runInngestApi(
+      `/apps/${encodeURIComponent(workflowsAppId)}/functions?${query.toString()}`,
+    );
+    if (response === undefined || !Array.isArray(response.data)) {
+      return undefined;
+    }
+    entries.push(...(response.data as unknown[]));
+    const page = asRecord(response.page);
+    if (page?.hasMore !== true) return entries;
+    if (typeof page.cursor !== "string" || page.cursor === "") {
+      return undefined;
+    }
+    cursor = page.cursor;
+  }
+  return undefined;
+}
+
 function registeredFunctions(
-  response: Record<string, unknown> | undefined,
+  data: readonly unknown[] | undefined,
 ): readonly (readonly [string, number])[] | undefined {
-  const data = response?.data;
-  if (!Array.isArray(data)) return undefined;
+  if (data === undefined) return undefined;
   const functions: (readonly [string, number])[] = [];
   for (const entry of data) {
     const record = asRecord(entry);
@@ -473,11 +503,7 @@ function registeredFunctions(
 async function verifyRegisteredFunctions(): Promise<void> {
   const deadline = Date.now() + startupTimeoutMilliseconds;
   while (Date.now() < deadline) {
-    const functions = registeredFunctions(
-      await runInngestApi(
-        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=${workflowRuntimeExpectedFunctions.length}`,
-      ),
-    );
+    const functions = registeredFunctions(await registeredFunctionEntries());
     if (
       functions !== undefined &&
       JSON.stringify(functions) ===

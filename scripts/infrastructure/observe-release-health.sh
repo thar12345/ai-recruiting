@@ -70,16 +70,7 @@ test "${app_verified}" = true
 functions_file="${RUNNER_TEMP}/staging-inngest-functions.json"
 functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  if curl --silent --show-error \
-    --fail-with-body \
-    --retry 3 \
-    --retry-all-errors \
-    --retry-delay 2 \
-    --connect-timeout 10 \
-    --max-time 30 \
-    --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-    --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=102" && \
+  if bash scripts/infrastructure/fetch-inngest-functions.sh "${functions_file}" && \
     jq --exit-status '
       (.data | length) == 102 and
       all(.data[]; .app.id == "provena-workflows") and

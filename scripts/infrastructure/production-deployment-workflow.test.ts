@@ -1149,7 +1149,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /[.]errors\[\] \|/u);
   assert.match(sync, /\.data[.]functionCount == 102/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=102/u);
+  assert.match(
+    sync,
+    /bash scripts\/infrastructure\/fetch-inngest-functions[.]sh/u,
+  );
   assert.match(sync, /\([.]data \| length\) == 102/u);
   assert.match(sync, /"execute-provider-command-v1-failure"/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
@@ -1351,9 +1354,10 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(inngestPreflight, /v2\/apps\/provena-workflows/u);
   assert.match(inngestPreflight, /test "\$\{http_status\}" = "200"/u);
   assert.match(inngestPreflight, /[.]data[.]id == "provena-workflows"/u);
-  assert.match(inngestPreflight, /functions\?limit=102/u);
-  assert.match(inngestPreflight, /functions_status.*!= "200"/u);
-  assert.match(inngestPreflight, /[.]errors\[\]\?/u);
+  assert.match(
+    inngestPreflight,
+    /bash scripts\/infrastructure\/fetch-inngest-functions[.]sh "\$\{functions_file\}"/u,
+  );
   assert.ok(
     workflow.indexOf("- name: Preflight production Inngest API") <
       workflow.indexOf("- name: Deploy production workflow candidate"),
@@ -1464,7 +1468,10 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     preflight,
     /previous_function_count="\$\(jq[\s\S]*\| [.]function_count/u,
   );
-  assert.match(preflight, /functions[?]limit=\$\{previous_function_count\}/u);
+  assert.match(
+    preflight,
+    /bash scripts\/infrastructure\/fetch-inngest-functions[.]sh/u,
+  );
   assert.match(
     preflight,
     /previous_registry_manifest="\$\(jq[\s\S]*\[[.]data\[\] \| \[[.]id, \([.]triggers \| length\)\]\] \| sort/u,
@@ -1587,7 +1594,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
   );
   assert.match(
     verification,
-    /functions[?]limit=\$\{recovered_workflow_function_count\}/u,
+    /bash scripts\/infrastructure\/fetch-inngest-functions[.]sh/u,
   );
   assert.match(
     verification,

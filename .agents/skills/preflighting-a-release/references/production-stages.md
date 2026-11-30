@@ -54,7 +54,7 @@ Every other step runs on every release. There is no empty-upgrade or staging-sty
 4. **Set up Node.js, Enable repository-pinned pnpm, Restore pnpm store, Install dependencies.** As in staging.
 5. **Set up Docker for disposable database tests.** A pinned Docker setup action, used only by stage 14.
 6. **Preflight production release configuration.** Same checks as staging against `production`. The Instantly pair is passed without the flag condition that staging uses.
-7. **Preflight production Inngest API.** `INNGEST_ENVIRONMENT` must be `production`. The app `provena-workflows` must already exist (HTTP 200). The function listing with `limit=59` must be one page (`hasMore` false). A registry larger than that limit fails this step.
+7. **Preflight production Inngest API.** `INNGEST_ENVIRONMENT` must be `production`. The app `provena-workflows` must already exist (HTTP 200). The function listing is read by `scripts/infrastructure/fetch-inngest-functions.sh`, which follows the page cursor in pages of 100 because Inngest rejects a larger `limit`, and must end with `hasMore` false. A registry that needs more than five pages fails this step.
 8. **Pull and Verify production web project settings, Read checked schema contract.** The same boundary and constants checks as staging, for `provena-web-production`.
 9. **Verify exact Outreach maintenance boundary.** Bridge only. Runs read-only. Requires:
    - `SOURCING_MAINTENANCE_BACKUP_RUN_ID` is a positive integer and `SOURCING_MAINTENANCE_RESTORE_EVIDENCE` matches a short safe pattern;
