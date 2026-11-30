@@ -27,7 +27,7 @@ export type DecideAutonomousSourcingResultCommand = AutonomousSourcingActor &
     /** The result's newest judged judgement, the one the card on screen shows. */
     judgementId: string;
     /** The willingness read the card showed, or null when it showed none. */
-    moveReadId: string | null;
+    willingnessReadId: string | null;
     /** The sort the queue was in, or null when the client did not say. */
     queueSort: AutonomousSourcingReviewQueueSort | null;
     quickPicks: readonly AutonomousSourcingReviewReasonCode[];

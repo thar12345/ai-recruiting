@@ -45,7 +45,7 @@ const decideKeys = new Set([
   fields.resultId,
   fields.decision,
   fields.judgementId,
-  fields.moveReadId,
+  fields.willingnessReadId,
   fields.queueSort,
   fields.quickPicks,
   fields.note,
@@ -90,7 +90,7 @@ const decideSchema = z.strictObject({
   dwellMs: dwellSchema,
   idempotencyKey: idSchema,
   judgementId: idSchema,
-  moveReadId: optionalIdSchema,
+  willingnessReadId: optionalIdSchema,
   note: noteSchema,
   queueSort: z.union([
     z.literal(""),
@@ -245,7 +245,10 @@ export async function decideAutonomousSourcingResultAction(
       dwellMs: parsed.data.dwellMs === "" ? null : Number(parsed.data.dwellMs),
       idempotencyKey: parsed.data.idempotencyKey,
       judgementId: parsed.data.judgementId,
-      moveReadId: parsed.data.moveReadId === "" ? null : parsed.data.moveReadId,
+      willingnessReadId:
+        parsed.data.willingnessReadId === ""
+          ? null
+          : parsed.data.willingnessReadId,
       note,
       queueSort:
         parsed.data.queueSort === ""

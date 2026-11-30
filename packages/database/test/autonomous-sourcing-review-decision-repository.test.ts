@@ -49,7 +49,7 @@ const decide: DecideAutonomousSourcingResultCommand = {
   dwellMs: 4200,
   idempotencyKey: ids.key,
   judgementId: ids.judgement,
-  moveReadId: ids.read,
+  willingnessReadId: ids.read,
   note: null,
   queueSort: "fit",
   quickPicks: [],
@@ -110,7 +110,7 @@ describe("decideAutonomousSourcingResult", () => {
       decision: "rejected",
       idempotencyKey: ids.key.toUpperCase(),
       judgementId: ids.judgement.toUpperCase(),
-      moveReadId: ids.read.toUpperCase(),
+      willingnessReadId: ids.read.toUpperCase(),
       note: "Moved to a rival",
       queueSort: "willingness",
       quickPicks: ["other"],
@@ -146,7 +146,7 @@ describe("decideAutonomousSourcingResult", () => {
     await port.decideAutonomousSourcingResult({
       ...decide,
       dwellMs: null,
-      moveReadId: null,
+      willingnessReadId: null,
       queueSort: null,
     });
     const values = execute.mock.calls[0]!.slice(1);
@@ -259,7 +259,7 @@ describe("decideAutonomousSourcingResult", () => {
       { ...decide, roleId: "not-a-uuid" },
       { ...decide, resultId: "" },
       { ...decide, judgementId: "x" },
-      { ...decide, moveReadId: "x" },
+      { ...decide, willingnessReadId: "x" },
       { ...decide, actorMemberId: "x" },
       { ...decide, actorAuthUserId: "" },
       { ...decide, idempotencyKey: "x" },

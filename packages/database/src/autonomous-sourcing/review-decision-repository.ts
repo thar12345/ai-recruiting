@@ -164,8 +164,10 @@ export function createAutonomousSourcingReviewDecisionRepository(
         const roleId = requiredUuid(command.roleId);
         const resultId = requiredUuid(command.resultId);
         const judgementId = requiredUuid(command.judgementId);
-        const moveReadId =
-          command.moveReadId === null ? null : requiredUuid(command.moveReadId);
+        const willingnessReadId =
+          command.willingnessReadId === null
+            ? null
+            : requiredUuid(command.willingnessReadId);
         const idempotencyKey = requiredUuid(command.idempotencyKey);
         const correlationId = requiredUuid(command.correlationId);
         const rows = await execute`
@@ -175,7 +177,7 @@ export function createAutonomousSourcingReviewDecisionRepository(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${roleId}::pg_catalog.uuid, ${resultId}::pg_catalog.uuid,
             ${command.decision}::pg_catalog.text, ${judgementId}::pg_catalog.uuid,
-            ${moveReadId}::pg_catalog.uuid, ${command.queueSort}::pg_catalog.text,
+            ${willingnessReadId}::pg_catalog.uuid, ${command.queueSort}::pg_catalog.text,
             ${[...command.quickPicks]}::pg_catalog.text[], ${command.note}::pg_catalog.text,
             ${command.dwellMs}::pg_catalog.int4, ${idempotencyKey}::pg_catalog.uuid,
             ${correlationId}::pg_catalog.uuid) as decided

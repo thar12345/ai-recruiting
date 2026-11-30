@@ -40,7 +40,7 @@ const actor = {
 const roleId = "00000000-0000-4000-8000-000000000201";
 const resultId = "00000000-0000-4000-8000-000000000301";
 const judgementId = "00000000-0000-4000-8000-000000000501";
-const moveReadId = "00000000-0000-4000-8000-000000000601";
+const willingnessReadId = "00000000-0000-4000-8000-000000000601";
 const decisionId = "00000000-0000-4000-8000-000000000401";
 const undoId = "00000000-0000-4000-8000-000000000402";
 const candidacyId = "00000000-0000-4000-8000-000000000801";
@@ -50,7 +50,7 @@ const decideFields = {
   dwellMs: "4200",
   idempotencyKey: key,
   judgementId,
-  moveReadId,
+  willingnessReadId,
   note: "",
   queueSort: "willingness",
   quickPicks: "",
@@ -149,7 +149,7 @@ describe("decideAutonomousSourcingResultAction", () => {
       dwellMs: 4200,
       idempotencyKey: key,
       judgementId,
-      moveReadId,
+      willingnessReadId,
       note: null,
       queueSort: "willingness",
       quickPicks: [],
@@ -165,7 +165,7 @@ describe("decideAutonomousSourcingResultAction", () => {
     await expect(
       decideAutonomousSourcingResultAction(
         idle,
-        rejectForm({ dwellMs: "", moveReadId: "", queueSort: "" }),
+        rejectForm({ dwellMs: "", willingnessReadId: "", queueSort: "" }),
       ),
     ).resolves.toEqual({
       candidacyId: null,
@@ -178,7 +178,7 @@ describe("decideAutonomousSourcingResultAction", () => {
       expect.objectContaining({
         decision: "rejected",
         dwellMs: null,
-        moveReadId: null,
+        willingnessReadId: null,
         queueSort: null,
         quickPicks: ["wrong_level"],
       }),
@@ -260,7 +260,7 @@ describe("decideAutonomousSourcingResultAction", () => {
       missing,
       decideForm({ roleId: "not-a-uuid" }),
       decideForm({ judgementId: "" }),
-      decideForm({ moveReadId: "x" }),
+      decideForm({ willingnessReadId: "x" }),
       decideForm({ queueSort: "newest" }),
       decideForm({ decision: "approval_undone" }),
       decideForm({ decision: "" }),

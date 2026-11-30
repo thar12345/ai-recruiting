@@ -41,8 +41,9 @@ function functionsOf(sql: string): ReadonlyMap<string, string> {
 }
 
 const moveFile = "20261130055611_autonomous_sourcing_move_read.sql";
+const reviewFile = "20261130074140_autonomous_sourcing_one_click_review.sql";
 
-test("only this migration's doors, helpers and the two replaced spend helpers name the table of reads", async () => {
+test("only this migration's doors, helpers and the two replaced spend helpers, and the one-click decide door, name the table of reads", async () => {
   const named = new Map<string, string[]>();
   for (const name of (await readdir(migrationsUrl)).filter((file) =>
     file.endsWith(".sql"),
@@ -54,7 +55,12 @@ test("only this migration's doors, helpers and the two replaced spend helpers na
       }
     }
   }
-  assert.deepEqual([...named.keys()], [moveFile]);
+  assert.deepEqual([...named.keys()], [moveFile, reviewFile]);
+  // PRO-796. A Member's decision stores the read the card showed, and only the decide door checks
+  // that the read settled for the judgement it names.
+  assert.deepEqual(named.get(reviewFile), [
+    "decide_autonomous_sourcing_result",
+  ]);
   assert.deepEqual(named.get(moveFile)!.sort(), [
     "autonomous_sourcing_cycle_spend",
     "autonomous_sourcing_role_inflight_micro_usd",

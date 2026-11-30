@@ -7,7 +7,7 @@ export const autonomousSourcingDecisionFormFields = Object.freeze({
   dwellMs: "dwellMs",
   idempotencyKey: "idempotencyKey",
   judgementId: "judgementId",
-  moveReadId: "moveReadId",
+  willingnessReadId: "willingnessReadId",
   note: "note",
   queueSort: "queueSort",
   quickPicks: "quickPicks",

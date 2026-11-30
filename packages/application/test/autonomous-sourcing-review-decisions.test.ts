@@ -20,7 +20,7 @@ const decide: DecideAutonomousSourcingResultCommand = {
   dwellMs: 4200,
   idempotencyKey: id(8),
   judgementId: id(5),
-  moveReadId: id(6),
+  willingnessReadId: id(6),
   note: null,
   queueSort: "willingness",
   quickPicks: [],

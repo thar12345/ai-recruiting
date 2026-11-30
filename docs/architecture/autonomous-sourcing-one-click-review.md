@@ -126,7 +126,7 @@ approvals and rejections that no later row replaced, so an undone approval is in
 
 ## Web mapping
 
-The decide action accepts exactly `roleId`, `resultId`, `decision`, `judgementId`, `moveReadId`, `queueSort`, `quickPicks`, `note`,
+The decide action accepts exactly `roleId`, `resultId`, `decision`, `judgementId`, `willingnessReadId`, `queueSort`, `quickPicks`, `note`,
 `dwellMs` and `idempotencyKey`, and the undo action exactly `roleId`, `decisionId` and `idempotencyKey`. Any other, repeated or
 missing field is `invalid` before a database is opened. The posted field names are in the state file.
 
