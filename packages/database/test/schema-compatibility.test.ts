@@ -1211,7 +1211,12 @@ describe("schema compatibility", () => {
     // worker's doors, which an older database does not have, so the worker's minimum moves with the
     // head. The panel read has no caller yet, so the web minimum and the ledger floor stay where
     // they were.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129214437");
+    // The automatic start adds a table, two helpers and six doors: four for the worker's new sweep
+    // and two for the web, the Member's start command and the read of a Role's start state. The
+    // sweep calls doors an older database does not have, and the web's start command does too, so
+    // both minimums move with the head. An older build calls nothing that exists only here, so the
+    // ledger floor stays where the previous head left it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129235314");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1384,8 +1389,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129105209");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129214437");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129235314");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129235314");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

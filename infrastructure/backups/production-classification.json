@@ -198,6 +198,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_role_starts",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_search_yields",
       "disposition": "exported"
     },

@@ -57,6 +57,7 @@ values
   ('autonomous_sourcing_role_persona_companies'),
   ('autonomous_sourcing_role_persona_versions'),
   ('autonomous_sourcing_role_personas'),
+  ('autonomous_sourcing_role_starts'),
   ('autonomous_sourcing_search_yields'),
   ('autonomous_sourcing_searches'),
   ('autonomous_sourcing_settings'),
