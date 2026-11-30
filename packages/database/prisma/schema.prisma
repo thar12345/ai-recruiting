@@ -574,6 +574,7 @@ model autonomous_sourcing_cycles {
   autonomous_sourcing_results                                                                                               autonomous_sourcing_results[]
   autonomous_sourcing_review_decisions                                                                                      autonomous_sourcing_review_decisions[]
   autonomous_sourcing_role_personas                                                                                         autonomous_sourcing_role_personas[]
+  autonomous_sourcing_role_starts                                                                                           autonomous_sourcing_role_starts[]
   autonomous_sourcing_searches                                                                                              autonomous_sourcing_searches[]
   autonomous_sourcing_stage_lookups                                                                                         autonomous_sourcing_stage_lookups[]
   autonomous_sourcing_target_list_builds                                                                                    autonomous_sourcing_target_list_builds[]
@@ -1583,6 +1584,35 @@ model autonomous_sourcing_role_personas {
   @@schema("app")
 }
 
+model autonomous_sourcing_role_starts {
+  id                                     String                                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                String                                 @db.Uuid
+  start_kind                             String
+  requested_by_member_id                 String?                                @db.Uuid
+  build_id                               String                                 @db.Uuid
+  status                                 String                                 @default("pending")
+  end_reason                             String?
+  first_cycle_id                         String?                                @db.Uuid
+  last_outcome                           String?
+  last_missing_parts                     String[]                               @default([])
+  attempt_count                          Int                                    @default(0)
+  last_attempted_at                      DateTime?                              @db.Timestamptz(6)
+  correlation_id                         String                                 @db.Uuid
+  lock_version                           BigInt                                 @default(0)
+  created_at                             DateTime                               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                             DateTime                               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  opened_at                              DateTime?                              @db.Timestamptz(6)
+  ended_at                               DateTime?                              @db.Timestamptz(6)
+  active_role_id                         String?                                @unique(map: "autonomous_sourcing_role_starts_one_pending_key") @default(dbgenerated("\nCASE\n    WHEN (status = 'pending'::text) THEN role_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  autonomous_sourcing_target_list_builds autonomous_sourcing_target_list_builds @relation(fields: [build_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_starts_build_fkey")
+  autonomous_sourcing_cycles             autonomous_sourcing_cycles?            @relation(fields: [first_cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_role_starts_cycle_fkey")
+  members                                members?                               @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_role_starts_member_fkey")
+  roles                                  roles                                  @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_role_starts_role_fkey")
+
+  @@index([role_id, created_at(sort: Desc)], map: "autonomous_sourcing_role_starts_role_idx")
+  @@schema("app")
+}
+
 model autonomous_sourcing_search_yields {
   role_id                              String                               @db.Uuid
   fingerprint                          String
@@ -1787,6 +1817,7 @@ model autonomous_sourcing_target_list_builds {
   members                              members?                               @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_member_fkey")
   ai_prompt_versions                   ai_prompt_versions?                    @relation(fields: [prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_prompt_fkey")
   roles                                roles                                  @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_role_fkey")
+  autonomous_sourcing_role_starts      autonomous_sourcing_role_starts[]
   autonomous_sourcing_target_proposals autonomous_sourcing_target_proposals[]
 
   @@unique([id, role_id], map: "autonomous_sourcing_target_list_builds_id_role_key")
@@ -3813,6 +3844,7 @@ model members {
   autonomous_sourcing_role_brain_suggestions                                                              autonomous_sourcing_role_brain_suggestions[]
   autonomous_sourcing_role_persona_actions                                                                autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_persona_versions                                                               autonomous_sourcing_role_persona_versions[]
+  autonomous_sourcing_role_starts                                                                         autonomous_sourcing_role_starts[]
   autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_held_by_member_idTomembers          autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_held_by_member_idTomembers")
   autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_retired_by_member_idTomembers       autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_retired_by_member_idTomembers")
   autonomous_sourcing_settings                                                                            autonomous_sourcing_settings[]
@@ -4911,6 +4943,7 @@ model roles {
   autonomous_sourcing_role_brain_suggestions                                             autonomous_sourcing_role_brain_suggestions[]
   autonomous_sourcing_role_persona_actions                                               autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_personas                                                      autonomous_sourcing_role_personas[]
+  autonomous_sourcing_role_starts                                                        autonomous_sourcing_role_starts[]
   autonomous_sourcing_settings                                                           autonomous_sourcing_settings?
   autonomous_sourcing_target_companies                                                   autonomous_sourcing_target_companies[]
   autonomous_sourcing_target_company_sources                                             autonomous_sourcing_target_company_sources[]
