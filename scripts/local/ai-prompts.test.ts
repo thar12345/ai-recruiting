@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { modelPriceAt } from "@provena/domain";
 import { autonomousSourcingFitJudgeJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-fit-judge.js";
+import { autonomousSourcingMoveReadJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-move-read.js";
 import { autonomousSourcingJudgeJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-judgement.js";
 import { autonomousSourcingLearningAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-learning-agent.js";
 import { autonomousSourcingPersonaAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-persona.js";
@@ -69,7 +70,7 @@ test("every reviewed pin runs on a model the shared price table prices", () => {
 });
 
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
-  assert.equal(reviewedLocalPrompts.length, 11);
+  assert.equal(reviewedLocalPrompts.length, 12);
   assert.equal(expected.capability, "triage_reply_draft");
   assert.equal(expected.version, 1);
   assert.equal(expected.provider, "openai");
@@ -597,6 +598,77 @@ test("the fit judge prompt is pinned to the reviewed inactive seed", () => {
 test("the fit judge pin plans as an inactive row to activate and touches no other capability", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "autonomous_sourcing_fit_judge",
+  )!;
+  const stored = {
+    ...reviewed,
+    lifecycle: "inactive" as const,
+    schemaJsonHash: reviewed.schemaHash,
+    template: "Reviewed template stays inside the repository boundary",
+  };
+  assert.deepEqual(planReviewedPromptLifecycle([stored], [reviewed]), [
+    {
+      action: "activate",
+      capability: reviewed.capability,
+      promptId: reviewed.id,
+      retirePromptIds: [],
+    },
+  ]);
+});
+
+const moveReadSeedFile = "20261130055611_autonomous_sourcing_move_read.sql";
+const moveReadSeedTag = "$autonomous_sourcing_move_read_prompt_v1$";
+
+test("the willingness prompt is pinned to the reviewed inactive seed", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "autonomous_sourcing_move_read",
+  )!;
+  assert.equal(reviewed.id, "ae000000-0000-4000-8000-000000000001");
+  assert.equal(reviewed.version, 1);
+  assert.equal(reviewed.provider, "openai");
+  assert.equal(reviewed.model, "gpt-6-sol");
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${moveReadSeedFile}`, import.meta.url),
+    "utf8",
+  );
+  const block = migration
+    .split(`do ${moveReadSeedTag}`)[1]
+    ?.split(`${moveReadSeedTag};`)[0];
+  assert.ok(block);
+  const template = block.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = block.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(hash(template), reviewed.templateHash);
+  // The stored schema is the contracts schema the adapter sends and the code
+  // resolves against, and the lifecycle command compares its jsonb text hash.
+  assert.deepEqual(
+    JSON.parse(schema),
+    JSON.parse(JSON.stringify(autonomousSourcingMoveReadJsonSchema)),
+  );
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(
+    block,
+    /'openai', 'gpt-6-sol', new_prompt, new_schema, new_schema_hash, 'medium'/u,
+  );
+  // Seeded inactive: the insert names no activation column, nothing activates or
+  // retires a prompt, and a seed already there must equal this one.
+  assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
+  assert.match(block, /prompt_row\.activated_at is null/u);
+  assert.doesNotMatch(
+    block.slice(block.indexOf("insert into app.ai_prompt_versions")),
+    /activated_at\s*\)/u,
+  );
+  // The ledger floor stays: the prompt row is inactive, an older build neither
+  // calls nor reads anything new, and the worker minimum moves instead.
+  assert.match(
+    migration,
+    new RegExp(`values \\('20261130055611', '20261127081500', null\\);`, "u"),
+  );
+  assert.ok(moveReadSeedFile.slice(0, 14) <= MAX_SCHEMA_REVISION);
+});
+
+test("the willingness pin plans as an inactive row to activate and touches no other capability", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "autonomous_sourcing_move_read",
   )!;
   const stored = {
     ...reviewed,

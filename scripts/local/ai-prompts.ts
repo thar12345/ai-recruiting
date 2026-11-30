@@ -160,6 +160,17 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
         "32121abea9ccb0426b3348bd8add1b0c3f7d509e9c2fe9d2291e3a0397dfe255",
       version: 1,
     }),
+    Object.freeze({
+      capability: "autonomous_sourcing_move_read",
+      id: "ae000000-0000-4000-8000-000000000001",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "a3a32a63a74abc24ec79f22163d2be3111a7267f66ef4f71542776f02774fb21",
+      templateHash:
+        "200d8143b2e47dcc7feedaa0fb22f5daa7b5062c2a93d6a303a179612eb4067e",
+      version: 1,
+    }),
   ]);
 
 interface PromptDatabaseRow extends QueryResultRow {
