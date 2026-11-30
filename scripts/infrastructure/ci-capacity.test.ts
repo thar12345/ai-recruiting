@@ -26,3 +26,13 @@ test("the root type check never runs two workspace type checks at once", () => {
     /pnpm --recursive --workspace-concurrency=1 --if-present run typecheck$/u,
   );
 });
+
+test("both Database jobs allow 35 minutes", () => {
+  const jobs = read(".github/workflows/database.yml").match(
+    /^ {4}timeout-minutes: (\d+)$/gmu,
+  );
+  assert.deepEqual(jobs, [
+    "    timeout-minutes: 35",
+    "    timeout-minutes: 35",
+  ]);
+});
