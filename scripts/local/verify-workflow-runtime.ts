@@ -61,7 +61,7 @@ const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const functionsPageLimit = 100;
 const maximumFunctionPages = 5;
-export const workflowRuntimeFunctionCount = 104;
+export const workflowRuntimeFunctionCount = 105;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -168,6 +168,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],
     ["redact-agent-transcripts-v1", 1],
+    ["redact-context-items-v1", 1],
     ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["refresh-market-company-v1", 1],
