@@ -9,7 +9,7 @@
 --
 -- The whole suite is one transaction, so every row it writes is undone with it.
 begin;
-select plan(200);
+select plan(208);
 
 -- ---------------------------------------------------------------------------
 -- Objects, ledger and grants

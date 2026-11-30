@@ -232,7 +232,7 @@ select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || 
   '28:company_as_of_headcount_tolerance_months:1:12,29:company_early_joiner_headcount_under:2:100000,'
   || '30:company_early_joiner_before_stage_rank:1:11',
   'the three limits are rows 28 to 30, each equal to its column''s check');
-select is(pg_temp.n('select pg_catalog.count(*) from private.talent_intelligence_policy_limits()'), 30,
+select is(pg_temp.n('select pg_catalog.count(*) from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal <= 30'), 30,
   'thirty settings can be changed');
 select is(pg_temp.q($q$select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
     ->> 'company_as_of_headcount_tolerance_months'
