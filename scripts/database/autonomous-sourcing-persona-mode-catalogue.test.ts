@@ -129,6 +129,9 @@ test("the settings pause check and the cycle trigger check carry the new values,
 
 test("no function writes the new pause reasons or the new cycle trigger", async () => {
   const personaOnly = ["member_paused", "weekly_target_met", "auto_start"];
+  // The next round migration computes both holds and returns their names; it never stores one, which
+  // autonomous-sourcing-next-round-catalogue.test.ts holds. The cycle trigger stays unwritten here.
+  const computedHolds = ["member_paused", "weekly_target_met"];
   const writers: string[] = [];
   for (const { name, sql } of await migrations()) {
     // Strip the check lists, the comments and the self-checks that only name the values.
@@ -137,6 +140,12 @@ test("no function writes the new pause reasons or the new cycle trigger", async 
       .filter((line) => !line.trimStart().startsWith("--"))
       .join("\n");
     for (const value of personaOnly) {
+      if (
+        name.endsWith("_autonomous_sourcing_next_round.sql") &&
+        computedHolds.includes(value)
+      ) {
+        continue;
+      }
       for (const match of code.matchAll(
         new RegExp(`(?:=|:=|then|else|values \\()\\s*'${value}'`, "gu"),
       )) {

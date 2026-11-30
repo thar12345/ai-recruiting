@@ -1223,7 +1223,15 @@ describe("schema compatibility", () => {
     // does not have, so the worker's minimum moves with the head. The web calls nothing new, so the
     // web minimum stays, and an older build neither calls nor reads anything new, so the ledger floor
     // stays where the previous head left it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130022912");
+    // The next round rules add five nullable columns to the settings, an index, a trigger that
+    // refuses a cycle row only while a Member's pause is on, ten helpers, three worker doors for
+    // the persona sweep and seven web doors, and replace the cycle gate whole with the same
+    // signature and shape. The sweep calls the worker's doors, and the web calls the pause,
+    // Resume, extra round, target, summary, advance and week rule doors, none of which an older
+    // database has, so both minimums move with the head. An older build calls nothing that exists
+    // only here and reads nothing it cannot read, so the ledger floor stays where the previous
+    // head left it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130041901");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1396,8 +1404,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129235314");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130022912");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130041901");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130041901");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
