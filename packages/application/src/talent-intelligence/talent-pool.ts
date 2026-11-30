@@ -116,6 +116,8 @@ export type TalentPoolMatchesAnswer = Readonly<{
   staleAfterDays: number;
   /** How many people were candidates before any exclusion. */
   candidateCount: number;
+  /** People of the Role's function and band beyond the scan ceiling, never scanned and not in any count. */
+  truncatedCount: number;
   excluded: TalentPoolMatchCounts;
   matches: readonly TalentPoolMatch[];
 }>;
@@ -238,6 +240,7 @@ export type TalentPoolServedMatches = Readonly<{
   recentContactDays: number;
   staleAfterDays: number;
   candidateCount: number;
+  truncatedCount: number;
   excluded: TalentPoolServedExclusions;
   matches: readonly TalentPoolServedMatch[];
 }>;
@@ -324,6 +327,7 @@ function serve(
     recentContactDays: answer.recentContactDays,
     roleId: answer.roleId,
     staleAfterDays: answer.staleAfterDays,
+    truncatedCount: answer.truncatedCount,
   });
 }
 
@@ -444,6 +448,7 @@ export type PrepareRolePoolMatchesResult =
       >;
       excluded: TalentPoolServedExclusions;
       candidateCount: number;
+      truncatedCount: number;
     }>
   | Exclude<LoadRolePoolMatchesResult, Readonly<{ outcome: "loaded" }>>;
 
@@ -513,6 +518,7 @@ export async function prepareRolePoolMatches(
     ready: Object.freeze(ready),
     refreshRefusedCounts: Object.freeze(refused),
     refreshRequestedCount: requested,
+    truncatedCount: loaded.served.truncatedCount,
   });
 }
 

@@ -11,7 +11,8 @@ set search_path = '';
 -- The tracker refreshed once a day on a schedule and kept one spend row a day (app.market_refresh_runs),
 -- with no notion of a run. A run is now a row of app.market_refresh_requests, scheduled or manual. A
 -- Member asks for a manual run after seeing what it would cost and what is left of the day's cap; the
--- request is refused, with nothing written or spent, while any run is active (already_running), when the
+-- request is refused, with nothing written or spent, while any run is active (already_running), after
+-- 03:37 UTC until the day's scheduled run has been opened (scheduled_run_pending), when the
 -- day's manual allowance is used (rate_limited), when there is nothing to refresh
 -- (nothing_to_refresh) and when what is left of the cap is below the estimate (cap_too_low). An
 -- admitted run reuses the tracker's own jobs and spend reservations under its $50 cap and never has a
@@ -419,6 +420,7 @@ $tables$;
 -- holds the cases both run. A null input answers null, which no caller treats as admissible.
 create function private.market_refresh_request_decision(
   p_active_run boolean,
+  p_scheduled_run_pending boolean,
   p_manual_runs_today integer,
   p_manual_daily_limit integer,
   p_company_count integer,
@@ -435,6 +437,7 @@ set search_path = ''
 as $function$
   select case
     when p_active_run then 'already_running'
+    when p_scheduled_run_pending then 'scheduled_run_pending'
     when p_manual_runs_today >= p_manual_daily_limit then 'rate_limited'
     when p_company_count = 0 and p_news_task_count = 0 then 'nothing_to_refresh'
     when p_remaining_micro_usd < p_estimated_micro_usd then 'cap_too_low'
@@ -560,10 +563,33 @@ begin
 end
 $function$;
 
+-- Whether the scheduled run of the UTC day that holds p_at is due and has not been opened: p_at is at or
+-- after 03:37 UTC, the minute the cron opens the day's run, and no scheduled row exists for the day. A
+-- manual run requested in that gap would start under the cron, which waits for a manual run, so the
+-- request is refused until the cron has opened its own. The domain's
+-- marketRefreshScheduledOpenUtcMinutes is the same minute.
+create function private.market_refresh_scheduled_run_pending(p_at timestamptz)
+returns boolean
+language sql
+stable
+strict
+security definer
+set search_path = ''
+as $function$
+  select pg_catalog.timezone('UTC', p_at)
+      >= pg_catalog.date_trunc('day', pg_catalog.timezone('UTC', p_at))
+        + pg_catalog.make_interval(mins => 217)
+    and not exists (
+      select 1 from app.market_refresh_requests as request_row
+      where request_row.trigger = 'scheduled'
+        and request_row.run_date = pg_catalog.date(pg_catalog.timezone('UTC', p_at)));
+$function$;
+
 -- What a request for a manual run would be answered now: the day's scope and news bound, the cost
 -- upper bound at the day's policy prices, what is left of the day's cap (the day row's cap less its
 -- settled cost and held reservations, or the current policy's cap while the day has no row), the manual
--- runs requested today and the limit, the active run, and the decision. Reads without a lock, so the
+-- runs requested today and the limit, the active run that is not past its deadline, whether the day's
+-- scheduled run is due (03:37 UTC) and not yet opened, and the decision. Reads without a lock, so the
 -- request door calls it under its advisory lock.
 create function private.market_refresh_estimate()
 returns table (
@@ -580,6 +606,7 @@ returns table (
   active_request_id uuid,
   active_trigger text,
   active_deadline_at timestamptz,
+  scheduled_run_pending boolean,
   decision text
 )
 language plpgsql
@@ -595,6 +622,7 @@ declare
   market_policy app.autonomous_sourcing_policy_versions%rowtype;
   talent_policy app.talent_intelligence_policy_versions%rowtype;
   active_record app.market_refresh_requests%rowtype;
+  pending_value boolean;
   cap_value bigint;
   spent_value bigint := 0;
   held_value bigint := 0;
@@ -630,8 +658,10 @@ begin
   select request_row.* into active_record
   from app.market_refresh_requests as request_row
   where request_row.status in ('queued', 'running')
+    and request_row.deadline_at > pg_catalog.transaction_timestamp()
   order by request_row.requested_at, request_row.id
   limit 1;
+  pending_value := private.market_refresh_scheduled_run_pending(pg_catalog.transaction_timestamp());
 
   estimate_value := private.market_refresh_estimate_micro_usd(
     scope_total, news_total, market_policy.market_lookup_reserve_micro_usd,
@@ -642,9 +672,9 @@ begin
   return query select
     day_value, scope_total, news_total, estimate_value, cap_value, spent_value, held_value,
     remaining_value, manual_total, talent_policy.manual_refresh_daily_limit::integer,
-    active_record.id, active_record.trigger, active_record.deadline_at,
+    active_record.id, active_record.trigger, active_record.deadline_at, pending_value,
     private.market_refresh_request_decision(
-      active_record.id is not null, manual_total,
+      active_record.id is not null, pending_value, manual_total,
       talent_policy.manual_refresh_daily_limit::integer, scope_total, news_total,
       estimate_value, remaining_value);
 end
@@ -658,8 +688,8 @@ $function$;
 -- started_at up to but not including ended_at (no upper end while the run is active), and none before
 -- the run has started. cap_stopped is true when the cap left admitted work undone: for a manual run when
 -- its queue deferred companies, a linked job ended cap_reached or a linked task did; for the scheduled
--- run when the day's deferred count, less the manual jobs that ended cap_reached or expired, is above
--- zero or an unlinked task of the day hit the cap.
+-- run when the day's deferred count is above zero, or an unlinked snapshot job or news task of the day
+-- ended cap_reached. A manual run's linked jobs never count toward the scheduled run.
 create function private.market_refresh_request_counts(p_request app.market_refresh_requests)
 returns table (
   companies_checked integer,
@@ -778,14 +808,15 @@ begin
     select coalesce(pg_catalog.max(run_row.snapshots_cap_deferred), 0) into deferred_total
     from app.market_refresh_runs as run_row
     where run_row.run_date = p_request.run_date;
-    stopped := deferred_total - (
-        select pg_catalog.count(*)
-        from app.job_runs as job_row
-        join app.market_refresh_request_jobs as link_row on link_row.job_run_id = job_row.id
-        where link_row.kind = 'snapshot'
-          and job_row.job_type = 'refresh-market-company-v1'
+    stopped := deferred_total > 0
+      or exists (
+        select 1 from app.job_runs as job_row
+        where job_row.job_type = 'refresh-market-company-v1'
           and job_row.refresh_bucket = p_request.run_date
-          and job_row.error_code in ('cap_reached', 'expired')) > 0
+          and job_row.error_code = 'cap_reached'
+          and not exists (
+            select 1 from app.market_refresh_request_jobs as link_row
+            where link_row.job_run_id = job_row.id))
       or exists (
         select 1 from app.market_news_tasks as task_row
         where task_row.research_on = p_request.run_date
@@ -1058,6 +1089,7 @@ begin
     'remainingMicroUsd', estimate.remaining_micro_usd,
     'manualRunsToday', estimate.manual_runs_today,
     'manualDailyLimit', estimate.manual_daily_limit,
+    'scheduledRunPending', estimate.scheduled_run_pending,
     'activeRun', case when estimate.active_request_id is not null then
       pg_catalog.jsonb_build_object(
         'requestId', estimate.active_request_id,
@@ -1074,7 +1106,7 @@ $function$;
 -- its ids-only event are written in this transaction, with one audit row that holds ids, the trigger
 -- and the estimate, and no company text. The estimate is recomputed here and never compared with the
 -- one the Member saw. A replay answers queued with the stored request and no estimate.
--- Closed outcomes: queued, already_running, rate_limited, nothing_to_refresh, cap_too_low,
+-- Closed outcomes: queued, already_running, scheduled_run_pending, rate_limited, nothing_to_refresh, cap_too_low,
 -- invalid_request, actor_forbidden.
 create function private.request_market_refresh(
   p_actor_member_id uuid,
@@ -1144,6 +1176,7 @@ begin
     'remainingMicroUsd', estimate.remaining_micro_usd,
     'manualRunsToday', estimate.manual_runs_today,
     'manualDailyLimit', estimate.manual_daily_limit,
+    'scheduledRunPending', estimate.scheduled_run_pending,
     'activeRun', case when estimate.active_request_id is not null then
       pg_catalog.jsonb_build_object(
         'requestId', estimate.active_request_id,
@@ -1624,7 +1657,8 @@ end
 $function$;
 
 -- The function's claim of its run. It locks the job run and then the request. A request or job that is
--- final answers stale, an unknown job not_found. A queued request becomes running with its start, and
+-- final answers stale, an unknown job not_found. A request past its deadline is closed as failed with
+-- deadline_passed and answers stale, so a late event queues nothing. A queued request becomes running with its start, and
 -- the job run becomes processing with a claim token and a lease that ends at the run's deadline. A
 -- request that is already running (the scheduled run is born running, and a step retry claims again)
 -- answers claimed with was_replayed true.
@@ -1680,6 +1714,11 @@ begin
     return query select 'stale'::text, null::uuid, null::text, null::timestamptz, false;
     return;
   end if;
+  if request_record.deadline_at <= claim_time then
+    perform private.end_market_refresh_request(request_record.id, 'deadline_passed');
+    return query select 'stale'::text, null::uuid, null::text, null::timestamptz, false;
+    return;
+  end if;
 
   started_now := request_record.status = 'queued';
   if started_now then
@@ -1716,7 +1755,8 @@ $function$;
 -- companies the request admitted and has not yet queued, the companies in scope, and what the rest of
 -- the day's cap pays for at the lookup reserve less the day's open jobs that hold no reservation: the
 -- daily door's own affordability. Each company gets exactly the job and event the daily door writes,
--- plus a link row. The queue is finished when the scope or the admitted number is used up, or when the
+-- plus a link row. A request past its deadline is closed as failed with deadline_passed and answers stale
+-- before anything is queued. The queue is finished when the scope or the admitted number is used up, or when the
 -- cap is; then the request is stamped and the companies the cap left out are counted as deferred. It
 -- never stamps the day's run row and never runs the dormancy pass.
 -- Closed outcomes: queued, already_queued, stale, invalid_request.
@@ -1778,6 +1818,11 @@ begin
   if request_record.id is null or request_record.trigger <> 'manual'
     or request_record.status <> 'running'
   then
+    return query select 'stale'::text, 0, 0, false;
+    return;
+  end if;
+  if request_record.deadline_at <= queued_time then
+    perform private.end_market_refresh_request(request_record.id, 'deadline_passed');
     return query select 'stale'::text, 0, 0, false;
     return;
   end if;
@@ -1872,7 +1917,8 @@ begin
 end
 $function$;
 
--- Queues the day's news for a manual run, once. A repeat answers what the first call recorded. A caller
+-- Queues the day's news for a manual run, once. A request past its deadline is closed as failed with
+-- deadline_passed and answers stale. A repeat answers what the first call recorded. A caller
 -- that cannot run news (p_available false) records configuration_unavailable and calls nothing.
 -- Otherwise the day's own news door is called, so the 05:13 cron then answers already_enqueued, and
 -- when it queued tasks every task of the day that no run has linked is linked to this one. The door
@@ -1920,6 +1966,11 @@ begin
   if request_record.id is null or request_record.trigger <> 'manual'
     or request_record.status <> 'running'
   then
+    return query select 'stale'::text, 0, 0;
+    return;
+  end if;
+  if request_record.deadline_at <= queued_time then
+    perform private.end_market_refresh_request(request_record.id, 'deadline_passed');
     return query select 'stale'::text, 0, 0;
     return;
   end if;
@@ -2191,14 +2242,16 @@ comment on function private.apply_market_company_signals(
 -- ---------------------------------------------------------------------------
 
 comment on function private.market_refresh_request_decision(
-  boolean, integer, integer, integer, integer, bigint, bigint) is
-  'PRO-753. What a request for a manual market refresh is answered, in order: already_running when a run is active, rate_limited when the day''s manual runs have reached the limit, nothing_to_refresh when there are no companies and no news tasks, cap_too_low when what is left of the cap is below the estimate, otherwise admissible. The domain''s decideMarketRefreshRequest is the same rule. A null input answers null. Helper, granted to no runtime.';
+  boolean, boolean, integer, integer, integer, integer, bigint, bigint) is
+  'PRO-753. What a request for a manual market refresh is answered, in order: already_running when a run is active, scheduled_run_pending after 03:37 UTC until the day''s scheduled run has been opened, rate_limited when the day''s manual runs have reached the limit, nothing_to_refresh when there are no companies and no news tasks, cap_too_low when what is left of the cap is below the estimate, otherwise admissible. The domain''s decideMarketRefreshRequest is the same rule. A null input answers null. Helper, granted to no runtime.';
 comment on function private.market_refresh_estimate_micro_usd(integer, integer, bigint, bigint, integer) is
   'PRO-753. The most a manual run can spend: companies times the lookup reserve plus news tasks times the news reserve and the confirmation lookups a task may make. The domain''s estimateMarketRefreshCostMicroUsd is the same arithmetic. Helper, granted to no runtime.';
 comment on function private.market_refresh_scope_companies(date, integer) is
   'PRO-753. The companies a manual run would snapshot on a UTC day, in the daily door''s order (oldest observed snapshot first, then Exa id): tracked, with no refresh job for the day, and pointed at by a switched-on Role or tracked by a Member. A null limit lists all of them. Reads without a lock. Helper, granted to no runtime.';
 comment on function private.market_refresh_news_task_bound(date) is
   'PRO-753. The most news tasks the day''s news door could still queue: none once it has run for the day or while no research prompt is active, otherwise the industry tasks (the policy''s limit or the distinct industries of the pointed tracked companies when fewer) and the company tasks (the policy''s top companies or the tracked companies when fewer). Reads without a lock. Helper, granted to no runtime.';
+comment on function private.market_refresh_scheduled_run_pending(timestamptz) is
+  'PRO-753. Whether the scheduled run of the UTC day that holds the time is due (at or after 03:37 UTC) and has not been opened: no scheduled row exists for the day. Helper, granted to no runtime.';
 comment on function private.market_refresh_estimate() is
   'PRO-753. What a request for a manual run would cost and be answered now: the scope and news bound, the cost upper bound at the day''s policy prices, the cap, spent, held and remaining of the day, the manual runs requested today and the limit, the active run and the decision. Reads without a lock. Helper, granted to no runtime.';
 comment on function private.market_refresh_request_counts(app.market_refresh_requests) is
@@ -2215,7 +2268,7 @@ comment on function private.market_refresh_request_json(app.market_refresh_reque
 comment on function private.estimate_market_refresh(uuid, uuid) is
   'PRO-753. Web only. Active-Member read of what a manual market refresh would cost and be answered now. Stable, takes no lock and writes nothing, and cannot close an overdue run. Closed outcomes: loaded, actor_forbidden.';
 comment on function private.request_market_refresh(uuid, uuid, uuid, uuid) is
-  'PRO-753. Web only. Active-Member command that asks for a manual market refresh. Takes the Member row for share and the advisory lock every request and open takes, replays a stored key, closes overdue runs, and recomputes the estimate under the lock: a refusal writes nothing, and an admitted request writes the run row, its job run and ids-only event and one market_signals.refresh_requested audit row with ids and the estimate. Closed outcomes: queued, already_running, rate_limited, nothing_to_refresh, cap_too_low, invalid_request, actor_forbidden.';
+  'PRO-753. Web only. Active-Member command that asks for a manual market refresh. Takes the Member row for share and the advisory lock every request and open takes, replays a stored key, closes overdue runs, and recomputes the estimate under the lock: a refusal writes nothing, and an admitted request writes the run row, its job run and ids-only event and one market_signals.refresh_requested audit row with ids and the estimate. Closed outcomes: queued, already_running, scheduled_run_pending, rate_limited, nothing_to_refresh, cap_too_low, invalid_request, actor_forbidden.';
 comment on function private.load_market_refresh_runs(uuid, uuid, uuid, integer) is
   'PRO-753. Web only. Active-Member read of a page of runs, newest first, strictly before the cursor run, at most 50, with live counts for an active run. Stable, takes no lock and writes nothing. Closed outcomes: loaded, invalid_request, actor_forbidden.';
 comment on function private.load_market_refresh_changes(uuid, uuid, uuid) is
@@ -2239,7 +2292,8 @@ comment on function private.dead_letter_market_refresh_request(uuid) is
   'PRO-753. Worker only. The retries-exhausted state: a queued or running run ends failed with retries_exhausted, its counts computed and its changes kept, and its job run is dead-lettered; a final run answers replayed. Closed outcomes: dead_lettered, replayed, not_found.';
 
 revoke all privileges on function
-  private.market_refresh_request_decision(boolean, integer, integer, integer, integer, bigint, bigint),
+  private.market_refresh_request_decision(boolean, boolean, integer, integer, integer, integer, bigint, bigint),
+  private.market_refresh_scheduled_run_pending(timestamptz),
   private.market_refresh_estimate_micro_usd(integer, integer, bigint, bigint, integer),
   private.market_refresh_scope_companies(date, integer),
   private.market_refresh_news_task_bound(date),
@@ -2315,7 +2369,8 @@ begin
     join pg_catalog.pg_namespace as namespace_row on namespace_row.oid = proc_row.pronamespace
     where namespace_row.nspname = 'private'
       and proc_row.proname in (
-        'market_refresh_request_decision', 'market_refresh_estimate_micro_usd',
+        'market_refresh_request_decision', 'market_refresh_scheduled_run_pending',
+        'market_refresh_estimate_micro_usd',
         'market_refresh_scope_companies', 'market_refresh_news_task_bound',
         'market_refresh_estimate', 'market_refresh_request_counts',
         'end_market_refresh_request', 'expire_market_refresh_requests',
@@ -2351,7 +2406,8 @@ begin
       join pg_catalog.pg_namespace as namespace_row on namespace_row.oid = proc_row.pronamespace
       where namespace_row.nspname = 'private'
         and proc_row.proname in (
-          'market_refresh_request_decision', 'market_refresh_estimate_micro_usd',
+          'market_refresh_request_decision', 'market_refresh_scheduled_run_pending',
+        'market_refresh_estimate_micro_usd',
           'market_refresh_scope_companies', 'market_refresh_news_task_bound',
           'market_refresh_estimate', 'market_refresh_request_counts',
           'end_market_refresh_request', 'expire_market_refresh_requests',
@@ -2361,7 +2417,7 @@ begin
           'load_active_market_refresh', 'claim_market_refresh_request',
           'queue_market_refresh_snapshots', 'queue_market_refresh_news',
           'read_market_refresh_request_progress', 'settle_market_refresh_request',
-          'dead_letter_market_refresh_request')) <> 22
+          'dead_letter_market_refresh_request')) <> 23
   then
     raise exception 'The market refresh functions are incomplete.';
   end if;

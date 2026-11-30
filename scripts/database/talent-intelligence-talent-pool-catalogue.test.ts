@@ -19,6 +19,7 @@ import {
   talentPoolMatchFreshness,
   talentPoolMatchMemberOutcomes,
   talentPoolMatchOutcomes,
+  talentPoolMatchScanCeiling,
   talentPoolNotEnteredCodes,
   talentPoolRefreshOutcomes,
   talentPoolRefreshPageMaximum,
@@ -165,8 +166,8 @@ test("the furthest stage order is the helper's order", () => {
   assert.deepEqual(stages, [...talentPoolFurthestStages].reverse());
   assert.equal(
     sql.match(/array\['cpl_approved', 'sent_to_client'[^\]]*\]/gu)?.length,
-    2,
-    "the two orderings that rank a stage hold the same list",
+    3,
+    "the three orderings that rank a stage (the scan, the best entry and the match) hold the same list",
   );
   for (const list of sql.match(
     /array\['cpl_approved', 'sent_to_client'[^\]]*\]/gu,
@@ -376,6 +377,54 @@ test("no match names a client, a Role title or a person", () => {
   for (const key of entryKeys) {
     assert.ok(!["fullName", "name", "email", "title"].includes(key));
   }
+});
+
+test("the match read scans the domain's ceiling of people and runs each check once for a person", () => {
+  const body = functionBody("role_pool_matches_json");
+  assert.match(
+    body,
+    new RegExp(
+      `scan_ceiling constant integer := ${String(talentPoolMatchScanCeiling)};`,
+      "u",
+    ),
+  );
+  assert.match(body, /scan_row\.scan_place <= scan_ceiling/u);
+  assert.match(body, /'truncatedCount'/u);
+  assert.equal(
+    body.match(/private\.talent_pool_person_barred_reason\(/gu)?.length,
+    1,
+    "the barring checks run once for each scanned person",
+  );
+  assert.equal(
+    body.match(/private\.person_profile_fresh_at\(/gu)?.length,
+    1,
+    "freshness is computed once for each person",
+  );
+  assert.doesNotMatch(
+    body,
+    /talent_pool_entry_is_live/u,
+    "the read does not repeat the barring checks for each entry",
+  );
+  const scanned = body.indexOf("scanned_people as materialized");
+  assert.ok(
+    scanned > body.indexOf("shape_people") &&
+      scanned < body.indexOf("usable_people as materialized") &&
+      body.indexOf("usable_people as materialized") <
+        body.indexOf("candidate_entries as"),
+    "people are narrowed and capped before any other table is read",
+  );
+});
+
+test("an entry's ids are plain columns with no foreign key", () => {
+  const start = sql.indexOf("create table app.talent_pool_entries (");
+  const table = sql.slice(start, sql.indexOf("\n);", start));
+  assert.notEqual(start, -1);
+  assert.doesNotMatch(table, /foreign key|references /u);
+  assert.match(
+    sql,
+    /constraint_row\.contype = 'f'\s+and \(constraint_row\.conrelid = 'app\.talent_pool_entries'/u,
+    "the migration refuses to finish with one",
+  );
 });
 
 test("the migration calls no function that writes a candidacy, a message or an outbox row", () => {

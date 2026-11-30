@@ -392,6 +392,7 @@ describe("recording a Role's kind", () => {
   it("decides each Role with the title rule and the approved band and writes the page in one call", async () => {
     const doors = worker({
       loadTalentRoleKindInputs: vi.fn().mockResolvedValue({
+        lapFinished: true,
         outcome: "loaded",
         roles: [
           role(1),
@@ -412,12 +413,9 @@ describe("recording a Role's kind", () => {
         .fn()
         .mockResolvedValue(recorded({ recordedCount: 3, removedCount: 2 })),
     });
-    const answer = await recordTalentRoleKindsPage(
-      { doors },
-      { afterRoleId: null },
-    );
+    const answer = await recordTalentRoleKindsPage({ doors });
+    // The page is the database's to name: the call carries only a size, never a cursor.
     expect(doors.loadTalentRoleKindInputs).toHaveBeenCalledWith({
-      afterRoleId: null,
       limit: talentRoleKindPageSize,
     });
     expect(doors.recordTalentRoleKinds).toHaveBeenCalledTimes(1);
@@ -452,10 +450,9 @@ describe("recording a Role's kind", () => {
       ],
     });
     expect(answer).toEqual({
+      lapFinished: true,
       missingCount: 0,
-      nextAfterRoleId: uuid(105),
       outcome: "recorded",
-      pageFull: false,
       readCount: 5,
       recordedCount: 3,
       removedCount: 2,
@@ -463,70 +460,78 @@ describe("recording a Role's kind", () => {
     });
   });
 
-  it("says a full page may have more after it, and an empty one is the end", async () => {
+  it("says a full page leaves the lap open, a short page ends it, and writes nothing for an empty page", async () => {
     const full = Array.from({ length: talentRoleKindPageSize }, (_, index) =>
       role(index),
     );
     const doors = worker({
       loadTalentRoleKindInputs: vi
         .fn()
-        .mockResolvedValueOnce({ outcome: "loaded", roles: full })
-        .mockResolvedValueOnce({ outcome: "loaded", roles: [] }),
+        .mockResolvedValueOnce({
+          lapFinished: false,
+          outcome: "loaded",
+          roles: full,
+        })
+        .mockResolvedValueOnce({
+          lapFinished: true,
+          outcome: "loaded",
+          roles: [],
+        }),
       recordTalentRoleKinds: vi
         .fn()
         .mockResolvedValue(
           recorded({ unchangedCount: talentRoleKindPageSize }),
         ),
     });
-    await expect(
-      recordTalentRoleKindsPage({ doors }, { afterRoleId: null }),
-    ).resolves.toMatchObject({
-      nextAfterRoleId: full[full.length - 1]!.roleId,
+    await expect(recordTalentRoleKindsPage({ doors })).resolves.toMatchObject({
+      lapFinished: false,
       outcome: "recorded",
-      pageFull: true,
+      readCount: talentRoleKindPageSize,
     });
-    await expect(
-      recordTalentRoleKindsPage({ doors }, { afterRoleId: uuid(7) }),
-    ).resolves.toEqual({
+    await expect(recordTalentRoleKindsPage({ doors })).resolves.toEqual({
+      lapFinished: true,
       missingCount: 0,
-      nextAfterRoleId: null,
       outcome: "empty",
-      pageFull: false,
       readCount: 0,
       recordedCount: 0,
       removedCount: 0,
       unchangedCount: 0,
     });
-    // Nothing is written for an empty page.
     expect(doors.recordTalentRoleKinds).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a cursor that is not a Role id and a door that refuses, and returns no title", async () => {
+  it("reports a cursor another run holds as busy without writing, and refuses a door that refuses, returning no title", async () => {
+    const held = worker({
+      loadTalentRoleKindInputs: vi.fn().mockResolvedValue({ outcome: "busy" }),
+    });
+    await expect(recordTalentRoleKindsPage({ doors: held })).resolves.toEqual({
+      outcome: "busy",
+    });
+    expect(held.recordTalentRoleKinds).not.toHaveBeenCalled();
     const doors = worker({
       loadTalentRoleKindInputs: vi
         .fn()
         .mockResolvedValue({ outcome: "invalid_request" }),
     });
-    await expect(
-      recordTalentRoleKindsPage({ doors }, { afterRoleId: "nope" }),
-    ).resolves.toEqual({ outcome: "invalid_request" });
-    expect(doors.loadTalentRoleKindInputs).not.toHaveBeenCalled();
-    await expect(
-      recordTalentRoleKindsPage({ doors }, { afterRoleId: null }),
-    ).resolves.toEqual({ outcome: "invalid_request" });
+    await expect(recordTalentRoleKindsPage({ doors })).resolves.toEqual({
+      outcome: "invalid_request",
+    });
     const refusing = worker({
-      loadTalentRoleKindInputs: vi
-        .fn()
-        .mockResolvedValue({ outcome: "loaded", roles: [role(1)] }),
+      loadTalentRoleKindInputs: vi.fn().mockResolvedValue({
+        lapFinished: true,
+        outcome: "loaded",
+        roles: [role(1)],
+      }),
       recordTalentRoleKinds: vi
         .fn()
         .mockResolvedValue({ outcome: "invalid_request" }),
     });
     await expect(
-      recordTalentRoleKindsPage({ doors: refusing }, { afterRoleId: null }),
+      recordTalentRoleKindsPage({ doors: refusing }),
     ).resolves.toEqual({ outcome: "invalid_request" });
     const ok = worker({
       loadTalentRoleKindInputs: vi.fn().mockResolvedValue({
+        lapFinished: true,
         outcome: "loaded",
         roles: [role(1, { roleTitle: "Account Executive at Quasar Dana" })],
       }),
@@ -534,10 +539,7 @@ describe("recording a Role's kind", () => {
         .fn()
         .mockResolvedValue(recorded({ recordedCount: 1 })),
     });
-    const answer = await recordTalentRoleKindsPage(
-      { doors: ok },
-      { afterRoleId: null },
-    );
+    const answer = await recordTalentRoleKindsPage({ doors: ok });
     expect(JSON.stringify(answer)).not.toContain("Quasar");
     expect(findPersonalDataMatches(JSON.stringify(answer))).toEqual([]);
   });

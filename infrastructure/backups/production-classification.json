@@ -246,6 +246,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.career_facts_walks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.chat_pilot_members",
       "disposition": "exported"
     },
@@ -771,7 +775,7 @@
     },
     {
       "name": "app.outcome_projection_cursors",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.outreach_contact_history",
@@ -808,6 +812,10 @@
     {
       "name": "app.person_moves",
       "disposition": "exported"
+    },
+    {
+      "name": "app.person_profile_refresh_queue_cursor",
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.person_profile_refreshes",
@@ -1264,6 +1272,10 @@
     {
       "name": "app.talent_role_function_assignments",
       "disposition": "exported"
+    },
+    {
+      "name": "app.talent_role_kind_cursors",
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.talent_role_kinds",

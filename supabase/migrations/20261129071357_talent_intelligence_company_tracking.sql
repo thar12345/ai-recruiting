@@ -742,11 +742,7 @@ begin
       where own_row.market_company_id = first_row.id and own_row.kind = 'exa_id'));
   get diagnostics attached_total = row_count;
 
-  insert into app.market_company_identifier_conflicts (
-    kind, value, holder_market_company_id, claimant_market_company_id, source
-  )
-  select wanted.kind, wanted.value, held_row.market_company_id, wanted.id, 'backfill'
-  from (
+  with wanted as materialized (
     select company_row.id, candidate.kind, candidate.value
     from app.market_companies as company_row
     cross join lateral (values
@@ -756,7 +752,12 @@ begin
     ) as candidate (kind, value)
     where candidate.value is not null
       and private.market_company_identifier_value_is_valid(candidate.kind, candidate.value)
-  ) as wanted
+  )
+  insert into app.market_company_identifier_conflicts (
+    kind, value, holder_market_company_id, claimant_market_company_id, source
+  )
+  select wanted.kind, wanted.value, held_row.market_company_id, wanted.id, 'backfill'
+  from wanted
   join app.market_company_identifiers as held_row
     on held_row.kind = wanted.kind and held_row.value = wanted.value
     and held_row.market_company_id <> wanted.id

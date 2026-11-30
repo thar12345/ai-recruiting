@@ -9,7 +9,7 @@
 --
 -- The whole suite is one transaction, so every row it writes is undone with it.
 begin;
-select plan(200);
+select plan(208);
 
 -- ---------------------------------------------------------------------------
 -- Objects, ledger and grants
@@ -17,7 +17,7 @@ select plan(200);
 
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261129225016'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129184629'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor');
 
@@ -241,7 +241,8 @@ $function$;
 create function pg_temp.snap() returns text language sql as $function$
   select pg_temp.q($q$select coalesce(pg_catalog.md5(pg_catalog.string_agg(row_text, '|' order by row_text)), '-')
     from (select pg_catalog.concat_ws(',', level, market_company_id, size_band, function_key, status,
-      median_months, stint_count, input_fingerprint, rule_version, policy_version, computed_on) as row_text
+      median_months, stint_count, input_fingerprint, settings_digest, rule_version, policy_version,
+      computed_on) as row_text
       from app.tenure_baselines) as snapshot_row$q$)
 $function$;
 create function pg_temp.rows() returns integer language sql as $function$
@@ -330,19 +331,19 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   || 'v_much_1001=talent_intelligence_policy_versions_tenure_much_longer_check,'
   || 'w_much_200=ok,x_much_1000=ok',
   'each column is checked at both of its edges, so a Member can never set a minimum below 10 or cross the bands');
-select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
   from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal between 31 and 36),
+  where limit_row.ordinal between 31 and 36$q$),
   '31:tenure_baseline_min_company_stints:10:1000,32:tenure_baseline_min_size_band_stints:10:10000,'
   || '33:tenure_baseline_max_age_years:1:30,34:tenure_typical_from_percent:1:99,'
   || '35:tenure_longer_from_percent:101:199,36:tenure_much_longer_from_percent:200:1000',
   'the six limits are rows 31 to 36, each equal to its column''s check');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal <= 36), 36, 'thirty-six settings can be changed');
-select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
+select is(pg_temp.q($q$select pg_catalog.count(*)::text from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal <= 36$q$), '36', 'thirty-six settings can be changed');
+select is(pg_temp.q($q$select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
     ->> 'tenure_much_longer_from_percent'
-  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
+  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1$q$),
   '200', 'the settings document of a version carries the new keys');
 
 -- ---------------------------------------------------------------------------
@@ -696,7 +697,8 @@ create function pg_temp.row_sql(p_over jsonb default '{}'::jsonb) returns text l
     pg_catalog.jsonb_build_object(
       'id', pg_catalog.gen_random_uuid(), 'level', 'company', 'market_company_id', pg_temp.tid(9001),
       'function_key', 'engineering', 'status', 'usable', 'median_months', 12, 'stint_count', 12,
-      'input_fingerprint', pg_catalog.repeat('a', 32), 'rule_version', 1, 'policy_version', 1,
+      'input_fingerprint', pg_catalog.repeat('a', 32), 'settings_digest', pg_catalog.repeat('b', 32),
+      'rule_version', 1, 'policy_version', 1,
       'computed_on', pg_temp.mo(), 'computed_at', pg_catalog.transaction_timestamp()) || p_over)
 $function$;
 grant execute on function pg_temp.row_sql(jsonb) to public;
@@ -739,6 +741,8 @@ select is(pg_temp.trap(pg_temp.row_sql('{"stint_count": 10000001}')), 'tenure_ba
   'and one above ten million');
 select is(pg_temp.trap(pg_temp.row_sql('{"input_fingerprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}')),
   'tenure_baselines_fingerprint_check', 'a fingerprint that is not 32 lower-case hex digits is refused');
+select is(pg_temp.trap(pg_temp.row_sql('{"settings_digest": "XYZ"}')), 'tenure_baselines_digest_check',
+  'a settings digest that is not 32 lower-case hex digits is refused');
 select is(pg_temp.trap(pg_temp.row_sql('{"rule_version": 0}')), 'tenure_baselines_rule_check',
   'a rule version of 0 is refused');
 select is(pg_temp.trap(pg_temp.row_sql('{"policy_version": 0}')), 'tenure_baselines_policy_check',
@@ -1141,6 +1145,20 @@ select is(pg_temp.brief(pg_temp.write(1, 1, pg_catalog.jsonb_build_array(pg_temp
   'written:0:0:[{"key": "company:' || pg_temp.tid(9999)::text || ':engineering", "reason": "company_missing"}]',
   'a company that no longer exists is skipped and named');
 select is(pg_temp.snap(), (select snapshot from tb_before_refusals), 'and nothing was stored for it');
+select is(pg_temp.brief(pg_temp.write(1, 1, pg_catalog.jsonb_build_array(pg_temp.el(
+    '{"key": "size_band:over_10000:engineering", "level": "size_band", "marketCompanyId": null,
+      "sizeBand": "over_10000", "status": "usable", "medianMonths": 20.0, "stintCount": 31.0}')))),
+  'written:1:0:[]', 'a whole number written with a decimal point is stored, not a failure');
+select is(pg_temp.row_of('size_band', null, 'over_10000', 'engineering'), 'usable/20/31/1/1',
+  'as the whole number it is');
+select is(pg_temp.brief(pg_temp.write(1, 1, pg_catalog.jsonb_build_array(pg_temp.el(
+    '{"key": "size_band:over_10000:engineering", "level": "size_band", "marketCompanyId": null,
+      "sizeBand": "over_10000", "action": "delete", "status": null, "medianMonths": null,
+      "stintCount": null, "fingerprint": null}')))),
+  'written:0:1:[]', 'and a delete of a band row removes it');
+select is(pg_temp.snap(), (select snapshot from tb_before_refusals), 'leaving the table as it was');
+select is(pg_temp.brief(pg_temp.write(1, 1, pg_catalog.jsonb_build_array(pg_temp.el('{"stintCount": 12.5}')))),
+  'invalid_request:-:-:-', 'a count with a fraction is refused, not raised');
 
 -- ---------------------------------------------------------------------------
 -- A newer rule is never overwritten
@@ -1195,9 +1213,11 @@ select is(pg_temp.save('{"tenure_baseline_min_company_stints": 5, "tenure_baseli
   'a minimum below 10 is refused by the save door');
 select is(pg_temp.save('{"tenure_typical_from_percent": 100}'), 'invalid_request',
   'a typical percentage of 100 is refused');
+select is(pg_temp.save('{"daily_cap_micro_usd": 40000000}'), 'changed', 'a Member changes an unrelated setting');
+select is(pg_temp.claim() ->> 'outcome', 'empty', 'which makes no baseline due, whatever the new policy version');
 select is(pg_temp.save('{"tenure_baseline_min_company_stints": 12}'), 'changed', 'a Member raises the company minimum');
-select is(pg_temp.pv(), 2, 'it is version 2');
-select is(pg_temp.claim() ->> 'policy_version', '2', 'the claim carries it');
+select is(pg_temp.pv(), 3, 'it is version 3');
+select is(pg_temp.claim() ->> 'policy_version', '3', 'the claim carries it');
 select is((pg_temp.claim() -> 'settings_json' ->> 'minCompanyStints')::integer, 12, 'and the new minimum');
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.jsonb_array_elements(pg_temp.claim() -> 'groups_json') as group_row (value)
@@ -1205,20 +1225,20 @@ select is((select pg_catalog.count(*)::integer
   'every stored row is due for the new policy');
 select is(pg_temp.brief(pg_temp.write(1, 1, pg_temp.payload(pg_temp.claim()))), 'policy_changed:-:-:-',
   'a write that names the old policy version stores nothing');
-select is(pg_temp.brief(pg_temp.write(1, 2, pg_catalog.jsonb_build_array(pg_temp.el(
+select is(pg_temp.brief(pg_temp.write(1, 3, pg_catalog.jsonb_build_array(pg_temp.el(
     '{"status": "usable", "medianMonths": 14, "stintCount": 11}')))), 'invalid_request:-:-:-',
   'and a usable status from 11 stays disagrees with the new minimum of 12');
-select is(pg_temp.brief(pg_temp.write(1, 2, pg_temp.payload(pg_temp.claim(), 12, 30))),
+select is(pg_temp.brief(pg_temp.write(1, 3, pg_temp.payload(pg_temp.claim(), 12, 30))),
   'written:' || pg_temp.rows() || ':0:[]', 'writing under the new version stores every row again');
-select is(pg_temp.row_of('company', 9001, null, 'engineering'), 'insufficient/-/11/1/2',
+select is(pg_temp.row_of('company', 9001, null, 'engineering'), 'insufficient/-/11/1/3',
   'company A engineering, at 11 stays, is now insufficient');
-select is(pg_temp.row_of('company', 9002, null, 'engineering'), 'usable/12/26/1/2', 'and the others keep their figure');
+select is(pg_temp.row_of('company', 9002, null, 'engineering'), 'usable/12/26/1/3', 'and the others keep their figure');
 select is(pg_temp.claim() ->> 'outcome', 'empty', 'and nothing is due');
 select is(pg_temp.item(pg_temp.load(array[pg_temp.tid(9001)], array['engineering']), 9001, 'engineering') #>> '{company,status}',
   'insufficient', 'the read shows the new status');
 select is((pg_temp.load(array[pg_temp.tid(9001)], array['engineering']) -> 'settings_json' ->> 'minCompanyStints')::integer,
   12, 'the new minimum');
-select is((pg_temp.load(array[pg_temp.tid(9001)], array['engineering']) ->> 'policy_version')::integer, 2,
+select is((pg_temp.load(array[pg_temp.tid(9001)], array['engineering']) ->> 'policy_version')::integer, 3,
   'and the new policy version');
 
 select * from finish();

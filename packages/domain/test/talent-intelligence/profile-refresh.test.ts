@@ -4,6 +4,7 @@ import vectors from "../../src/talent-intelligence/profile-refresh.vectors.json"
 import {
   detectPersonProfileMove,
   isPersonProfileStale,
+  personProfileMovedMonthIsInRange,
   personProfileRefreshAnswers,
   personProfileRefreshErrorCodes,
   personProfileRefreshNextEligibleAt,
@@ -119,6 +120,29 @@ describe("personProfileRefreshNextEligibleAt", () => {
         },
       );
       expect(answer?.toISOString() ?? null).toBe(vector.expected);
+    });
+  }
+});
+
+describe("personProfileMovedMonthIsInRange", () => {
+  type MonthVector = {
+    name: string;
+    month: string;
+    now: string;
+    valid: boolean;
+  };
+
+  it("has the cases the SQL function is held to", () => {
+    expect(vectors.movedMonth.length).toBeGreaterThanOrEqual(15);
+    expect(vectors.movedMonth.some((vector) => vector.valid)).toBe(true);
+    expect(vectors.movedMonth.some((vector) => !vector.valid)).toBe(true);
+  });
+
+  for (const vector of vectors.movedMonth as MonthVector[]) {
+    it(vector.name, () => {
+      expect(
+        personProfileMovedMonthIsInRange(vector.month, new Date(vector.now)),
+      ).toBe(vector.valid);
     });
   }
 });
@@ -304,6 +328,39 @@ describe("detectPersonProfileMove", () => {
       },
       movedMonth: "2026-08-01",
     });
+  });
+
+  it("keeps the move and drops a month the database would refuse", () => {
+    for (const startDate of [
+      month("2027-01"),
+      month("2031-01"),
+      month("1850-05"),
+    ]) {
+      const after = history([
+        job({
+          employerName: "Globex",
+          providerCompanyId: "2",
+          startDate,
+        }),
+      ]);
+      const answer = detectPersonProfileMove(before, after, asOf);
+      expect(answer.kind).toBe("moved");
+      expect(answer.kind === "moved" ? answer.movedMonth : "x").toBeNull();
+    }
+  });
+
+  it("keeps the month of the next month, the last one the database accepts", () => {
+    const after = history([
+      job({
+        employerName: "Globex",
+        providerCompanyId: "2",
+        startDate: month("2026-12"),
+      }),
+    ]);
+    const kept = detectPersonProfileMove(before, after, "2026-11-01");
+    expect(kept.kind === "moved" ? kept.movedMonth : "x").toBe("2026-12-01");
+    const early = detectPersonProfileMove(before, after, "2026-10-01");
+    expect(early.kind === "moved" ? early.movedMonth : "x").toBeNull();
   });
 
   it("leaves the month empty when the new job is dated to the year only", () => {

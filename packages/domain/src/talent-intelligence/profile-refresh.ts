@@ -357,7 +357,7 @@ export type PersonProfileMove =
       kind: "moved";
       from: PersonProfileMoveEmployer;
       to: PersonProfileMoveEmployer;
-      /** The first of the month the new job started, only when the profile gives the month. */
+      /** The first of the month the new job started, only when the profile gives the month and it is one the database accepts. */
       movedMonth: string | null;
     }>
   | Readonly<{ kind: "not_moved"; reason: PersonProfileMoveReason }>;
@@ -409,6 +409,31 @@ function hasIdentity(employer: PersonProfileMoveEmployer): boolean {
   );
 }
 
+const earliestMovedMonth = "1900-01-01";
+const movedMonthPattern = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])-01$/u;
+
+/**
+ * Whether a month a new job started is one a move may carry: the first day of a month from 1900-01-01 to
+ * the first day of the month after the one `now` is in, in UTC. A profile can give a start in the far
+ * future or before 1900, and the database refuses a move carrying it, which would throw away a paid, valid
+ * profile, so the move is kept and the month dropped.
+ * `private.person_profile_refresh_moved_month_is_valid` is the same rule, and shared vectors hold the two
+ * equal.
+ */
+export function personProfileMovedMonthIsInRange(
+  month: string,
+  now: Date,
+): boolean {
+  if (!movedMonthPattern.test(month)) return false;
+  const next = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+  );
+  const latest = `${String(next.getUTCFullYear()).padStart(4, "0")}-${String(
+    next.getUTCMonth() + 1,
+  ).padStart(2, "0")}-01`;
+  return month >= earliestMovedMonth && month <= latest;
+}
+
 /**
  * Whether a new profile shows a change of current employer. Both histories are read as career facts at
  * `figuresAsOf`, and the current stint of each is compared. No previous history (the profile was redacted
@@ -446,11 +471,19 @@ export function detectPersonProfileMove(
       stint.isCurrent && sameEmployer(from, employerOf(stint, next.provider)),
   );
   if (stillThere) return notMoved("same_employer");
+  const startMonth =
+    nextCurrent.startPrecision === "month" ? nextCurrent.startMonth : null;
   return Object.freeze({
     kind: "moved" as const,
     from,
     to,
     movedMonth:
-      nextCurrent.startPrecision === "month" ? nextCurrent.startMonth : null,
+      startMonth !== null &&
+      personProfileMovedMonthIsInRange(
+        startMonth,
+        new Date(`${figuresAsOf}T00:00:00.000Z`),
+      )
+        ? startMonth
+        : null,
   });
 }

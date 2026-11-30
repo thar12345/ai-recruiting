@@ -317,9 +317,26 @@ test("the said-versus-did groups and steps are the domain's", () => {
     quotedWords(/from \(values (.+?)\) as group_row/u.exec(body)![1]!),
     [...outcomeSaidVersusDidGroups],
   );
+  // Each shown step is a bit of the funnel's step mask and continues from the step shown before it, not from
+  // the funnel's own previous step, which the question does not show.
+  const shown = [
+    ...body.matchAll(/\('([a-z_]+)', (\d+), (\d+), (null::integer|\d+)\)/gu),
+  ].map((match) => ({
+    previousBit: match[4] === "null::integer" ? null : Number(match[4]),
+    step: match[1]!,
+    stepBit: Number(match[3]),
+  }));
   assert.deepEqual(
-    quotedWords(/step_row\.value ->> 'step' in \(([^)]+)\)/u.exec(body)![1]!),
+    shown.map((entry) => entry.step),
     [...outcomeSaidVersusDidSteps],
+  );
+  assert.deepEqual(
+    shown.map((entry) => entry.stepBit),
+    outcomeSaidVersusDidSteps.map((step) => outcomeFunnelSteps.indexOf(step)),
+  );
+  assert.deepEqual(
+    shown.map((entry) => entry.previousBit),
+    [null, ...shown.slice(0, -1).map((entry) => entry.stepBit)],
   );
   assert.ok(body.includes("unit_source.source_group_key = 'mentioned'"));
 });
@@ -389,6 +406,15 @@ test("the bounds are the domain's", () => {
   assert.ok(
     kinds.includes(`p_limit not between 1 and ${talentRoleKindPageMaximum}`),
   );
+  // The walk spans runs: its place is a row, taken for update, and the window is by key before any join.
+  assert.ok(kinds.includes("from app.talent_role_kind_cursors as cursor_row"));
+  assert.ok(kinds.includes("for update skip locked"));
+  assert.ok(
+    kinds.includes(
+      "role_row.id > coalesce(cursor_after, '00000000-0000-0000-0000-000000000000'::uuid)",
+    ),
+  );
+  assert.ok(kinds.includes("update app.talent_role_kind_cursors"));
   const record = functionBody(migration, "record_talent_role_kinds");
   assert.ok(record.includes(`not between 1 and ${talentRoleKindPageMaximum}`));
 });
@@ -418,7 +444,7 @@ test("every door names the outcomes the domain lists", () => {
     ]);
   }
   assert.deepEqual(
-    commentedOutcomes(migration, "load_talent_role_kind_inputs(uuid, integer)"),
+    commentedOutcomes(migration, "load_talent_role_kind_inputs(integer)"),
     [...talentRoleKindInputOutcomes],
   );
   assert.deepEqual(
@@ -441,6 +467,7 @@ test("every door names the outcomes the domain lists", () => {
       .filter((word) =>
         [
           "actor_forbidden",
+          "busy",
           "invalid_request",
           "loaded",
           "pooled_unavailable",

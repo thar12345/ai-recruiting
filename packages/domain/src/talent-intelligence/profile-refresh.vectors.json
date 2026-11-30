@@ -127,5 +127,115 @@
       "notFoundRetryDays": 365,
       "expected": "2026-02-28T00:00:00.000Z"
     }
+  ],
+  "movedMonth": [
+    {
+      "name": "the current month",
+      "month": "2026-08-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "the month before",
+      "month": "2026-07-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "the next month",
+      "month": "2026-09-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "two months ahead",
+      "month": "2026-10-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a far future year",
+      "month": "2099-01-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "the first month the range holds",
+      "month": "1900-01-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "the month before the range",
+      "month": "1899-12-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a year below the pattern",
+      "month": "0999-01-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a day that is not the first",
+      "month": "2026-08-15",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a month of zero",
+      "month": "2026-00-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a month of thirteen",
+      "month": "2026-13-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a month without its leading zero",
+      "month": "2026-8-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "text that is not a date",
+      "month": "soon",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "the next month across a year end",
+      "month": "2027-01-01",
+      "now": "2026-12-31T23:59:59.000Z",
+      "valid": true
+    },
+    {
+      "name": "two months across a year end",
+      "month": "2027-02-01",
+      "now": "2026-12-31T23:59:59.000Z",
+      "valid": false
+    },
+    {
+      "name": "a month end in UTC counts as that month",
+      "month": "2026-08-01",
+      "now": "2026-07-31T23:30:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "and the month after it is out of range",
+      "month": "2026-09-01",
+      "now": "2026-07-31T23:30:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "the first instant of a month",
+      "month": "2026-09-01",
+      "now": "2026-08-01T00:00:00.000Z",
+      "valid": true
+    }
   ]
 }

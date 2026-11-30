@@ -41,6 +41,13 @@ set search_path = '';
 -- screen. A match is fresh, stale (profile older than profile_refresh_stale_after_days) or refresh_pending
 -- (a refresh is open, or the facts are not yet rebuilt from the current snapshot).
 --
+-- Cost. The read narrows to the distinct people who have an open entry of the Role's function and band by
+-- columns alone, ranks them by their best entry, and scans only the first 1000: a constant of the function,
+-- not a policy setting, that keeps the read inside the web's statement timeout, so no Member is offered a
+-- value to raise. Every check that reads other tables (a usable profile, the barring reasons, the exclusions,
+-- freshness) runs once for each scanned person, never once for each entry. The people beyond the ceiling are
+-- not scanned and the answer says how many there were as truncatedCount.
+--
 -- A person with a current snapshot that was redacted, or whose person or origin unit is gone from the
 -- outcome record, is never returned: those are read live, not only when the refresh pass next runs.
 --
@@ -55,10 +62,17 @@ set search_path = '';
 --   private.load_talent_pool_for_member            web      an active Member
 --
 -- Lock order. The refresh door takes the one state row for update skip locked (busy when held), then the
--- entry rows of one person at a time, in origin Role order, people in id order; it reads every other table
--- without a lock. It is the only writer of the two new tables, one transaction of at most 1000 people. The
--- read doors take no lock. The two changed redaction functions keep their own locks and only read the new
--- table and people, so no cycle is possible.
+-- entry rows of one person at a time for update, in origin Role order, people in id order. Those are the only
+-- rows it locks: it inserts and updates only entries, and it reads every other table with plain selects, no
+-- FOR SHARE or FOR UPDATE. The four ids of an entry are not foreign keys, so an insert takes no FOR KEY SHARE
+-- lock on a person, Role, Company or candidacy. The doors that lock a candidacy for update (the triage link
+-- scope, the transition, stage and Slack decision doors, the suppression cascade) therefore never wait for a
+-- refresh page, and no cycle with one is possible whatever order either takes its rows in. The refresh door
+-- is the only writer of the two new tables, one transaction of at most 1000 people. The read doors take no
+-- lock. The two changed redaction functions keep their own locks on snapshots and only read entries and
+-- people, so they cannot form a cycle either. Every reader treats an id whose row is gone as a person or
+-- unit that is not offered, so nothing relies on the missing keys; the pass closes such an entry as
+-- no_longer_eligible. The erasure work (PRO-764) deletes a person's entries itself: nothing cascades.
 
 -- ---------------------------------------------------------------------------
 -- 0. Reliance check
@@ -88,8 +102,9 @@ begin
         where attribute_row.attrelid = 'app.outcome_events'::pg_catalog.regclass
           and not attribute_row.attisdropped
           and attribute_row.attname in (
-            'id', 'person_id', 'role_id', 'company_id', 'occurred_at', 'stage', 'outcome', 'reason_list',
-            'reason_codes', 'found_path', 'training_use', 'superseded_by_event_id')) <> 12
+            'id', 'person_id', 'person_detached_at', 'role_id', 'company_id', 'occurred_at', 'stage',
+            'outcome', 'reason_list', 'reason_codes', 'found_path', 'training_use',
+            'superseded_by_event_id')) <> 13
     or (select pg_catalog.count(*) from pg_catalog.pg_attribute as attribute_row
         where attribute_row.attrelid = 'app.talent_intelligence_policy_versions'::pg_catalog.regclass
           and not attribute_row.attisdropped
@@ -284,14 +299,6 @@ create table app.talent_pool_entries (
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
   constraint talent_pool_entries_pkey primary key (id),
   constraint talent_pool_entries_person_role_key unique (person_id, origin_role_id),
-  constraint talent_pool_entries_person_fkey
-    foreign key (person_id) references app.people (id) on delete restrict,
-  constraint talent_pool_entries_role_fkey
-    foreign key (origin_role_id) references app.roles (id) on delete restrict,
-  constraint talent_pool_entries_company_fkey
-    foreign key (origin_company_id) references app.companies (id) on delete restrict,
-  constraint talent_pool_entries_candidacy_fkey
-    foreign key (origin_candidacy_id) references app.candidacies (id) on delete restrict,
   constraint talent_pool_entries_rule_version_check check (rule_version = 1),
   constraint talent_pool_entries_kind_check check (kind in ('second_in_line', 'not_now')),
   constraint talent_pool_entries_stage_check check (
@@ -307,7 +314,7 @@ create table app.talent_pool_entries (
     private.outcome_event_reason_codes_are_valid(ended_reason_codes)
     and (ended_reason_list is not null or pg_catalog.cardinality(ended_reason_codes) = 0)),
   constraint talent_pool_entries_reason_source_check check (
-    (ended_by = 'not_now_reply' and ended_reason_list = 'triage_not_interested_chips')
+    (ended_by = 'not_now_reply' and ended_reason_list is not distinct from 'triage_not_interested_chips')
     or (ended_by = 'client_passed'
       and (ended_reason_list is null or ended_reason_list = 'slack_client_pass_reasons'))
     or (ended_by in ('rejected_by_client', 'offer_declined', 'role_closed')
@@ -343,13 +350,15 @@ create table app.talent_pool_entries (
 );
 
 comment on table app.talent_pool_entries is
-  'PRO-769. One row per person and origin Role for a person Provena sourced who was good enough for that Role and did not get the job (second_in_line: the client or the Role ended the candidacy after the CPL approved them) or who said not now (not_now: a not-interested reply with timing chips only). Personal data: the reason Provena keeps a person''s profile past the end of a search. Codes and words only, no text. Written only by private.refresh_talent_pool_entries, which re-derives every row from the outcome record, the candidacy and the Role; an entry closes with a reason and reopens when the person qualifies again. The erasure door of talent intelligence deletes a person''s rows. Not part of the training dataset.';
+  'PRO-769. One row per person and origin Role for a person Provena sourced who was good enough for that Role and did not get the job (second_in_line: the client or the Role ended the candidacy after the CPL approved them) or who said not now (not_now: a not-interested reply with timing chips only). Personal data: the reason Provena keeps a person''s profile past the end of a search. Codes and words only, no text. Written only by private.refresh_talent_pool_entries, which re-derives every row from the outcome record, the candidacy and the Role; an entry closes with a reason and reopens when the person qualifies again. The erasure door of talent intelligence deletes a person''s rows. Not part of the training dataset. The four ids it holds (person, origin Role, origin Company and origin candidacy) are not foreign keys, as the outcome record''s are not: a foreign key makes every insert of a refresh page take FOR KEY SHARE on the referenced rows until the page commits, which blocks the doors that lock a candidacy FOR UPDATE and can deadlock with them. Every reader therefore treats an id whose row is gone as an entry that is not offered, and the refresh pass closes it.';
 comment on column app.talent_pool_entries.person_id is
-  'The person. An entry of a person who is hired, has a complaint suppression at any client or is merged is closed, never offered.';
+  'The person; not a foreign key. An entry of a person who is hired, has a complaint suppression at any client or is merged is closed, never offered, and so is one whose person is gone.';
 comment on column app.talent_pool_entries.origin_role_id is
-  'The Role whose search found the person and whose decisions made the entry. A match shows it only to the Role''s own client.';
+  'The Role whose search found the person and whose decisions made the entry; not a foreign key. A match shows it only to the Role''s own client.';
+comment on column app.talent_pool_entries.origin_company_id is
+  'The client of the origin Role; not a foreign key.';
 comment on column app.talent_pool_entries.origin_candidacy_id is
-  'The candidacy of the person for the origin Role.';
+  'The candidacy of the person for the origin Role; not a foreign key.';
 comment on column app.talent_pool_entries.rule_version is
   'The version of the rule that decided the entry. 1 is the only one.';
 comment on column app.talent_pool_entries.kind is
@@ -384,13 +393,9 @@ comment on column app.talent_pool_entries.closed_reason is
 create index talent_pool_entries_match_idx
   on app.talent_pool_entries (last_job_function_key)
   where status = 'open';
-create index talent_pool_entries_origin_role_idx
-  on app.talent_pool_entries (origin_role_id);
 
 comment on index app.talent_pool_entries_match_idx is
   'PRO-769. A match reads the open entries of one function.';
-comment on index app.talent_pool_entries_origin_role_idx is
-  'PRO-769. The foreign key of the origin Role.';
 
 create table app.talent_pool_refresh_state (
   singleton boolean not null default true,
@@ -697,7 +702,8 @@ $function$;
 
 -- Whether an open entry may be returned now: the person is not barred, and the origin unit's CPL or triage
 -- event is still attached to them in the outcome record, which an erasure takes away at once. Read for
--- every match and every listed open entry, so neither waits for the refresh pass to close the row.
+-- every listed open entry, so a list does not wait for the refresh pass to close the row. A match reads the
+-- same two halves apart (the bar once for each person, the unit for each entry), so keep them equal.
 create function private.talent_pool_entry_is_live(p_person_id uuid, p_origin_role_id uuid)
 returns boolean
 language sql
@@ -814,8 +820,8 @@ as $function$
     exists (
         select 1 from app.outcome_events as hire_row
         where hire_row.role_id = unit.role_id and hire_row.stage = 'hired'
-          and hire_row.superseded_by_event_id is null and hire_row.person_id is not null
-          and hire_row.person_id <> p_person_id)
+          and hire_row.superseded_by_event_id is null
+          and hire_row.person_id is distinct from p_person_id)
       or exists (
         select 1 from app.candidacies as hired_row
         where hired_row.role_id = unit.role_id and hired_row.person_id <> p_person_id
@@ -930,7 +936,10 @@ $function$;
 -- A match names no client, no Role title and no person: only the person's id, the entry's, words, codes and
 -- the origin Role's id when it is the asked Role's own client's. locationText, the person's location as the
 -- profile states it, is for the application's location rule and never goes further. At most p_limit matches,
--- ordered by furthest stage, second in line before not now, latest end, person id; counts are of everyone.
+-- ordered by furthest stage, second in line before not now, latest end, person id; counts are of everyone
+-- scanned. At most scan_ceiling (1000) people are scanned, in that same order of their best entry, by columns
+-- alone before any other table is read; truncatedCount is how many people beyond them were not scanned, 0
+-- when the whole function and band was.
 create function private.role_pool_matches_json(p_role_id uuid, p_limit integer)
 returns table (outcome text, matches_json jsonb)
 language plpgsql
@@ -942,6 +951,7 @@ declare
   role_scope record;
   policy_record app.talent_intelligence_policy_versions%rowtype;
   asked_at constant timestamptz := pg_catalog.transaction_timestamp();
+  scan_ceiling constant integer := 1000;
   asked_on date;
   recent_since timestamptz;
   stale_before timestamptz;
@@ -975,7 +985,7 @@ begin
   stale_before := asked_at - pg_catalog.make_interval(days => policy_record.profile_refresh_stale_after_days);
 
   answer := (
-    with candidate_entries as (
+    with shape_entries as materialized (
       select entry_row.*
       from app.talent_pool_entries as entry_row
       where entry_row.status = 'open'
@@ -983,13 +993,56 @@ begin
         and private.talent_pool_seniority_fits(
           role_scope.seniority_min, role_scope.seniority_max,
           entry_row.last_job_seniority_min, entry_row.last_job_seniority_max)
-        and exists (
+    ),
+    shape_people as (
+      select distinct on (entry_row.person_id) entry_row.person_id,
+        pg_catalog.array_position(
+          array['cpl_approved', 'sent_to_client', 'client_approved', 'interviewed', 'reached_offer']::pg_catalog.text[],
+          entry_row.furthest_stage) as stage_place,
+        entry_row.kind,
+        entry_row.ended_at
+      from shape_entries as entry_row
+      order by entry_row.person_id,
+        (entry_row.origin_company_id = role_scope.company_id) desc,
+        stage_place desc,
+        entry_row.ended_at desc,
+        entry_row.id
+    ),
+    scan_order as (
+      select shape_person.person_id,
+        pg_catalog.row_number() over (
+          order by shape_person.stage_place desc,
+            (shape_person.kind = 'second_in_line') desc,
+            shape_person.ended_at desc,
+            shape_person.person_id) as scan_place,
+        pg_catalog.count(*) over () as shape_total
+      from shape_people as shape_person
+    ),
+    scanned_people as materialized (
+      select scan_row.person_id
+      from scan_order as scan_row
+      where scan_row.scan_place <= scan_ceiling
+    ),
+    usable_people as materialized (
+      select scanned.person_id
+      from scanned_people as scanned
+      where exists (
           select 1
           from app.people as person_row
           join app.person_profile_snapshots as snapshot_row
             on snapshot_row.id = person_row.current_profile_snapshot_id
-          where person_row.id = entry_row.person_id and snapshot_row.profile_redacted_at is null)
-        and private.talent_pool_entry_is_live(entry_row.person_id, entry_row.origin_role_id)
+          where person_row.id = scanned.person_id and snapshot_row.profile_redacted_at is null)
+        and private.talent_pool_person_barred_reason(scanned.person_id) is null
+    ),
+    candidate_entries as (
+      select entry_row.*
+      from shape_entries as entry_row
+      join usable_people as usable on usable.person_id = entry_row.person_id
+      where exists (
+          select 1 from app.outcome_events as event_row
+          where event_row.person_id = entry_row.person_id and event_row.role_id = entry_row.origin_role_id
+            and event_row.superseded_by_event_id is null
+            and event_row.stage in ('cpl_reviewed', 'triage_closed'))
         and case
           when entry_row.origin_company_id = role_scope.company_id then true
           when entry_row.origin_training_use = 'allowed' then
@@ -997,7 +1050,7 @@ begin
           else false
         end
     ),
-    candidate_people as (
+    screened_people as (
       select candidate.person_id,
         case
           when private.find_person_suppression(role_scope.company_id, candidate.person_id) is not null
@@ -1022,25 +1075,38 @@ begin
               where revisit_row.person_id = candidate.person_id and revisit_row.status = 'open'
                 and revisit_row.kind = 'not_now' and revisit_row.revisit_after > asked_on)
             then 'beforeRevisit'
-          when exists (
-              select 1
-              from (
-                select refresh_row.outcome as latest_outcome, refresh_row.checked_at as latest_checked_at
-                from app.person_profile_refreshes as refresh_row
-                where refresh_row.person_id = candidate.person_id and refresh_row.status = 'completed'
-                order by refresh_row.checked_at desc nulls last, refresh_row.id desc
-                limit 1
-              ) as latest
-              where latest.latest_outcome = 'not_found'
-                and latest.latest_checked_at
-                  > coalesce(private.person_profile_fresh_at(candidate.person_id), '-infinity'::timestamptz))
-            then 'notFound'
         end as excluded_by
       from (select distinct kept_entry.person_id from candidate_entries as kept_entry) as candidate
     ),
+    fresh_people as (
+      select screened.person_id, private.person_profile_fresh_at(screened.person_id) as fresh_at
+      from screened_people as screened
+      where screened.excluded_by is null
+    ),
+    candidate_people as (
+      select screened.person_id, fresh.fresh_at,
+        coalesce(screened.excluded_by,
+          case
+            when exists (
+                select 1
+                from (
+                  select refresh_row.outcome as latest_outcome, refresh_row.checked_at as latest_checked_at
+                  from app.person_profile_refreshes as refresh_row
+                  where refresh_row.person_id = screened.person_id and refresh_row.status = 'completed'
+                  order by refresh_row.checked_at desc nulls last, refresh_row.id desc
+                  limit 1
+                ) as latest
+                where latest.latest_outcome = 'not_found'
+                  and latest.latest_checked_at > coalesce(fresh.fresh_at, '-infinity'::timestamptz))
+              then 'notFound'
+          end) as excluded_by
+      from screened_people as screened
+      left join fresh_people as fresh on fresh.person_id = screened.person_id
+    ),
     best_entries as (
       select distinct on (entry_row.person_id) entry_row.*,
-        (entry_row.origin_company_id = role_scope.company_id) as own_client
+        (entry_row.origin_company_id = role_scope.company_id) as own_client,
+        person_pick.fresh_at as fresh_at
       from candidate_entries as entry_row
       join candidate_people as person_pick
         on person_pick.person_id = entry_row.person_id and person_pick.excluded_by is null
@@ -1054,7 +1120,6 @@ begin
     ),
     match_rows as (
       select best.*,
-        private.person_profile_fresh_at(best.person_id) as fresh_at,
         case
           when exists (
               select 1 from app.person_profile_refreshes as open_refresh
@@ -1063,8 +1128,7 @@ begin
             or best.last_job_facts_snapshot_id is distinct from facts_row.profile_snapshot_id
             or facts_row.profile_snapshot_id is distinct from person_row.current_profile_snapshot_id
             then 'refresh_pending'
-          when coalesce(private.person_profile_fresh_at(best.person_id), '-infinity'::timestamptz)
-            < stale_before then 'stale'
+          when coalesce(best.fresh_at, '-infinity'::timestamptz) < stale_before then 'stale'
           else 'fresh'
         end as freshness,
         case when pg_catalog.jsonb_typeof(snapshot_row.profile_json -> 'location') = 'string'
@@ -1098,6 +1162,9 @@ begin
       'recentContactDays', policy_record.talent_pool_recent_contact_days,
       'staleAfterDays', policy_record.profile_refresh_stale_after_days,
       'candidateCount', (select pg_catalog.count(*) from candidate_people),
+      'truncatedCount', (
+        select greatest(pg_catalog.max(scan_row.shape_total) - scan_ceiling, 0)
+        from scan_order as scan_row),
       'excluded', (
         select pg_catalog.jsonb_build_object(
           'suppressed', pg_catalog.count(*) filter (where pick.excluded_by = 'suppressed'),
@@ -1694,13 +1761,13 @@ comment on function private.talent_pool_works_at_company(uuid, uuid) is
 comment on function private.talent_pool_origin_opted_in(uuid, uuid) is
   'PRO-769. The opt-in rule at read time: true when the origin unit has current outcome events and every one of them was allowed when it happened by the policy in force then, read now. False with none. Helper, granted to no runtime.';
 comment on function private.talent_pool_entry_is_live(uuid, uuid) is
-  'PRO-769. Whether an open entry may be returned now: the origin unit still has a current CPL review or triage close attached to the person in the outcome record, and the person is not barred. Helper, granted to no runtime.';
+  'PRO-769. Whether an open entry may be returned now: the origin unit still has a current CPL review or triage close attached to the person in the outcome record, and the person is not barred. The list door asks it for each entry; the match read asks the two halves apart, the bar once for each person and the unit for each of their entries. Helper, granted to no runtime.';
 comment on function private.talent_pool_unit_facts(uuid) is
   'PRO-769. For each Role in which the person has a current CPL review or triage close, in Role id order: the candidacy state, the CPL decision, how the person was found, whether the Role is archived and when, how far the person got, the latest triage close and client pass with their codes and times, the times of a client rejection and a declined offer, whether another person was hired for the Role and the training-use stamp of the unit. Reads only. Helper, granted to no runtime.';
 comment on function private.talent_pool_entry_json(app.talent_pool_entries) is
   'PRO-769. An entry as the list doors return it, with the origin Company and Role. Helper, granted to no runtime.';
 comment on function private.role_pool_matches_json(uuid, integer) is
-  'PRO-769. The people the pool offers for a Role and the counts of who was left out, with every rule of the pool in one place; 1 to 200 matches, never another client''s id, name or Role. Outcomes: loaded, role_not_found, role_not_ready (archived Role, inactive client, no recorded kind or kind other), invalid_request. Helper, granted to no runtime.';
+  'PRO-769. The people the pool offers for a Role and the counts of who was left out, with every rule of the pool in one place; 1 to 200 matches, never another client''s id, name or Role. Scans at most 1000 people of the Role''s function and band, best entry first, and reports the rest as truncatedCount; each check runs once for a scanned person. Outcomes: loaded, role_not_found, role_not_ready (archived Role, inactive client, no recorded kind or kind other), invalid_request. Helper, granted to no runtime.';
 comment on function private.talent_pool_page_json(text, text, uuid, uuid, integer) is
   'PRO-769. A page of 1 to 200 entries by id for a status, a kind and a person, open entries only while their person is not barred and their origin unit is in the outcome record. Outcomes: loaded, invalid_request. Helper, granted to no runtime.';
 comment on function private.refresh_talent_pool_entries(integer) is
@@ -1790,10 +1857,18 @@ begin
         and policy_row.talent_pool_recent_contact_days = 90
         and policy_row.talent_pool_unusable_profile_days = 730)
     or pg_catalog.to_regclass('app.talent_pool_entries_match_idx') is null
-    or pg_catalog.to_regclass('app.talent_pool_entries_origin_role_idx') is null
     or pg_catalog.to_regclass('app.company_suppressions_complaint_idx') is null
   then
     raise exception 'The talent pool objects are incomplete.';
+  end if;
+
+  if exists (
+    select 1 from pg_catalog.pg_constraint as constraint_row
+    where constraint_row.contype = 'f'
+      and (constraint_row.conrelid = 'app.talent_pool_entries'::pg_catalog.regclass
+        or constraint_row.confrelid = 'app.talent_pool_entries'::pg_catalog.regclass)
+  ) then
+    raise exception 'A talent pool entry holds or is held by a foreign key.';
   end if;
 
   if pg_catalog.pg_get_functiondef(
@@ -1901,7 +1976,7 @@ begin
     select 1 from pg_catalog.pg_class as class_row
     where class_row.relname in (
         'talent_pool_entries', 'talent_pool_refresh_state', 'talent_pool_entries_match_idx',
-        'talent_pool_entries_origin_role_idx', 'company_suppressions_complaint_idx')
+        'company_suppressions_complaint_idx')
       and pg_catalog.char_length(class_row.relname::text) >= 63
   ) then
     raise exception 'A talent pool identifier is too long.';
@@ -1916,7 +1991,7 @@ $check$;
 -- policy gains three keys, so a deployed web build whose exact-key reader does not know them refuses it
 -- until the web build of this release is deployed, the window the earlier policy migrations accepted.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261130130428', '20261127081500', null);
+values ('20261130130428', '20261129184629', null);
 
 reset search_path;
 reset role;

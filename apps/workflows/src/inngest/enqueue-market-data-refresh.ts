@@ -36,7 +36,9 @@ const maximumBatches = 30;
 
 /**
  * A manual refresh that is running keeps the cron waiting: it sleeps a minute at a time, at most 160
- * times, which is longer than the 135 minutes a manual run can hold the day.
+ * times, which is longer than the 135 minutes a manual run can hold the day. If the wait still runs out,
+ * the cron stops waiting, leaves the day's scheduled run unopened and carries on with the queue and the
+ * scoring pass, so a day's work is never lost to a manual run.
  */
 const maximumOpenAttempts = 160;
 const openWait = "60s";
@@ -56,8 +58,10 @@ const openWait = "60s";
  *
  * PRO-753. When the refresh is available the cron first opens the day's scheduled run, which records
  * what it did and changed. A manual refresh that is still running keeps the cron waiting, a minute at
- * a time, until it ends or its deadline closes it; the cron's own timing, order and spend rules are
- * otherwise unchanged. The run's own function watches the day's work and settles the row.
+ * a time, until it ends or its deadline closes it, or the wait runs out and the cron goes on without a
+ * recorded run; the cron's own timing, order and spend rules are otherwise unchanged. The database
+ * refuses a new manual request from 03:37 UTC until the day's scheduled run is open, so a manual run
+ * cannot start under the cron. The run's own function watches the day's work and settles the row.
  *
  * Retries are 3 and one run at a time. The queue door locks the day's run row, so a retry or
  * a second run the same day queues only what is missing and answers `already_enqueued` once
@@ -117,7 +121,16 @@ export function createEnqueueMarketDataRefresh(
           );
           if (opened.outcome !== "manual_running") break;
           if (attempt + 1 >= maximumOpenAttempts) {
-            throw new Error("market_refresh_manual_still_running");
+            // The day's queue and the scoring pass must never be skipped because a manual run held the
+            // day: the run is left unopened and the cron does what it did before the record existed.
+            await step.run("abandon-opening-scheduled-market-refresh", () => {
+              workflowsLogger.warn(
+                { attempts: attempt + 1, outcome: opened.outcome },
+                "market_refresh_open_abandoned",
+              );
+              return { outcome: "open_abandoned" as const };
+            });
+            break;
           }
           await step.sleep(
             `wait-for-manual-market-refresh-${attempt}`,

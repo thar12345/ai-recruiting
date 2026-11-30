@@ -166,6 +166,7 @@ function answer(
       seniorityMin: "senior",
     },
     staleAfterDays: 120,
+    truncatedCount: 0,
     ...overrides,
   };
 }
@@ -455,13 +456,16 @@ describe("loadRolePoolMatches", () => {
         briefs: briefs(inputs()),
         doors: workerDoors(
           loaded(
-            answer([
-              match(1, { freshness: "stale" }),
-              match(2, {
-                ownClient: true,
-                originRoleId: roleId.replace("3", "4"),
-              }),
-            ]),
+            answer(
+              [
+                match(1, { freshness: "stale" }),
+                match(2, {
+                  ownClient: true,
+                  originRoleId: roleId.replace("3", "4"),
+                }),
+              ],
+              { truncatedCount: 7 },
+            ),
           ),
         ),
       },
@@ -469,6 +473,7 @@ describe("loadRolePoolMatches", () => {
     );
     if (result.outcome !== "loaded") throw new Error();
     expect(result.served.candidateCount).toBe(5);
+    expect(result.served.truncatedCount).toBe(7);
     expect(result.served.matches[0]!.freshness).toBe("stale");
     expect(result.served.matches[0]!.originRoleId).toBeNull();
     expect(result.served.matches[1]!.originRoleId).not.toBeNull();
@@ -716,8 +721,22 @@ describe("prepareRolePoolMatches", () => {
     if (result.outcome !== "prepared") throw new Error();
     expect(request).not.toHaveBeenCalled();
     expect(result.candidateCount).toBe(5);
+    expect(result.truncatedCount).toBe(0);
     expect(result.excluded.locationIncompatible).toBe(0);
     expect(result.excluded.recentlyContacted).toBe(2);
+  });
+
+  it("tells the caller how many people lay beyond the scan ceiling", async () => {
+    const request = vi.fn<RequestPort>(async () => refreshed("requested"));
+    const result = await prepareRolePoolMatches(
+      {
+        ...dependencies([match(1)], request),
+        doors: workerDoors(loaded(answer([match(1)], { truncatedCount: 12 }))),
+      },
+      { correlationId, roleId },
+    );
+    if (result.outcome !== "prepared") throw new Error();
+    expect(result.truncatedCount).toBe(12);
   });
 
   it("asks only for people the location rule kept", async () => {

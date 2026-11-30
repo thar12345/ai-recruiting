@@ -175,7 +175,14 @@ export type TalentRoleKindInput = Readonly<{
 }>;
 
 export type TalentRoleKindInputsPortResult =
-  | Readonly<{ outcome: "loaded"; roles: readonly TalentRoleKindInput[] }>
+  | Readonly<{
+      outcome: "loaded";
+      roles: readonly TalentRoleKindInput[];
+      /** The page was short, so the cursor the database keeps is back at the first Role. */
+      lapFinished: boolean;
+    }>
+  /** Another run holds the cursor: nothing was read. */
+  | Readonly<{ outcome: "busy" }>
   | Readonly<{ outcome: "invalid_request" }>;
 
 export type TalentRoleKindWrite = Readonly<{
@@ -208,7 +215,7 @@ export interface OutcomeStatsWorkerPort {
     query: OutcomeSaidVersusDidQuery,
   ): Promise<OutcomeSaidVersusDidPortResult>;
   loadTalentRoleKindInputs(
-    query: Readonly<{ afterRoleId: string | null; limit: number }>,
+    query: Readonly<{ limit: number }>,
   ): Promise<TalentRoleKindInputsPortResult>;
   recordTalentRoleKinds(
     command: Readonly<{ kinds: readonly TalentRoleKindWrite[] }>,
@@ -505,43 +512,40 @@ export function createCompanyOutcomeStats(
 export type RecordTalentRoleKindsPageResult =
   | Readonly<{
       outcome: "recorded" | "empty";
-      /** The last Role of the page, where the next page starts; null for an empty page. */
-      nextAfterRoleId: string | null;
-      /** A full page means there may be more after it. */
-      pageFull: boolean;
+      /** The page was short: the database's cursor is back at the first Role and a lap is counted. */
+      lapFinished: boolean;
       readCount: number;
       recordedCount: number;
       removedCount: number;
       unchangedCount: number;
       missingCount: number;
     }>
+  /** Another run holds the cursor, so nothing was read: skipped, not unchanged. */
+  | Readonly<{ outcome: "busy" }>
   | Readonly<{ outcome: "invalid_request" }>;
 
 /**
- * One page of Roles by key: reads what each kind needs, decides it with the title rules, and writes the page
- * in one call. A Role with no function or no approved band has no kind, so its row is removed. The answer is
- * counts and the last Role's id, never a title.
+ * The next page of Roles from the cursor the database keeps: reads what each kind needs, decides it with the
+ * title rules, and writes the page in one call. The cursor moves past the page when it is read, so a run
+ * that stops continues where it left off. A Role with no function or no approved band has no kind, so its
+ * row is removed. The answer is counts, never a title or a Role id.
  */
 export async function recordTalentRoleKindsPage(
   dependencies: WorkerDoors<
     "loadTalentRoleKindInputs" | "recordTalentRoleKinds"
   >,
-  request: Readonly<{ afterRoleId: string | null }>,
 ): Promise<RecordTalentRoleKindsPageResult> {
-  if (request.afterRoleId !== null && !isUuid(request.afterRoleId)) {
-    return invalid;
-  }
   const page = await dependencies.doors.loadTalentRoleKindInputs({
-    afterRoleId: request.afterRoleId,
     limit: talentRoleKindPageSize,
   });
+  if (page.outcome === "busy")
+    return Object.freeze({ outcome: "busy" as const });
   if (page.outcome !== "loaded") return invalid;
   if (page.roles.length === 0) {
     return Object.freeze({
+      lapFinished: page.lapFinished,
       missingCount: 0,
-      nextAfterRoleId: null,
       outcome: "empty" as const,
-      pageFull: false,
       readCount: 0,
       recordedCount: 0,
       removedCount: 0,
@@ -562,10 +566,9 @@ export async function recordTalentRoleKindsPage(
   });
   if (written.outcome !== "recorded") return invalid;
   return Object.freeze({
+    lapFinished: page.lapFinished,
     missingCount: written.missingCount,
-    nextAfterRoleId: page.roles[page.roles.length - 1]?.roleId ?? null,
     outcome: "recorded" as const,
-    pageFull: page.roles.length === talentRoleKindPageSize,
     readCount: page.roles.length,
     recordedCount: written.recordedCount,
     removedCount: written.removedCount,

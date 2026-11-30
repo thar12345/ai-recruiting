@@ -418,7 +418,7 @@ select is(pg_temp.save(1, '{"daily_cap_micro_usd": 40000000}', pg_catalog.repeat
 select is(pg_temp.save(1, '{"daily_cap_micro_usd": 40000000}', pg_catalog.repeat('r', 1000)
     ) like 'changed|2|%', true,
   'and one of 1000 characters is accepted');
-select is(pg_temp.save(2, '{"daily_cap_micro_usd": 50000000, "company_early_joiner_headcount_under": 50, "company_early_joiner_before_stage_rank": 5, "company_as_of_headcount_tolerance_months": 3}', 'restore the first cap',
+select is(pg_temp.save(2, '{"daily_cap_micro_usd": 50000000}', 'restore the first cap',
     p_correlation => null),
   'invalid_request|-|-|[{"code": "correlation_invalid", "maximum": null, "minimum": null, "setting": "correlation_id"}]',
   'a missing correlation id is invalid');
@@ -434,7 +434,7 @@ select is(pg_temp.save(2, '{"nothing": 1, "also": 2}', 'unknown'),
 select is(pg_temp.save(2, '{"daily_cap_micro_usd": 999999}', 'too low'),
   'invalid_request|-|-|[{"code": "below_minimum", "maximum": 500000000, "minimum": 1000000, "setting": "daily_cap_micro_usd"}]',
   'a cap below $1 is invalid');
-select is(pg_temp.save(2, '{"daily_cap_micro_usd": 500000001, "company_early_joiner_headcount_under": 50, "company_early_joiner_before_stage_rank": 5, "company_as_of_headcount_tolerance_months": 3}', 'too high'),
+select is(pg_temp.save(2, '{"daily_cap_micro_usd": 500000001}', 'too high'),
   'invalid_request|-|-|[{"code": "above_maximum", "maximum": 500000000, "minimum": 1000000, "setting": "daily_cap_micro_usd"}]',
   'a cap above $500 is invalid');
 select is(pg_temp.save(2, '{"reservation_timeout_minutes": 5.5}', 'fraction'),
@@ -451,7 +451,7 @@ select is(pg_temp.q('select count(*)::text from app.talent_intelligence_policy_c
 
 -- The one accepted save above made version 2. Put the seed's numbers back so the ledger stories start
 -- from the $50 cap and the 30 minute timeout, and so the save stories are checked on the way.
-select is(pg_temp.save(2, '{"daily_cap_micro_usd": 50000000, "company_early_joiner_headcount_under": 50, "company_early_joiner_before_stage_rank": 5, "company_as_of_headcount_tolerance_months": 3}', 'back to the seeded cap')
+select is(pg_temp.save(2, '{"daily_cap_micro_usd": 50000000}', 'back to the seeded cap')
     like 'changed|3|{daily_cap_micro_usd}|-', true,
   'a save that names one setting changes one key');
 select is(pg_temp.q($q$select change_row.version_number || ':' || change_row.base_version_number
@@ -485,7 +485,7 @@ select is(pg_temp.q($q$select audit_row.action || ':' || audit_row.resource_type
     from app.talent_intelligence_policy_changes as change_row where change_row.version_number = 2$q$)
   || '"}:{"reason": "back to the seeded cap", "settings": {"daily_cap_micro_usd": 50000000}, "versionNumber": 3}',
   'one audit row names the changed settings before and after, the reason, the Member and the correlation id');
-select is(pg_temp.save(2, '{"daily_cap_micro_usd": 50000000, "company_early_joiner_headcount_under": 50, "company_early_joiner_before_stage_rank": 5, "company_as_of_headcount_tolerance_months": 3}', 'again'), 'unchanged|3|{}|-',
+select is(pg_temp.save(2, '{"daily_cap_micro_usd": 50000000}', 'again'), 'unchanged|3|{}|-',
   'saving the values the current version holds is unchanged, even with a stale expected version');
 select is(pg_temp.save(1, '{"daily_cap_micro_usd": 20000000}', 'stale'), 'version_conflict|3|-|-',
   'a stale expected version with a real change is a conflict that names the current version');

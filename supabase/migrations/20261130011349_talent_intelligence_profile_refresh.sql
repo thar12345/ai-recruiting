@@ -105,6 +105,7 @@ begin
   end if;
   if pg_catalog.to_regclass('app.person_profile_refreshes') is not null
     or pg_catalog.to_regclass('app.person_moves') is not null
+    or pg_catalog.to_regclass('app.person_profile_refresh_queue_cursor') is not null
     or exists (
       select 1 from pg_catalog.pg_attribute as attribute_row
       where attribute_row.attrelid =
@@ -257,9 +258,9 @@ create table app.person_profile_refreshes (
   constraint person_profile_refreshes_pkey primary key (id),
   constraint person_profile_refreshes_idempotency_key_key unique (idempotency_key),
   constraint person_profile_refreshes_person_fkey
-    foreign key (person_id) references app.people (id) on delete cascade,
+    foreign key (person_id) references app.people (id) on delete restrict,
   constraint person_profile_refreshes_role_fkey
-    foreign key (role_id) references app.roles (id) on delete cascade,
+    foreign key (role_id) references app.roles (id) on delete restrict,
   constraint person_profile_refreshes_member_fkey
     foreign key (requested_by_member_id) references app.members (id) on delete restrict,
   constraint person_profile_refreshes_connection_fkey
@@ -269,10 +270,10 @@ create table app.person_profile_refreshes (
     on delete restrict,
   constraint person_profile_refreshes_previous_snapshot_fkey
     foreign key (previous_snapshot_id) references app.person_profile_snapshots (id)
-    on delete set null,
+    on delete restrict,
   constraint person_profile_refreshes_result_snapshot_fkey
     foreign key (result_snapshot_id) references app.person_profile_snapshots (id)
-    on delete set null,
+    on delete restrict,
   constraint person_profile_refreshes_requested_for_check check (
     requested_for in ('member', 'pool_match', 'ready_pool')),
   constraint person_profile_refreshes_requester_check check (
@@ -375,6 +376,9 @@ create index person_profile_refreshes_person_idx
 create index person_profile_refreshes_due_idx
   on app.person_profile_refreshes (requested_at)
   where status = 'pending';
+create index person_profile_refreshes_claim_idx
+  on app.person_profile_refreshes (requested_for, requested_at, id)
+  where status = 'pending';
 create index person_profile_refreshes_dispatching_idx
   on app.person_profile_refreshes (dispatched_at)
   where status = 'dispatching';
@@ -392,13 +396,13 @@ create table app.person_moves (
   constraint person_moves_pkey primary key (id),
   constraint person_moves_refresh_key unique (refresh_id),
   constraint person_moves_person_fkey
-    foreign key (person_id) references app.people (id) on delete cascade,
+    foreign key (person_id) references app.people (id) on delete restrict,
   constraint person_moves_refresh_fkey
-    foreign key (refresh_id) references app.person_profile_refreshes (id) on delete cascade,
+    foreign key (refresh_id) references app.person_profile_refreshes (id) on delete restrict,
   constraint person_moves_from_company_fkey
-    foreign key (from_market_company_id) references app.market_companies (id) on delete set null,
+    foreign key (from_market_company_id) references app.market_companies (id) on delete restrict,
   constraint person_moves_to_company_fkey
-    foreign key (to_market_company_id) references app.market_companies (id) on delete set null,
+    foreign key (to_market_company_id) references app.market_companies (id) on delete restrict,
   constraint person_moves_from_name_check check (
     from_name is null
     or (from_name = pg_catalog.btrim(from_name)
@@ -426,6 +430,31 @@ comment on column app.person_moves.moved_month is
 create index person_moves_person_idx
   on app.person_moves (person_id, detected_at desc);
 
+-- Where the Ready pool queue's walk of candidacies stands. The queue looks at one window of candidacies a
+-- run, by candidacy id after this cursor, and moves the cursor on whatever the window held, so people that
+-- cannot be refreshed (no URL, checked recently, only approved on an archived Role) never keep an eligible
+-- person out of a later window. The walk wraps to the start when a window comes back short. One row, written
+-- only by private.queue_ready_pool_profile_refreshes under its advisory lock. The window size is an operator's
+-- tuning knob in the table, not a Member setting.
+create table app.person_profile_refresh_queue_cursor (
+  singleton boolean not null default true,
+  after_candidacy_id uuid,
+  window_size integer not null default 2000,
+  updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  constraint person_profile_refresh_queue_cursor_pkey primary key (singleton),
+  constraint person_profile_refresh_queue_cursor_one_row_check check (singleton),
+  constraint person_profile_refresh_queue_cursor_window_check check (
+    window_size between 1 and 10000)
+);
+insert into app.person_profile_refresh_queue_cursor (singleton) values (true);
+
+comment on table app.person_profile_refresh_queue_cursor is
+  'PRO-765. The one row that keeps the place of the Ready pool queue''s walk of candidacies between runs. Written only by private.queue_ready_pool_profile_refreshes. No personal data.';
+comment on column app.person_profile_refresh_queue_cursor.after_candidacy_id is
+  'The last candidacy id of the window the previous run looked at, or null when the next run starts from the lowest id. Not a foreign key: a deleted candidacy only moves the walk on.';
+comment on column app.person_profile_refresh_queue_cursor.window_size is
+  'How many candidacies, by id, one run looks at. A run that finds fewer starts the walk again from the lowest id.';
+
 -- ---------------------------------------------------------------------------
 -- 3. Row level security: the backup role reads, no runtime holds a table privilege
 -- ---------------------------------------------------------------------------
@@ -433,7 +462,8 @@ create index person_moves_person_idx
 do $tables$
 declare table_name text;
 begin
-  foreach table_name in array array['person_profile_refreshes', 'person_moves'] loop
+  foreach table_name in array array['person_profile_refreshes', 'person_moves',
+    'person_profile_refresh_queue_cursor'] loop
     execute pg_catalog.format(
       'alter table app.%I enable row level security', table_name
     );
@@ -771,9 +801,28 @@ as $function$
     and (p_row ->> 'contentChecksum') ~ '^[0-9a-f]{64}$', false);
 $function$;
 
+-- Whether a month a new job started is one a move may carry: the first day of a month from 1900-01-01 to the
+-- first day of the month after the one p_now is in, in UTC. A month the profile gives outside it is a
+-- profile's mistake, so the application drops the month and keeps the move. The domain's
+-- personProfileMovedMonthIsInRange is the same rule and the shared vectors in pgTAP 371 hold the two equal.
+create function private.person_profile_refresh_moved_month_is_valid(p_month text, p_now timestamptz)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select coalesce(
+    case when p_month ~ '^[1-9][0-9]{3}-(0[1-9]|1[0-2])-01$'
+      then p_month::date >= date '1900-01-01'
+        and p_month::date <= (pg_catalog.date_trunc('month', pg_catalog.timezone('UTC', p_now))
+          + interval '1 month')::date
+      else false end, false);
+$function$;
+
 -- Whether a move is the exact object the worker builds from a detected change of employer: bounded names,
--- company ids and domains, a provider for the previous employer, and a month that is the first of a month
--- no later than the current UTC month's end, or null. The text pattern is checked before the date cast.
+-- company ids and domains, a provider for the previous employer, and a moved month that is null or one
+-- private.person_profile_refresh_moved_month_is_valid accepts.
 create function private.person_profile_refresh_move_is_valid(p_move jsonb)
 returns boolean
 language sql
@@ -795,11 +844,8 @@ as $function$
     and private.person_profile_refresh_json_text_or_null(p_move -> 'toDomain', 253)
     and (p_move -> 'movedMonth' = 'null'::jsonb
       or (pg_catalog.jsonb_typeof(p_move -> 'movedMonth') = 'string'
-        and (p_move ->> 'movedMonth') ~ '^[1-9][0-9]{3}-(0[1-9]|1[0-2])-01$'
-        and (p_move ->> 'movedMonth')::date >= date '1900-01-01'
-        and (p_move ->> 'movedMonth')::date <= (pg_catalog.date_trunc('month',
-          pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp()))
-          + interval '1 month')::date)), false);
+        and private.person_profile_refresh_moved_month_is_valid(
+          p_move ->> 'movedMonth', pg_catalog.transaction_timestamp()))), false);
 $function$;
 
 -- Makes one request, or says why not, under the person's advisory key. In order: person_not_found; when a
@@ -1225,17 +1271,25 @@ begin
 end
 $function$;
 
--- Tops up the Ready pool's open requests to p_limit, for the hourly run. It looks at no more than 2000
--- people: those with an approved candidacy (cpl_approved) whose current snapshot is Crustdata's, or Exa's,
--- and old enough or Exa's (whose crawl date can be older than the snapshot), with no check that found a
--- profile since the stale age and no open or already queued request today. Of those it keeps the people who
--- are refreshable, unblocked and stale, with one Role each: the one whose candidacy changed last, among the
--- Roles that are not archived, whose Company is active and does not suppress the person. The oldest
--- profiles come first, then the person id, and the request is made through
--- private.queue_person_profile_refresh with the origin ready_pool, the key ready-pool:<person>:<UTC day>
--- and no event, so the hourly claim finds it. It tops up to p_limit minus the open ready_pool rows, so a
--- run that finds the pool full queues nothing. p_limit is 1 to 200 and the correlation id is required, else
--- invalid_request. A queue lock taken first keeps two queue runs from waiting on each other's person locks.
+-- Tops up the Ready pool's open requests to p_limit, for the hourly run. It walks the candidacies a window
+-- at a time, by candidacy id after the cursor in app.person_profile_refresh_queue_cursor, and looks at one
+-- window a run (window_size candidacies, 2000 unless the owner changed it). The window is taken by primary key
+-- before any join or filter, so a run costs the window and never the Ready pool, and the cursor moves to the
+-- window's last id whatever the window held, so people that cannot be refreshed never keep an eligible
+-- person out of a later window. A window that comes back short wraps the walk to the lowest id.
+--
+-- Within the window it takes the people with an approved candidacy (cpl_approved) whose current snapshot is
+-- Crustdata's or Exa's, who are not merged and hold a LinkedIn URL identifier, with no check that found a
+-- profile since the stale age and no open or already queued request today. Of those it keeps the people
+-- who are unblocked by the interval, the not-found wait and a failed attempt, and refreshable, and whose
+-- profile is stale by private.person_profile_fresh_at (the rule the interval reads, so an Exa crawl date
+-- counts), each with one Role: the one whose candidacy changed last, among the Roles that are not archived,
+-- whose Company is active and does not suppress the person. The stalest profiles of the window come first,
+-- then the person id, and the request is made through private.queue_person_profile_refresh with the origin
+-- ready_pool, the key ready-pool:<person>:<UTC day> and no event, so the hourly claim finds it. It tops up to
+-- p_limit minus the open ready_pool rows, so a run that finds the pool full queues nothing and does not move
+-- the cursor. p_limit is 1 to 200 and the correlation id is required, else invalid_request. A queue lock
+-- taken first keeps two queue runs from waiting on each other's person locks and from sharing a window.
 -- Outcomes: queued, empty, invalid_request.
 create function private.queue_ready_pool_profile_refreshes(p_limit integer, p_correlation_id uuid)
 returns table (outcome text, queued_count integer)
@@ -1249,8 +1303,12 @@ declare
   now_ts timestamptz := pg_catalog.transaction_timestamp();
   today_text text := pg_catalog.to_char(pg_catalog.timezone('UTC', now_ts), 'YYYY-MM-DD');
   policy_record app.talent_intelligence_policy_versions%rowtype;
+  cursor_record app.person_profile_refresh_queue_cursor%rowtype;
   threshold timestamptz;
   room integer;
+  window_start uuid;
+  window_last uuid;
+  window_count integer;
   pick record;
   queued record;
   created integer := 0;
@@ -1272,13 +1330,42 @@ begin
     return;
   end if;
 
+  select cursor_row.* into cursor_record
+  from app.person_profile_refresh_queue_cursor as cursor_row
+  where cursor_row.singleton
+  for update;
+  if cursor_record.singleton is null then
+    raise exception using errcode = '55000',
+      message = 'The profile refresh queue cursor row is missing.';
+  end if;
+  window_start := coalesce(cursor_record.after_candidacy_id,
+    '00000000-0000-0000-0000-000000000000'::uuid);
+  select pg_catalog.count(*)::integer, (pg_catalog.array_agg(window_row.id order by window_row.id desc))[1]
+  into window_count, window_last
+  from (
+    select candidacy_row.id
+    from app.candidacies as candidacy_row
+    where candidacy_row.id > window_start
+    order by candidacy_row.id
+    limit cursor_record.window_size
+  ) as window_row;
+  update app.person_profile_refresh_queue_cursor as cursor_row set
+    after_candidacy_id = case when window_count < cursor_record.window_size then null else window_last end,
+    updated_at = now_ts
+  where cursor_row.singleton;
+  if window_count = 0 then
+    return query select 'empty'::text, 0;
+    return;
+  end if;
+
   for pick in
     with pool as (
       select distinct candidacy_row.person_id
       from app.candidacies as candidacy_row
-      where candidacy_row.current_pipeline_state = 'cpl_approved'::app.candidate_pipeline_state
+      where candidacy_row.id > window_start and candidacy_row.id <= window_last
+        and candidacy_row.current_pipeline_state = 'cpl_approved'::app.candidate_pipeline_state
     ),
-    candidates as materialized (
+    candidates as (
       select person_row.id as person_id
       from pool as pool_row
       join app.people as person_row on person_row.id = pool_row.person_id
@@ -1287,6 +1374,10 @@ begin
       where person_row.merged_into_person_id is null
         and snapshot_row.provider in ('crust', 'exa')
         and (snapshot_row.provider = 'exa' or snapshot_row.observed_at <= threshold)
+        and exists (
+          select 1 from app.person_identifiers as identifier_row
+          where identifier_row.person_id = person_row.id and identifier_row.kind = 'linkedin_url'
+            and identifier_row.provider_connection_id is null)
         and not exists (
           select 1 from app.person_profile_refreshes as checked_row
           where checked_row.person_id = person_row.id and checked_row.status = 'completed'
@@ -1298,8 +1389,6 @@ begin
         and not exists (
           select 1 from app.person_profile_refreshes as today_row
           where today_row.idempotency_key = 'ready-pool:' || person_row.id::text || ':' || today_text)
-      order by snapshot_row.observed_at, person_row.id
-      limit 2000
     )
     select candidate_row.person_id, role_row.role_id, eligibility.fresh_at
     from candidates as candidate_row
@@ -1394,22 +1483,41 @@ begin
   from expiring as expiring_row
   where refresh_row.id = expiring_row.id;
 
+  -- Each origin is read in its own order through person_profile_refreshes_claim_idx, at most p_limit rows
+  -- each, so the claim never sorts the pending rows; the three short lists are then ranked by origin.
   select coalesce(pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_object(
         'refreshId', next_row.id, 'requestedFor', next_row.requested_for)
       order by next_row.origin_rank, next_row.requested_at, next_row.id), '[]'::jsonb)
   into chosen
   from (
-    select refresh_row.id, refresh_row.requested_for, refresh_row.requested_at,
-      case refresh_row.requested_for
-        when 'member' then 0 when 'pool_match' then 1 else 2 end as origin_rank
-    from app.person_profile_refreshes as refresh_row
-    where refresh_row.status = 'pending'
-      and (refresh_row.not_before is null or refresh_row.not_before <= now_ts)
-      and not (refresh_row.id = any (p_excluded))
-    order by case refresh_row.requested_for
-        when 'member' then 0 when 'pool_match' then 1 else 2 end,
-      refresh_row.requested_at, refresh_row.id
+    select ranked_row.id, ranked_row.requested_for, ranked_row.requested_at, ranked_row.origin_rank
+    from (
+      (select refresh_row.id, refresh_row.requested_for, refresh_row.requested_at, 0 as origin_rank
+        from app.person_profile_refreshes as refresh_row
+        where refresh_row.status = 'pending' and refresh_row.requested_for = 'member'
+          and (refresh_row.not_before is null or refresh_row.not_before <= now_ts)
+          and not (refresh_row.id = any (p_excluded))
+        order by refresh_row.requested_at, refresh_row.id
+        limit p_limit)
+      union all
+      (select refresh_row.id, refresh_row.requested_for, refresh_row.requested_at, 1
+        from app.person_profile_refreshes as refresh_row
+        where refresh_row.status = 'pending' and refresh_row.requested_for = 'pool_match'
+          and (refresh_row.not_before is null or refresh_row.not_before <= now_ts)
+          and not (refresh_row.id = any (p_excluded))
+        order by refresh_row.requested_at, refresh_row.id
+        limit p_limit)
+      union all
+      (select refresh_row.id, refresh_row.requested_for, refresh_row.requested_at, 2
+        from app.person_profile_refreshes as refresh_row
+        where refresh_row.status = 'pending' and refresh_row.requested_for = 'ready_pool'
+          and (refresh_row.not_before is null or refresh_row.not_before <= now_ts)
+          and not (refresh_row.id = any (p_excluded))
+        order by refresh_row.requested_at, refresh_row.id
+        limit p_limit)
+    ) as ranked_row
+    order by ranked_row.origin_rank, ranked_row.requested_at, ranked_row.id
     limit p_limit
   ) as next_row;
 
@@ -2157,6 +2265,8 @@ comment on function private.person_profile_refresh_json_text_or_null(jsonb, inte
   'PRO-765. Whether a JSON value is null or a trimmed string of 1 to a maximum number of characters. Helper, granted to no runtime.';
 comment on function private.person_profile_refresh_row_is_valid(jsonb) is
   'PRO-765. Whether a matched answer''s row is the exact normalised row of a Crustdata profile, with the bounds the sourcing normaliser applies. Helper, granted to no runtime.';
+comment on function private.person_profile_refresh_moved_month_is_valid(text, timestamptz) is
+  'PRO-765. Whether a month a new job started is the first day of a month from 1900-01-01 to the first day of the month after the one a time is in, in UTC. The domain''s personProfileMovedMonthIsInRange is the same rule. Helper, granted to no runtime.';
 comment on function private.person_profile_refresh_move_is_valid(jsonb) is
   'PRO-765. Whether a move is the exact object the worker builds from a detected change of employer. Helper, granted to no runtime.';
 comment on function private.queue_person_profile_refresh(uuid, text, uuid, uuid, text, uuid, boolean) is
@@ -2170,7 +2280,7 @@ comment on function private.load_person_profile_refreshes(uuid, uuid, uuid) is
 comment on function private.request_person_profile_refresh_for_pool_match(uuid, uuid, text, uuid) is
   'PRO-765. Worker only. The talent pool asks for a refresh before it matches a person to a Role; the Role is required. Outcomes: requested, already_requested, recently_checked, not_found_recently, suppressed, not_refreshable, person_not_found, role_not_found, idempotency_conflict, invalid_request.';
 comment on function private.queue_ready_pool_profile_refreshes(integer, uuid) is
-  'PRO-765. Worker only. Tops up the open Ready pool requests to a limit with the stale, refreshable, unsuppressed people of the Ready pool, oldest profile first, one Role each, looking at no more than 2000 people. Outcomes: queued, empty, invalid_request.';
+  'PRO-765. Worker only. Tops up the open Ready pool requests to a limit with the stale, refreshable, unsuppressed people of the Ready pool, stalest profile of the window first, one Role each, looking at one window of candidacies by id a run and keeping its place in app.person_profile_refresh_queue_cursor. Outcomes: queued, empty, invalid_request.';
 comment on function private.claim_person_profile_refreshes(integer, uuid[]) is
   'PRO-765. Worker only. Ends the paid attempts a crash left behind, expires requests nobody worked in 14 days, and names up to 20 pending requests, a Member''s first. Names no person. Outcomes: claimed, empty, invalid_request.';
 comment on function private.begin_person_profile_refresh(uuid) is
@@ -2193,6 +2303,7 @@ revoke all privileges on function
   private.person_profile_refresh_error_code_is_known(text),
   private.person_profile_refresh_json_text_or_null(jsonb, integer),
   private.person_profile_refresh_row_is_valid(jsonb),
+  private.person_profile_refresh_moved_month_is_valid(text, timestamptz),
   private.person_profile_refresh_move_is_valid(jsonb),
   private.queue_person_profile_refresh(uuid, text, uuid, uuid, text, uuid, boolean),
   private.interrupt_stale_person_profile_refreshes(timestamptz),
@@ -2231,7 +2342,8 @@ declare
   role_name text;
   table_name text;
 begin
-  foreach table_name in array array['person_profile_refreshes', 'person_moves'] loop
+  foreach table_name in array array['person_profile_refreshes', 'person_moves',
+    'person_profile_refresh_queue_cursor'] loop
     if not (select class_row.relrowsecurity from pg_catalog.pg_class as class_row
         where class_row.oid = pg_catalog.to_regclass('app.' || table_name))
       or (select pg_catalog.count(*) from pg_catalog.pg_policy as policy_row
@@ -2325,7 +2437,7 @@ begin
     select 1 from pg_catalog.pg_class as class_row
     join pg_catalog.pg_namespace as namespace_row on namespace_row.oid = class_row.relnamespace
     where namespace_row.nspname = 'app'
-      and (class_row.relname like 'person\_profile\_refreshes%'
+      and (class_row.relname like 'person\_profile\_refresh%'
         or class_row.relname like 'person\_moves%')
       and pg_catalog.char_length(class_row.relname::text) >= 63
   ) or exists (
@@ -2333,7 +2445,8 @@ begin
     where constraint_row.conrelid in (
         'app.talent_intelligence_policy_versions'::pg_catalog.regclass,
         'app.person_profile_refreshes'::pg_catalog.regclass,
-        'app.person_moves'::pg_catalog.regclass)
+        'app.person_moves'::pg_catalog.regclass,
+        'app.person_profile_refresh_queue_cursor'::pg_catalog.regclass)
       and pg_catalog.char_length(constraint_row.conname::text) >= 63
   ) or exists (
     select 1 from pg_catalog.pg_attribute as attribute_row
@@ -2354,14 +2467,14 @@ begin
 end
 $check$;
 
--- Additive: five defaulted policy columns, two tables, and eight doors. The two web doors have no caller yet
+-- Additive: five defaulted policy columns, three tables, and eight doors. The two web doors have no caller yet
 -- and the six worker doors are called only by the worker build of this release, an older worker never calling
 -- them, so the ledger floor and the web minimum stay where the previous head left them and the worker's
 -- minimum moves. The settings document of the policy gains five keys, so a deployed web build whose
 -- exact-key reader does not know them refuses it until the web build of this release is deployed, the window
 -- the earlier policy migrations accepted.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261130011349', '20261127081500', null);
+values ('20261130011349', '20261129184629', null);
 
 reset search_path;
 reset role;

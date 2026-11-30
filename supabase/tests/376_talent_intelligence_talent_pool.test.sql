@@ -9,14 +9,16 @@
 -- the revisit date, working at the client, the Role already holding the person, a profile found by no refresh),
 -- freshness, one match per person with the Role's own client first, that no match names another client, a
 -- person, a Role title or another client's Role, that a barred or erased person is hidden before the pass has
--- closed the entry, the list doors, the Member doors, and the two redaction holds.
+-- closed the entry, the list doors, the Member doors, and the two redaction holds. Last, that an entry holds
+-- no foreign key and every reader tolerates an id whose row is gone, and that a match read scans at most 1000
+-- people and reports the rest as truncated, while the barring checks still drop a person with two entries.
 --
 -- The events, candidacies, snapshots and career facts are stored directly with the foreign keys and triggers of
 -- their tables off, as suites 372 and 375 store theirs, because their writers are other tickets' and are tested
 -- there; the doors under test run with them on. The whole suite is one transaction, so every row it writes is
 -- undone with it.
 begin;
-select plan(184);
+select plan(199);
 
 create temporary table tp_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -177,7 +179,7 @@ $function$;
 -- Runs the pass until it completes, a page of p_limit people at a time, and sums what each page counted.
 create function pg_temp.run_pass(p_limit integer) returns jsonb language plpgsql as $function$
 declare
-  page record;
+  page jsonb;
   pages integer := 0;
   read_total integer := 0;
   opened_total integer := 0;
@@ -187,16 +189,16 @@ declare
   awaiting_total integer := 0;
 begin
   loop
-    select door.* into page from private.refresh_talent_pool_entries(p_limit) as door;
-    exit when page.outcome <> 'refreshed';
+    page := pg_temp.w(pg_catalog.format('select * from private.refresh_talent_pool_entries(%s)', p_limit));
+    exit when page ->> 'outcome' <> 'refreshed';
     pages := pages + 1;
-    read_total := read_total + page.read_count;
-    opened_total := opened_total + page.opened_count;
-    updated_total := updated_total + page.updated_count;
-    closed_total := closed_total + page.closed_count;
-    unchanged_total := unchanged_total + page.unchanged_count;
-    awaiting_total := awaiting_total + page.awaiting_record_count;
-    exit when page.pass_complete or pages >= 200;
+    read_total := read_total + (page ->> 'read_count')::integer;
+    opened_total := opened_total + (page ->> 'opened_count')::integer;
+    updated_total := updated_total + (page ->> 'updated_count')::integer;
+    closed_total := closed_total + (page ->> 'closed_count')::integer;
+    unchanged_total := unchanged_total + (page ->> 'unchanged_count')::integer;
+    awaiting_total := awaiting_total + (page ->> 'awaiting_record_count')::integer;
+    exit when (page ->> 'pass_complete')::boolean or pages >= 200;
   end loop;
   return pg_catalog.jsonb_build_object('pages', pages, 'read', read_total, 'opened', opened_total,
     'updated', updated_total, 'closed', closed_total, 'unchanged', unchanged_total, 'awaiting', awaiting_total);
@@ -232,9 +234,13 @@ select is((select pg_catalog.string_agg(proc_row.proname, '; ')
   from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-769.%'
-    and exists (select 1 from pg_catalog.unnest(proc_row.proargnames) as argument_row(name)
-      where argument_row.name like '%company%')), null,
-  'no function of the pool takes a client: a caller cannot widen the scope');
+    and (pg_catalog.has_function_privilege('provena_web', proc_row.oid, 'execute')
+      or pg_catalog.has_function_privilege('provena_worker', proc_row.oid, 'execute'))
+    and exists (select 1
+      from pg_catalog.generate_series(1, pg_catalog.cardinality(proc_row.proargnames)) as argument_row(position)
+      where proc_row.proargnames[argument_row.position] like '%company%'
+        and coalesce(proc_row.proargmodes[argument_row.position], 'i') in ('i', 'b', 'v'))), null,
+  'no door of the pool takes a client: a caller cannot widen the scope');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-769.%'
@@ -295,18 +301,17 @@ select is((select pg_catalog.string_agg(policy.polname::text || ' on ' || policy
 select ok(pg_catalog.has_table_privilege('provena_backup', 'app.talent_pool_entries', 'select')
   and pg_catalog.has_table_privilege('provena_backup', 'app.talent_pool_refresh_state', 'select'),
   'the backup role reads both tables');
-select is((select pg_catalog.string_agg(constraint_row.conname::text || ':' || constraint_row.confrelid::pg_catalog.regclass::text
-    || ':' || constraint_row.confdeltype::text, ',' order by constraint_row.conname)
+select is((select pg_catalog.count(*)::integer
   from pg_catalog.pg_constraint as constraint_row
-  where constraint_row.conrelid = 'app.talent_pool_entries'::pg_catalog.regclass and constraint_row.contype = 'f'),
-  'talent_pool_entries_candidacy_fkey:app.candidacies:r,talent_pool_entries_company_fkey:app.companies:r,'
-  || 'talent_pool_entries_person_fkey:app.people:r,talent_pool_entries_role_fkey:app.roles:r',
-  'an entry belongs to a person, a Role, a Company and a candidacy that cannot be deleted under it');
+  where constraint_row.contype = 'f'
+    and (constraint_row.conrelid = 'app.talent_pool_entries'::pg_catalog.regclass
+      or constraint_row.confrelid = 'app.talent_pool_entries'::pg_catalog.regclass)), 0,
+  'no foreign key joins an entry to a person, a Role, a Company or a candidacy, so a refresh page takes no key share lock on them');
 select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_row.indexname)
   from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'talent_pool_entries'),
-  'talent_pool_entries_match_idx,talent_pool_entries_origin_role_idx,talent_pool_entries_person_role_key,talent_pool_entries_pkey',
-  'the table has its key, the one entry per person and origin Role, the match index and the Role index');
+  'talent_pool_entries_match_idx,talent_pool_entries_person_role_key,talent_pool_entries_pkey',
+  'the table has its key, the one entry per person and origin Role and the match index');
 select is((select pg_catalog.pg_get_indexdef('app.talent_pool_entries_match_idx'::pg_catalog.regclass)),
   'CREATE INDEX talent_pool_entries_match_idx ON app.talent_pool_entries USING btree (last_job_function_key) WHERE (status = ''open''::text)',
   'the match index is partial on the open entries');
@@ -364,30 +369,30 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   || 'j_unusable_3651=talent_intelligence_policy_versions_pool_unusable_check,'
   || 'k_unusable_30=ok,l_unusable_3650=ok',
   'each column is checked at both edges');
-select is((select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_row.setting_key || ':'
     || limit_row.kind || ':' || limit_row.minimum::text || ':' || limit_row.maximum::text, ',' order by limit_row.ordinal)
   from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal between 54 and 56),
+  where limit_row.ordinal between 54 and 56$q$),
   '54:talent_pool_not_now_revisit_months:integer:1:36,55:talent_pool_recent_contact_days:integer:30:365,'
   || '56:talent_pool_unusable_profile_days:integer:180:1825',
   'the limits end with the three settings of this ticket');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal <= 56), 56, 'fifty-six settings can be changed');
+select is(pg_temp.q('select pg_catalog.count(*) from private.talent_intelligence_policy_limits()'), '56',
+  'the limits hold fifty-six settings');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.talent_intelligence_policy_versions'::pg_catalog.regclass
     and constraint_row.conname like 'talent\_intelligence\_policy\_versions\_pool\_%'), 3,
   'each column has one named check');
-select is((select (private.talent_intelligence_policy_settings(policy_row) ->> 'talent_pool_not_now_revisit_months')
+select is(pg_temp.q($q$select (private.talent_intelligence_policy_settings(policy_row) ->> 'talent_pool_not_now_revisit_months')
     || ':' || (private.talent_intelligence_policy_settings(policy_row) ->> 'talent_pool_recent_contact_days')
     || ':' || (private.talent_intelligence_policy_settings(policy_row) ->> 'talent_pool_unusable_profile_days')
-  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
+  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1$q$),
   '6:90:730', 'the settings document of version 1 carries the three keys');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.minimum > limit_row.maximum), 0, 'no limit has a minimum above its maximum');
+select is(pg_temp.q($q$select pg_catalog.count(*) from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.minimum > limit_row.maximum$q$), '0', 'no limit has a minimum above its maximum');
 
 -- the revision
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261130130428' and revision.minimum_runtime_revision = '20261127081500'
+  where revision.revision = '20261130130428' and revision.minimum_runtime_revision = '20261129184629'
     and revision.release_sha is null),
   'the revision row records the previous head''s floor, because the change is additive');
 
@@ -397,6 +402,7 @@ select ok(exists (select 1 from app.schema_revisions as revision
 -- ---------------------------------------------------------------------------
 
 create temporary table tp_vectors (document jsonb not null) on commit drop;
+grant select on tp_vectors to public;
 insert into tp_vectors (document) values ($vectors$
 {
   "entryDecisions": [
@@ -1146,7 +1152,7 @@ insert into tp_vectors (document) values ($vectors$
   ]
 }
 $vectors$::pg_catalog.jsonb);
-select is((select pg_catalog.string_agg(vector.value ->> 'name', '; ')
+select is(pg_temp.q($q$select pg_catalog.string_agg(vector.value ->> 'name', '; ')
   from tp_vectors as v
   cross join lateral pg_catalog.jsonb_array_elements(v.document -> 'entryDecisions') as vector (value)
   where (select decided.kind is not distinct from (vector.value -> 'expected' ->> 'kind')
@@ -1160,37 +1166,37 @@ select is((select pg_catalog.string_agg(vector.value ->> 'name', '; ')
         (vector.value -> 'facts' ->> 'roleArchived')::boolean,
         vector.value -> 'facts' ->> 'triageOutcome',
         coalesce(array(select pg_catalog.jsonb_array_elements_text(vector.value -> 'facts' -> 'triageCodes')),
-          '{}'::pg_catalog.text[])) as decided) is not true), null,
+          '{}'::pg_catalog.text[])) as decided) is not true$q$), null,
   'every entry decision vector gives the same answer in SQL as in TypeScript');
-select is((select pg_catalog.string_agg(vector.n::text, ',')
+select is(pg_temp.q($q$select pg_catalog.string_agg(vector.n::text, ',')
   from tp_vectors as v
   cross join lateral pg_catalog.jsonb_array_elements(v.document -> 'furthestStages') with ordinality as vector (value, n)
   where private.talent_pool_furthest_stage(
       (vector.value ->> 'sentToClient')::boolean, (vector.value ->> 'clientApproved')::boolean,
       (vector.value ->> 'interviewed')::boolean, (vector.value ->> 'reachedOffer')::boolean)
-    is distinct from (vector.value ->> 'expected')), null,
+    is distinct from (vector.value ->> 'expected')$q$), null,
   'every furthest stage vector gives the same answer in SQL as in TypeScript');
-select is((select pg_catalog.string_agg(vector.n::text, ',')
+select is(pg_temp.q($q$select pg_catalog.string_agg(vector.n::text, ',')
   from tp_vectors as v
   cross join lateral pg_catalog.jsonb_array_elements(v.document -> 'revisitDates') with ordinality as vector (value, n)
   where private.talent_pool_revisit_after((vector.value ->> 'endedOn')::date, (vector.value ->> 'months')::integer)::text
-    is distinct from (vector.value ->> 'expected')), null,
+    is distinct from (vector.value ->> 'expected')$q$), null,
   'every revisit date vector, month-end clamps included, gives the same answer in SQL as in TypeScript');
-select is((select pg_catalog.string_agg(vector.n::text, ',')
+select is(pg_temp.q($q$select pg_catalog.string_agg(vector.n::text, ',')
   from tp_vectors as v
   cross join lateral pg_catalog.jsonb_array_elements(v.document -> 'seniorityFits') with ordinality as vector (value, n)
   where private.talent_pool_seniority_fits(
       vector.value -> 'role' ->> 'min', vector.value -> 'role' ->> 'max',
       vector.value -> 'person' ->> 'min', vector.value -> 'person' ->> 'max')
-    is distinct from (vector.value ->> 'expected')::boolean), null,
+    is distinct from (vector.value ->> 'expected')::boolean$q$), null,
   'every seniority vector gives the same answer in SQL as in TypeScript');
-select is(private.talent_pool_seniority_fits('senior', 'lead', null, 'mid'), false,
+select is(pg_temp.q($q$select private.talent_pool_seniority_fits('senior', 'lead', null, 'mid')::text$q$), 'false',
   'a missing level never fits, and the answer is false, not null');
-select is(private.talent_pool_grouped_codes(array['too_senior', 'brain:3f1e2d4c-0000-4000-8000-000000000001',
-    'too_senior', '3f1e2d4c-0000-4000-8000-000000000002', 'wrong_location'])::text,
+select is(pg_temp.q($q$select private.talent_pool_grouped_codes(array['too_senior', 'brain:3f1e2d4c-0000-4000-8000-000000000001',
+    'too_senior', '3f1e2d4c-0000-4000-8000-000000000002', 'wrong_location'])::text$q$),
   '["too_senior", "role_brain_item", "wrong_location"]',
   'reason codes are grouped, each word once, in the order it first appears');
-select is(private.talent_pool_grouped_codes(null)::text, '[]', 'no codes is an empty list');
+select is(pg_temp.q($q$select private.talent_pool_grouped_codes(null)::text$q$), '[]', 'no codes is an empty list');
 
 -- ---------------------------------------------------------------------------
 -- Fixtures: one Member, four Companies and their policies, Roles with their kinds, and people with a profile,
@@ -1586,9 +1592,8 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.entry_wi
   || 's_revisit_for_second_in_line=talent_pool_entries_revisit_check,t_status=talent_pool_entries_status_check,'
   || 'u_closed_without_reason=talent_pool_entries_closed_check,v_open_with_reason=talent_pool_entries_closed_check,'
   || 'w_closed_unknown_reason=talent_pool_entries_closed_check,x_closed_valid=ok,y_no_end_time=23502,'
-  || 'za_person=talent_pool_entries_person_fkey,zb_role=talent_pool_entries_role_fkey,'
-  || 'zc_company=talent_pool_entries_company_fkey,zd_candidacy=talent_pool_entries_candidacy_fkey',
-  'every check refuses what it should, the valid shapes pass and each foreign key names what it protects');
+  || 'za_person=ok,zb_role=ok,zc_company=ok,zd_candidacy=ok',
+  'every check refuses what it should, the valid shapes pass, and an id whose row is gone is stored because no key holds it');
 select is(pg_temp.trap(pg_catalog.format($q$insert into app.talent_pool_entries select * from pg_catalog.jsonb_populate_record(
     null::app.talent_pool_entries, %L::pg_catalog.jsonb) union all select * from pg_catalog.jsonb_populate_record(
     null::app.talent_pool_entries, %L::pg_catalog.jsonb)$q$,
@@ -1645,7 +1650,7 @@ select is(pg_temp.es(8, 21),
   'a not-interested reply with a timing chip is a not-now entry that keeps the chip');
 select is((select entry_row.revisit_after from app.talent_pool_entries as entry_row
     where entry_row.person_id = pg_temp.tid(8) and entry_row.origin_role_id = pg_temp.tid(21)),
-  private.talent_pool_revisit_after(((pg_catalog.transaction_timestamp() - interval '50 days') at time zone 'UTC')::date, 6),
+  pg_temp.q($q$select private.talent_pool_revisit_after(((pg_catalog.transaction_timestamp() - interval '50 days') at time zone 'UTC')::date, 6)::text$q$)::date,
   'its revisit date is the reply''s UTC date and six months');
 select is((select pg_catalog.count(*)::integer from app.talent_pool_entries as entry_row
     where entry_row.kind = 'second_in_line' and entry_row.revisit_after is not null), 0,
@@ -1761,9 +1766,9 @@ select is((select pg_temp.ids(answer) from tp_answers where label = 'ra2'), '3,1
   'eleven people: the offer first, then the latest ends; no engineer, no director, no junior');
 select is((select (answer -> 'matches_json') - 'matches' - 'excluded' from tp_answers where label = 'ra2'),
   pg_catalog.jsonb_build_object('roleId', pg_temp.tid(12), 'policyVersion', 1, 'recentContactDays', 90,
-    'staleAfterDays', 120, 'candidateCount', 19,
+    'staleAfterDays', 120, 'candidateCount', 19, 'truncatedCount', 0,
     'roleKind', '{"functionKey": "sales", "seniorityMin": "senior", "seniorityMax": "senior"}'::pg_catalog.jsonb),
-  'the answer names the Role, the policy it was read under and how many people were candidates');
+  'the answer names the Role, the policy it was read under, how many people were candidates and that none lay beyond the scan ceiling');
 select is((select answer -> 'matches_json' -> 'excluded' from tp_answers where label = 'ra2'),
   '{"suppressed": 1, "alreadyInRole": 1, "worksAtClient": 3, "recentlyContacted": 1, "beforeRevisit": 1, "notFound": 1}'::pg_catalog.jsonb,
   'each person left out is counted once, under the first rule that holds');
@@ -1792,7 +1797,7 @@ select is((select pg_temp.m(answer, 1) - 'entryId' - 'profileFreshAt' - 'endedOn
   'a match for the client''s own earlier Role carries that Role''s id, the reasons with a Brain item grouped, the last job and the location text');
 select is((select (select pg_catalog.count(*)::integer from pg_catalog.jsonb_object_keys(pg_temp.m(answer, 1)))
     || ':' || (select pg_catalog.count(*)::integer from pg_catalog.jsonb_object_keys(answer -> 'matches_json'))
-  from tp_answers where label = 'ra2'), '16:8', 'a match has sixteen keys and the answer eight, and no key is a name or a client');
+  from tp_answers where label = 'ra2'), '16:9', 'a match has sixteen keys and the answer nine, and no key is a name or a client');
 select is((select pg_temp.m(answer, 1) ->> 'endedOn' from tp_answers where label = 'ra2'),
   pg_catalog.to_char((pg_catalog.transaction_timestamp() - interval '61 days') at time zone 'UTC', 'YYYY-MM'),
   'the end is a year and a month');
@@ -1843,12 +1848,12 @@ select is((select pg_temp.m(answer, 23) is null from tp_answers where label = 'r
   'an entry stamped allowed whose client''s policy was later corrected to denied is not offered, though the stored stamp still says allowed');
 select is(pg_temp.es(23, 25), 'second_in_line:sent_to_client:client_passed:-::false:allowed:open:-',
   'the stored stamp of that entry is still allowed, so it is the live check that refuses it');
-select is((select private.talent_pool_origin_opted_in(pg_temp.tid(23), pg_temp.tid(25))
+select is(pg_temp.q($q$select (private.talent_pool_origin_opted_in(pg_temp.tid(23), pg_temp.tid(25))
     or private.talent_pool_origin_opted_in(pg_temp.tid(22), pg_temp.tid(23))
     or private.talent_pool_origin_opted_in(pg_temp.tid(21), pg_temp.tid(22))
-    or private.talent_pool_origin_opted_in(pg_temp.tid(9), pg_temp.tid(22))), false,
+    or private.talent_pool_origin_opted_in(pg_temp.tid(9), pg_temp.tid(22)))::text$q$), 'false',
   'the live rule refuses a corrected policy, an opt out, no policy and a unit with no events');
-select is(private.talent_pool_origin_opted_in(pg_temp.tid(1), pg_temp.tid(21)), true,
+select is(pg_temp.q($q$select private.talent_pool_origin_opted_in(pg_temp.tid(1), pg_temp.tid(21))::text$q$), 'true',
   'and accepts a client that opted in before every event');
 
 -- who is in the Role already, who works at the client, who was contacted, who must wait, who was not found
@@ -1892,12 +1897,15 @@ select is((select pg_temp.m(answer, 4) ->> 'endedBy' || ':' || (pg_temp.m(answer
 select is((select pg_catalog.count(*)::integer from tp_answers
   where replace(answer::text, 'PERSON_LOCATION_SENTINEL', '') like '%SENTINEL%'), 0,
   'no answer holds a client name, a Role title or a person''s name; only the location text carries its marker');
-select is((select pg_catalog.count(*)::integer from tp_answers, (values (1), (2), (3), (4)) as company_row (n)
-  where answer::text like '%' || pg_temp.tid(company_row.n)::text || '%'), 0,
-  'no answer holds a client''s id, the Role''s own client included');
-select is((select pg_catalog.count(*)::integer from tp_answers, (values (21), (23), (25), (11)) as role_row (n)
-  where label = 'rb1' and answer::text like '%' || pg_temp.tid(role_row.n)::text || '%'), 0,
-  'an answer for client B holds no Role of client A, C or D');
+select is((select pg_catalog.count(*)::integer from tp_answers
+  where pg_catalog.replace(pg_catalog.replace(answer::text, '"ownClient"', ''), '"worksAtClient"', '')
+    ~* '"[a-z]*(company|client)[a-z]*"'), 0,
+  'no answer carries a field that names a client but the own-client flag and the works-at-client count, the Role''s own client included; the numbers of people, Roles and clients share one id range here, so the fields are read, not the ids');
+select is((select pg_catalog.count(*)::integer from tp_answers as asked
+  cross join lateral pg_catalog.jsonb_array_elements(asked.answer -> 'matches_json' -> 'matches') as match_row (value)
+  where asked.label = 'rb1'
+    and (match_row.value ->> 'originRoleId')::uuid in (pg_temp.tid(21), pg_temp.tid(23), pg_temp.tid(25), pg_temp.tid(11))), 0,
+  'an answer for client B names no origin Role of client A, C or D');
 select is((select pg_catalog.count(*)::integer from tp_answers where answer::text like '%originCompanyId%'), 0,
   'and no key that would carry a client');
 
@@ -1999,7 +2007,7 @@ create temporary table tp_keep (label text primary key, value text not null) on 
 -- hired through Provena: hidden at once, closed by the next pass
 select pg_temp.xr($q$select pg_temp.ev(12, 7, 30, 'hired', 'hired')$q$);
 select pg_temp.xr($q$select pg_temp.cand(7, 12, 'hired')$q$);
-select is(private.talent_pool_person_barred_reason(pg_temp.tid(7)), 'hired', 'a person hired for any Role is barred');
+select is(pg_temp.q($q$select private.talent_pool_person_barred_reason(pg_temp.tid(7))$q$), 'hired', 'a person hired for any Role is barred');
 select is(pg_temp.m(pg_temp.matches(13, 200), 7) is null, true,
   'a person hired since the last pass is not offered, before the pass has closed their entry');
 select is(pg_temp.pages('all', null, pg_temp.tid(7), 200), '{"pages": 1, "total": 0, "distinct": 0}'::pg_catalog.jsonb,
@@ -2017,7 +2025,7 @@ select pg_temp.xr(pg_catalog.format($q$insert into app.company_suppressions (id,
     source_type, is_active, created_by_actor_kind, created_by_member_id)
   values (%L, %L, %L, 'complaint', 'cpl_manual', true, 'member', %L)$q$,
   pg_temp.tid(3004), pg_temp.tid(3), pg_temp.tid(15), pg_temp.tid(9200)));
-select is(private.talent_pool_person_barred_reason(pg_temp.tid(15)), 'complaint',
+select is(pg_temp.q($q$select private.talent_pool_person_barred_reason(pg_temp.tid(15))$q$), 'complaint',
   'an active complaint suppression at a client the person was never offered to bars them');
 select is(pg_temp.m(pg_temp.matches(12, 200), 15) is null, true,
   'a person with a complaint is hidden from every match before the pass has closed their entry');
@@ -2104,7 +2112,7 @@ select is((pg_temp.run_pass(1000) - 'pages' - 'unchanged' - 'read'),
   'which updates the one not-now entry');
 select is((select entry_row.revisit_after from app.talent_pool_entries as entry_row
     where entry_row.person_id = pg_temp.tid(8) and entry_row.origin_role_id = pg_temp.tid(21)),
-  private.talent_pool_revisit_after(((pg_catalog.transaction_timestamp() - interval '50 days') at time zone 'UTC')::date, 1),
+  pg_temp.q($q$select private.talent_pool_revisit_after(((pg_catalog.transaction_timestamp() - interval '50 days') at time zone 'UTC')::date, 1)::text$q$)::date,
   'the revisit date is the reply''s date and one month');
 select is((select pg_temp.ids(answer) from (select pg_temp.matches(12, 200) as answer) as asked),
   '3,19,1,15,20,24,25,26,28,33,34,35,36,8',
@@ -2150,14 +2158,219 @@ select pg_temp.xr(pg_catalog.format($q$insert into app.autonomous_sourcing_judge
     pg_catalog.transaction_timestamp() - interval '40 days')$q$,
   pg_temp.tid(8043), pg_temp.tid(21), pg_temp.tid(8042), pg_temp.tid(9500), pg_temp.tid(9700), pg_temp.tid(9800),
   pg_temp.tid(9400), pg_temp.tid(1042)));
-select is((select pg_catalog.count(*)::integer from private.autonomous_sourcing_expired_reject_snapshots(pg_catalog.now())), 0,
+select is(pg_temp.q($q$select pg_catalog.count(*) from private.autonomous_sourcing_expired_reject_snapshots(pg_catalog.now())$q$), '0',
   'a profile an unreviewed judge rejection could blank is held while its person has an open entry');
 select pg_temp.x(pg_catalog.format($q$update app.talent_pool_entries set status = 'closed', closed_reason = 'no_longer_eligible',
   closed_at = pg_catalog.transaction_timestamp(), updated_at = pg_catalog.transaction_timestamp() where person_id = %L$q$,
   pg_temp.tid(42)));
-select is((select pg_catalog.string_agg(due.snapshot_id::text, ',')
-  from private.autonomous_sourcing_expired_reject_snapshots(pg_catalog.now()) as due), pg_temp.tid(1042)::text,
+select is(pg_temp.q($q$select pg_catalog.string_agg(due.snapshot_id::text, ',')
+  from private.autonomous_sourcing_expired_reject_snapshots(pg_catalog.now()) as due$q$), pg_temp.tid(1042)::text,
   'and offered for blanking once the entry is closed');
+
+-- ---------------------------------------------------------------------------
+-- An entry holds no foreign key: every reader tolerates an id whose row is gone
+-- ---------------------------------------------------------------------------
+
+create temporary table tp_gone (label text primary key, answer jsonb not null) on commit drop;
+grant select on tp_gone to public;
+insert into tp_gone (label, answer) values
+  ('matches', pg_temp.matches(12, 200)),
+  ('list', pg_temp.w($q$select outcome, entries_json from private.load_talent_pool('open', null, null, null, 200)$q$));
+insert into tp_keep (label, value)
+select 'p3_open', pg_catalog.count(*)::text from app.talent_pool_entries as entry_row
+where entry_row.person_id = pg_temp.tid(3) and entry_row.status = 'open';
+-- One open entry of a person, a Role, a Company and a candidacy that do not exist, and one of a person who
+-- does (offered for Role 12 through a real entry) whose origin Role and candidacy are gone.
+select pg_temp.x(pg_catalog.format($q$insert into app.talent_pool_entries (person_id, origin_role_id,
+    origin_company_id, origin_candidacy_id, rule_version, kind, furthest_stage, ended_by, ended_at,
+    ended_reason_codes, origin_role_filled, origin_training_use, last_job_function_key, last_job_seniority_min,
+    last_job_seniority_max, last_job_facts_snapshot_id, status)
+  values (%L, %L, %L, %L, 1, 'second_in_line', 'reached_offer', 'client_passed', pg_catalog.transaction_timestamp(),
+      '{}', false, 'allowed', 'sales', 'senior', 'senior', %L, 'open'),
+    (%L, %L, %L, %L, 1, 'second_in_line', 'reached_offer', 'client_passed', pg_catalog.transaction_timestamp(),
+      '{}', false, 'allowed', 'sales', 'senior', 'senior', %L, 'open')$q$,
+  pg_temp.tid(9801), pg_temp.tid(9802), pg_temp.tid(1), pg_temp.tid(9803), pg_temp.tid(9804),
+  pg_temp.tid(3), pg_temp.tid(9805), pg_temp.tid(1), pg_temp.tid(9806), pg_temp.tid(9807)));
+select is(pg_temp.matches(12, 200), (select answer from tp_gone where label = 'matches'),
+  'entries whose person, Role or candidacy is gone are not offered, and change no match and no count');
+select is(pg_temp.w($q$select outcome, entries_json from private.load_talent_pool('open', null, null, null, 200)$q$),
+  (select answer from tp_gone where label = 'list'), 'nor listed as open');
+select is((select pg_catalog.count(*)::integer from app.talent_pool_entries as entry_row
+  where entry_row.person_id = pg_temp.tid(3) and entry_row.status = 'open'),
+  (select value::integer + 1 from tp_keep where label = 'p3_open'),
+  'the second is open before the pass has read it');
+select pg_temp.run_pass(1000);
+select is((select entry_row.status || ':' || coalesce(entry_row.closed_reason, '-')
+  from app.talent_pool_entries as entry_row where entry_row.person_id = pg_temp.tid(9801)),
+  'closed:no_longer_eligible', 'the pass closes the entry of a person who is gone, without an error');
+select is((select entry_row.status || ':' || coalesce(entry_row.closed_reason, '-')
+  from app.talent_pool_entries as entry_row
+  where entry_row.person_id = pg_temp.tid(3) and entry_row.origin_role_id = pg_temp.tid(9805)),
+  'closed:no_longer_eligible', 'and the entry whose origin Role is gone');
+select is((select pg_catalog.count(*)::integer from app.talent_pool_entries as entry_row
+  where entry_row.person_id = pg_temp.tid(3) and entry_row.status = 'open'),
+  (select value::integer from tp_keep where label = 'p3_open'),
+  'while the person''s real entries stay open');
+
+-- ---------------------------------------------------------------------------
+-- The match read is bounded: it scans at most 1000 people and checks each of them once
+-- ---------------------------------------------------------------------------
+
+-- The answers for Role 12 (client A) and Role 13 (client B) after a statement run as the owner, and how many
+-- people of each Role's function and band have an open entry. Everything the statement wrote is undone with
+-- the subtransaction; the answers leave it in the message of the exception that undoes it.
+create function pg_temp.probe(p_setup text) returns jsonb language plpgsql as $function$
+declare caller text := current_user; seen jsonb; shape12 bigint; shape13 bigint;
+begin
+  begin
+    reset role;
+    set local session_replication_role = replica;
+    set local role provena_migrator;
+    execute p_setup;
+    shape12 := (select pg_catalog.count(distinct entry_row.person_id) from app.talent_pool_entries as entry_row
+      where entry_row.status = 'open' and entry_row.last_job_function_key = 'sales'
+        and private.talent_pool_seniority_fits('senior', 'senior', entry_row.last_job_seniority_min,
+          entry_row.last_job_seniority_max));
+    shape13 := (select pg_catalog.count(distinct entry_row.person_id) from app.talent_pool_entries as entry_row
+      where entry_row.status = 'open' and entry_row.last_job_function_key = 'sales'
+        and private.talent_pool_seniority_fits('mid', 'senior', entry_row.last_job_seniority_min,
+          entry_row.last_job_seniority_max));
+    reset role;
+    set local session_replication_role = origin;
+    execute pg_catalog.format('set local role %I', caller);
+    seen := pg_catalog.jsonb_build_object(
+      'r12', pg_temp.matches(12, 200), 'r13', pg_temp.matches(13, 200),
+      'shape12', shape12, 'shape13', shape13);
+    raise exception using errcode = 'PT998', message = seen::text;
+  exception when sqlstate 'PT998' then
+    seen := sqlerrm::pg_catalog.jsonb;
+  end;
+  return seen;
+end
+$function$;
+-- A statement that adds open entries of people who do not exist: the weakest the read could rank (not now,
+-- the first stage, the oldest end, not the Role's client) or the strongest (second in line, the furthest
+-- stage, the newest end, the client of Role 12).
+create function pg_temp.fakes(p_count integer, p_strongest boolean) returns text language sql as $function$
+  select pg_catalog.format($q$insert into app.talent_pool_entries (person_id, origin_role_id, origin_company_id,
+      origin_candidacy_id, rule_version, kind, furthest_stage, ended_by, ended_at, ended_reason_list,
+      ended_reason_codes, origin_role_filled, origin_training_use, last_job_function_key, last_job_seniority_min,
+      last_job_seniority_max, last_job_facts_snapshot_id, revisit_after, status)
+    select pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid(), %L, pg_catalog.gen_random_uuid(), 1,
+      %L, %L, %L, %L, %L, %L::pg_catalog.text[], false, 'allowed', 'sales', 'senior', 'senior',
+      pg_catalog.gen_random_uuid(), %L, 'open'
+    from pg_catalog.generate_series(1, %s)$q$,
+    case when p_strongest then pg_temp.tid(1) else pg_temp.tid(2) end,
+    case when p_strongest then 'second_in_line' else 'not_now' end,
+    case when p_strongest then 'reached_offer' else 'cpl_approved' end,
+    case when p_strongest then 'client_passed' else 'not_now_reply' end,
+    case when p_strongest then pg_catalog.transaction_timestamp() + interval '1 day'
+      else timestamptz '2000-01-01' end,
+    case when p_strongest then null else 'triage_not_interested_chips' end,
+    case when p_strongest then '{}' else '{bad_timing}' end,
+    case when p_strongest then null else date '2100-01-01' end,
+    p_count)
+$function$;
+create temporary table tp_probes (label text primary key, answer jsonb not null) on commit drop;
+grant select on tp_probes to public;
+insert into tp_probes (label, answer) values
+  ('base', pg_temp.probe('select 1')),
+  ('weak', pg_temp.probe(pg_temp.fakes(1004, false))),
+  ('strong', pg_temp.probe(pg_temp.fakes(1000, true))),
+  ('complaint', pg_temp.probe(pg_catalog.format($q$insert into app.company_suppressions (id, company_id, person_id,
+      reason, source_type, is_active, created_by_actor_kind, created_by_member_id)
+    values (%L, %L, %L, 'complaint', 'cpl_manual', true, 'member', %L)$q$,
+    pg_temp.tid(3010), pg_temp.tid(3), pg_temp.tid(36), pg_temp.tid(9200)))),
+  ('merged', pg_temp.probe(pg_catalog.format($q$update app.people set merged_into_person_id = %L where id = %L$q$,
+    pg_temp.tid(2), pg_temp.tid(33))));
+
+select is((select (answer -> 'r12' -> 'matches_json' ->> 'truncatedCount') || ':'
+    || (answer -> 'r13' -> 'matches_json' ->> 'truncatedCount')
+  from tp_probes where label = 'base'), '0:0', 'a function and band under the ceiling is scanned whole and truncates nothing');
+select is((select (answer -> 'r12' -> 'matches_json' ->> 'truncatedCount') || ':'
+    || (answer -> 'r13' -> 'matches_json' ->> 'truncatedCount')
+  from tp_probes where label = 'weak'),
+  (select ((answer ->> 'shape12')::integer + 4)::text || ':' || ((answer ->> 'shape13')::integer + 4)::text
+    from tp_probes where label = 'base'),
+  'with 1004 weaker people than the real ones the read reports every person beyond the first 1000 it ranked as truncated');
+select is((select (answer #- '{r12,matches_json,truncatedCount}' #- '{r13,matches_json,truncatedCount}')
+  from tp_probes where label = 'weak'),
+  (select (answer #- '{r12,matches_json,truncatedCount}' #- '{r13,matches_json,truncatedCount}')
+  from tp_probes where label = 'base') || (select pg_catalog.jsonb_build_object(
+    'shape12', (answer ->> 'shape12')::integer + 1004, 'shape13', (answer ->> 'shape13')::integer + 1004)
+    from tp_probes where label = 'base'),
+  'the people the read ranks first are scanned and answered exactly as before, and a person who does not exist is never a candidate or an error');
+select is((select pg_catalog.jsonb_array_length(answer -> 'r12' -> 'matches_json' -> 'matches')
+    || ':' || (answer -> 'r12' -> 'matches_json' ->> 'candidateCount')
+    || ':' || (answer -> 'r12' -> 'matches_json' ->> 'truncatedCount')
+    || '|' || pg_catalog.jsonb_array_length(answer -> 'r13' -> 'matches_json' -> 'matches')
+    || ':' || (answer -> 'r13' -> 'matches_json' ->> 'candidateCount')
+    || ':' || (answer -> 'r13' -> 'matches_json' ->> 'truncatedCount')
+  from tp_probes where label = 'strong'),
+  (select '0:0:' || (answer ->> 'shape12') || '|0:0:' || (answer ->> 'shape13') from tp_probes where label = 'base'),
+  'when 1000 people rank above every real one the ceiling is spent on them: no real person is scanned, matched or counted, and all of them are reported as truncated');
+select is((select pg_temp.m(answer -> 'r12', 36) is null and pg_temp.m(answer -> 'r13', 36) is null
+    and (answer -> 'r12' -> 'matches_json' ->> 'candidateCount')::integer
+      = (select (answer -> 'r12' -> 'matches_json' ->> 'candidateCount')::integer - 1 from tp_probes where label = 'base')
+    and (answer -> 'r13' -> 'matches_json' ->> 'candidateCount')::integer
+      = (select (answer -> 'r13' -> 'matches_json' ->> 'candidateCount')::integer - 1 from tp_probes where label = 'base')
+    and pg_catalog.string_to_array(pg_temp.ids(answer -> 'r12'), ',')
+      = pg_catalog.array_remove(pg_catalog.string_to_array(pg_temp.ids((select answer -> 'r12' from tp_probes where label = 'base')), ','), '36')
+    and pg_catalog.string_to_array(pg_temp.ids(answer -> 'r13'), ',')
+      = pg_catalog.array_remove(pg_catalog.string_to_array(pg_temp.ids((select answer -> 'r13' from tp_probes where label = 'base')), ','), '36')
+    and (answer -> 'r12' -> 'matches_json' -> 'excluded') = (select answer -> 'r12' -> 'matches_json' -> 'excluded' from tp_probes where label = 'base')
+  from tp_probes where label = 'complaint'), true,
+  'a complaint at a third client bars a person with an entry at two clients from both Roles at once, once, and leaves every other count as it was');
+select is((select pg_temp.m(answer -> 'r12', 33) is null and pg_temp.m(answer -> 'r13', 33) is null
+    and (answer -> 'r12' -> 'matches_json' ->> 'candidateCount')::integer
+      = (select (answer -> 'r12' -> 'matches_json' ->> 'candidateCount')::integer - 1 from tp_probes where label = 'base')
+    and (answer -> 'r13' -> 'matches_json' ->> 'candidateCount')::integer
+      = (select (answer -> 'r13' -> 'matches_json' ->> 'candidateCount')::integer - 1 from tp_probes where label = 'base')
+    and pg_catalog.string_to_array(pg_temp.ids(answer -> 'r12'), ',')
+      = pg_catalog.array_remove(pg_catalog.string_to_array(pg_temp.ids((select answer -> 'r12' from tp_probes where label = 'base')), ','), '33')
+    and pg_catalog.string_to_array(pg_temp.ids(answer -> 'r13'), ',')
+      = pg_catalog.array_remove(pg_catalog.string_to_array(pg_temp.ids((select answer -> 'r13' from tp_probes where label = 'base')), ','), '33')
+  from tp_probes where label = 'merged'), true,
+  'a merged person is dropped from the scan of both Roles before the pass has closed their entries');
+
+-- ---------------------------------------------------------------------------
+-- A hire whose person was erased from the record still fills the Role
+-- ---------------------------------------------------------------------------
+
+-- Whether the unit person 1 has for Role 21 says the Role was filled, after a statement run as the owner. The
+-- statement is undone with the subtransaction; the answer leaves it in the message of the exception.
+create function pg_temp.filled_after(p_setup text) returns text language plpgsql as $function$
+declare caller text := current_user; seen text;
+begin
+  begin
+    reset role;
+    set local session_replication_role = replica;
+    set local role provena_migrator;
+    execute p_setup;
+    select facts_row.origin_role_filled::text into seen
+    from private.talent_pool_unit_facts(pg_temp.tid(1)) as facts_row
+    where facts_row.origin_role_id = pg_temp.tid(21);
+    reset role;
+    set local session_replication_role = origin;
+    execute pg_catalog.format('set local role %I', caller);
+    raise exception using errcode = 'PT998', message = coalesce(seen, 'none');
+  exception when sqlstate 'PT998' then
+    seen := sqlerrm;
+  end;
+  return seen;
+end
+$function$;
+select is(pg_temp.filled_after('select 1'), 'true', 'a Role someone was hired for is filled');
+select is(pg_temp.filled_after(pg_catalog.format($q$update app.outcome_events set person_id = null,
+    person_detached_at = pg_catalog.transaction_timestamp() where person_id = %L;
+  delete from app.candidacies where person_id = %L and role_id = %L$q$,
+  pg_temp.tid(6), pg_temp.tid(6), pg_temp.tid(21))), 'true',
+  'and stays filled when the person hired was erased, because the record keeps the hire without the person');
+select is(pg_temp.filled_after(pg_catalog.format($q$delete from app.outcome_events where role_id = %L
+    and stage = 'hired';
+  delete from app.candidacies where role_id = %L and current_pipeline_state::text = 'hired'$q$,
+  pg_temp.tid(21), pg_temp.tid(21))), 'false',
+  'and is not filled when there is no hire in the record at all');
 
 select * from finish();
 rollback;
