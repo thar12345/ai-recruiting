@@ -1882,6 +1882,7 @@ model client_connection_calls {
 
   @@index([company_id, occurred_at(sort: Desc)], map: "client_connection_calls_company_idx")
   @@index([connection_id, occurred_at(sort: Desc)], map: "client_connection_calls_connection_idx")
+  @@index([occurred_at], map: "client_connection_calls_occurred_idx")
   @@schema("app")
 }
 
@@ -1933,6 +1934,7 @@ model client_connections {
   context_item_daily_counters     context_item_daily_counters?
   context_item_refusals           context_item_refusals[]
   context_items                   context_items[]
+  context_redactions              context_redactions[]
   mcp_oauth_grants                mcp_oauth_grants[]
 
   @@unique([id, company_id], map: "client_connections_id_company_key")
@@ -1982,6 +1984,7 @@ model companies {
   context_brains                                                                            context_brains[]
   context_extraction_daily_counters                                                         context_extraction_daily_counters?
   context_items                                                                             context_items[]
+  context_redactions                                                                        context_redactions[]
   context_requests                                                                          context_requests?
   conversations                                                                             conversations[]
   enrollment_holds                                                                          enrollment_holds[]
@@ -2407,6 +2410,7 @@ model context_brain_item_evidence {
   web_title             String?
   web_publisher         String?
   member_id             String?                @db.Uuid
+  quote_removed_at      DateTime?              @db.Timestamptz(6)
   context_items         context_items?         @relation(fields: [context_item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_brain_item_evidence_context_item_fkey")
   context_brain_items   context_brain_items    @relation(fields: [item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_brain_item_evidence_item_fkey")
   members               members?               @relation(fields: [member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_item_evidence_member_fkey")
@@ -2686,6 +2690,7 @@ model context_item_refusals {
   client_connections client_connections @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_item_refusals_connection_fkey")
 
   @@index([connection_id, occurred_at(sort: Desc)], map: "context_item_refusals_connection_idx")
+  @@index([occurred_at], map: "context_item_refusals_occurred_idx")
   @@schema("app")
 }
 
@@ -2733,6 +2738,7 @@ model context_items {
   correlation_id              String                        @db.Uuid
   ask_id                      String?                       @db.Uuid
   ask_linked                  Boolean?
+  redaction_reason            String?
   context_brain_build_inputs  context_brain_build_inputs[]
   context_brain_item_evidence context_brain_item_evidence[]
   context_item_extractions    context_item_extractions[]
@@ -2746,6 +2752,7 @@ model context_items {
   other_context_items         context_items[]               @relation("context_itemsTocontext_items")
   members                     members?                      @relation(fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_items_member_fkey")
   roles                       roles?                        @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_items_role_fkey")
+  context_redactions          context_redactions[]
 
   @@unique([company_id, role_id, content_sha256], map: "context_items_content_key", where: raw("(status = 'complete'::text)"))
   @@unique([id, company_id], map: "context_items_id_company_key")
@@ -2757,6 +2764,32 @@ model context_items {
   @@index([added_by_member_id], map: "context_items_member_idx", where: raw("(added_by_member_id IS NOT NULL)"))
   @@index([receiving_expires_at], map: "context_items_receiving_idx", where: raw("(status = 'receiving'::text)"))
   @@index([role_id], map: "context_items_role_idx", where: raw("(role_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model context_redactions {
+  id                      String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id              String              @db.Uuid
+  cause                   String
+  scope                   String
+  connection_id           String?             @db.Uuid
+  item_id                 String?             @db.Uuid
+  requested_by_member_id  String?             @db.Uuid
+  status                  String
+  requested_at            DateTime            @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  completed_at            DateTime?           @db.Timestamptz(6)
+  item_count              Int                 @default(0)
+  quote_count             Int                 @default(0)
+  withdrawn_version_count Int                 @default(0)
+  correlation_id          String              @db.Uuid
+  companies               companies           @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_redactions_company_fkey")
+  client_connections      client_connections? @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_redactions_connection_fkey")
+  context_items           context_items?      @relation(fields: [item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_redactions_item_fkey")
+  members                 members?            @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_redactions_member_fkey")
+
+  @@unique([company_id, scope, connection_id, item_id], map: "context_redactions_pending_key", where: raw("(status = 'pending'::text)"))
+  @@index([company_id, requested_at(sort: Desc)], map: "context_redactions_company_idx")
+  @@index([requested_at, id], map: "context_redactions_pending_idx", where: raw("(status = 'pending'::text)"))
   @@schema("app")
 }
 
@@ -4026,6 +4059,7 @@ model mcp_oauth_authorization_requests {
   mcp_oauth_grants  mcp_oauth_grants?
 
   @@index([oauth_client_id], map: "mcp_oauth_authorization_requests_client_idx")
+  @@index([expires_at], map: "mcp_oauth_authorization_requests_unconsumed_idx", where: raw("(consumed_at IS NULL)"))
   @@schema("app")
 }
 
@@ -4165,6 +4199,7 @@ model members {
   context_brain_versions                                                                                  context_brain_versions[]
   context_item_extractions                                                                                context_item_extractions[]
   context_items                                                                                           context_items[]
+  context_redactions                                                                                      context_redactions[]
   context_requests                                                                                        context_requests[]
   conversations_conversations_first_opened_by_member_idTomembers                                          conversations[]                               @relation("conversations_first_opened_by_member_idTomembers")
   conversations_conversations_handled_by_member_idTomembers                                               conversations[]                               @relation("conversations_handled_by_member_idTomembers")
