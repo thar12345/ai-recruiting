@@ -66,13 +66,13 @@ Each call is an `ai_runs` row written by the begin door and settled by the recor
 | Refused content | A statement that mentions age or gender or holds contact details is dropped, and so is a quote with contact details, by `contextBrainItemTextRefusal`. Counted as `refused`. |
 | Merge           | One fact per scope, Role, section and lower-cased statement. Quotes are united up to five, across windows too, and each repeat is counted.                                   |
 
-A Role archived while the call ran is the one exception: the door leaves out the facts of that Role, counts them as `scope` drops in the attempt and in the run's output, and the attempt goes on. Any other fact that fails the door's check, a Role of another Company included, ends the attempt as `context_extraction_facts_invalid` with nothing kept.
+A Role archived while the call ran is the one exception: the door leaves out the facts of that Role when the item may name it, counts them as `scope` drops in the attempt and in the run's output, and the attempt goes on. Any other fact that fails the door's check, a Role of another Company included, ends the attempt as `context_extraction_facts_invalid` with nothing kept.
 
 ## Fence, lease and locks
 
 The Inngest run id is stored on the job run when the attempt is claimed, with a lease of `contextExtractionLeaseSeconds` that each begin renews. A redelivery by the same run resumes. Another run gets `busy` while the lease lives and may take the attempt over after it lapses. A door called under a different run id answers `stale`.
 
-Every door locks the item first (`for share`, or `for no key update` when it may queue an attempt), then the attempt, its job run, the window and the Company's counter row. A Member removal locks the item `for update`, so it waits for a door and a record never writes a fact for text that was just removed. An item that is no longer `complete` cancels the attempt as `item_unavailable`. The removal also ends a queued or running attempt of the item that way and deletes the item's facts and quotes before it clears the text, in the same transaction, so a call that returns afterwards answers `stale` and keeps nothing. A finished attempt row stays as the record of what ran.
+Every door locks the item first (`for share`, or `for no key update` when it may queue an attempt), then the attempt, its job run, the window and the Company's counter row. A Member removal locks the item `for update`, so it waits for a door and a record never writes a fact for text that was just removed. An item that is no longer `complete` cancels the attempt as `item_unavailable`. The removal also ends a queued or running attempt of the item that way and deletes the item's facts and quotes, in the same transaction, so a call that returns afterwards answers `stale` and keeps nothing. A finished attempt row stays as the record of what ran.
 
 ## Spend
 
