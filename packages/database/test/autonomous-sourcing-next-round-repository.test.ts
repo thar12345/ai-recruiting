@@ -630,6 +630,7 @@ describe("the week rule read", () => {
       [{ outcome: "loaded", timeZone: null }],
       [{ outcome: "loaded", timeZone: "" }],
       [{ outcome: "loaded", timeZone: "x".repeat(65) }],
+      [{ outcome: "loaded", timeZone: "Nowhere/Land" }],
       [{ outcome: "actor_forbidden", timeZone: "UTC" }],
       [{ outcome: "role_not_found", timeZone: null }],
       [{ outcome: "loaded" }],

@@ -320,6 +320,7 @@ describe("autonomous sourcing advance read", () => {
       view({ weekResetsAt: undefined }),
       view({ weekTimeZone: "" }),
       view({ weekTimeZone: "x".repeat(65) }),
+      view({ weekTimeZone: "Nowhere/Land" }),
       view({ weekTimeZone: undefined }),
       view({ weekTimeZone: 7 }),
       // A hold is a pause that Resume does not lift.

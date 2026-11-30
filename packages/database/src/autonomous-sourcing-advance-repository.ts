@@ -32,6 +32,7 @@ import {
   readRecord,
   readRows,
   readSingleRow,
+  readTimeZone,
   readTimestampText,
   readUuid,
   type TriageErrorFactory,
@@ -99,7 +100,6 @@ const latestCycleKeys = [
 ] as const;
 const loadKeys = ["outcome", "advanceJson"] as const;
 const maximumQueueLimit = 10_000;
-const maximumTimeZoneLength = 64;
 
 function readAdvanceView(value: unknown): AutonomousSourcingAdvanceView {
   const record = readRecord(value, advanceKeys);
@@ -128,14 +128,7 @@ function readAdvanceView(value: unknown): AutonomousSourcingAdvanceView {
   if (pauseReason !== null && state !== "paused") fail();
   if (!enabled && state !== "not_enabled") fail();
   if (enabled && state === "not_enabled") fail();
-  const weekTimeZone = record.weekTimeZone;
-  if (
-    typeof weekTimeZone !== "string" ||
-    weekTimeZone.length === 0 ||
-    weekTimeZone.length > maximumTimeZoneLength
-  ) {
-    fail();
-  }
+  const weekTimeZone = readTimeZone(record.weekTimeZone);
   const latestCycle =
     record.latestCycle === null
       ? null

@@ -6,7 +6,10 @@ vi.mock("@/features/autonomous-sourcing/autonomous-sourcing-actions", () => ({
 }));
 
 import englishMessages from "../../../../messages/en.json";
-import { currentPolicyFixture } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-test-fixtures";
+import {
+  currentPolicyFixture,
+  policyWeekTimeZone,
+} from "@/features/autonomous-sourcing/autonomous-sourcing-policy-test-fixtures";
 import type { AutonomousSourcingPolicyState } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-state";
 import { toAutonomousSourcingPolicyView } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-view-model";
 import type {
@@ -33,7 +36,10 @@ const row = (
   });
 const policy: AutonomousSourcingPolicyState = Object.freeze({
   status: "ready",
-  view: toAutonomousSourcingPolicyView(currentPolicyFixture()),
+  view: toAutonomousSourcingPolicyView(
+    currentPolicyFixture(),
+    policyWeekTimeZone,
+  ),
 });
 const view: AutonomousSourcingHomeView = Object.freeze({
   rows: Object.freeze([

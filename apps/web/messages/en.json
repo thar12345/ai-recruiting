@@ -6013,7 +6013,7 @@
         "started": "The cycle was started. The company list fills in as it runs.",
         "blockers": {
           "not_enabled": "Autonomous sourcing is off for this Role. Switch it on from the Autonomous sourcing page to start a cycle.",
-          "paused": "Autonomous sourcing paused itself for this Role, so a cycle can't start.",
+          "paused": "Autonomous sourcing is paused for this Role, so a cycle can't start.",
           "role_inactive": "This Role isn't active, so a cycle can't start.",
           "role_brain_not_approved": "The Role Brain isn't approved and current yet, so a cycle can't start.",
           "company_brain_missing": "The client has no Company Brain yet, so a cycle can't start.",
@@ -6046,7 +6046,7 @@
           "seniority_band_missing": "The approved Role Brain has no seniority band, so the next cycle can't start. Set one in the Seniority section of the Role Brain and approve it."
         },
         "pause": {
-          "title": "Autonomous sourcing paused itself",
+          "title": "Autonomous sourcing is paused",
           "reasons": {
             "queue_full": "{count, number} results are waiting for a decision, more than the limit of {limit, number}. Decide some to bring the queue back under it, or resume to let one more cycle run first.",
             "low_approval": "The latest cycles had almost no approvals, so the engine stopped searching. Resume to try more cycles, or improve the Role Brain and the company list first.",
@@ -6054,8 +6054,8 @@
             "monthly_cap_reached": "This Role reached its monthly spending limit. It resumes by itself on {date} (UTC), when the new month starts.",
             "role_inactive": "This Role isn't active, so nothing runs. It resumes by itself when the Role is active again.",
             "role_brain_not_approved": "The Role Brain isn't approved and current. It resumes by itself once the Role Brain is approved.",
-            "member_paused": "A Member paused this Role. It continues when a Member turns it back on.",
-            "weekly_target_met": "This Role met its target for the week. It continues by itself when the next week starts."
+            "member_paused": "A Member paused sourcing for this Role. No new cycle starts until it is resumed. The review queue stays open.",
+            "weekly_target_met": "This Role reached its weekly approval target. The next cycle can start from {date} ({timeZone}). The review queue stays open."
           },
           "resume": "Resume",
           "resuming": "Resuming",
@@ -6833,6 +6833,7 @@
       "settings": {
         "title": "Current settings",
         "description": "These values are read-only. An operator changes them, with a reason, and a cycle that has already started keeps the settings it started with.",
+        "week": "Approval weeks run Monday to Sunday, {timeZone} time.",
         "defaultVersion": "Default settings",
         "version": "Version {version, number, integer} · {date, date, shortDate} (UTC)",
         "reason": "Reason: {reason}",

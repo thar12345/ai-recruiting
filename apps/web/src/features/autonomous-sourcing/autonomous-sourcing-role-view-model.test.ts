@@ -226,7 +226,30 @@ describe("toAutonomousSourcingAdvanceView", () => {
       runNowBlocker: "paused",
       state: "paused",
       undecidedTotal: 151,
+      weekResetsAt: "2026-12-07T06:00:00.000Z",
+      weekTimeZone: "America/Chicago",
     });
+  });
+
+  it("carries the week's reset as a string and the zone it is counted in, for a hold that has no stored reason", () => {
+    const projected = toAutonomousSourcingAdvanceView(
+      applicationAdvanceView({
+        overridable: false,
+        pauseReason: "weekly_target_met",
+        pausedAt: new Date("2026-12-01T15:00:00.000Z"),
+        runNowBlocker: "paused",
+        state: "paused",
+        weekResetsAt: new Date("2026-12-07T00:00:00.000Z"),
+        weekTimeZone: "UTC",
+      }),
+    );
+    expect(projected).toMatchObject({
+      overridable: false,
+      pauseReason: "weekly_target_met",
+      weekResetsAt: "2026-12-07T00:00:00.000Z",
+      weekTimeZone: "UTC",
+    });
+    expect(JSON.parse(JSON.stringify(projected))).toEqual(projected);
   });
 
   it("keeps no newest cycle as none, and leaves out when the pause began", () => {

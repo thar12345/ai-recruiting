@@ -68,6 +68,8 @@ export function toAutonomousSourcingAdvanceView(
     runNowBlocker: advance.runNowBlocker,
     state: advance.state,
     undecidedTotal: advance.undecidedTotal,
+    weekResetsAt: advance.weekResetsAt.toISOString(),
+    weekTimeZone: advance.weekTimeZone,
   });
 }
 

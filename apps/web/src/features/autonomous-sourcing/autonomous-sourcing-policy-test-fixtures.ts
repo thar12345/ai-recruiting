@@ -4,6 +4,9 @@ import {
   defaultMarketSignalRules,
 } from "@provena/domain";
 
+/** The time zone of the sending policy in the fixtures: the one the approval weeks are counted in. */
+export const policyWeekTimeZone = "America/Chicago";
+
 /** Every whole-number setting at the catalogue's value, for a fixture to move a few of. */
 const wholeNumberSettings: Readonly<Record<string, number>> = Object.freeze(
   Object.fromEntries(

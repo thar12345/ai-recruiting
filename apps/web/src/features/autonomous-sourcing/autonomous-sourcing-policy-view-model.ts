@@ -142,6 +142,7 @@ function settingRows(
  */
 export function toAutonomousSourcingPolicyView(
   policy: AutonomousSourcingCurrentPolicy,
+  weekTimeZone: string,
 ): AutonomousSourcingPolicyView {
   const groups: readonly AutonomousSourcingPolicyGroupView[] =
     autonomousSourcingPolicyGroups.map((group) =>
@@ -160,5 +161,6 @@ export function toAutonomousSourcingPolicyView(
     isDefault: policy.origin === "migration",
     reason: policy.reason,
     versionNumber: policy.versionNumber,
+    weekTimeZone,
   });
 }

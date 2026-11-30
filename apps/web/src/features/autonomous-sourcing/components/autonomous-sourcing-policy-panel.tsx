@@ -90,8 +90,8 @@ function PolicyGroup({
 /**
  * The settings in force, read-only: the version and the UTC day it was written, the operator's
  * reason (the seeded version is "Default settings" and has none), and every value in its group,
- * each with when a change to it takes effect. A failed read says so; it never shows empty or default
- * values. Nothing here is a control but the groups' disclosure buttons.
+ * each with when a change to it takes effect, and the time zone the weeks of the weekly approval
+ * target are counted in. A failed read says so; it never shows empty or default values. Nothing here is a control but the groups' disclosure buttons.
  */
 export function AutonomousSourcingPolicyPanel({
   state,
@@ -123,6 +123,9 @@ export function AutonomousSourcingPolicyPanel({
               )}
               <p className="type-body text-muted-foreground">
                 {t("description")}
+              </p>
+              <p className="type-body text-muted-foreground">
+                {t("week", { timeZone: state.view.weekTimeZone })}
               </p>
             </>
           ) : null}

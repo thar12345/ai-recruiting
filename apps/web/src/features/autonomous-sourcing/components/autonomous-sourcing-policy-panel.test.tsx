@@ -5,6 +5,7 @@ import englishMessages from "../../../../messages/en.json";
 import type { AutonomousSourcingPolicyState } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-state";
 import {
   currentPolicyFixture,
+  policyWeekTimeZone,
   seedPolicyFixture,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-test-fixtures";
 import { toAutonomousSourcingPolicyView } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-view-model";
@@ -27,7 +28,7 @@ const ready = (
   policy = currentPolicyFixture(),
 ): AutonomousSourcingPolicyState => ({
   status: "ready",
-  view: toAutonomousSourcingPolicyView(policy),
+  view: toAutonomousSourcingPolicyView(policy, policyWeekTimeZone),
 });
 
 function open(title: string) {
@@ -71,6 +72,36 @@ describe("AutonomousSourcingPolicyPanel", () => {
       ),
     ).toBeVisible();
     expect(within(region).getByText(copy.description)).toBeVisible();
+  });
+
+  it("states the week the weekly target is counted in, with the time zone it runs on", () => {
+    renderWithIntl(<AutonomousSourcingPolicyPanel state={ready()} />);
+
+    const region = screen.getByRole("region", { name: "Current settings" });
+    expect(
+      within(region).getByText(
+        "Approval weeks run Monday to Sunday, America/Chicago time.",
+      ),
+    ).toBeVisible();
+    expect(copy.week).toBe(
+      "Approval weeks run Monday to Sunday, {timeZone} time.",
+    );
+  });
+
+  it("names whatever zone the sending policy holds", () => {
+    const view = toAutonomousSourcingPolicyView(
+      currentPolicyFixture(),
+      "Pacific/Auckland",
+    );
+    renderWithIntl(
+      <AutonomousSourcingPolicyPanel state={{ status: "ready", view }} />,
+    );
+
+    expect(
+      screen.getByText(
+        "Approval weeks run Monday to Sunday, Pacific/Auckland time.",
+      ),
+    ).toBeVisible();
   });
 
   it("shows the seeded version as the default settings, with no version line and no reason", () => {

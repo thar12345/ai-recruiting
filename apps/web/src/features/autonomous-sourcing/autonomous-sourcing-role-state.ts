@@ -53,6 +53,10 @@ export type AutonomousSourcingAdvanceView = Readonly<{
   runNowBlocker: AutonomousSourcingRunNowBlocker | null;
   /** The first instant of the next UTC month, as an ISO timestamp. */
   monthResetsAt: string;
+  /** The instant the next approval week begins, as an ISO timestamp: when the weekly target hold lifts. */
+  weekResetsAt: string;
+  /** The IANA time zone the approval week runs on, so the page says the Monday in the zone it is counted in. */
+  weekTimeZone: string;
 }>;
 
 /** What the Role page shows. Serialisable, for client components. */

@@ -52,6 +52,7 @@ import {
   readRecord,
   readRows,
   readSingleRow,
+  readTimeZone,
   readTimestampText,
   readUuid,
 } from "../triage-repository-values.ts";
@@ -154,7 +155,6 @@ const visitKeys = ["outcome", "state", "hold", "startTrigger"] as const;
 const listedRoleKeys = ["roleId"] as const;
 const openKeys = ["outcome", "cycleId"] as const;
 const dayPattern = /^\d{4}-\d{2}-\d{2}$/u;
-const timeZoneMaximumLength = 64;
 const listLimitMaximum = 500;
 const microUsdMaximum = Number.MAX_SAFE_INTEGER;
 
@@ -166,17 +166,6 @@ function requireUuid(value: string): string {
 
 function requireLockVersion(value: number): number {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error();
-  return value;
-}
-
-function readTimeZone(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > timeZoneMaximumLength
-  ) {
-    fail();
-  }
   return value;
 }
 

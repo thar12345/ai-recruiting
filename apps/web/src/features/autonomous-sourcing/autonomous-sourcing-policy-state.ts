@@ -49,6 +49,8 @@ export type AutonomousSourcingPolicyView = Readonly<{
   /** The operator's plain-text reason; null for the seeded version. */
   reason: string | null;
   groups: readonly AutonomousSourcingPolicyGroupView[];
+  /** The IANA time zone the approval weeks of the weekly target run on: the sending policy's. */
+  weekTimeZone: string;
 }>;
 
 /** An unreadable policy is never drawn as empty or default values. */
