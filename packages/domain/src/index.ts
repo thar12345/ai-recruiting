@@ -1420,6 +1420,27 @@ export {
   type AutonomousSourcingReviewReasonResult,
 } from "./autonomous-sourcing/review-reason.ts";
 export {
+  autonomousSourcingDecideCardLeavesOutcomes,
+  autonomousSourcingDecideOutcomes,
+  autonomousSourcingReviewChainHead,
+  autonomousSourcingReviewDecisionKinds,
+  autonomousSourcingReviewQueueSorts,
+  autonomousSourcingReviewUndoKinds,
+  autonomousSourcingUndoOutcomes,
+  autonomousSourcingUndoRefusals,
+  currentAutonomousSourcingReviewAnswer,
+  isAutonomousSourcingReviewAnswer,
+  isAutonomousSourcingReviewUndoOpen,
+  validateAutonomousSourcingOneClickReasons,
+  type AutonomousSourcingDecideOutcome,
+  type AutonomousSourcingReviewChainRow,
+  type AutonomousSourcingReviewDecisionKind,
+  type AutonomousSourcingReviewQueueSort,
+  type AutonomousSourcingReviewUndoKind,
+  type AutonomousSourcingUndoOutcome,
+  type AutonomousSourcingUndoRefusal,
+} from "./autonomous-sourcing/review-decision.ts";
+export {
   autonomousSourcingChatComparabilities,
   autonomousSourcingChatComparabilityOf,
   autonomousSourcingLabelSources,
