@@ -632,7 +632,8 @@ interface RoleBuildRow {
 }
 
 async function roleBrainFingerprint(owner: Client): Promise<string> {
-  const result = await owner.query<{ fingerprint: string }>(
+  const result = await ownerQuery<{ fingerprint: string }>(
+    owner,
     `select pg_catalog.md5(
        coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brains as t), '')
        || coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brain_versions as t), '')
@@ -641,6 +642,7 @@ async function roleBrainFingerprint(owner: Client): Promise<string> {
        || coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brain_change_sets as t), '')
        || coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brain_change_proposals as t), ''))
        as fingerprint`,
+    [],
   );
   return result.rows[0]!.fingerprint;
 }
@@ -710,7 +712,8 @@ export async function exerciseRoleBuild(
   // Each extraction asked for one build of its Role's Brain.
   const requestsOf = async (roleId: string) =>
     (
-      await owner.query<{ payload: unknown }>(
+      await ownerQuery<{ payload: unknown }>(
+        owner,
         `select event_row.payload_json as payload
          from app.outbox_events as event_row
          where event_row.event_type = $1::text
@@ -796,14 +799,16 @@ export async function exerciseRoleBuild(
   )
     fail();
 
-  const companyBrain = await owner.query<{ id: string }>(
+  const companyBrain = await ownerQuery<{ id: string }>(
+    owner,
     `select brain_row.current_version_id::text as id from app.context_brains as brain_row
      where brain_row.company_id = $1::uuid and brain_row.role_id is null`,
     [input.companyId],
   );
   const rows = async (buildId: string) =>
     (
-      await owner.query<RoleBuildRow>(
+      await ownerQuery<RoleBuildRow>(
+        owner,
         `select build_row.status as build_status, build_row.fact_count as facts,
            build_row.conflict_count as conflicts, build_row.kept_item_count as kept,
            build_row.dropped_item_count as dropped, build_row.refused_item_count as refused,
@@ -844,11 +849,12 @@ export async function exerciseRoleBuild(
 
   const itemsOf = async (roleId: string) =>
     (
-      await owner.query<{
+      await ownerQuery<{
         readonly quote: string | null;
         readonly section_key: string;
         readonly text: string;
       }>(
+        owner,
         `select item_row.section_key, item_row.text,
            (select evidence_row.quote from app.context_brain_item_evidence as evidence_row
             where evidence_row.item_id = item_row.id and evidence_row.kind = 'context_segment'
