@@ -43,6 +43,8 @@ A role study answers who holds a Role's kind of job at companies like the client
 
 ### Feeders as peers
 
+After a study settles completed or thin, the function asks for a ranking of the Role under the key `study:<study id>`, as described in [role-target-recommendations.md](role-target-recommendations.md). The companies the brief names are resolved by `private.talent_named_market_companies`, which the study and the ranking share.
+
 After a study settles usable, the function reads up to `role_study_peer_tracking_count` visible feeders that have a Crustdata id, a name of their own and no tracked market company. It asks the tracker for each as a peer, under the key `role-study:<study id>:<Crustdata id>`. The first `limit_reached` stops the asking.
 
 ## What a study keeps
