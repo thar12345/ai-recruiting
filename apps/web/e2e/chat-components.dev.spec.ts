@@ -65,7 +65,7 @@ test.describe("chat component kit", () => {
     for (const theme of themes) {
       test(`shows every component and state at ${String(viewport.width)} px in ${theme} mode`, async ({
         page,
-      }, testInfo) => {
+      }) => {
         await page.setViewportSize(viewport);
         await openKit(page, theme);
 
@@ -307,25 +307,7 @@ test.describe("chat component kit", () => {
           packSamples.getByText(chat.packPanel.banner.readOnly),
         ).toHaveCount(1);
 
-        if (theme === "light") {
-          await page
-            .getByRole("heading", {
-              name: kit.groups.candidateDecisionProposal,
-            })
-            .locator("xpath=..")
-            .screenshot({
-              path: testInfo.outputPath(
-                `pro589-decision-batch-specimens-${viewport.name}.png`,
-              ),
-            });
-        }
-
         await expectNoHorizontalOverflow(page);
-        await attachScreenshot(
-          page,
-          testInfo,
-          `chat-components-${viewport.name}-${theme}`,
-        );
       });
 
       test(`keeps every component accessible at ${String(viewport.width)} px in ${theme} mode`, async ({
@@ -595,4 +577,35 @@ test.describe("chat component kit", () => {
       page.getByRole("heading", { level: 1, name: kit.title }),
     ).toBeVisible();
   });
+
+  // Encoding the tall specimen page is independent of checking every state.
+  for (const viewport of viewports) {
+    for (const theme of themes) {
+      test(`captures every component and state at ${String(viewport.width)} px in ${theme} mode`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize(viewport);
+        await openKit(page, theme);
+
+        if (theme === "light") {
+          await page
+            .getByRole("heading", {
+              name: kit.groups.candidateDecisionProposal,
+            })
+            .locator("xpath=..")
+            .screenshot({
+              path: testInfo.outputPath(
+                `pro589-decision-batch-specimens-${viewport.name}.png`,
+              ),
+            });
+        }
+
+        await attachScreenshot(
+          page,
+          testInfo,
+          `chat-components-${viewport.name}-${theme}`,
+        );
+      });
+    }
+  }
 });
