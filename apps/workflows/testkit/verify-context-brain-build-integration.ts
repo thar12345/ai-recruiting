@@ -492,12 +492,17 @@ export async function exerciseBuild(
   const composed = first.result as {
     buildId?: string;
     conflictCount?: number;
+    followUpAskCount?: number;
+    followUpOutcome?: string;
     outcome?: string;
   };
   if (
     first.error !== undefined ||
     composed.outcome !== "published" ||
     composed.conflictCount !== 1 ||
+    // The Company has no connection, so the plan step asks nobody and reports the gaps.
+    composed.followUpOutcome !== "no_active_connection" ||
+    composed.followUpAskCount !== 0 ||
     joined.error !== undefined ||
     typeof composed.buildId !== "string" ||
     composer.requests.length !== 1
@@ -614,6 +619,14 @@ export async function exerciseBuild(
     composer.requests.length !== 1
   )
     fail();
+
+  // No follow-up request was written for a Company with no connection.
+  const followUps = await owner.query<{ readonly total: number }>(
+    `select pg_catalog.count(*)::integer as total from app.context_requests as request_row
+     where request_row.company_id = $1::uuid and request_row.kind = 'follow_up'`,
+    [input.companyId],
+  );
+  if (followUps.rows[0]?.total !== 0) fail();
 
   // The current app's Company Brain tables were only read.
   if ((await researchFingerprint(owner, input)) !== before) fail();

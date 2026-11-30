@@ -4,7 +4,10 @@ import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { describe, expect, it } from "vitest";
 
-import type { ContextBrainComposerPort } from "@provena/application";
+import type {
+  ContextBrainBuildPort,
+  ContextBrainComposerPort,
+} from "@provena/application";
 import {
   contextBrainBuildClaimAttemptsMaximum,
   contextBrainResearchSectionMap,
@@ -16,6 +19,7 @@ import {
   FakeContextBrainBuildRouter,
   FakeContextBrainBuildStore,
   FakeContextBrainComposer,
+  FakeClientContextFollowUpStore,
   findPersonalDataLeaks,
   roleBrainCorpus,
   roleBrainCorpusAnswer,
@@ -24,6 +28,7 @@ import {
   syntheticPersonalDataValues,
   type ContextBrainComposerScript,
   type FakeBuildInputs,
+  type FakeFollowUpScopeInput,
 } from "@provena/testkit";
 
 import { inngestCheckpoints } from "../test/inngest-checkpoints";
@@ -136,6 +141,60 @@ const sleepSteps = () =>
     handler: () => undefined,
   }));
 
+/**
+ * The build doors of a fake store with the two follow-up doors of a follow-up fake. The follow-up
+ * fake finds the builds the store settled, as the database holds them in one table.
+ */
+function databaseOf(
+  builds: ContextBrainBuildPort,
+  followUps: FakeClientContextFollowUpStore,
+) {
+  return {
+    queueContextBrainBuildForTrigger: (
+      ...args: Parameters<
+        ContextBrainBuildPort["queueContextBrainBuildForTrigger"]
+      >
+    ) => builds.queueContextBrainBuildForTrigger(...args),
+    claimContextBrainBuild: (
+      ...args: Parameters<ContextBrainBuildPort["claimContextBrainBuild"]>
+    ) => builds.claimContextBrainBuild(...args),
+    beginContextBrainComposition: (
+      ...args: Parameters<ContextBrainBuildPort["beginContextBrainComposition"]>
+    ) => builds.beginContextBrainComposition(...args),
+    settleContextBrainBuild: (
+      ...args: Parameters<ContextBrainBuildPort["settleContextBrainBuild"]>
+    ) => builds.settleContextBrainBuild(...args),
+    deadLetterContextBrainBuild: (
+      ...args: Parameters<ContextBrainBuildPort["deadLetterContextBrainBuild"]>
+    ) => builds.deadLetterContextBrainBuild(...args),
+    loadContextFollowUpPlan: (
+      ...args: Parameters<
+        FakeClientContextFollowUpStore["loadContextFollowUpPlan"]
+      >
+    ) => followUps.loadContextFollowUpPlan(...args),
+    requestContextFollowUp: (
+      ...args: Parameters<
+        FakeClientContextFollowUpStore["requestContextFollowUp"]
+      >
+    ) => followUps.requestContextFollowUp(...args),
+  };
+}
+
+function followUpsOf(store: FakeContextBrainBuildStore, roleId: string | null) {
+  return new FakeClientContextFollowUpStore((buildId) => {
+    const build = store.builds.get(buildId);
+    return build === undefined
+      ? null
+      : {
+          buildId,
+          companyId: ids.company,
+          roleId,
+          status: build.status,
+          settledAt: "2026-12-01T12:00:00.000Z",
+        };
+  });
+}
+
 function setup(
   script: readonly ContextBrainComposerScript[],
   options: {
@@ -143,6 +202,8 @@ function setup(
     inputs?: FakeBuildInputs;
     /** Builds the Brain of this Role instead of the Company Brain. */
     role?: string;
+    /** What the follow-up plan finds in the Brain's scope; every section empty by default. */
+    scope?: Omit<FakeFollowUpScopeInput, "companyId" | "roleId">;
   } = {},
 ) {
   const store = new FakeContextBrainBuildStore(
@@ -154,14 +215,24 @@ function setup(
     options.role ?? null,
   );
   const composer = new FakeContextBrainComposer(script);
+  const followUps = followUpsOf(
+    store,
+    options.role === undefined ? null : ids.role,
+  );
+  followUps.setScope({
+    ...options.scope,
+    companyId: ids.company,
+    roleId: options.role === undefined ? null : ids.role,
+  });
   const fn = createBuildContextBrain(
     new Inngest({ id: "build-context-brain-test", isDev: true }),
-    store,
+    databaseOf(store, followUps),
     composer,
     options.enabled ?? true,
   );
   return {
     store,
+    followUps,
     composer,
     fn,
     /** Every step's output, in order, as Inngest would keep it in run history. */
@@ -472,6 +543,8 @@ describe("the build-context-brain function", () => {
       "droppedItemCount",
       "errorCode",
       "factCount",
+      "followUpAskCount",
+      "followUpOutcome",
       "keptItemCount",
       "outcome",
       "path",
@@ -516,6 +589,14 @@ describe("the build-context-brain function", () => {
         "seniorityBandProposed",
         "versionNumber",
         "webItemCount",
+      ],
+      [
+        "askCount",
+        "gapAskCodes",
+        "gapSectionCount",
+        "outcome",
+        "requestId",
+        "suppressedCount",
       ],
     ]);
     for (const text of ["Northwind", "freight", "Series", "https://"])
@@ -800,9 +881,23 @@ describe("the build-context-brain function for a Role", () => {
       answerFromCorpus,
       answerFromCorpus,
     ]);
+    const router = new FakeContextBrainBuildRouter([companyStore, roleStore]);
+    const followUps = new FakeClientContextFollowUpStore((buildId) => {
+      const owner = companyStore.owns(buildId) ? companyStore : roleStore;
+      const build = owner.builds.get(buildId);
+      return build === undefined
+        ? null
+        : {
+            buildId,
+            companyId: ids.company,
+            roleId: owner === roleStore ? ids.role : null,
+            status: build.status,
+            settledAt: "2026-12-01T12:00:00.000Z",
+          };
+    });
     const fn = createBuildContextBrain(
       new Inngest({ id: "build-context-brain-test", isDev: true }),
-      new FakeContextBrainBuildRouter([companyStore, roleStore]),
+      databaseOf(router, followUps),
       composer,
       true,
     );
@@ -934,6 +1029,8 @@ describe("the build-context-brain function for a Role", () => {
       "droppedItemCount",
       "errorCode",
       "factCount",
+      "followUpAskCount",
+      "followUpOutcome",
       "keptItemCount",
       "outcome",
       "path",
@@ -1016,5 +1113,217 @@ describe("the build-context-brain function for a Role", () => {
       expect(JSON.stringify(outputs)).not.toContain(value);
       expect(JSON.stringify(returned.result)).not.toContain(value);
     }
+  });
+});
+
+describe("the follow-up step of build-context-brain", () => {
+  const secondTrigger = () =>
+    event("provena/context-brain.build.requested.v1", {
+      outboxEventId: ids.secondOutbox,
+    });
+
+  it("queues exactly one follow-up for a published build with gaps", async () => {
+    const test = setup([answerFromCorpus], {
+      scope: { notCovered: ["competitors", "founders_and_team"] },
+    });
+    const result = await test.run();
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      followUpOutcome: "queued",
+      followUpAskCount: 2,
+    });
+    expect(test.followUps.requests).toHaveLength(1);
+    expect(test.followUps.requests[0]).toMatchObject({
+      queuedBy: "brain_build",
+      buildId: (result.result as { buildId: string }).buildId,
+      askCodes: ["company_competitors", "company_team_structure"],
+      companyId: ids.company,
+      roleId: null,
+      memberId: null,
+      questionText: null,
+    });
+  });
+
+  it("queues a Role's follow-up for the Role's gaps", async () => {
+    const test = setup([answerFromCorpus], {
+      ...roleOptions(),
+      scope: {
+        notCovered: ["salary_band", "seniority"],
+        hasSeniorityBand: false,
+      },
+    });
+    const result = await test.run(roleEvent());
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      scope: "role",
+      followUpOutcome: "queued",
+      followUpAskCount: 2,
+    });
+    expect(test.followUps.requests[0]).toMatchObject({
+      roleId: ids.role,
+      askCodes: ["role_job_description", "role_compensation_level"],
+    });
+  });
+
+  it("does not queue another follow-up after a second build of the same scope", async () => {
+    const test = setup([answerFromCorpus, answerFromCorpus]);
+    const first = await test.run();
+    expect(first.result).toMatchObject({ followUpOutcome: "queued" });
+    const second = await test.run(secondTrigger());
+    expect(second.result).toMatchObject({
+      followUpOutcome: "already_open",
+      followUpAskCount: 0,
+    });
+    expect(test.followUps.requests).toHaveLength(1);
+  });
+
+  it("plans after a build that ended unchanged", async () => {
+    const test = setup([answerFromCorpus, answerFromCorpus]);
+    await test.run();
+    test.followUps.closeRequest(test.followUps.requests[0]!.requestId);
+    test.store.unchangedWithLiveVersion = true;
+    const result = await test.run(secondTrigger());
+    expect(result.result).toMatchObject({
+      outcome: "unchanged",
+      followUpOutcome: "queued",
+    });
+    expect(test.followUps.requests).toHaveLength(2);
+  });
+
+  it("queues nothing for a Company without an active connection and reports the gaps", async () => {
+    const test = setup([answerFromCorpus], {
+      scope: { hasActiveConnection: false },
+    });
+    const { outputs, final } = await test.outputs();
+    expect(final.kind).toBe("resolved");
+    expect(test.followUps.requests).toEqual([]);
+    expect(outputs.at(-1)).toMatchObject({
+      outcome: "no_active_connection",
+      requestId: null,
+      askCount: 0,
+      gapSectionCount: 8,
+    });
+    const result = await setup([answerFromCorpus], {
+      scope: { hasActiveConnection: false },
+    }).run();
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      followUpOutcome: "no_active_connection",
+      followUpAskCount: 0,
+    });
+  });
+
+  it("asks nothing when every section is covered", async () => {
+    const test = setup([answerFromCorpus], { scope: { notCovered: [] } });
+    const result = await test.run();
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      followUpOutcome: "nothing_to_ask",
+    });
+    expect(test.followUps.requests).toEqual([]);
+  });
+
+  it("queues nothing for a build a newer settled build supersedes", async () => {
+    const test = setup([answerFromCorpus]);
+    test.followUps.addBuild({
+      companyId: ids.company,
+      roleId: null,
+      status: "published",
+      settledAt: "2099-01-01T00:00:00.000Z",
+    });
+    const result = await test.run();
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      followUpOutcome: "superseded",
+      followUpAskCount: 0,
+    });
+    expect(test.followUps.requests).toEqual([]);
+  });
+
+  it("does not plan for a build that did not publish", async () => {
+    const nothing = setup([], {
+      inputs: {
+        facts: [],
+        webItems: [],
+        segments: [],
+        previousVersion: null,
+        lockVersion: 0,
+      },
+    });
+    const result = await nothing.run();
+    expect(result.result).toMatchObject({
+      outcome: "nothing_to_build",
+      followUpOutcome: null,
+      followUpAskCount: 0,
+    });
+    const failed = setup([
+      compositionAnswer({
+        sections: [
+          {
+            section: "what_they_do",
+            coverage: "covered",
+            items: [
+              {
+                text: "A fabricated claim.",
+                factRefs: ["f99"],
+                webRefs: [],
+                previousRef: null,
+                contradictsPrevious: false,
+              },
+            ],
+          },
+        ],
+        conflicts: [],
+      }),
+    ]);
+    await failed.run();
+    for (const test of [nothing, failed]) {
+      expect(
+        test.followUps.calls.filter(
+          (call) => call.door === "loadContextFollowUpPlan",
+        ),
+      ).toEqual([]);
+      expect(test.followUps.requests).toEqual([]);
+    }
+  });
+
+  it("retries the plan step on a database failure and leaves the build settled", async () => {
+    const test = setup([answerFromCorpus]);
+    test.followUps.failure = "plan";
+    const result = await test.run();
+    expect(result.error).toBeDefined();
+    expect(
+      [...test.store.builds.values()].map((build) => build.status),
+    ).toEqual(["published"]);
+    expect(test.followUps.requests).toEqual([]);
+  });
+
+  it("carries no question text or other text in any step output or return value", async () => {
+    const test = setup([answerFromCorpus]);
+    const question = "Why did the last two senior hires leave within a year?";
+    await test.followUps.askClientAssistant(
+      {
+        actorMemberId: "00000000-0000-4000-8000-000000000901",
+        actorAuthUserId: "00000000-0000-4000-8000-000000000902",
+      },
+      {
+        companyId: ids.company,
+        roleId: null,
+        questionText: question,
+        correlationId: ids.correlation,
+      },
+    );
+    const { outputs } = await test.outputs();
+    const returned = await setup([answerFromCorpus]).run();
+    for (const serialized of [
+      JSON.stringify(outputs),
+      JSON.stringify(returned.result),
+    ]) {
+      expect(serialized).not.toContain("senior hires");
+      expect(serialized).not.toContain(question);
+    }
+    expect(findPersonalDataLeaks([outputs, returned.result])).toEqual([]);
+    expect(outputs.at(-1)).toMatchObject({ outcome: "queued" });
   });
 });

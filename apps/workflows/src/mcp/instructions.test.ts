@@ -95,7 +95,7 @@ describe("server instructions", () => {
   });
 
   it("declares the tool surface version", () => {
-    expect(provenaMcpServerVersion).toBe("1.1.0");
+    expect(provenaMcpServerVersion).toBe("1.2.0");
   });
 });
 

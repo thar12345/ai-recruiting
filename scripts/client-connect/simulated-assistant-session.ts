@@ -13,7 +13,10 @@ import {
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import { mcpAuthorizationResponseUrl, mcpIssuer } from "@provena/contracts";
-import type { ClientContextSourceGroup } from "@provena/domain";
+import {
+  contextAskMemberQuestionCode,
+  type ClientContextSourceGroup,
+} from "@provena/domain";
 import type { ClientContextSyncProfile } from "@provena/testkit";
 
 import {
@@ -435,7 +438,12 @@ function openRequests(data: Readonly<Record<string, unknown>>) {
       roleReference: nullableText(request.roleReference),
       asks: members(request.asks).map((ask) => ({
         askId: text(ask.askId),
-        askCode: askCodeFor(text(ask.ask), scope),
+        // A Member's question has no catalogue code and no corpus item answers it, so the run
+        // reports it as nothing found rather than stopping.
+        askCode:
+          ask.author === "provena_member"
+            ? contextAskMemberQuestionCode
+            : askCodeFor(text(ask.ask), scope),
       })),
     };
   });

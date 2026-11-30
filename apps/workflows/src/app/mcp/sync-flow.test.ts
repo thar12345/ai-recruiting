@@ -242,6 +242,65 @@ describe.each(mcpClientEras)(
       await client.close();
     });
 
+    it("shows a Member's question as a person's, takes a note against it and records the outcome", async () => {
+      const rig = newRig();
+      const store = rig.store;
+      const question = "Why did the last two senior hires leave within a year?";
+      const asked = store.addRequest({
+        companyId: acmeConnection.companyId,
+        scope: "company",
+        memberQuestion: question,
+      });
+      const { client } = await connectMcpClient(rig, acmeToken, options);
+
+      const started = await call(client, "provena_start_sync", {});
+      expect(started.summary).toBe("1 ask is open in 1 request.");
+      const ask = (
+        started.requests as {
+          requestId: string;
+          asks: {
+            askId: string;
+            author: string;
+            ask: string;
+            itemKinds: string[];
+          }[];
+        }[]
+      )[0]!.asks[0]!;
+      expect(ask).toMatchObject({
+        askId: asked.asks[0]!.askId,
+        author: "provena_member",
+        ask: question,
+        itemKinds: ["note"],
+      });
+
+      const answer = await call(client, "provena_submit_context", {
+        askId: ask.askId,
+        kind: "note",
+        sourceGroup: "slack",
+        originLabel: "Slack · Hiring",
+        title: "Why they left",
+        content: `Both left for larger teams. ${sentinel}`,
+        idempotencyKey: "member-question-1",
+      });
+      expect(answer.outcome).toBe("accepted");
+      expect(store.sync.items[0]).toMatchObject({
+        askId: ask.askId,
+        askStatus: "linked",
+      });
+      expect(JSON.stringify(answer)).not.toContain(sentinel);
+
+      const finished = await call(client, "provena_finish_request", {
+        requestId: asked.requestId,
+        results: [{ askId: ask.askId, outcome: "found" }],
+      });
+      expect(finished).toMatchObject({
+        outcome: "recorded",
+        anythingStillOpen: false,
+      });
+      expect(JSON.stringify(store.calls)).not.toContain("senior hires");
+      await client.close();
+    });
+
     it("shows each token only its own Company's asks and stores nothing across Companies", async () => {
       const rig = newRig();
       const acmeRequest = rig.store.addRequest({

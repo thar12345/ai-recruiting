@@ -4,7 +4,9 @@ import {
   claimContextBrainBuild,
   composeContextBrain,
   deadLetterContextBrainBuild,
+  planContextFollowUp,
   queueContextBrainBuildForTrigger,
+  type ClientContextFollowUpPort,
   type ContextBrainBuildPort,
   type ContextBrainComposerPort,
   type DeadLetterContextBrainBuildPortResult,
@@ -43,7 +45,11 @@ type BuildDatabase = Pick<
   | "deadLetterContextBrainBuild"
   | "queueContextBrainBuildForTrigger"
   | "settleContextBrainBuild"
->;
+> &
+  Pick<
+    ClientContextFollowUpPort,
+    "loadContextFollowUpPlan" | "requestContextFollowUp"
+  >;
 
 /** What the function returns: outcome names, ids and counts, never a fact, a quote or any text. */
 export type BuildContextBrainResult = Readonly<{
@@ -62,6 +68,10 @@ export type BuildContextBrainResult = Readonly<{
   conflictCount: number;
   /** For a Role build that composed: whether its version carries a seniority band. Else null. */
   seniorityBandProposed: boolean | null;
+  /** What the follow-up plan did after a published or unchanged build; null when it did not run. */
+  followUpOutcome: string | null;
+  /** Asks the follow-up request holds; 0 unless one was queued. */
+  followUpAskCount: number;
   errorCode: string | null;
 }>;
 
@@ -84,6 +94,8 @@ function summary(
     refusedItemCount: values.refusedItemCount ?? 0,
     conflictCount: values.conflictCount ?? 0,
     seniorityBandProposed: values.seniorityBandProposed ?? null,
+    followUpOutcome: values.followUpOutcome ?? null,
+    followUpAskCount: values.followUpAskCount ?? 0,
     errorCode: values.errorCode ?? null,
   });
 }
@@ -149,6 +161,14 @@ const afterRetryAt = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
  * settled, a build begins at most four times and a Company is held to a daily number of calls. A
  * failure that can be retried is recorded before the step throws; every terminal outcome returns,
  * and the build records its own failure. A newer build queued meanwhile supersedes the one composing.
+ *
+ * A build that published or ended unchanged then runs one more step, `plan-context-follow-up`: the
+ * rules in the domain package (not a model, project decision D7) map the Brain's empty sections to
+ * catalogue asks and queue one follow-up request for those the 14-day and waiting rules allow, at
+ * most one open per scope, and nothing at all for a Company without an active connection. The step
+ * is its own so that a database failure retries it without composing again; the plan is idempotent
+ * per build, so a retry answers `already_queued`. If its retries run out the build stays settled,
+ * because the dead-letter door answers `replayed` for a build that ended.
  *
  * Retries are 3. Concurrency is four runs and one per Company, because a Company's builds are
  * serial by design and each holds model calls for minutes; its Role Brains share that key and the
@@ -256,7 +276,21 @@ export function createBuildContextBrain(
           throw new Error("context_brain_build_retryable");
         return result;
       });
-      return summary(composed.outcome, scope, { ...composed, buildId });
+      if (composed.outcome !== "published" && composed.outcome !== "unchanged")
+        return summary(composed.outcome, scope, { ...composed, buildId });
+
+      const followUp = await step.run("plan-context-follow-up", () =>
+        planContextFollowUp(database, {
+          buildId,
+          correlationId: event.data.correlationId,
+        }),
+      );
+      return summary(composed.outcome, scope, {
+        ...composed,
+        buildId,
+        followUpOutcome: followUp.outcome,
+        followUpAskCount: followUp.askCount,
+      });
     },
   );
 }

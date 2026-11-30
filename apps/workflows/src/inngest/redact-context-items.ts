@@ -151,6 +151,7 @@ export function createRedactContextItems(
           let callCount = 0;
           let idempotencyRecordCount = 0;
           let authorizationRequestCount = 0;
+          let questionTextCount = 0;
           const drained = await drain(monotonicNow, async () => {
             const result = await deleteExpiredClientContextRecords(database, {
               limit: contextRetentionRecordBatchSize,
@@ -162,13 +163,15 @@ export function createRedactContextItems(
             callCount += result.callCount;
             idempotencyRecordCount += result.idempotencyRecordCount;
             authorizationRequestCount += result.authorizationRequestCount;
+            questionTextCount += result.questionTextCount;
             return {
               progressed:
                 result.receivingItemCount +
                   result.refusalCount +
                   result.callCount +
                   result.idempotencyRecordCount +
-                  result.authorizationRequestCount >
+                  result.authorizationRequestCount +
+                  result.questionTextCount >
                 0,
               hasMore: result.hasMore,
             };
@@ -179,6 +182,7 @@ export function createRedactContextItems(
             callCount,
             idempotencyRecordCount,
             authorizationRequestCount,
+            questionTextCount,
             hasMore: drained.hasMore,
           };
         },

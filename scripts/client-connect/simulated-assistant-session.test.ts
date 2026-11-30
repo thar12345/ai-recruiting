@@ -532,6 +532,95 @@ test("an ask the catalogue does not know stops the run", async () => {
   assert.equal(caught.reason, "unknown_ask");
 });
 
+test("a Member's question is reported as nothing found and never stops the run", async () => {
+  let started = 0;
+  const submitted: unknown[] = [];
+  const finished: unknown[] = [];
+  const tools: SyncToolPort = {
+    call: (name, args) => {
+      if (name === "provena_start_sync") {
+        started += 1;
+        return Promise.resolve({
+          ok: true,
+          data: {
+            requests:
+              started > 1
+                ? []
+                : [
+                    {
+                      requestId: "r",
+                      scope: "company",
+                      roleTitle: null,
+                      roleReference: null,
+                      asks: [
+                        {
+                          askId: "q",
+                          author: "provena_member",
+                          ask: "Why did the last two senior hires leave within a year?",
+                        },
+                      ],
+                    },
+                  ],
+          },
+        });
+      }
+      if (name === "provena_submit_context") submitted.push(args);
+      if (name === "provena_finish_request") finished.push(args.results);
+      return Promise.resolve({ ok: true, data: { outcome: "recorded" } });
+    },
+  };
+  const report = await runSync(tools, {
+    corpus,
+    profile: "primary",
+    availableSourceGroups: primaryGroups,
+    partCharacters: 1500,
+    runId: "t9",
+    sleep: () => Promise.resolve(),
+  });
+  assert.deepEqual(submitted, []);
+  assert.deepEqual(finished, [[{ askId: "q", outcome: "nothing_found" }]]);
+  assert.equal(report.askResults.nothing_found, 1);
+  assert.equal(JSON.stringify(report).includes("senior hires"), false);
+});
+
+test("an ask that claims a Provena author still has to be one of the catalogue's", async () => {
+  const tools: SyncToolPort = {
+    call: () =>
+      Promise.resolve({
+        ok: true,
+        data: {
+          requests: [
+            {
+              requestId: "r",
+              scope: "company",
+              roleTitle: null,
+              roleReference: null,
+              asks: [
+                {
+                  askId: "a",
+                  author: "provena",
+                  ask: "A question nobody wrote.",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+  };
+  const caught = await failureOf(
+    runSync(tools, {
+      corpus,
+      profile: "primary",
+      availableSourceGroups: primaryGroups,
+      partCharacters: 1500,
+      runId: "t10",
+      sleep: () => Promise.resolve(),
+    }),
+  );
+  assert.ok(caught instanceof SimulatedSyncFailure);
+  assert.equal(caught.reason, "unknown_ask");
+});
+
 test("a part that is not received before the last stops the item and is reported as it was answered", async () => {
   const submitted: unknown[] = [];
   let started = 0;

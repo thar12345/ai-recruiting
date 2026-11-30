@@ -49,7 +49,7 @@ describe.each(eras)("an MCP client of the $label", ({ options, era }) => {
     expect(client.getServerVersion()).toMatchObject({
       name: "provena",
       title: "Provena",
-      version: "1.1.0",
+      version: "1.2.0",
     });
     expect(client.getInstructions()).toMatch(/Provena is a hiring partner/u);
     const { tools } = await client.listTools();

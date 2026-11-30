@@ -34,6 +34,7 @@ const idle = {
     callCount: 0,
     idempotencyRecordCount: 0,
     authorizationRequestCount: 0,
+    questionTextCount: 0,
     hasMore: false,
   },
 } as const;
@@ -86,6 +87,7 @@ const quiet = {
     callCount: 0,
     idempotencyRecordCount: 0,
     authorizationRequestCount: 0,
+    questionTextCount: 0,
     hasMore: false,
   },
 };
@@ -196,6 +198,7 @@ describe("redact context items", () => {
         callCount: 500,
         idempotencyRecordCount: 2,
         authorizationRequestCount: 3,
+        questionTextCount: 4,
         hasMore: true,
       })
       .mockResolvedValueOnce({
@@ -205,6 +208,7 @@ describe("redact context items", () => {
         callCount: 0,
         idempotencyRecordCount: 0,
         authorizationRequestCount: 0,
+        questionTextCount: 1,
         hasMore: false,
       });
     const { result } = await test.run();
@@ -215,6 +219,7 @@ describe("redact context items", () => {
         callCount: 500,
         idempotencyRecordCount: 2,
         authorizationRequestCount: 3,
+        questionTextCount: 5,
         hasMore: false,
       },
     });

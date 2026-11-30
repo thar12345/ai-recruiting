@@ -1,6 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import { contextAskCatalogue } from "@provena/domain";
+import {
+  contextAskCatalogue,
+  contextAskMemberQuestionCode,
+} from "@provena/domain";
 import {
   clientContextSyncCorpus,
   type ClientContextSyncProfile,
@@ -129,8 +132,12 @@ function doorToolPort(
       const entry = record(raw);
       const requestId = String(entry.requestId);
       const code = String(entry.askCode);
-      const text = contextAskCatalogue.find((ask) => ask.code === code)?.text;
-      if (text === undefined) throw new Error("A door named an unknown ask.");
+      const text =
+        code === contextAskMemberQuestionCode
+          ? entry.questionText
+          : contextAskCatalogue.find((ask) => ask.code === code)?.text;
+      if (typeof text !== "string")
+        throw new Error("A door named an unknown ask.");
       let request = byId.get(requestId);
       if (request === undefined) {
         const roleId = entry.roleId === null ? null : String(entry.roleId);
@@ -150,6 +157,8 @@ function doorToolPort(
       }
       (request.asks as unknown[]).push({
         askId: String(entry.askId),
+        author:
+          code === contextAskMemberQuestionCode ? "provena_member" : "provena",
         ask: text,
       });
     }

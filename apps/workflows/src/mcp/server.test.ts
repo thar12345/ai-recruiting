@@ -58,7 +58,7 @@ describe("the Provena MCP server", () => {
     expect(client.getServerVersion()).toMatchObject({
       name: "provena",
       title: "Provena",
-      version: "1.1.0",
+      version: "1.2.0",
     });
     expect(client.getInstructions()).toBe(mcpServerInstructions);
     expect(client.getServerCapabilities()).toMatchObject({
