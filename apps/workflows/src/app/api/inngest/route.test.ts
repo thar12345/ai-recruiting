@@ -443,6 +443,17 @@ vi.mock("../../../inngest/compute-tenure-baselines", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../inngest/project-outcome-events", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/project-outcome-events")
+    >();
+  return {
+    ...actual,
+    createProjectOutcomeEvents: vi.fn(actual.createProjectOutcomeEvents),
+  };
+});
+
 vi.mock(
   "../../../inngest/derive-person-career-facts",
   async (importOriginal) => {
@@ -628,6 +639,7 @@ import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-m
 import { createRefreshPersonProfile } from "../../../inngest/refresh-person-profile";
 import { createComputeTenureBaselines } from "../../../inngest/compute-tenure-baselines";
 import { createDerivePersonCareerFacts } from "../../../inngest/derive-person-career-facts";
+import { createProjectOutcomeEvents } from "../../../inngest/project-outcome-events";
 import { createSweepTalentIntelligence } from "../../../inngest/sweep-talent-intelligence";
 import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
 import { createTrackMarketCompany } from "../../../inngest/track-market-company";
@@ -661,7 +673,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 108,
+      function_count: 109,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1309,6 +1321,11 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createComputeTenureBaselines).mock.lastCall![1]).toBe(
       vi.mocked(createDerivePersonCareerFacts).mock.lastCall![1],
     );
+    // The outcome record is compute only, so it too is built with the client and the database and nothing else.
+    expect(vi.mocked(createProjectOutcomeEvents).mock.lastCall).toHaveLength(2);
+    expect(vi.mocked(createProjectOutcomeEvents).mock.lastCall![1]).toBe(
+      vi.mocked(createDerivePersonCareerFacts).mock.lastCall![1],
+    );
   });
 
   it("selects the monthly company enrichment only with the talent intelligence gate and the Crustdata key together", async () => {
@@ -1944,6 +1961,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-process-linkedin-controls-v1", 1],
         ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
+        ["provena-workflows-project-outcome-events-v1", 1],
         ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-provision-slack-channel-v1", 1],
         ["provena-workflows-provision-slack-channel-v1-failure", 1],

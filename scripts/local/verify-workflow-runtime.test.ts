@@ -147,7 +147,7 @@ test("an integration child past its deadline is stopped and named", async () => 
 });
 
 test("local workflow smoke expects the current function registry", () => {
-  assert.equal(workflowRuntimeFunctionCount, 108);
+  assert.equal(workflowRuntimeFunctionCount, 109);
   assert.equal(
     workflowRuntimeExpectedFunctions.length,
     workflowRuntimeFunctionCount,

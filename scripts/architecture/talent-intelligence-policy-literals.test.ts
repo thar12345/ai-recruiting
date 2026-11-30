@@ -53,6 +53,7 @@ const moduleDirectories = [
 const workflowFiles: ReadonlySet<string> = new Set([
   "apps/workflows/src/inngest/compute-tenure-baselines.ts",
   "apps/workflows/src/inngest/derive-person-career-facts.ts",
+  "apps/workflows/src/inngest/project-outcome-events.ts",
   "apps/workflows/src/inngest/refresh-person-profile.ts",
   "apps/workflows/src/inngest/sweep-talent-intelligence.ts",
 ]);

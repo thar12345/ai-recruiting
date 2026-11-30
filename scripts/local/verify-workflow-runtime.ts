@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 108;
+export const workflowRuntimeFunctionCount = 109;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -152,6 +152,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["process-linkedin-controls-v1", 1],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
+    ["project-outcome-events-v1", 1],
     ["provision-role-sending-v1", 2],
     ["provision-slack-channel-v1", 1],
     ["provision-slack-channel-v1-failure", 1],
