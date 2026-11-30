@@ -1242,6 +1242,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.talent_role_kinds",
+      "disposition": "exported"
+    },
+    {
       "name": "app.tenure_baselines",
       "disposition": "exported"
     },

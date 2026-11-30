@@ -5042,6 +5042,7 @@ model roles {
   strategy_feedback_reviews                                                              strategy_feedback_reviews[]
   submissions                                                                            submissions[]
   talent_role_function_assignments                                                       talent_role_function_assignments?
+  talent_role_kinds                                                                      talent_role_kinds?
   triage_reply_sends                                                                     triage_reply_sends[]
   outcome_events                                                                         outcome_events[]
 
@@ -6186,6 +6187,8 @@ model talent_intelligence_policy_versions {
   role_study_reserve_micro_usd_per_result        BigInt                           @default(9000)
   role_study_daily_limit_micro_usd               BigInt                           @default(15000000)
   role_study_peer_tracking_count                 Int                              @default(5) @db.SmallInt
+  outcome_stats_window_months                    Int                              @default(18) @db.SmallInt
+  outcome_stats_minimum_sample                   Int                              @default(10) @db.SmallInt
   role_talent_studies                            role_talent_studies[]
   members                                        members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
   talent_intelligence_spend_days                 talent_intelligence_spend_days[]
@@ -6243,6 +6246,19 @@ model talent_role_function_assignments {
   members               members  @relation(fields: [assigned_by_member_id], references: [id], onUpdate: NoAction, map: "talent_role_function_assignments_member_fkey")
   roles                 roles    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "talent_role_function_assignments_role_fkey")
 
+  @@schema("app")
+}
+
+model talent_role_kinds {
+  role_id       String   @id @db.Uuid
+  function_key  String
+  seniority_min String
+  seniority_max String
+  recorded_at   DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at    DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  roles         roles    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "talent_role_kinds_role_fkey")
+
+  @@index([function_key], map: "talent_role_kinds_function_idx")
   @@schema("app")
 }
 
@@ -8552,8 +8568,10 @@ model outcome_events {
   other_outcome_events         outcome_events[] @relation("outcome_eventsTooutcome_events")
 
   @@unique([source_kind, source_id], map: "outcome_events_source_key")
+  @@index([company_id, occurred_at], map: "outcome_events_company_policy_idx", where: raw("((superseded_by_event_id IS NULL) AND (training_use = 'allowed'::text))"))
   @@index([id], map: "outcome_events_employer_pending_idx", where: raw("(employer_status = 'no_career_facts'::text)"))
   @@index([person_id], map: "outcome_events_person_idx", where: raw("(person_id IS NOT NULL)"))
+  @@index([role_id, person_id, occurred_at], map: "outcome_events_role_unit_idx", where: raw("((superseded_by_event_id IS NULL) AND (person_id IS NOT NULL))"))
   @@index([supersedes_source_kind, supersedes_source_id], map: "outcome_events_supersedes_idx", where: raw("(supersedes_source_id IS NOT NULL)"))
   @@schema("app")
 }

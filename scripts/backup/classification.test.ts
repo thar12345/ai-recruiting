@@ -83,7 +83,7 @@ test("loads the checked production classification", () => {
       name: "app.talent_intelligence_policy_versions",
     },
   ]);
-  assert.equal(exported.length, 309);
+  assert.equal(exported.length, 310);
   for (const name of [
     "app.candidacy_booking_refs",
     "app.calcom_accounts",
