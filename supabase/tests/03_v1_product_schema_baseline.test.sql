@@ -1846,6 +1846,8 @@ values
   ('role_brain_items'),
   ('role_brain_versions'),
   ('role_target_events'),
+  ('role_target_recommendation_sets'),
+  ('role_target_recommendations'),
   ('strategy_approvals'),
   ('strategy_criteria'),
   ('strategy_feedback_review_inputs'),

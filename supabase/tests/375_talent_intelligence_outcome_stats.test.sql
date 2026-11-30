@@ -241,8 +241,9 @@ select is((select pg_catalog.pg_get_indexdef('app.outcome_events_company_policy_
   'the client index is partial on the current events stamped allowed');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_class as class_row
   where class_row.relnamespace = 'app'::pg_catalog.regnamespace and class_row.relkind = 'i'
-    and class_row.relname like 'outcome\_events\_%'), 7,
-  'the outcome record has the three indexes of PRO-766, its unique key and primary key, and no more than these two');
+    and class_row.relname like 'outcome\_events\_%'
+    and class_row.relname <> 'outcome_events_role_projected_idx'), 7,
+  'the outcome record has the three indexes of PRO-766, its unique key and primary key, and no more than these two, not counting the one a later ticket adds');
 
 -- the policy settings
 select is((select pg_catalog.string_agg(attribute_row.attname::text || ':' || attribute_row.atttypid::pg_catalog.regtype::text

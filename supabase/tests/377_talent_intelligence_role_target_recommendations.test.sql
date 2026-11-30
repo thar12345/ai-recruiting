@@ -12,7 +12,7 @@
 -- and 374 write theirs, because their writers are other tickets' and are tested there; the doors under test
 -- run as the runtime roles. The whole suite is one transaction, so every row it writes is undone with it.
 begin;
-select plan(135);
+select plan(136);
 
 create temporary table rt_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -336,6 +336,9 @@ select ok(exists (select 1 from app.schema_revisions as revision
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision > '20261130130428' and revision.revision <= '20261130143747'), 1,
   'and it is the only revision after the talent pool up to its own');
+select is((select pg_catalog.pg_get_indexdef('app.outcome_events_role_projected_idx'::pg_catalog.regclass)),
+  'CREATE INDEX outcome_events_role_projected_idx ON app.outcome_events USING btree (role_id, projected_at)',
+  'the outcome record has the index of a Role''s newest projection time that the sweep asks for');
 
 -- ---------------------------------------------------------------------------
 -- The policy settings
@@ -384,10 +387,10 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   || 'l_move_0=talent_intelligence_policy_versions_rt_move_places_check,m_move_500=ok,'
   || 'n_hints_101=talent_intelligence_policy_versions_rt_hint_feeders_check,o_hints_0=ok',
   'each column is checked at both edges');
-select is((select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_row.setting_key || ':'
     || limit_row.kind || ':' || limit_row.minimum::text || ':' || limit_row.maximum::text, ',' order by limit_row.ordinal)
   from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal between 57 and 67),
+  where limit_row.ordinal between 57 and 67$q$),
   '57:role_target_list_limit:integer:5:200,58:role_target_named_weight:integer:0:10000,'
   || '59:role_target_study_share_weight:integer:0:10000,60:role_target_openness_weight:integer:0:10000,'
   || '61:role_target_outcomes_weight:integer:0:10000,62:role_target_early_joiner_weight:integer:0:10000,'
@@ -395,14 +398,14 @@ select is((select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_
   || '65:role_target_industry_candidate_limit:integer:0:100,66:role_target_move_places:integer:1:50,'
   || '67:role_target_hint_feeder_count:integer:0:25',
   'the limits end with the eleven settings of this ticket');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal <= 67), 67, 'sixty-seven settings can be changed');
+select is(pg_temp.q('select pg_catalog.count(*) from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal <= 67'), '67',
+  'sixty-seven settings can be changed');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.talent_intelligence_policy_versions'::pg_catalog.regclass
     and constraint_row.conname like 'talent\_intelligence\_policy\_versions\_rt\_%'), 11,
   'each column has one named check');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.minimum > limit_row.maximum), 0, 'no limit has a minimum above its maximum');
+select is(pg_temp.q('select pg_catalog.count(*) from private.talent_intelligence_policy_limits() as limit_row where limit_row.minimum > limit_row.maximum'), '0',
+  'no limit has a minimum above its maximum');
 
 -- ---------------------------------------------------------------------------
 -- Fixtures: Members, Companies, Roles, market companies, signals, a study and an exclusion
@@ -713,7 +716,7 @@ returns text language sql as $function$
     pg_temp.tid(p_expected), pg_temp.tid(p_next), p_scanned, p_finished)) ->> 'outcome'
 $function$;
 create function pg_temp.listed(p_answer jsonb) returns text language sql immutable as $function$
-  select coalesce(pg_catalog.string_agg(pg_catalog.right(role_value ->> 'roleId', 4), ',' order by role_value ->> 'roleId'), '-')
+  select coalesce(pg_catalog.string_agg(pg_catalog.right(role_row.value ->> 'roleId', 4), ',' order by role_row.value ->> 'roleId'), '-')
   from pg_catalog.jsonb_array_elements(p_answer -> 'roles_json') as role_row (value)
 $function$;
 grant execute on function pg_temp.walk(integer), pg_temp.cursor_text(),
@@ -829,7 +832,7 @@ select is(pg_temp.company_line(pg_temp.cand(1, pg_temp.texts(), pg_temp.feeders(
 select is(pg_temp.company_line(pg_temp.cand(5, pg_temp.texts(), pg_temp.feeders(), 'sales')),
   '2:-,3:-,6:client,7:-,11:-,12:-,13:-,21:-,22:-',
   'an exclusion belongs to its Role: another Role of the client still has the client''s own name covered');
-select is((select pg_catalog.concat_ws('|', strpos(answer::text, '"domain":') = 0, strpos(answer::text, 'example') = 0,
+select is((select pg_catalog.concat_ws('|', (strpos(answer::text, '"domain":') = 0)::text, (strpos(answer::text, 'example') = 0)::text,
     (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(answer -> 'candidates_json'))::text)
   from (select pg_temp.cand(1, pg_temp.texts(), pg_temp.feeders(), 'sales') as answer) as asked),
   'true|true|8', 'no domain is returned: the answer has eight keys and no host');
@@ -875,10 +878,14 @@ select is(pg_temp.cand(1, pg_temp.texts(), pg_temp.feeders(), 'sales') #>> '{can
 -- Publish: a set, the unchanged rule, every refusal
 -- ---------------------------------------------------------------------------
 
+-- The door's answer is kept before it is compared with the row it wrote: a statement does not see what a function
+-- it calls inserts.
+create temporary table first_set_answer on commit drop as
+  select pg_temp.pub(1, array[pg_temp.request_id('auto:k1'), pg_temp.request_id('auto:k4')], 'ranked', pg_temp.mkset(11)) as answer;
 select is((select pg_catalog.concat_ws('|', answer ->> 'outcome', answer ->> 'set_number', answer ->> 'settled_count',
-    (answer ->> 'set_id' = (select set_row.id::text from app.role_target_recommendation_sets as set_row
-      where set_row.role_id = pg_temp.tid(1) and set_row.set_number = 1))::text)
-  from (select pg_temp.pub(1, array[pg_temp.request_id('auto:k1'), pg_temp.request_id('auto:k4')], 'ranked', pg_temp.mkset(11)) as answer) as asked),
+    (exists (select 1 from app.role_target_recommendation_sets as set_row
+      where set_row.id::text = answer ->> 'set_id' and set_row.role_id = pg_temp.tid(1) and set_row.set_number = 1))::text)
+  from first_set_answer),
   'stored|1|2|true', 'a valid set is stored as the Role''s first and settles the requests it was given');
 select is(pg_temp.q($q$select (select pg_catalog.string_agg(entry_row.rank::text || ':' || (pg_catalog.right(entry_row.market_company_id::text, 4)::integer - 5000)::text
       || ':' || entry_row.score::text, ',' order by entry_row.rank) from app.role_target_recommendations as entry_row
