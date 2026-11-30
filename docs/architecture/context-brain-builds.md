@@ -139,8 +139,6 @@ The prompt row `role_context_brain_composition` version 1 and `roleContextBrainC
 | Copied background | An item whose text is a selling point of the Company Brain is dropped.                                                                                                                                                                                                                                                                    |
 | Age and gender    | An item the shared refusal rejects is dropped and counted as refused.                                                                                                                                                                                                                                                                     |
 
-The schema revision that adds the Role build raises the ledger floor to itself. The begin door of an earlier worker would charge the Role's calls to the Company's daily ceiling and the worker could not read a Role answer or the `role_archived` and `role_unavailable` outcomes, so the database refuses that build at readiness.
-
 The settle door takes the band with the version and `private.publish_context_brain_version` stores it in the same transaction, so a version never has a band apart from its `seniority` section. A build that published, or found its content live, records `seniority_band_outcome`: `proposed` when the version carries a band and `unsupported` when the sources earned none. That is the gap a follow-up question asks about. A version the store refuses because of its band ends `failed` as `version_refused`.
 
 ## The sweep
@@ -167,6 +165,7 @@ Facts, quotes, web text and item text are stored only in their own tables. The b
 
 ## Known gaps
 
+- The schema floor does not move with the Role build. A worker built before it (MC-15 alone) must not run against this schema with `MCP_CONNECT_ENABLED` on: its begin door would charge a Role build's calls to the Company's daily ceiling, and the worker could not read a Role answer or the `role_archived` and `role_unavailable` outcomes. MC-15 and MC-16 deploy together, and MCP Connect stays off until they do. Nothing in the database refuses the older worker.
 - A Role item's Company facts reach no Brain: the Company Brain refuses Role items and a Role build reads Role facts only, so one Role's material never spreads to the Brain every Role reads.
 - A Role rebuild does not carry a band a Member set in an earlier version when the sources earn none; the Member edit work decides whether it should.
 - A must-have that the sources hedge in words the phrase list does not hold, while its cited fact is a `must_have`, is kept. No recorded evaluation measures it yet.
