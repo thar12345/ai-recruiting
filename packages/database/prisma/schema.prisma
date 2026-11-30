@@ -252,11 +252,13 @@ model ai_prompt_versions {
   agent_turns                                                                                                        agent_turns[]
   ai_runs                                                                                                            ai_runs[]
   autonomous_sourcing_cycles                                                                                         autonomous_sourcing_cycles[]
+  autonomous_sourcing_cycles_autonomous_sourcing_cycles_move_read_prompt_version_idToai_prompt_versions              autonomous_sourcing_cycles[]                @relation("autonomous_sourcing_cycles_move_read_prompt_version_idToai_prompt_versions")
   autonomous_sourcing_judge_replay_results                                                                           autonomous_sourcing_judge_replay_results[]
   autonomous_sourcing_judge_replays_autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions autonomous_sourcing_judge_replays[]         @relation("autonomous_sourcing_judge_replays_learning_prompt_version_idToai_prompt_versions")
   autonomous_sourcing_judge_replays                                                                                  autonomous_sourcing_judge_replays[]
   autonomous_sourcing_judgements                                                                                     autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs                                                                                  autonomous_sourcing_learning_runs[]
+  autonomous_sourcing_move_reads                                                                                     autonomous_sourcing_move_reads[]
   autonomous_sourcing_persona_runs                                                                                   autonomous_sourcing_persona_runs[]
   autonomous_sourcing_role_persona_versions                                                                          autonomous_sourcing_role_persona_versions[]
   autonomous_sourcing_target_list_builds                                                                             autonomous_sourcing_target_list_builds[]
@@ -320,6 +322,7 @@ model ai_runs {
   autonomous_sourcing_judgements                                                               autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs                                                            autonomous_sourcing_learning_runs?
   autonomous_sourcing_learning_versions                                                        autonomous_sourcing_learning_versions[]
+  autonomous_sourcing_move_reads                                                               autonomous_sourcing_move_reads[]
   autonomous_sourcing_persona_runs_autonomous_sourcing_persona_runs_current_ai_run_idToai_runs autonomous_sourcing_persona_runs?            @relation("autonomous_sourcing_persona_runs_current_ai_run_idToai_runs")
   autonomous_sourcing_persona_runs_autonomous_sourcing_persona_runs_result_ai_run_idToai_runs  autonomous_sourcing_persona_runs?            @relation("autonomous_sourcing_persona_runs_result_ai_run_idToai_runs")
   autonomous_sourcing_persona_versions                                                         autonomous_sourcing_persona_versions?
@@ -552,6 +555,8 @@ model autonomous_sourcing_cycles {
   brief_id                                                                                                                  String?                                   @db.Uuid
   persona_searches_planned_at                                                                                               DateTime?                                 @db.Timestamptz(6)
   persona_search_plan_stop                                                                                                  String?
+  move_read_prompt_version_id                                                                                               String?                                   @db.Uuid
+  move_reads_closed_at                                                                                                      DateTime?                                 @db.Timestamptz(6)
   autonomous_sourcing_company_lookups                                                                                       autonomous_sourcing_company_lookups[]
   autonomous_sourcing_cycle_personas                                                                                        autonomous_sourcing_cycle_personas[]
   autonomous_sourcing_cycle_role_personas                                                                                   autonomous_sourcing_cycle_role_personas[]
@@ -560,6 +565,7 @@ model autonomous_sourcing_cycles {
   ai_prompt_versions                                                                                                        ai_prompt_versions?                       @relation(fields: [judgement_prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_judgement_prompt_fkey")
   autonomous_sourcing_learning_versions                                                                                     autonomous_sourcing_learning_versions?    @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_learnings_version_fkey")
   members                                                                                                                   members?                                  @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_member_fkey")
+  ai_prompt_versions_autonomous_sourcing_cycles_move_read_prompt_version_idToai_prompt_versions                             ai_prompt_versions?                       @relation("autonomous_sourcing_cycles_move_read_prompt_version_idToai_prompt_versions", fields: [move_read_prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_move_read_prompt_fkey")
   autonomous_sourcing_policy_versions                                                                                       autonomous_sourcing_policy_versions       @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_policy_fkey")
   role_brain_versions                                                                                                       role_brain_versions                       @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_role_brain_version_fkey")
   roles                                                                                                                     roles                                     @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_role_fkey")
@@ -568,6 +574,7 @@ model autonomous_sourcing_cycles {
   autonomous_sourcing_judgement_batches                                                                                     autonomous_sourcing_judgement_batches[]
   autonomous_sourcing_judgements                                                                                            autonomous_sourcing_judgements[]
   autonomous_sourcing_learning_runs                                                                                         autonomous_sourcing_learning_runs[]
+  autonomous_sourcing_move_reads                                                                                            autonomous_sourcing_move_reads[]
   autonomous_sourcing_persona_runs                                                                                          autonomous_sourcing_persona_runs[]
   autonomous_sourcing_persona_searches                                                                                      autonomous_sourcing_persona_searches[]
   autonomous_sourcing_persona_upkeeps                                                                                       autonomous_sourcing_persona_upkeeps?
@@ -856,6 +863,7 @@ model autonomous_sourcing_judgements {
   ai_prompt_versions                                                                                                            ai_prompt_versions                         @relation(fields: [prompt_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_judgements_prompt_fkey")
   autonomous_sourcing_results                                                                                                   autonomous_sourcing_results                @relation(fields: [result_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_judgements_result_fkey")
   person_profile_snapshots                                                                                                      person_profile_snapshots                   @relation(fields: [profile_snapshot_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_judgements_snapshot_fkey")
+  autonomous_sourcing_move_reads                                                                                                autonomous_sourcing_move_reads[]
   autonomous_sourcing_review_decisions                                                                                          autonomous_sourcing_review_decisions[]
 
   @@unique([result_id, cycle_id, attempt], map: "autonomous_sourcing_judgements_result_cycle_attempt_key")
@@ -1058,6 +1066,43 @@ model autonomous_sourcing_learnings {
   roles                                 roles                                  @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_learnings_role_fkey")
   autonomous_sourcing_learning_versions autonomous_sourcing_learning_versions? @relation(fields: [current_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learnings_version_fkey")
 
+  @@schema("app")
+}
+
+model autonomous_sourcing_move_reads {
+  id                             String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                        String                         @db.Uuid
+  cycle_id                       String                         @db.Uuid
+  result_id                      String                         @db.Uuid
+  judgement_id                   String                         @db.Uuid
+  status                         String
+  score                          Int?                           @db.SmallInt
+  band                           String?
+  factors_json                   Json?
+  summary                        String?
+  facts_json                     Json?
+  signals_as_of                  DateTime?                      @db.Date
+  invalid_reason                 String?
+  skip_reason                    String?
+  prompt_version_id              String?                        @db.Uuid
+  ai_run_id                      String?                        @db.Uuid
+  attempt_count                  Int                            @default(0) @db.SmallInt
+  claim_token                    String?                        @db.Uuid
+  cost_micro_usd                 BigInt                         @default(0)
+  created_at                     DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                     DateTime?                      @db.Timestamptz(6)
+  redacted_at                    DateTime?                      @db.Timestamptz(6)
+  lock_version                   BigInt                         @default(0)
+  ai_runs                        ai_runs?                       @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_move_reads_ai_run_fkey")
+  autonomous_sourcing_cycles     autonomous_sourcing_cycles     @relation(fields: [cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_move_reads_cycle_fkey")
+  autonomous_sourcing_judgements autonomous_sourcing_judgements @relation(fields: [judgement_id, result_id], references: [id, result_id], onUpdate: NoAction, map: "autonomous_sourcing_move_reads_judgement_fkey")
+  ai_prompt_versions             ai_prompt_versions?            @relation(fields: [prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_move_reads_prompt_fkey")
+  autonomous_sourcing_results    autonomous_sourcing_results    @relation(fields: [result_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_move_reads_result_fkey")
+
+  @@unique([result_id, role_id], map: "autonomous_sourcing_move_reads_result_key")
+  @@index([cycle_id, status], map: "autonomous_sourcing_move_reads_cycle_idx")
+  @@index([judgement_id], map: "autonomous_sourcing_move_reads_judgement_idx")
+  @@index([role_id, created_at], map: "autonomous_sourcing_move_reads_role_idx")
   @@schema("app")
 }
 
@@ -1370,6 +1415,7 @@ model autonomous_sourcing_results {
   role_persona_version_id                                                                                                    String?                                    @db.Uuid
   autonomous_sourcing_judge_replay_results                                                                                   autonomous_sourcing_judge_replay_results[]
   autonomous_sourcing_judgements                                                                                             autonomous_sourcing_judgements[]
+  autonomous_sourcing_move_reads                                                                                             autonomous_sourcing_move_reads?
   autonomous_sourcing_cycles                                                                                                 autonomous_sourcing_cycles                 @relation(fields: [first_cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_cycle_fkey")
   people                                                                                                                     people                                     @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_results_person_fkey")
   autonomous_sourcing_persona_searches                                                                                       autonomous_sourcing_persona_searches?      @relation(fields: [persona_search_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_results_persona_search_fkey")
