@@ -44,6 +44,15 @@ export const autonomousSourcingFitJudgeLimits = Object.freeze({
 
 const limits = autonomousSourcingFitJudgeLimits;
 
+/**
+ * The version of the profile projection the fit judge is given: the next number in the judge's
+ * projection sequence, since version 1 is the batch judge's. Any change to
+ * `toAutonomousSourcingFitProfile` bumps it, and each fit judgement stores it. Version 2 is
+ * version 1 without an employment entry's company id and without the current employer's
+ * description.
+ */
+export const autonomousSourcingFitProfileProjectionVersion = 2 as const;
+
 export const autonomousSourcingFitJudgeNiceToHaveIdPattern = /^n[0-9]{1,2}$/u;
 
 /** One trimmed, control-free line. */

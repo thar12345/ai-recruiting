@@ -13,10 +13,12 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  autonomousJudgeProfileProjectionVersion,
   autonomousSourcingFitJudgeJsonSchema,
   autonomousSourcingFitJudgeLimits,
   autonomousSourcingFitJudgeNiceToHaveIdPattern,
   autonomousSourcingFitJudgeOutputSchema,
+  autonomousSourcingFitProfileProjectionVersion,
   autonomousSourcingJudgeAntiPatternIdPattern,
   autonomousSourcingJudgeMustHaveIdPattern,
   autonomousSourcingTextMentionsProtectedAttribute,
@@ -503,6 +505,18 @@ describe("fit verdict vectors with the real protected attribute screen", () => {
       entry.expectedRepair === null
         ? null
         : { rejections: entry.expectedRepair },
+    );
+  });
+});
+
+describe("the fit judge's profile projection version", () => {
+  it("is the next number after the batch judge's", () => {
+    expect(autonomousSourcingFitProfileProjectionVersion).toBe(2);
+    expect(autonomousSourcingFitProfileProjectionVersion).not.toBe(
+      autonomousJudgeProfileProjectionVersion,
+    );
+    expect(autonomousSourcingFitProfileProjectionVersion).toBe(
+      autonomousJudgeProfileProjectionVersion + 1,
     );
   });
 });

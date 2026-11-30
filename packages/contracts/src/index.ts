@@ -929,6 +929,7 @@ export {
   autonomousSourcingFitJudgeLimits,
   autonomousSourcingFitJudgeNiceToHaveIdPattern,
   autonomousSourcingFitJudgeOutputSchema,
+  autonomousSourcingFitProfileProjectionVersion,
   resolveAutonomousSourcingFitJudgeOutput,
   type AutonomousSourcingFitJudgeOutput,
 } from "./autonomous-sourcing-fit-judge.ts";
