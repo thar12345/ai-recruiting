@@ -7,6 +7,7 @@ import {
   type AutonomousSourcingFitJudgeOutcome,
   type AutonomousSourcingFitJudgePort,
   type AutonomousSourcingFitJudgeRequest,
+  type AutonomousSourcingMoveReaderPort,
   type ExaSourcingRunSearchRow,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
@@ -39,6 +40,7 @@ const failureMessage =
 const seededPolicyId = "a5000000-0000-4000-8000-000000000001";
 const seededPersonaWriterPromptId = "ac000000-0000-4000-8000-000000000001";
 const seededFitJudgePromptId = "ad000000-0000-4000-8000-000000000001";
+const seededMoveReadPromptId = "ae000000-0000-4000-8000-000000000001";
 /** The people the scripted fit judge answers for, one scenario each. */
 const personCount = 5;
 
@@ -333,17 +335,20 @@ async function insertPersona(
 }
 
 /**
- * Activates the fit judge's prompt for the run (it is seeded inactive) and tells whether this call
- * did, so the cleanup puts back only what the run changed.
+ * Activates a seeded prompt for the run (they are seeded inactive) and tells whether this call did,
+ * so the cleanup puts back only what the run changed.
  */
-async function activateFitJudgePrompt(owner: Client): Promise<boolean> {
+async function activatePrompt(
+  owner: Client,
+  promptId: string,
+): Promise<boolean> {
   await owner.query("begin");
   try {
     await owner.query("set local role provena_migrator");
     const activated = await owner.query(
       `update app.ai_prompt_versions set activated_at = pg_catalog.transaction_timestamp()
        where id = $1::uuid and activated_at is null and retired_at is null`,
-      [seededFitJudgePromptId],
+      [promptId],
     );
     await owner.query("commit");
     return activated.rowCount === 1;
@@ -353,21 +358,101 @@ async function activateFitJudgePrompt(owner: Client): Promise<boolean> {
   }
 }
 
-/** Puts the seeded fit prompt back to inactive. Activation is one-way, so the triggers are off. */
-async function deactivateFitJudgePrompt(owner: Client): Promise<void> {
+/** Puts a seeded prompt back to inactive. Activation is one-way, so the triggers are off. */
+async function deactivatePrompt(
+  owner: Client,
+  promptId: string,
+): Promise<void> {
   await owner.query("begin");
   try {
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
     await owner.query(
       "update app.ai_prompt_versions set activated_at = null where id = $1::uuid",
-      [seededFitJudgePromptId],
+      [promptId],
     );
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * The employer every person works at as a market company with a fresh score and one live signal, so
+ * the willingness read has facts beyond tenure to read. The score is dated today in UTC, which is
+ * the day the door reads it for.
+ */
+async function insertMarketCompany(
+  owner: Client,
+  input: RoundFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    const company = await owner.query<{ readonly id: string }>(
+      `insert into app.market_companies (exa_company_id, name, entry_reason, tracking_status,
+         openness_score, openness_scored_on, openness_policy_version_id, openness_rule_version)
+       values ($1::text, 'Synthetic Source Company', 'role_target', 'tracked', 30,
+         pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp())),
+         $2::uuid, 'market-signal-rules-v1')
+       returning id::text as id`,
+      [input.providerCompanyId, seededPolicyId],
+    );
+    await owner.query(
+      `insert into app.market_signals (market_company_id, kind, origin, strength, occurred_on,
+         is_live, source_url, dedupe_key)
+       values ($1::uuid, 'hiring_freeze', 'news_research', 'medium',
+         pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp())) - 20, true,
+         'https://news.example.test/synthetic-hiring-freeze', 'integration:hiring-freeze')`,
+      [company.rows[0]?.id],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * A willingness reader that answers from the facts alone, which is all it is given: the second call
+ * cites only a fact id it was not given, so code drops the factor and stores the read invalid, and
+ * every other call cites the facts it was given. Nothing here calls a provider.
+ */
+function scriptedMoveReader(): {
+  readonly inputs: string[];
+  readonly reader: AutonomousSourcingMoveReaderPort;
+} {
+  const inputs: string[] = [];
+  const reader: AutonomousSourcingMoveReaderPort = {
+    read: async (request) => {
+      inputs.push(JSON.stringify(request.input));
+      const supplied = request.input.facts.map((fact) => fact.id);
+      const cited = inputs.length === 2 ? ["zz"] : supplied.slice(0, 2);
+      return {
+        inputTokenCount: 900,
+        outcome: "succeeded",
+        output: {
+          factors: cited.map((factId) => ({
+            direction: "more_likely",
+            factId,
+            note: "A fact the model was given.",
+          })),
+          score: 64,
+          summary: "A fact the model was given points to a move.",
+        },
+        outputTokenCount: 300,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 900,
+          outputTokens: 300,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
+      };
+    },
+  };
+  return { inputs, reader };
 }
 
 interface FitScenario {
@@ -504,7 +589,7 @@ async function exercise(
   web: Database,
   worker: Database,
   input: RoundFixture,
-  fitPrompt: { activated: boolean },
+  prompts: { fit: boolean; move: boolean },
 ): Promise<void> {
   const snapshot = await snapshotAutonomousSourcingBrief(
     { source: worker, store: worker },
@@ -602,7 +687,11 @@ async function exercise(
 
   // The fit judge's prompt is seeded inactive and a round without an active one ends before it
   // spends, so the run activates it and the cleanup puts it back.
-  fitPrompt.activated = await activateFitJudgePrompt(owner);
+  prompts.fit = await activatePrompt(owner, seededFitJudgePromptId);
+  // The willingness prompt is seeded inactive too, and a round without an active one writes a skipped
+  // read for each result instead of reading it, so the run activates it and the cleanup puts it back.
+  prompts.move = await activatePrompt(owner, seededMoveReadPromptId);
+  await insertMarketCompany(owner, input);
 
   const lookup = new FakeExaCompanySearch();
   const people = new FakeExaPeopleSearch({
@@ -612,6 +701,7 @@ async function exercise(
     ),
   });
   const fit = scriptedFitJudge();
+  const move = scriptedMoveReader();
   const round = createRunAutonomousSourcingPersonaCycle(
     new Inngest({ id: "local-persona-round-worker", isDev: true }),
     worker,
@@ -620,6 +710,8 @@ async function exercise(
     new FakeCompanyGrowth(),
     true,
     fit.judge,
+    move.reader,
+    worker,
   );
   const event = {
     data: publication.envelope,
@@ -640,6 +732,7 @@ async function exercise(
   const state = await owner.query<{
     readonly batch_cost: string;
     readonly cost: string;
+    readonly move_cost: string;
     readonly drawn: boolean;
     readonly hidden: number;
     readonly job_status: string;
@@ -665,6 +758,9 @@ async function exercise(
        (select coalesce(pg_catalog.sum(batch_row.cost_micro_usd), 0)::text
          from app.autonomous_sourcing_judgement_batches as batch_row
          where batch_row.cycle_id = cycle_row.id) as batch_cost,
+       (select coalesce(pg_catalog.sum(read_row.cost_micro_usd), 0)::text
+         from app.autonomous_sourcing_move_reads as read_row
+         where read_row.cycle_id = cycle_row.id) as move_cost,
        (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
          where result_row.role_id = cycle_row.role_id
            and result_row.persona_search_id is not null
@@ -701,7 +797,10 @@ async function exercise(
     row.queued_count !== 4 ||
     !row.drawn ||
     row.sampled !== 1 ||
-    BigInt(row.cost) !== BigInt(row.searches_cost) + BigInt(row.batch_cost) ||
+    BigInt(row.cost) !==
+      BigInt(row.searches_cost) +
+        BigInt(row.batch_cost) +
+        BigInt(row.move_cost) ||
     typeof row.summary.searchesSent !== "number" ||
     row.summary.searchesSent < 1 ||
     row.summary.stored !== row.results ||
@@ -772,6 +871,68 @@ async function exercise(
     fitState.pinned_persona !== personCount ||
     fitState.projection_two !== personCount ||
     fitState.repaired !== 1
+  ) {
+    fail();
+  }
+
+  // The willingness read ran after the fit stage closed, on the facts alone: all five people work at
+  // the tracked employer, so every one has facts beyond tenure and the reader was asked five times,
+  // for the three queued results, the maybe and the one rejection the sample draws. The second
+  // answer cited only a fact it was not given, so that read is invalid and the other four are
+  // scored. Nothing the model was sent holds a name, a link or a verdict, and a read changed no
+  // judgement and no result.
+  const reads = await owner.query<{
+    readonly closed: boolean;
+    readonly invalid: number;
+    readonly not_enough: number;
+    readonly rejection_read: number;
+    readonly scored: number;
+    readonly skipped: number;
+    readonly stale_fit: number;
+    readonly total: number;
+  }>(
+    `select
+       (select cycle_row.move_reads_closed_at is not null
+          from app.autonomous_sourcing_cycles as cycle_row where cycle_row.id = $1::uuid) as closed,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_move_reads as read_row
+         where read_row.cycle_id = $1::uuid) as total,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_move_reads as read_row
+         where read_row.cycle_id = $1::uuid and read_row.status = 'scored'
+           and read_row.band = 'medium' and read_row.score = 64) as scored,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_move_reads as read_row
+         where read_row.cycle_id = $1::uuid and read_row.status = 'invalid'
+           and read_row.invalid_reason = 'no_valid_factor') as invalid,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_move_reads as read_row
+         where read_row.cycle_id = $1::uuid and read_row.status = 'not_enough_data') as not_enough,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_move_reads as read_row
+         where read_row.cycle_id = $1::uuid and read_row.status = 'skipped') as skipped,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_move_reads as read_row
+         join app.autonomous_sourcing_results as result_row on result_row.id = read_row.result_id
+         where read_row.cycle_id = $1::uuid and result_row.reject_sample) as rejection_read,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_move_reads as read_row
+         join app.autonomous_sourcing_judgements as judgement_row on judgement_row.id = read_row.judgement_id
+         where read_row.cycle_id = $1::uuid
+           and (judgement_row.status <> 'judged' or judgement_row.fit_schema_version is distinct from 1))
+         as stale_fit`,
+    [started.cycleId],
+  );
+  const willingness = reads.rows[0];
+  const inputText = move.inputs.join("");
+  if (
+    willingness?.closed !== true ||
+    willingness.total !== personCount ||
+    willingness.scored !== personCount - 1 ||
+    willingness.invalid !== 1 ||
+    willingness.not_enough !== 0 ||
+    willingness.skipped !== 0 ||
+    willingness.rejection_read !== 1 ||
+    willingness.stale_fit !== 0 ||
+    move.inputs.length !== personCount ||
+    /Synthetic|linkedin|strong|maybe|verdict|reason/iu.test(inputText) ||
+    !move.inputs.every(
+      (text) =>
+        /"vesting_estimate"/u.test(text) && /"company_event"/u.test(text),
+    )
   ) {
     fail();
   }
@@ -919,6 +1080,15 @@ async function removeFixture(
       [input.providerCompanyId],
     );
     await owner.query(
+      `delete from app.market_signals where market_company_id in
+         (select id from app.market_companies where exa_company_id = $1::text)`,
+      [input.providerCompanyId],
+    );
+    await owner.query(
+      "delete from app.market_companies where exa_company_id = $1::text",
+      [input.providerCompanyId],
+    );
+    await owner.query(
       `delete from app.provider_connections
        where provider = 'exa' and scope_type = 'global' and scope_key = 'global'`,
     );
@@ -978,7 +1148,7 @@ export async function verifyAutonomousSourcingPersonaCycleIntegration(): Promise
   let connected = false;
   let inserted = false;
   let failed = false;
-  const fitPrompt = { activated: false };
+  const prompts = { fit: false, move: false };
   let stage: WorkflowRuntimeChildStage = "topology";
   const cleanupFailed = (caught?: unknown): void => {
     reportWorkflowRuntimeChildFailure("cleanup", caught);
@@ -997,7 +1167,7 @@ export async function verifyAutonomousSourcingPersonaCycleIntegration(): Promise
     inserted = true;
     await insertFixture(owner, input);
     stage = "exercise";
-    await exercise(owner, web, worker, input, fitPrompt);
+    await exercise(owner, web, worker, input, prompts);
   } catch (caught) {
     reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;
@@ -1007,8 +1177,15 @@ export async function verifyAutonomousSourcingPersonaCycleIntegration(): Promise
     if (connected && inserted) {
       await removeFixture(owner, input).catch(cleanupFailed);
     }
-    if (connected && fitPrompt.activated) {
-      await deactivateFitJudgePrompt(owner).catch(cleanupFailed);
+    if (connected && prompts.fit) {
+      await deactivatePrompt(owner, seededFitJudgePromptId).catch(
+        cleanupFailed,
+      );
+    }
+    if (connected && prompts.move) {
+      await deactivatePrompt(owner, seededMoveReadPromptId).catch(
+        cleanupFailed,
+      );
     }
     if (connected) await owner.end().catch(cleanupFailed);
     if (!prepared.session.dispose()) cleanupFailed();
