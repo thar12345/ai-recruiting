@@ -55,10 +55,17 @@ set search_path = '';
 --   private.load_talent_pool_for_member            web      an active Member
 --
 -- Lock order. The refresh door takes the one state row for update skip locked (busy when held), then the
--- entry rows of one person at a time, in origin Role order, people in id order; it reads every other table
--- without a lock. It is the only writer of the two new tables, one transaction of at most 1000 people. The
--- read doors take no lock. The two changed redaction functions keep their own locks and only read the new
--- table and people, so no cycle is possible.
+-- entry rows of one person at a time for update, in origin Role order, people in id order. Those are the only
+-- rows it locks: it inserts and updates only entries, and it reads every other table with plain selects, no
+-- FOR SHARE or FOR UPDATE. The four ids of an entry are not foreign keys, so an insert takes no FOR KEY SHARE
+-- lock on a person, Role, Company or candidacy. The doors that lock a candidacy for update (the triage link
+-- scope, the transition, stage and Slack decision doors, the suppression cascade) therefore never wait for a
+-- refresh page, and no cycle with one is possible whatever order either takes its rows in. The refresh door
+-- is the only writer of the two new tables, one transaction of at most 1000 people. The read doors take no
+-- lock. The two changed redaction functions keep their own locks on snapshots and only read entries and
+-- people, so they cannot form a cycle either. Every reader treats an id whose row is gone as a person or
+-- unit that is not offered, so nothing relies on the missing keys; the pass closes such an entry as
+-- no_longer_eligible. The erasure work (PRO-764) deletes a person's entries itself: nothing cascades.
 
 -- ---------------------------------------------------------------------------
 -- 0. Reliance check
@@ -284,14 +291,6 @@ create table app.talent_pool_entries (
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
   constraint talent_pool_entries_pkey primary key (id),
   constraint talent_pool_entries_person_role_key unique (person_id, origin_role_id),
-  constraint talent_pool_entries_person_fkey
-    foreign key (person_id) references app.people (id) on delete restrict,
-  constraint talent_pool_entries_role_fkey
-    foreign key (origin_role_id) references app.roles (id) on delete restrict,
-  constraint talent_pool_entries_company_fkey
-    foreign key (origin_company_id) references app.companies (id) on delete restrict,
-  constraint talent_pool_entries_candidacy_fkey
-    foreign key (origin_candidacy_id) references app.candidacies (id) on delete restrict,
   constraint talent_pool_entries_rule_version_check check (rule_version = 1),
   constraint talent_pool_entries_kind_check check (kind in ('second_in_line', 'not_now')),
   constraint talent_pool_entries_stage_check check (
@@ -343,13 +342,15 @@ create table app.talent_pool_entries (
 );
 
 comment on table app.talent_pool_entries is
-  'PRO-769. One row per person and origin Role for a person Provena sourced who was good enough for that Role and did not get the job (second_in_line: the client or the Role ended the candidacy after the CPL approved them) or who said not now (not_now: a not-interested reply with timing chips only). Personal data: the reason Provena keeps a person''s profile past the end of a search. Codes and words only, no text. Written only by private.refresh_talent_pool_entries, which re-derives every row from the outcome record, the candidacy and the Role; an entry closes with a reason and reopens when the person qualifies again. The erasure door of talent intelligence deletes a person''s rows. Not part of the training dataset.';
+  'PRO-769. One row per person and origin Role for a person Provena sourced who was good enough for that Role and did not get the job (second_in_line: the client or the Role ended the candidacy after the CPL approved them) or who said not now (not_now: a not-interested reply with timing chips only). Personal data: the reason Provena keeps a person''s profile past the end of a search. Codes and words only, no text. Written only by private.refresh_talent_pool_entries, which re-derives every row from the outcome record, the candidacy and the Role; an entry closes with a reason and reopens when the person qualifies again. The erasure door of talent intelligence deletes a person''s rows. Not part of the training dataset. The four ids it holds (person, origin Role, origin Company and origin candidacy) are not foreign keys, as the outcome record''s are not: a foreign key makes every insert of a refresh page take FOR KEY SHARE on the referenced rows until the page commits, which blocks the doors that lock a candidacy FOR UPDATE and can deadlock with them. Every reader therefore treats an id whose row is gone as an entry that is not offered, and the refresh pass closes it.';
 comment on column app.talent_pool_entries.person_id is
-  'The person. An entry of a person who is hired, has a complaint suppression at any client or is merged is closed, never offered.';
+  'The person; not a foreign key. An entry of a person who is hired, has a complaint suppression at any client or is merged is closed, never offered, and so is one whose person is gone.';
 comment on column app.talent_pool_entries.origin_role_id is
-  'The Role whose search found the person and whose decisions made the entry. A match shows it only to the Role''s own client.';
+  'The Role whose search found the person and whose decisions made the entry; not a foreign key. A match shows it only to the Role''s own client.';
+comment on column app.talent_pool_entries.origin_company_id is
+  'The client of the origin Role; not a foreign key.';
 comment on column app.talent_pool_entries.origin_candidacy_id is
-  'The candidacy of the person for the origin Role.';
+  'The candidacy of the person for the origin Role; not a foreign key.';
 comment on column app.talent_pool_entries.rule_version is
   'The version of the rule that decided the entry. 1 is the only one.';
 comment on column app.talent_pool_entries.kind is
@@ -384,13 +385,9 @@ comment on column app.talent_pool_entries.closed_reason is
 create index talent_pool_entries_match_idx
   on app.talent_pool_entries (last_job_function_key)
   where status = 'open';
-create index talent_pool_entries_origin_role_idx
-  on app.talent_pool_entries (origin_role_id);
 
 comment on index app.talent_pool_entries_match_idx is
   'PRO-769. A match reads the open entries of one function.';
-comment on index app.talent_pool_entries_origin_role_idx is
-  'PRO-769. The foreign key of the origin Role.';
 
 create table app.talent_pool_refresh_state (
   singleton boolean not null default true,
@@ -1790,10 +1787,18 @@ begin
         and policy_row.talent_pool_recent_contact_days = 90
         and policy_row.talent_pool_unusable_profile_days = 730)
     or pg_catalog.to_regclass('app.talent_pool_entries_match_idx') is null
-    or pg_catalog.to_regclass('app.talent_pool_entries_origin_role_idx') is null
     or pg_catalog.to_regclass('app.company_suppressions_complaint_idx') is null
   then
     raise exception 'The talent pool objects are incomplete.';
+  end if;
+
+  if exists (
+    select 1 from pg_catalog.pg_constraint as constraint_row
+    where constraint_row.contype = 'f'
+      and (constraint_row.conrelid = 'app.talent_pool_entries'::pg_catalog.regclass
+        or constraint_row.confrelid = 'app.talent_pool_entries'::pg_catalog.regclass)
+  ) then
+    raise exception 'A talent pool entry holds or is held by a foreign key.';
   end if;
 
   if pg_catalog.pg_get_functiondef(
@@ -1901,7 +1906,7 @@ begin
     select 1 from pg_catalog.pg_class as class_row
     where class_row.relname in (
         'talent_pool_entries', 'talent_pool_refresh_state', 'talent_pool_entries_match_idx',
-        'talent_pool_entries_origin_role_idx', 'company_suppressions_complaint_idx')
+        'company_suppressions_complaint_idx')
       and pg_catalog.char_length(class_row.relname::text) >= 63
   ) then
     raise exception 'A talent pool identifier is too long.';

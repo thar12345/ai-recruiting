@@ -204,6 +204,9 @@ jobs:
       - name: Verify talent intelligence spend concurrency
         run: pnpm test:talent-intelligence-spend-concurrency
 
+      - name: Verify talent pool concurrency
+        run: pnpm test:talent-pool-concurrency
+
       - name: Upload acceptance Playwright HTML report
         if: ${{ failure() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

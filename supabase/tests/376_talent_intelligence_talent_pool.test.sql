@@ -16,7 +16,7 @@
 -- there; the doors under test run with them on. The whole suite is one transaction, so every row it writes is
 -- undone with it.
 begin;
-select plan(184);
+select plan(190);
 
 create temporary table tp_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -295,18 +295,17 @@ select is((select pg_catalog.string_agg(policy.polname::text || ' on ' || policy
 select ok(pg_catalog.has_table_privilege('provena_backup', 'app.talent_pool_entries', 'select')
   and pg_catalog.has_table_privilege('provena_backup', 'app.talent_pool_refresh_state', 'select'),
   'the backup role reads both tables');
-select is((select pg_catalog.string_agg(constraint_row.conname::text || ':' || constraint_row.confrelid::pg_catalog.regclass::text
-    || ':' || constraint_row.confdeltype::text, ',' order by constraint_row.conname)
+select is((select pg_catalog.count(*)::integer
   from pg_catalog.pg_constraint as constraint_row
-  where constraint_row.conrelid = 'app.talent_pool_entries'::pg_catalog.regclass and constraint_row.contype = 'f'),
-  'talent_pool_entries_candidacy_fkey:app.candidacies:r,talent_pool_entries_company_fkey:app.companies:r,'
-  || 'talent_pool_entries_person_fkey:app.people:r,talent_pool_entries_role_fkey:app.roles:r',
-  'an entry belongs to a person, a Role, a Company and a candidacy that cannot be deleted under it');
+  where constraint_row.contype = 'f'
+    and (constraint_row.conrelid = 'app.talent_pool_entries'::pg_catalog.regclass
+      or constraint_row.confrelid = 'app.talent_pool_entries'::pg_catalog.regclass)), 0,
+  'no foreign key joins an entry to a person, a Role, a Company or a candidacy, so a refresh page takes no key share lock on them');
 select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_row.indexname)
   from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'talent_pool_entries'),
-  'talent_pool_entries_match_idx,talent_pool_entries_origin_role_idx,talent_pool_entries_person_role_key,talent_pool_entries_pkey',
-  'the table has its key, the one entry per person and origin Role, the match index and the Role index');
+  'talent_pool_entries_match_idx,talent_pool_entries_person_role_key,talent_pool_entries_pkey',
+  'the table has its key, the one entry per person and origin Role and the match index');
 select is((select pg_catalog.pg_get_indexdef('app.talent_pool_entries_match_idx'::pg_catalog.regclass)),
   'CREATE INDEX talent_pool_entries_match_idx ON app.talent_pool_entries USING btree (last_job_function_key) WHERE (status = ''open''::text)',
   'the match index is partial on the open entries');
@@ -1586,9 +1585,8 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.entry_wi
   || 's_revisit_for_second_in_line=talent_pool_entries_revisit_check,t_status=talent_pool_entries_status_check,'
   || 'u_closed_without_reason=talent_pool_entries_closed_check,v_open_with_reason=talent_pool_entries_closed_check,'
   || 'w_closed_unknown_reason=talent_pool_entries_closed_check,x_closed_valid=ok,y_no_end_time=23502,'
-  || 'za_person=talent_pool_entries_person_fkey,zb_role=talent_pool_entries_role_fkey,'
-  || 'zc_company=talent_pool_entries_company_fkey,zd_candidacy=talent_pool_entries_candidacy_fkey',
-  'every check refuses what it should, the valid shapes pass and each foreign key names what it protects');
+  || 'za_person=ok,zb_role=ok,zc_company=ok,zd_candidacy=ok',
+  'every check refuses what it should, the valid shapes pass, and an id whose row is gone is stored because no key holds it');
 select is(pg_temp.trap(pg_catalog.format($q$insert into app.talent_pool_entries select * from pg_catalog.jsonb_populate_record(
     null::app.talent_pool_entries, %L::pg_catalog.jsonb) union all select * from pg_catalog.jsonb_populate_record(
     null::app.talent_pool_entries, %L::pg_catalog.jsonb)$q$,
@@ -2158,6 +2156,51 @@ select pg_temp.x(pg_catalog.format($q$update app.talent_pool_entries set status 
 select is((select pg_catalog.string_agg(due.snapshot_id::text, ',')
   from private.autonomous_sourcing_expired_reject_snapshots(pg_catalog.now()) as due), pg_temp.tid(1042)::text,
   'and offered for blanking once the entry is closed');
+
+-- ---------------------------------------------------------------------------
+-- An entry holds no foreign key: every reader tolerates an id whose row is gone
+-- ---------------------------------------------------------------------------
+
+create temporary table tp_gone (label text primary key, answer jsonb not null) on commit drop;
+grant select on tp_gone to public;
+insert into tp_gone (label, answer) values
+  ('matches', pg_temp.matches(12, 200)),
+  ('list', pg_temp.w($q$select outcome, entries_json from private.load_talent_pool('open', null, null, null, 200)$q$));
+insert into tp_keep (label, value)
+select 'p3_open', pg_catalog.count(*)::text from app.talent_pool_entries as entry_row
+where entry_row.person_id = pg_temp.tid(3) and entry_row.status = 'open';
+-- One open entry of a person, a Role, a Company and a candidacy that do not exist, and one of a person who
+-- does (offered for Role 12 through a real entry) whose origin Role and candidacy are gone.
+select pg_temp.x(pg_catalog.format($q$insert into app.talent_pool_entries (person_id, origin_role_id,
+    origin_company_id, origin_candidacy_id, rule_version, kind, furthest_stage, ended_by, ended_at,
+    ended_reason_codes, origin_role_filled, origin_training_use, last_job_function_key, last_job_seniority_min,
+    last_job_seniority_max, last_job_facts_snapshot_id, status)
+  values (%L, %L, %L, %L, 1, 'second_in_line', 'reached_offer', 'client_passed', pg_catalog.transaction_timestamp(),
+      '{}', false, 'allowed', 'sales', 'senior', 'senior', %L, 'open'),
+    (%L, %L, %L, %L, 1, 'second_in_line', 'reached_offer', 'client_passed', pg_catalog.transaction_timestamp(),
+      '{}', false, 'allowed', 'sales', 'senior', 'senior', %L, 'open')$q$,
+  pg_temp.tid(9801), pg_temp.tid(9802), pg_temp.tid(1), pg_temp.tid(9803), pg_temp.tid(9804),
+  pg_temp.tid(3), pg_temp.tid(9805), pg_temp.tid(1), pg_temp.tid(9806), pg_temp.tid(9807)));
+select is(pg_temp.matches(12, 200), (select answer from tp_gone where label = 'matches'),
+  'entries whose person, Role or candidacy is gone are not offered, and change no match and no count');
+select is(pg_temp.w($q$select outcome, entries_json from private.load_talent_pool('open', null, null, null, 200)$q$),
+  (select answer from tp_gone where label = 'list'), 'nor listed as open');
+select is((select pg_catalog.count(*)::integer from app.talent_pool_entries as entry_row
+  where entry_row.person_id = pg_temp.tid(3) and entry_row.status = 'open'),
+  (select value::integer + 1 from tp_keep where label = 'p3_open'),
+  'the second is open before the pass has read it');
+select pg_temp.run_pass(1000);
+select is((select entry_row.status || ':' || coalesce(entry_row.closed_reason, '-')
+  from app.talent_pool_entries as entry_row where entry_row.person_id = pg_temp.tid(9801)),
+  'closed:no_longer_eligible', 'the pass closes the entry of a person who is gone, without an error');
+select is((select entry_row.status || ':' || coalesce(entry_row.closed_reason, '-')
+  from app.talent_pool_entries as entry_row
+  where entry_row.person_id = pg_temp.tid(3) and entry_row.origin_role_id = pg_temp.tid(9805)),
+  'closed:no_longer_eligible', 'and the entry whose origin Role is gone');
+select is((select pg_catalog.count(*)::integer from app.talent_pool_entries as entry_row
+  where entry_row.person_id = pg_temp.tid(3) and entry_row.status = 'open'),
+  (select value::integer from tp_keep where label = 'p3_open'),
+  'while the person''s real entries stay open');
 
 select * from finish();
 rollback;

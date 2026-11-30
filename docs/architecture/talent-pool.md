@@ -67,7 +67,7 @@ An entry is closed, never deleted, with one reason: `hired` (a current hired eve
 | `app.talent_pool_entries`       | One row for each person and origin Role, unique on that pair. Personal data. Codes and words only. Not in the training dataset. | `exported`            |
 | `app.talent_pool_refresh_state` | The one row that holds where the pass resumes and how many passes finished. No personal data.                                   | `migration-recreated` |
 
-Row level security is on and no runtime role holds a table privilege. Both tables are written only by `private.refresh_talent_pool_entries`. The migration also adds `company_suppressions_complaint_idx`, a partial index on active complaint suppressions that the barring rule reads.
+Row level security is on and no runtime role holds a table privilege. Both tables are written only by `private.refresh_talent_pool_entries`. The four ids of an entry (person, origin Role, origin Company and origin candidacy) are plain columns with no foreign key. A foreign key would make every insert of a refresh page take a key share lock on those rows until the page commits, which blocks the doors that lock a candidacy for update and can deadlock with them, so the refresh door locks only its state row and the entry rows. Every reader treats an id whose row is gone as not offered and the pass closes such an entry as `no_longer_eligible`. Nothing cascades: the erasure and objection work deletes a person's entries itself. The migration also adds `company_suppressions_complaint_idx`, a partial index on active complaint suppressions that the barring rule reads.
 
 ## Doors
 
@@ -96,6 +96,7 @@ A page of the pass is 1 to 1000 people, a match read 1 to 200 matches and a list
 
 - One entry for each person and origin Role. Only people a search found enter.
 - A barred person is never returned, whatever the stored status says, and an entry changes only in the refresh door.
+- The refresh door takes no lock on a person, Role, Company or candidacy, so it never makes a Member action wait.
 - Suppression at the Role's client is read live for every match, the client's own entries included.
 - Another client's entry is offered only when its stamp and the policy read now both say `allowed`.
 - No match names another client, a Role title or a person, and no door takes a client.

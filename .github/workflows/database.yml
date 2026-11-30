@@ -215,6 +215,9 @@ jobs:
       - name: Verify talent intelligence spend concurrency
         run: pnpm test:talent-intelligence-spend-concurrency
 
+      - name: Verify talent pool concurrency
+        run: pnpm test:talent-pool-concurrency
+
       - name: Verify repository stayed clean
         run: |
           status_file="${RUNNER_TEMP}/provena-git-status"
