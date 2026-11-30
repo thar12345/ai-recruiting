@@ -146,6 +146,49 @@ test("no fit door reads the market or the willingness reads", async () => {
   }
 });
 
+/**
+ * PRO-797. The persona lessons add doors the learning agent, the fit judge and the persona writer read
+ * through. None of them may read the market, a willingness read or the table of reads, and the only
+ * fit door among them gives the judge examples that carry no such field.
+ */
+test("no persona lesson door or helper reads the market or the willingness reads", async () => {
+  const names = (await readdir(migrationsUrl)).filter((file) =>
+    file.endsWith("_autonomous_sourcing_persona_lessons.sql"),
+  );
+  assert.equal(names.length, 1);
+  const sql = await readFile(new URL(names[0]!, migrationsUrl), "utf8");
+  const functions = functionsOf(sql);
+  for (const door of [
+    "begin_autonomous_sourcing_learning_attempt_v4",
+    "complete_autonomous_sourcing_learning_run_v2",
+    "load_autonomous_sourcing_fit_judge_examples",
+    "load_autonomous_sourcing_persona_run_lesson_personas",
+    "autonomous_sourcing_learning_run_decision_facts",
+    "autonomous_sourcing_learning_run_personas",
+    "autonomous_sourcing_learning_example_picks",
+    "autonomous_sourcing_usable_example_decisions",
+    "autonomous_sourcing_fit_judge_example_rows",
+  ]) {
+    const body = functions.get(door);
+    assert.ok(body, `${door} is created`);
+    assert.doesNotMatch(
+      body,
+      /market_|move_read|openness|headcount|willingness/u,
+      `${door} reads neither the market nor a willingness read`,
+    );
+  }
+  assert.doesNotMatch(
+    sql.replace(/^--.*$/gmu, ""),
+    /autonomous_sourcing_move_reads/u,
+    "no statement of the migration names the table of reads",
+  );
+  // The examples the judge reads carry the decision and its reasons, never the Member's note.
+  assert.doesNotMatch(
+    functions.get("autonomous_sourcing_fit_judge_example_rows")!,
+    /\bnote\b/u,
+  );
+});
+
 test("no outbox event names a willingness field", async () => {
   const events = await readFile(
     new URL("packages/contracts/src/outbox-events.ts", root),
