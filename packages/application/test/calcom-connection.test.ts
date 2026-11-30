@@ -159,20 +159,37 @@ describe("cal.com connection work", () => {
     });
   });
 
-  it("refuses a rejected API key without retrying it", async () => {
-    const { result, settle } = run(
+  it("names the setup call cal.com refused and its status", async () => {
+    const { result } = run(
       claim(),
       api({
-        getProfile: vi.fn().mockResolvedValue({ outcome: "unauthorized" }),
+        createWebhook: vi
+          .fn()
+          .mockResolvedValue({ outcome: "unauthorized", status: 403 }),
       }),
     );
     await expect(result).resolves.toMatchObject({
       outcome: "failed",
-      errorCode: "calcom_credential_rejected",
+      errorCode: "calcom_credential_rejected_webhook_create_403",
+    });
+  });
+
+  it("refuses a rejected API key without retrying it", async () => {
+    const { result, settle } = run(
+      claim(),
+      api({
+        getProfile: vi
+          .fn()
+          .mockResolvedValue({ outcome: "unauthorized", status: 401 }),
+      }),
+    );
+    await expect(result).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "calcom_credential_rejected_profile_401",
     });
     expect(settledWith(settle)).toEqual({
       outcome: "failed",
-      errorCode: "calcom_credential_rejected",
+      errorCode: "calcom_credential_rejected_profile_401",
       retryable: false,
       revoked: false,
       credentialConsumed: false,
@@ -265,7 +282,9 @@ describe("cal.com connection work", () => {
         accessTokenEnvelope: "enc:access_token:k",
       }),
       api({
-        listWebhooks: vi.fn().mockResolvedValue({ outcome: "unauthorized" }),
+        listWebhooks: vi
+          .fn()
+          .mockResolvedValue({ outcome: "unauthorized", status: 401 }),
       }),
     );
     await expect(result).resolves.toMatchObject({ outcome: "torn_down" });
