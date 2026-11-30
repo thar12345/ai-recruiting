@@ -44,9 +44,11 @@ set search_path = '';
 --   private.record_talent_role_kinds                 worker   writes a page of kinds
 --   the same four reads with _for_member appended    web      an active Member
 --
--- Lock order. The read doors take no lock and write nothing. record_talent_role_kinds takes row locks on
--- app.talent_role_kinds only, in role_id order, and reads app.roles without a lock; no other door touches the
--- table, so no cycle is possible.
+-- Lock order. The read doors take no lock and write nothing. record_talent_role_kinds locks the rows of
+-- app.talent_role_kinds it will change, in role_id order. Each insert into app.talent_role_kinds takes FOR KEY
+-- SHARE on its app.roles row through talent_role_kinds_role_fkey; that conflicts only with a delete of the Role
+-- or a change of its key, and neither happens. No door waits on app.talent_role_kinds while holding a lock on
+-- app.roles, so there is no cycle. The foreign key stays because Roles are never deleted.
 
 -- ---------------------------------------------------------------------------
 -- 0. Reliance check
@@ -412,7 +414,9 @@ $function$;
 --   * unit: a person for a Role, kept when its earliest counted event is inside the window and none of its
 --     counted events was shown as a reject sample
 -- An invalid scope, or pooled for a Role with no kind, returns no rows; the doors refuse those first. Takes
--- no lock and writes nothing. p_as_of lets a later reader ask about the past without a second copy of the rule.
+-- no lock and writes nothing. p_as_of moves only the upper bound of the events read and the start of the
+-- window. Everything else is read as it stands now: whether an event is superseded, its training-use stamp,
+-- the client's data-use policy rows, the Roles' recorded kinds and the policy's window and minimum sample.
 create function private.outcome_stats_units(
   p_role_id uuid,
   p_scope text,
