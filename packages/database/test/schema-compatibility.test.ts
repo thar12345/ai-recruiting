@@ -1228,7 +1228,11 @@ describe("schema compatibility", () => {
     // migration, so the worker minimum moves with the head. The four web doors have no caller yet, and the two
     // defaulted policy columns, the table, the two indexes and the replaced limits body are additive, so the web
     // minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130111654");
+    // Talent pool: the cron calls the refresh door that exists only from this migration, so the worker minimum
+    // moves with the head. The two Member doors have no caller yet, and the three defaulted policy columns, the
+    // two tables, the complaint index, the helpers and the replaced limits and redaction bodies are additive, so
+    // the web minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130130428");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1402,7 +1406,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130063048");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130111654");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130130428");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

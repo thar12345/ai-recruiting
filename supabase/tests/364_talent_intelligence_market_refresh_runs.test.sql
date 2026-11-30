@@ -246,6 +246,8 @@ select is((select private.talent_intelligence_policy_settings(policy_row)::pg_ca
     - 'role_study_reserve_micro_usd_per_result' - 'role_study_daily_limit_micro_usd'
     - 'role_study_peer_tracking_count'
     - 'outcome_stats_window_months' - 'outcome_stats_minimum_sample'
+    - 'talent_pool_not_now_revisit_months' - 'talent_pool_recent_contact_days'
+    - 'talent_pool_unusable_profile_days'
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,

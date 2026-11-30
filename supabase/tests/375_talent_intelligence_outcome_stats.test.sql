@@ -251,11 +251,12 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   'the window is checked at both edges and no version can hold a minimum sample below 10');
 select is((select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_row.setting_key || ':'
     || limit_row.kind || ':' || limit_row.minimum::text || ':' || limit_row.maximum::text, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 51),
+  from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal between 52 and 53),
   '52:outcome_stats_window_months:integer:3:60,53:outcome_stats_minimum_sample:integer:10:1000',
   'the limits end with the two settings of this ticket');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 53,
-  'the limits hold fifty-three settings');
+select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal <= 53), 53, 'fifty-three settings can be changed');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.talent_intelligence_policy_versions'::pg_catalog.regclass
     and constraint_row.conname like 'talent\_intelligence\_policy\_versions\_outcome\_%'), 2,

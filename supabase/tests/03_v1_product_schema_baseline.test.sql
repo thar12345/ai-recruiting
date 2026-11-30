@@ -316,6 +316,8 @@ values
   ('talent_intelligence_policy_versions'),
   ('talent_intelligence_spend_days'),
   ('talent_intelligence_spend_reservations'),
+  ('talent_pool_entries'),
+  ('talent_pool_refresh_state'),
   ('talent_role_function_assignments'),
   ('talent_role_kinds'),
   ('tenure_baselines'),
