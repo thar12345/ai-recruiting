@@ -7,6 +7,11 @@ export {
   type AutonomousSourcingFitJudgeQueryExecutor,
 } from "./fit-judge-repository.ts";
 export {
+  createAutonomousSourcingMarketMoveSignalSource,
+  createAutonomousSourcingMoveReadRepository,
+  type AutonomousSourcingMoveReadQueryExecutor,
+} from "./move-read-repository.ts";
+export {
   createAutonomousSourcingCyclePanelRepository,
   createAutonomousSourcingPersonaCycleRepository,
   readAutonomousSourcingCyclePanel,

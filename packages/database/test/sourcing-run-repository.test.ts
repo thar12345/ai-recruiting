@@ -2133,7 +2133,7 @@ describe("redactExpiredAutonomousRejectProfiles", () => {
     const [strings, ...values] = execute.mock.calls[0]!;
     const sql = String(strings.join("?"));
     expect(sql).toContain(
-      "private.redact_expired_autonomous_reject_profiles_v2",
+      "private.redact_expired_autonomous_reject_profiles_v3",
     );
     expect(sql).toContain("?::pg_catalog.int4");
     expect(sql).toContain("?::pg_catalog.timestamptz");

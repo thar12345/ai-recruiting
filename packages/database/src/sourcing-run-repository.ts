@@ -1678,7 +1678,7 @@ export function createSourcingRunRepository(
         }
         const rows = await execute`
           select redacted_count as "redactedCount"
-          from private.redact_expired_autonomous_reject_profiles_v2(
+          from private.redact_expired_autonomous_reject_profiles_v3(
             ${request.batchSize}::pg_catalog.int4,
             ${request.now}::pg_catalog.timestamptz
           )

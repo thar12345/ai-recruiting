@@ -187,6 +187,9 @@ import type {
   MarketSignalScreensPort,
   AutonomousSourcingCyclePanelPort,
   AutonomousSourcingFitJudgeWorkerPort,
+  AutonomousSourcingMoveReadQueryPort,
+  AutonomousSourcingMoveReadWorkerPort,
+  AutonomousSourcingMoveSignalSource,
   AutonomousSourcingPersonaCycleWorkerPort,
   AutonomousSourcingPersonaModePort,
   AutonomousSourcingPersonaRunWorkerPort,
@@ -378,6 +381,8 @@ import {
   createAutonomousSourcingBriefRepository,
   createAutonomousSourcingCyclePanelRepository,
   createAutonomousSourcingFitJudgeRepository,
+  createAutonomousSourcingMarketMoveSignalSource,
+  createAutonomousSourcingMoveReadRepository,
   createAutonomousSourcingPersonaCycleRepository,
   createAutonomousSourcingPersonaModeRepository,
   createAutonomousSourcingPersonaRunWorkerRepository,
@@ -650,6 +655,9 @@ export interface Database
     AutonomousSourcingRolePersonaEditPort,
     AutonomousSourcingPersonaCycleWorkerPort,
     AutonomousSourcingFitJudgeWorkerPort,
+    AutonomousSourcingMoveReadWorkerPort,
+    AutonomousSourcingMoveReadQueryPort,
+    AutonomousSourcingMoveSignalSource,
     AutonomousSourcingCyclePanelPort,
     AutonomousSourcingPersonaRunWorkerPort,
     AutonomousSourcingPersonaSearchPlanPort,
@@ -1329,6 +1337,15 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const autonomousSourcingMoveRead = createAutonomousSourcingMoveReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingMoveSignals =
+    createAutonomousSourcingMarketMoveSignalSource(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
   const autonomousSourcingCyclePanel =
     createAutonomousSourcingCyclePanelRepository(
       executeMemberAccessQuery,
@@ -5862,6 +5879,78 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingFitJudge.closeAutonomousSourcingFitJudgeStage(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingMoveReadStage: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingMoveReadWorkerPort["loadAutonomousSourcingMoveReadStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingMoveRead.loadAutonomousSourcingMoveReadStage(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingMoveRead: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingMoveReadWorkerPort["beginAutonomousSourcingMoveRead"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingMoveRead.beginAutonomousSourcingMoveRead(
+        ...arguments_,
+      );
+    },
+    settleAutonomousSourcingMoveRead: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingMoveReadWorkerPort["settleAutonomousSourcingMoveRead"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingMoveRead.settleAutonomousSourcingMoveRead(
+        ...arguments_,
+      );
+    },
+    closeAutonomousSourcingMoveReadStage: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingMoveReadWorkerPort["closeAutonomousSourcingMoveReadStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingMoveRead.closeAutonomousSourcingMoveReadStage(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingMoveReads: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingMoveReadQueryPort["loadAutonomousSourcingMoveReads"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingMoveRead.loadAutonomousSourcingMoveReads(
+        ...arguments_,
+      );
+    },
+    readAutonomousSourcingMoveSignals: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingMoveSignalSource["readAutonomousSourcingMoveSignals"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingMoveSignals.readAutonomousSourcingMoveSignals(
         ...arguments_,
       );
     },
