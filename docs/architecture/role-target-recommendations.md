@@ -35,7 +35,7 @@ A Role's recommendations are a ranked list of the market companies worth sourcin
 | `feeder`   | The study's feeders that resolve to a tracked market company, by stored id or Crustdata id, up to 100.           |
 | `industry` | Tracked companies that share an industry label with the client and are open now for the function, up to a limit. |
 
-A company can have several sources. The named rule is shared with the role study: a text resolves by a known host, else by exactly one name once trimmed and lower-cased.
+A company can have several sources. The named rule is shared with the role study: a text resolves by a known host, else by exactly one name once trimmed and lower-cased. The industry source leaves out the client and every company the Role's exclusions cover before it cuts at the limit, so a covered company never takes a place an eligible one would have had. The door reads at most the 1000 best-scored candidates to find them and reports the list as cut when that is not enough to fill the limit.
 
 ## Ranking
 

@@ -12,7 +12,7 @@
 -- and 374 write theirs, because their writers are other tickets' and are tested there; the doors under test
 -- run as the runtime roles. The whole suite is one transaction, so every row it writes is undone with it.
 begin;
-select plan(108);
+select plan(112);
 
 create temporary table rt_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -481,6 +481,16 @@ select pg_temp.mk(25, 'Other Industry', 'other-industry.example', null, array['f
 select pg_temp.mk(26, 'Industry Dormant', 'industry-dormant.example', null, array['software'], 'dormant', 10, 0);
 select pg_temp.mk(n, case n when 31 then 'Alpha Co' when 32 then 'Bravo Co' else 'Charlie Co' end,
   'set-' || n::text || '.example', null, array['software'], 'tracked', null, 0) from generate_series(31, 33) as n;
+-- 50 to 54 are robotics companies for Role 4, which has no client market company: 50 gives the label, 51 and 52
+-- score highest and are covered by an exclusion of Role 4, 53 and 54 are open and not covered.
+select pg_temp.mk(50, 'Robo Seed', 'robo-seed.example', null, array['robotics'], 'tracked', null, 0);
+select pg_temp.mk(51, 'Robo Excluded One', 'robo-excluded-one.example', null, array['robotics'], 'tracked', 90, 0);
+select pg_temp.mk(52, 'Robo Excluded Two', 'robo-excluded-two.example', null, array['robotics'], 'tracked', 85, 0);
+select pg_temp.mk(53, 'Robo Open One', 'robo-open-one.example', null, array['robotics'], 'tracked', 40, 0);
+select pg_temp.mk(54, 'Robo Open Two', 'robo-open-two.example', null, array['robotics'], 'tracked', 30, 0);
+select pg_temp.sg(n + 100, n, 'layoffs', 'low', 4, true, null,
+  '{"schemaVersion": 1, "taskId": "PRIVATE_TASK_ID", "scope": "company", "detail": "scale_small",
+    "leaderRole": null, "publisher": "news.example.test"}') from generate_series(51, 54) as n;
 select pg_temp.sg(101, 21, 'layoffs', 'low', 4, true,  null,
   '{"schemaVersion": 1, "taskId": "PRIVATE_TASK_ID", "scope": "company", "detail": "scale_small",
     "leaderRole": null, "publisher": "news.example.test"}');
@@ -501,7 +511,8 @@ select pg_temp.sg(106, 22, 'layoffs', 'low', 5, false, null,
     "leaderRole": null, "publisher": "news.example.test"}');
 insert into app.autonomous_sourcing_exclusions (role_id, kind, origin, display_name, name_key,
   created_by_member_id)
-values (pg_temp.tid(1), 'member_added', 'member', 'Excluded Works', 'excluded works', pg_temp.tid(11));
+values (pg_temp.tid(1), 'member_added', 'member', 'Excluded Works', 'excluded works', pg_temp.tid(11)),
+  (pg_temp.tid(4), 'member_added', 'member', 'Robo Excluded', 'robo excluded', pg_temp.tid(11));
 -- A usable study of Role 1 for the brief fingerprint 2, as a settled study the sweep reads: written directly,
 -- foreign keys and triggers off, as the study's own writers are tested in suite 374.
 reset role;
@@ -1054,6 +1065,61 @@ select ok(pg_temp.refused('provena_web', pg_catalog.format('select * from privat
   and pg_temp.refused('provena_worker', pg_catalog.format('select * from private.role_target_set_json(NULL)'))
   and pg_temp.refused('provena_web', 'select * from private.read_role_target_candidates(NULL, NULL, NULL, NULL)'),
   'the read doors answer only their own runtime, and a helper answers no one');
+
+-- ---------------------------------------------------------------------------
+-- Companies a Role excludes do not fill the industry limit
+-- ---------------------------------------------------------------------------
+
+-- Role 4 has no market company of its own, so the labels of the company it names decide the industry: robotics.
+-- The two best-scored robotics companies are covered by an exclusion of Role 4, and two lower ones are not.
+create function pg_temp.robotics(p_role integer) returns text language sql as $function$
+  select pg_catalog.concat_ws('|', answer #>> '{candidates_json,industry}', answer #>> '{candidates_json,industryTruncated}',
+    pg_temp.company_line(answer))
+  from (select pg_temp.cand(p_role, array['robo-seed.example'], '[]'::pg_catalog.jsonb, 'sales') as answer) as asked
+$function$;
+grant execute on function pg_temp.robotics(integer) to public;
+select pg_temp.policy(907, 'role_target_industry_candidate_limit', 2);
+select is(pg_temp.robotics(4),
+  '["' || pg_temp.mid(53)::text || '", "' || pg_temp.mid(54)::text || '"]|false|50:-,53:-,54:-',
+  'with a limit of two the covered companies that score highest are skipped before the cut, so the two eligible ones are listed and nothing is cut');
+select pg_temp.policy(908, 'role_target_industry_candidate_limit', 1);
+select is(pg_temp.robotics(4), '["' || pg_temp.mid(53)::text || '"]|true|50:-,53:-',
+  'with a limit of one the best eligible company is listed and the list says it was cut');
+select pg_temp.policy(909, 'role_target_industry_candidate_limit', 100);
+select is(pg_temp.robotics(4),
+  '["' || pg_temp.mid(53)::text || '", "' || pg_temp.mid(54)::text || '"]|false|50:-,53:-,54:-',
+  'and with the default limit the covered companies are not listed either');
+-- More covered companies than the door reads: it reads the best thousand, lists none of them and says it cut.
+create function pg_temp.robotics_beyond_the_scan() returns text language plpgsql as $function$
+declare found_text text;
+begin
+  begin
+    perform pg_temp.x($q$insert into app.market_companies (id, exa_company_id, name, domain, industries,
+        latest_headcount, entry_reason, tracking_status, openness_score, openness_scored_on,
+        openness_policy_version_id, openness_rule_version)
+      select pg_catalog.gen_random_uuid(), 'exa-377-bulk-' || n::text, 'Robo Excluded Bulk ' || n::text,
+        'robo-bulk-' || n::text || '.example', array['robotics'], 100, 'role_target', 'tracked', 95,
+        pg_temp.today(), 'a5000000-0000-4000-8000-000000000001'::uuid, 'market-signal-rules-v1'
+      from generate_series(1, 1001) as n$q$);
+    perform pg_temp.x($q$insert into app.market_signals (id, market_company_id, kind, function_key, origin,
+        strength, occurred_on, is_live, source_url, evidence_json, dedupe_key)
+      select pg_catalog.gen_random_uuid(), company_row.id, 'layoffs', null, 'news_research', 'low',
+        pg_temp.today() - 4, true, 'https://news.example.test/bulk-' || company_row.exa_company_id,
+        '{"schemaVersion": 1, "taskId": "PRIVATE_TASK_ID", "scope": "company", "detail": "scale_small",
+          "leaderRole": null, "publisher": "news.example.test"}'::pg_catalog.jsonb,
+        'layoffs::' || company_row.exa_company_id
+      from app.market_companies as company_row where company_row.exa_company_id like 'exa-377-bulk-%'$q$);
+    found_text := pg_temp.robotics(4);
+    raise exception using errcode = 'PT999', message = 'undo';
+  exception when sqlstate 'PT999' then
+    null;
+  end;
+  return found_text;
+end
+$function$;
+grant execute on function pg_temp.robotics_beyond_the_scan() to public;
+select is(pg_temp.robotics_beyond_the_scan(), '[]|true|50:-',
+  'when a thousand and one covered companies outscore the rest the door reads the first thousand, lists none and says it cut');
 
 -- ---------------------------------------------------------------------------
 -- The tables' own checks and the immutability of a set

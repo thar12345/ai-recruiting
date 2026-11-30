@@ -1763,9 +1763,13 @@ $function$;
 -- or unresolved as untracked (an id nobody tracks) or name_only (no id); and the companies of the client's
 -- industry (the client's own labels, else the named companies') that are tracked, have a current score and a
 -- live signal that counts for the function (company-wide, or naming the team; company-wide only for other),
--- by stored score then key, at most the policy's industry limit with a flag when more matched. Every company
--- comes with its name, tracking status and whether the client or an exclusion of the Role covers it. No domain
--- is returned. Takes no lock and writes nothing.
+-- that neither the client nor an exclusion of the Role covers, by stored score then key, at most the policy's
+-- industry limit with a flag when more matched. The exclusions apply before the cut, to at most the best
+-- thousand companies, so covered companies never take places eligible ones would have had; the flag is set
+-- too when those thousand are not enough to fill the limit and more companies were left unread. Every
+-- company comes with its name, tracking status and whether the client or an exclusion of the Role covers it
+-- (an industry company that is covered is not listed, so it is not among them). No domain is returned. Takes
+-- no lock and writes nothing.
 -- Outcomes: read, role_not_found, invalid_request.
 create function private.read_role_target_candidates(
   p_role_id uuid,
@@ -1791,6 +1795,9 @@ declare
   industry_source text := 'none';
   industry_limit integer;
   industry_ids uuid[] := '{}';
+  industry_scan_maximum constant integer := 1000;
+  scanned_row record;
+  scanned_count integer := 0;
   truncated boolean := false;
   named_json jsonb;
   named_ids uuid[];
@@ -1928,8 +1935,13 @@ begin
 
   industry_limit := (private.current_talent_intelligence_policy()).role_target_industry_candidate_limit;
   if industry_source <> 'none' and industry_limit > 0 then
-    industry_ids := array(
-      select company_row.id
+    -- The window is the best-scored companies, at most the scan maximum plus one, taken before the exclusion
+    -- rule is evaluated for any of them (it is not inlined, so the query must not call it for every row). The
+    -- loop reads them in order and stops at the limit plus one companies the client and the Role's exclusions
+    -- do not cover, so a covered company never takes a place an eligible one would have had. A window that
+    -- is read to its end without that many left says the list was cut.
+    for scanned_row in
+      select company_row.id as id
       from app.market_companies as company_row
       where company_row.tracking_status = 'tracked'
         and company_row.id is distinct from client_row.client_market_company_id
@@ -1945,8 +1957,22 @@ begin
             and (signal_row.function_key is null
               or (p_function_key <> 'other' and signal_row.function_key = p_function_key)))
       order by company_row.openness_score desc, company_row.id
-      limit industry_limit + 1);
-    truncated := pg_catalog.cardinality(industry_ids) > industry_limit;
+      limit industry_scan_maximum + 1
+    loop
+      scanned_count := scanned_count + 1;
+      if scanned_count > industry_scan_maximum then
+        truncated := true;
+        exit;
+      end if;
+      if private.role_target_market_company_exclusion(
+        p_role_id, scanned_row.id, client_row.client_market_company_id,
+        client_row.client_domain_key, client_row.client_name_key) is null
+      then
+        industry_ids := industry_ids || scanned_row.id;
+        exit when pg_catalog.cardinality(industry_ids) > industry_limit;
+      end if;
+    end loop;
+    truncated := truncated or pg_catalog.cardinality(industry_ids) > industry_limit;
     industry_ids := industry_ids[1:industry_limit];
   end if;
 
