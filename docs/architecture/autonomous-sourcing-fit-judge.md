@@ -160,7 +160,9 @@ application's failure codes.
   text never leaves a step.
 - A replayed settle writes nothing and adds nothing to the counters.
 - The prompt row is seeded inactive. Nothing activates it, and the local prompt tooling pins its digests in
-  `scripts/local/ai-prompts.ts`.
+  `scripts/local/ai-prompts.ts`. A candidate row is tried against past decisions with a fit replay, see
+  [autonomous-sourcing-fit-judge-replay.md](autonomous-sourcing-fit-judge-replay.md), and against the fixtures in
+  `scripts/local/fit-judge-evaluation.json`, before it is activated.
 
 ## Known gaps
 

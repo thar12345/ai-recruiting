@@ -562,7 +562,11 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   activates it. The persona round pins the active row at its start and, with none active, ends
   `judge_prompt_unavailable` before anything is spent. The call reads one profile, carries no tools, one untrusted
   key and `store: false`. The repair turn adds the refused answer and a `repairRequest` of codes and ids. Each call's
-  cost is charged to its batch and its cycle. See [autonomous-sourcing-fit-judge.md](autonomous-sourcing-fit-judge.md).
+  cost is charged to its batch and its cycle. A fit replay can judge again with a row that is inactive and not
+  retired, never pins, activates or retires one, and its AI runs carry the capability
+  `autonomous_sourcing_fit_judge_replay` and the idempotency key prefix `autonomous-sourcing-fit-judge-replay:`, so
+  they never count towards a Role's month spend. See [autonomous-sourcing-fit-judge.md](autonomous-sourcing-fit-judge.md)
+  and [autonomous-sourcing-fit-judge-replay.md](autonomous-sourcing-fit-judge-replay.md).
 - `autonomous_sourcing_move_read` has one version, on `gpt-6-sol` at medium effort, seeded inactive in the migration
   that adds the read's doors, which computes both digests in SQL. The stored schema is the contract's
   `autonomousSourcingMoveReadJsonSchema`, and the row is pinned in `scripts/local/ai-prompts.ts`. No migration

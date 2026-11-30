@@ -9,7 +9,9 @@ any engine figure. The judge is in
 [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md) and the prompt
 rules are in [ai-platform.md](ai-platform.md). A second kind of replay rebuilds a Role's
 learnings with a stored learning prompt first, see
-[autonomous-sourcing-learning-replay.md](autonomous-sourcing-learning-replay.md).
+[autonomous-sourcing-learning-replay.md](autonomous-sourcing-learning-replay.md). A third kind
+judges one Role's decided profiles with the fit judge, one profile to a call, see
+[autonomous-sourcing-fit-judge-replay.md](autonomous-sourcing-fit-judge-replay.md).
 
 ## Flow
 
@@ -84,7 +86,7 @@ says so.
 | `app.autonomous_sourcing_judge_replay_batches` | One group of results of one Role, one Role Brain version and one learnings version, with a claim token, a lease, up to two attempts and cost.           |
 | `app.autonomous_sourcing_judge_replay_results` | One decision to judge again: what was decided, the original verdict and prompt, the inputs it was given, and the replay's answer.                       |
 
-A replay row is `queued`, `judging`, `completed` or `failed`. The unique index on the
+The one-active rule covers every kind: a fit request and a prompt request answer `replay_active` to each other. A replay row is `queued`, `judging`, `completed` or `failed`. The unique index on the
 generated `active_key` allows one `queued` or `judging` replay at a time, and the door
 answers `replay_active` for a second. A result is `pending`, `judged`, `invalid`,
 `skipped` or `not_reached`. An invalid answer is asked once more, and after the second it
@@ -109,6 +111,7 @@ carry a `backup_select` policy.
 | `private.settle_autonomous_sourcing_judge_replay_batch`                            | `provena_worker`           | `settled`, `replayed`, `stale`, `not_found`, `invalid_request`.                                                                                                                                                       |
 | `private.release_`, `finalize_` and `dead_letter_autonomous_sourcing_judge_replay` | `provena_worker`           | `released`, `finalized`, `dead_lettered` and their stale and busy answers.                                                                                                                                            |
 | `private.request_autonomous_sourcing_learning_replay` and the three learning doors | both                       | The learning kind's own doors, see [autonomous-sourcing-learning-replay.md](autonomous-sourcing-learning-replay.md).                                                                                                  |
+| `private.request_autonomous_sourcing_fit_judge_replay` and the fit doors           | both                       | The fit kind's own doors, see [autonomous-sourcing-fit-judge-replay.md](autonomous-sourcing-fit-judge-replay.md). The release, dead letter and sweep doors above serve it unchanged.                                  |
 
 The helpers have no grant. A request is limited to 1 to 1,000 decisions and a cost cap
 from one reserve (200,000 millionths of a dollar) to 50,000,000. The prompt row may be
@@ -162,7 +165,8 @@ one the replayed prompt had judged.
 
 A replay batch belongs to one Role, so each batch is attributed to that Role.
 `private.autonomous_sourcing_replay_spend_between(role, from, to)` counts the replays that
-have a batch of the Role and were requested after `from` and up to `to`. Charged is the
+have a batch of the Role and were requested after `from` and up to `to`. A fit replay has an arm of its own, see
+[autonomous-sourcing-fit-judge-replay.md](autonomous-sourcing-fit-judge-replay.md). Charged is the
 batches' cost and a learning replay's learning attempts. Known and unknown count the
 attempts of both capabilities. Known is the calculated AI run costs found by the idempotency key. Unknown
 is the attempts without one. The helper always answers one row.
@@ -178,7 +182,7 @@ in each Role's own line. The cost is a line of its own in the Engine side of
 
 ## Prompt sequence
 
-A new judge prompt row, or a new learning prompt row, is seeded inactive. It is replayed, and
+A new judge prompt row, a new learning prompt row or a new fit judge prompt row is seeded inactive. It is replayed, and
 the report decides whether the row is activated. Activation and retirement are separate data
 migrations that no part of a replay performs, see [ai-platform.md](ai-platform.md).
 
