@@ -1655,6 +1655,62 @@ select pg_temp.set_build((pg_temp.res('cl36')->>'buildId')::uuid,
 set local role provena_worker;
 select is(pg_temp.sweep()->>'queuedCount', '1', 'and queues it again the next day');
 
+-- A publication that keeps finding an item it cannot resolve is read again three times in a row. The fourth
+-- build fails as version_refused instead of queueing a fifth, so the sweep's cooldown holds the Company back.
+reset role;
+set local role provena_migrator;
+select pg_temp.mkcompany(37);
+select pg_temp.mkresearch(37, 5);
+reset role;
+set local role provena_web;
+select pg_temp.keep('r37', pg_temp.request(37));
+reset role;
+set local role provena_worker;
+select is(pg_temp.claim(pg_temp.latest_build(37))->>'outcome', 'claimed', 'the first build of Company 37 is claimed');
+select pg_temp.keep('b37a', pg_temp.begin_b(pg_temp.latest_build(37)));
+select pg_temp.keep('s37a', pg_temp.settle(pg_temp.latest_build(37), 'b-run', pg_temp.ok_runs(pg_temp.res('b37a')),
+  pg_temp.counts(1, 1), pg_temp.sections(array['what_they_do']), jsonb_build_array(
+    pg_temp.item('what_they_do', 1, 'A line whose source cannot be cited.', 1,
+      jsonb_build_array(pg_temp.web_ev(1, 'http://example.com/not-https', 'Research', 'example.com'))))));
+select is(pg_temp.res('s37a'), '{"outcome":"superseded"}'::jsonb, 'the first build is superseded and read again');
+select is(pg_temp.claim(pg_temp.latest_build(37))->>'outcome', 'claimed', 'the second build of Company 37 is claimed');
+select pg_temp.keep('b37b', pg_temp.begin_b(pg_temp.latest_build(37)));
+select pg_temp.keep('s37b', pg_temp.settle(pg_temp.latest_build(37), 'b-run', pg_temp.ok_runs(pg_temp.res('b37b')),
+  pg_temp.counts(1, 1), pg_temp.sections(array['what_they_do']), jsonb_build_array(
+    pg_temp.item('what_they_do', 1, 'A line whose source cannot be cited.', 1,
+      jsonb_build_array(pg_temp.web_ev(1, 'http://example.com/not-https', 'Research', 'example.com'))))));
+select is(pg_temp.res('s37b'), '{"outcome":"superseded"}'::jsonb, 'the second build is superseded: one before it was');
+select is(pg_temp.claim(pg_temp.latest_build(37))->>'outcome', 'claimed', 'the third build of Company 37 is claimed');
+select pg_temp.keep('b37c', pg_temp.begin_b(pg_temp.latest_build(37)));
+select pg_temp.keep('s37c', pg_temp.settle(pg_temp.latest_build(37), 'b-run', pg_temp.ok_runs(pg_temp.res('b37c')),
+  pg_temp.counts(1, 1), pg_temp.sections(array['what_they_do']), jsonb_build_array(
+    pg_temp.item('what_they_do', 1, 'A line whose source cannot be cited.', 1,
+      jsonb_build_array(pg_temp.web_ev(1, 'http://example.com/not-https', 'Research', 'example.com'))))));
+select is(pg_temp.res('s37c'), '{"outcome":"superseded"}'::jsonb, 'the third build is superseded: two before it were');
+select is(pg_temp.bstatus_count(37, 'superseded') || ':' || pg_temp.bstatus_count(37, 'queued'), '3:1',
+  'three builds are superseded and the next one is queued');
+select is(pg_temp.claim(pg_temp.latest_build(37))->>'outcome', 'claimed', 'the fourth build of Company 37 is claimed');
+select pg_temp.keep('b37d', pg_temp.begin_b(pg_temp.latest_build(37)));
+select pg_temp.keep('s37d', pg_temp.settle(pg_temp.latest_build(37), 'b-run', pg_temp.ok_runs(pg_temp.res('b37d')),
+  pg_temp.counts(1, 1), pg_temp.sections(array['what_they_do']), jsonb_build_array(
+    pg_temp.item('what_they_do', 1, 'A line whose source cannot be cited.', 1,
+      jsonb_build_array(pg_temp.web_ev(1, 'http://example.com/not-https', 'Research', 'example.com'))))));
+select is(pg_temp.res('s37d'), '{"outcome":"failed","errorCode":"version_refused"}'::jsonb,
+  'the fourth is not read again: three in a row were superseded');
+select is(pg_temp.bstate(pg_temp.latest_build(37)), 'failed:version_refused:1:member_request:false', 'it failed as version_refused');
+select is(pg_temp.bstatus_count(37, 'queued') || ':' || pg_temp.bstatus_count(37, 'composing'), '0:0', 'and queued nothing');
+select is(pg_temp.run_state(pg_temp.first_run(pg_temp.res('b37d'))), 'succeeded:-:calculated:1234:100', 'its call was still settled and priced');
+select is(pg_temp.version_count(37), 0, 'no version was published');
+reset role;
+set local role provena_worker;
+select pg_temp.sweep();
+select is(pg_temp.bstatus_count(37, 'queued'), 0, 'the sweep leaves the Company alone for the cooldown');
+reset role;
+select pg_temp.set_build(pg_temp.latest_build(37), $set$completed_at = pg_catalog.statement_timestamp() - interval '61 minutes'$set$);
+set local role provena_worker;
+select pg_temp.sweep();
+select is(pg_temp.bstatus_count(37, 'queued'), 1, 'and queues a build again once it has passed');
+
 -- A composing build whose run is gone is ended by the sweep once its lease has lapsed, so the Brain can be
 -- built again after the cooldown.
 reset role;
