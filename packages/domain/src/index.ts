@@ -1879,6 +1879,7 @@ export {
   contextMemberQuestionMaximumCharacters,
   contextMemberQuestionRetentionDays,
   contextMemberQuestionSourceNames,
+  contextMemberQuestionToolInstructionWords,
   contextMemberQuestionToolPhrases,
   contextMemberQuestionToolPrefix,
   contextMemberQuestionToolWords,

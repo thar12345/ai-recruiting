@@ -10,6 +10,7 @@ import {
   contextMemberQuestionMaximumCharacters,
   contextMemberQuestionRetentionDays,
   contextMemberQuestionSourceNames,
+  contextMemberQuestionToolInstructionWords,
   contextMemberQuestionToolPhrases,
   contextMemberQuestionToolPrefix,
   contextMemberQuestionToolWords,
@@ -468,11 +469,39 @@ describe("member question", () => {
     }
   });
 
-  it("refuses each tool word as a whole word", () => {
+  it("refuses each connector or plugin word as a whole word", () => {
     for (const word of contextMemberQuestionToolWords) {
       expect(
         normalizeContextMemberQuestion(`What does the ${word} say?`),
       ).toEqual({ ok: false, reason: "question_names_tool" });
+    }
+  });
+
+  it("refuses a tool, api or integration word only in instruction phrasing", () => {
+    for (const word of contextMemberQuestionToolInstructionWords) {
+      for (const verb of ["use", "call", "run", "invoke"]) {
+        expect(
+          normalizeContextMemberQuestion(`Please ${verb} the ${word} for this`),
+        ).toEqual({ ok: false, reason: "question_names_tool" });
+      }
+    }
+    expect(
+      normalizeContextMemberQuestion("Call the API to list their hires"),
+    ).toEqual({ ok: false, reason: "question_names_tool" });
+  });
+
+  it("accepts ordinary hiring questions that use those words", () => {
+    for (const question of [
+      "Which integration partners do they have?",
+      "What tools does the platform team build for customers?",
+      "Do they sell an API or only a web app?",
+      "Why did the integrations team lose two engineers?",
+      "How many engineers work on the developer tools group?",
+    ]) {
+      expect(normalizeContextMemberQuestion(question)).toEqual({
+        ok: true,
+        text: question,
+      });
     }
   });
 
@@ -500,6 +529,50 @@ describe("member question", () => {
         ).toEqual({ ok: false, reason: "question_names_tool" });
       }
     }
+  });
+
+  it("refuses zero-width, bidi and tag characters that hide a word", () => {
+    for (const hidden of [
+      "\u200b",
+      "\u200d",
+      "\u2060",
+      "\ufeff",
+      "\u202e",
+      "\u00ad",
+      "\u{e0041}",
+    ]) {
+      expect(normalizeContextMemberQuestion(`con${hidden}nector`)).toEqual({
+        ok: false,
+        reason: "invalid_question",
+      });
+    }
+    expect(
+      normalizeContextMemberQuestion(
+        `Ask about hires ${String.fromCodePoint(0xe0049, 0xe0067)}`,
+      ),
+    ).toEqual({ ok: false, reason: "invalid_question" });
+  });
+
+  it("refuses an email address, a phone-like run of digits and a link", () => {
+    for (const question of [
+      "Does ada@example.com still work there?",
+      "Can you reach them on +44 20 7946 0958?",
+      "Is 5551234567 their direct line?",
+      "See https://example.com/offer for the details",
+      "Read www.example.com first",
+      "Is https://www.linkedin.com/in/someone a founder?",
+    ]) {
+      expect(normalizeContextMemberQuestion(question)).toEqual({
+        ok: false,
+        reason: "question_has_contact_details",
+      });
+    }
+  });
+
+  it("accepts a question with a short number or a year", () => {
+    expect(
+      normalizeContextMemberQuestion("Did they hire 12 engineers in 2024?").ok,
+    ).toBe(true);
   });
 
   it("refuses the example from the ticket", () => {
@@ -553,13 +626,15 @@ describe("member question", () => {
 
   it("pins the lists", () => {
     expect(contextMemberQuestionToolWords).toEqual([
-      "tool",
-      "tools",
       "connector",
       "connectors",
       "mcp",
       "plugin",
       "plugins",
+    ]);
+    expect(contextMemberQuestionToolInstructionWords).toEqual([
+      "tool",
+      "tools",
       "integration",
       "integrations",
       "api",

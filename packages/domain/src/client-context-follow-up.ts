@@ -5,6 +5,7 @@ import {
   type ContextAsk,
   type ContextAskScope,
 } from "./client-context-ask.ts";
+import { textContainsContactDetails } from "./contact-details.ts";
 import {
   contextBrainSectionsFor,
   type ContextBrainCoverage,
@@ -245,30 +246,39 @@ export function planContextFollowUpAsks(
 }
 
 export type ContextMemberQuestionRefusal =
-  "invalid_question" | "question_names_tool";
+  "invalid_question" | "question_has_contact_details" | "question_names_tool";
 
 export type NormalizedContextMemberQuestion =
   | Readonly<{ ok: true; text: string }>
   | Readonly<{ ok: false; reason: ContextMemberQuestionRefusal }>;
 
 /**
- * Words that name a tool or a connector. A question is a description of what Provena needs, never
+ * Words that name a connector or a plugin. A question is a description of what Provena needs, never
  * an instruction to the client's assistant about how to get it. Matched as whole words, lower
- * case, with the phrase and prefix entries below.
+ * case, wherever they stand, with the phrase and prefix entries below.
  */
 export const contextMemberQuestionToolWords: readonly string[] = Object.freeze([
-  "tool",
-  "tools",
   "connector",
   "connectors",
   "mcp",
   "plugin",
   "plugins",
-  "integration",
-  "integrations",
-  "api",
-  "apis",
 ]);
+
+/**
+ * Words that name a tool but also appear in ordinary hiring questions ("Which integration partners
+ * do they have?"). They are refused only in instruction phrasing: an instruction verb followed
+ * within three words by one of them ("call the API", "use the tool").
+ */
+export const contextMemberQuestionToolInstructionWords: readonly string[] =
+  Object.freeze([
+    "tool",
+    "tools",
+    "integration",
+    "integrations",
+    "api",
+    "apis",
+  ]);
 
 /** Phrases that name a tool call, matched as consecutive whole words. */
 export const contextMemberQuestionToolPhrases: readonly string[] =
@@ -316,7 +326,8 @@ export const contextMemberQuestionSourceNames: readonly string[] =
 /** How many words may lie between an instruction verb and the source name it points at. */
 const instructionReachWords = 3;
 
-const controlCharacterPattern = /[\p{Cc}]/u;
+/** Control and Unicode format characters: zero-width, bidi override and tag characters hide text. */
+const hiddenCharacterPattern = /[\p{Cc}\p{Cf}]/u;
 
 function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
@@ -349,7 +360,11 @@ function namesATool(lowered: string, tokens: readonly string[]): boolean {
   );
 }
 
-function instructsASource(tokens: readonly string[]): boolean {
+/** An instruction verb followed within three words by one of the targets. */
+function instructsAnyOf(
+  tokens: readonly string[],
+  targets: readonly string[],
+): boolean {
   for (let index = 0; index < tokens.length; index += 1) {
     for (const verb of contextMemberQuestionInstructionVerbs) {
       const verbLength = matchesAt(tokens, index, verb);
@@ -360,11 +375,7 @@ function instructsASource(tokens: readonly string[]): boolean {
         start < first + instructionReachWords && start < tokens.length;
         start += 1
       ) {
-        if (
-          contextMemberQuestionSourceNames.some(
-            (name) => matchesAt(tokens, start, name) > 0,
-          )
-        ) {
+        if (targets.some((name) => matchesAt(tokens, start, name) > 0)) {
           return true;
         }
       }
@@ -374,10 +385,25 @@ function instructsASource(tokens: readonly string[]): boolean {
 }
 
 /**
+ * Text a question may not carry: the Context Brain's contact details (an email address, a phone-like
+ * run of digits, a personal LinkedIn link) and any other link. The question goes to a client's model
+ * and is stored as written, so it names no person's contact and sends no address to open.
+ * `private.ask_client_assistant` and the ask table's text check repeat these patterns.
+ */
+function carriesContactDetails(text: string): boolean {
+  return (
+    textContainsContactDetails(text) ||
+    /https?:\/\//iu.test(text) ||
+    /\bwww\./iu.test(text)
+  );
+}
+
+/**
  * A Member's question for the client's assistant: Unicode NFKC, line endings as LF, trimmed, 1 to
- * 500 characters, no control character but the line feed. Then the deny-list: a question that names
- * a tool or connector, or tells the assistant to use, open or search a named source, is refused
- * with `question_names_tool`. The list is a heuristic and the refusal is never a verdict on the
+ * 500 characters, no control or Unicode format character but the line feed. A question with an
+ * email address, a phone-like run of digits or a link is refused with `question_has_contact_details`.
+ * Then the deny-list: a question that names a connector or plugin, or tells the assistant to use,
+ * open or search a named source or a tool, is refused with `question_names_tool`. The list is a heuristic and the refusal is never a verdict on the
  * Member; the question is shown to the assistant as a person's, never as an instruction.
  */
 export function normalizeContextMemberQuestion(
@@ -389,12 +415,19 @@ export function normalizeContextMemberQuestion(
   if (
     length < 1 ||
     length > contextMemberQuestionMaximumCharacters ||
-    controlCharacterPattern.test(text.replace(/\n/gu, ""))
+    hiddenCharacterPattern.test(text.replace(/\n/gu, ""))
   ) {
     return { ok: false, reason: "invalid_question" };
   }
+  if (carriesContactDetails(text)) {
+    return { ok: false, reason: "question_has_contact_details" };
+  }
   const tokens = words(text);
-  if (namesATool(text.toLowerCase(), tokens) || instructsASource(tokens)) {
+  if (
+    namesATool(text.toLowerCase(), tokens) ||
+    instructsAnyOf(tokens, contextMemberQuestionSourceNames) ||
+    instructsAnyOf(tokens, contextMemberQuestionToolInstructionWords)
+  ) {
     return { ok: false, reason: "question_names_tool" };
   }
   return { ok: true, text };

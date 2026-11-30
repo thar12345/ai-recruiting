@@ -409,6 +409,25 @@ describe("askClientAssistant", () => {
     expect(fake.askClientAssistant).not.toHaveBeenCalled();
   });
 
+  it("refuses a question with contact details before the port, with no text in the answer", async () => {
+    const fake = port();
+    const result = await askClientAssistant(fake, {
+      ...command,
+      questionText: "Does ada@example.com still work there?",
+    });
+    expect(result).toEqual({ outcome: "question_has_contact_details" });
+    expect(JSON.stringify(result)).not.toContain("ada");
+    expect(fake.askClientAssistant).not.toHaveBeenCalled();
+  });
+
+  it("refuses a question that hides a character before the port", async () => {
+    const fake = port();
+    await expect(
+      askClientAssistant(fake, { ...command, questionText: "con\u200bnector" }),
+    ).resolves.toEqual({ outcome: "invalid_question" });
+    expect(fake.askClientAssistant).not.toHaveBeenCalled();
+  });
+
   it.each(["", "   ", "a".repeat(501), "bad\u0007text", 7, null])(
     "refuses an unusable question before the port",
     async (questionText) => {
