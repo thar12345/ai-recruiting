@@ -729,6 +729,42 @@ test("poll mode through the command syncs now and stops on the signal", async ()
   );
 });
 
+test("poll mode releases the consent port before its first sync and keeps no lock while it runs", async () => {
+  await withConnector(
+    {
+      allowedSourceGroups: primaryGroups,
+      roleTitles: corpus.roles.map((r) => r.title),
+    },
+    async (fake) => {
+      const output = lines();
+      const consent = fake.consentPort();
+      let stop: () => void = fail;
+      const finished = runSimulatedAssistantCli(
+        argvFor(fake, "--mode", "poll", "--interval-minutes", "1"),
+        output.io,
+        {
+          openConsent: () => Promise.resolve(consent),
+          sleep: () => Promise.resolve(),
+          timers: fakeTimers().timers,
+          onStopSignal: (handler) => {
+            stop = handler;
+            return () => undefined;
+          },
+        },
+      );
+      for (let index = 0; index < 200 && output.out.length === 0; index += 1)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(output.out.length, 1);
+      // The sync has run and the process is still polling, yet the port closed before any tool call.
+      assert.deepEqual(consent.closes(), { count: 1, toolCallsAtClose: 0 });
+      assert.ok(fake.toolCalls > 0);
+      stop();
+      assert.equal(await finished, 0);
+      assert.equal(consent.closes().count, 1);
+    },
+  );
+});
+
 test("fired mode through the command syncs when the bell fires and stops on the signal", async () => {
   await withConnector(
     {

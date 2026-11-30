@@ -87,6 +87,32 @@ test("signIn registers, authorizes through consent, exchanges the code and conne
   );
 });
 
+test("the consent port is closed once Allow is done, before the session is used and not again", async () => {
+  await withConnector(
+    { allowedSourceGroups: primaryGroups, roleTitles },
+    async (fake) => {
+      const consent = fake.consentPort();
+      const session = await signIn(signInOptions(fake, consent));
+      try {
+        assert.deepEqual(consent.closes(), { count: 1, toolCallsAtClose: 0 });
+        await mcpToolPort(session.client).call("provena_connection_status", {});
+        assert.equal(consent.closes().count, 1);
+      } finally {
+        await session.close();
+      }
+      assert.equal(consent.closes().count, 1);
+    },
+  );
+});
+
+test("the consent port is closed when sign-in stops", async () => {
+  await withConnector({ allowedSourceGroups: primaryGroups }, async (fake) => {
+    const consent = fake.consentPort("needs_review");
+    await failureOf(signIn(signInOptions(fake, consent)));
+    assert.equal(consent.closes().count, 1);
+  });
+});
+
 test("a whole sync of the primary profile sends its items and reports each ask", async () => {
   await withConnector(
     { allowedSourceGroups: primaryGroups, roleTitles },

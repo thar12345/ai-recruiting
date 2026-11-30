@@ -442,12 +442,15 @@ async function openLocalConsent(): Promise<ConsentPort> {
 /** A port that opens its database only when consent is reached, so a refused sign-in never opens it. */
 function lazyConsent(open: () => Promise<ConsentPort>): ConsentPort {
   let opened: Promise<ConsentPort> | undefined;
+  let closed = false;
   return {
     accept: async (request) => {
       opened ??= open();
       return (await opened).accept(request);
     },
     close: async () => {
+      if (closed) return;
+      closed = true;
       if (opened !== undefined) await (await opened).close();
     },
   };

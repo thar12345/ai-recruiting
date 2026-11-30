@@ -173,17 +173,31 @@ export class FakeConnector {
   consentPort(
     refuse?: ConsentAnswer["outcome"],
     tamper: (answer: ConsentAnswer) => ConsentAnswer = (answer) => answer,
-  ): ConsentPort & { readonly accepted: ConsentRequest[] } {
+  ): ConsentPort & {
+    readonly accepted: ConsentRequest[];
+    /** How many times the port was closed, and how many tool calls had been made at the last close. */
+    readonly closes: () => Readonly<{
+      count: number;
+      toolCallsAtClose: number;
+    }>;
+  } {
     const accepted: ConsentRequest[] = [];
+    let count = 0;
+    let toolCallsAtClose = -1;
     return {
       accepted,
+      closes: () => ({ count, toolCallsAtClose }),
       accept: (request) => {
         accepted.push(request);
         if (refuse !== undefined && refuse !== "connected")
           return Promise.resolve({ outcome: refuse });
         return Promise.resolve(tamper(this.grant(request.handle)));
       },
-      close: () => Promise.resolve(),
+      close: () => {
+        count += 1;
+        toolCallsAtClose = this.toolCalls;
+        return Promise.resolve();
+      },
     };
   }
 

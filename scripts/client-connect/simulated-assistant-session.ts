@@ -279,11 +279,18 @@ export async function signIn(options: SignInOptions): Promise<SignedInSession> {
     consent: options.consent,
     fetch: guarded,
   });
-  const started = await auth(provider, {
-    serverUrl: connectorUrl,
-    resourceMetadataUrl: metadataUrl,
-    fetchFn: guarded,
-  });
+  let started;
+  try {
+    started = await auth(provider, {
+      serverUrl: connectorUrl,
+      resourceMetadataUrl: metadataUrl,
+      fetchFn: guarded,
+    });
+  } finally {
+    // Allow is the only step that needs the consent port, and a port may hold the local Supabase
+    // lock, which no other local command can take while it is held. A long-lived mode must not keep it.
+    await options.consent.close().catch(() => undefined);
+  }
   const code = provider.callback?.get("code");
   if (started !== "REDIRECT" || code === null || code === undefined)
     throw new SignInFailed("not_authorized");
@@ -310,7 +317,6 @@ export async function signIn(options: SignInOptions): Promise<SignedInSession> {
     client,
     close: async () => {
       await client.close().catch(() => undefined);
-      await options.consent.close().catch(() => undefined);
     },
   };
 }
