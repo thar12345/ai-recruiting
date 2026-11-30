@@ -24,7 +24,12 @@ import ts from "typescript";
  * 4. an import of the catalogue (`talentIntelligencePolicyDefaults`, `talentIntelligencePolicySettings`,
  *    `findTalentIntelligencePolicySetting`), because a module reads a pinned version and never the defaults.
  *    A database repository may import `findTalentIntelligencePolicySetting`: it reads a setting's limits to
- *    bound what a door answers, and a limit is the database's own table, not a default.
+ *    bound what a door answers, and a limit is the database's own table, not a default. Rule 5 below keeps
+ *    it to limits. A namespace import (`import * as`) of the catalogue's module or of `@provena/domain` is
+ *    refused the same way, because it carries every catalogue name;
+ * 5. a read of a setting's `.default`, which no module needs: a repository reads `.minimum` and `.maximum`.
+ *    The domain's own settings field names (`minCompanyStints`, `maxAgeYears`, ...) are matched exactly as
+ *    well as by the words of the column name.
  *
  * What it cannot see is a bare number that has no name (`slice(0, 2)`): the behavioural vectors of each
  * setting cover that. Constants that are not policy defaults (a provider's result clamp, a timeout, a
@@ -99,6 +104,9 @@ const catalogueNames: ReadonlySet<string> = new Set([
   "findTalentIntelligencePolicySetting",
 ]);
 
+/** A namespace import of either carries every catalogue name, so it is refused like the names. */
+const catalogueModules = /(?:^|\/)policy(?:\.ts)?$|^@provena\/domain$/u;
+
 const ignoredWords: ReadonlySet<string> = new Set([
   "micro",
   "usd",
@@ -127,6 +135,23 @@ function wordsOf(identifier: string): ReadonlySet<string> {
   );
 }
 
+/**
+ * The names the domain's settings types give a setting, for the settings that have one. An identifier of
+ * exactly this name that is assigned the setting's default is the same hard-coded number whatever the
+ * column's longer name says.
+ */
+const settingFieldNames: Readonly<Record<string, readonly string[]>> = {
+  company_as_of_headcount_tolerance_months: ["headcountToleranceMonths"],
+  company_early_joiner_before_stage_rank: ["earlyJoinerBeforeStageRank"],
+  company_early_joiner_headcount_under: ["earlyJoinerHeadcountUnder"],
+  tenure_baseline_max_age_years: ["maxAgeYears"],
+  tenure_baseline_min_company_stints: ["minCompanyStints"],
+  tenure_baseline_min_size_band_stints: ["minSizeBandStints"],
+  tenure_longer_from_percent: ["longerFromPercent"],
+  tenure_much_longer_from_percent: ["muchLongerFromPercent"],
+  tenure_typical_from_percent: ["typicalFromPercent"],
+};
+
 const namedDefaults = talentIntelligencePolicySettings.flatMap((setting) =>
   setting.kind === "integer"
     ? [
@@ -137,6 +162,7 @@ const namedDefaults = talentIntelligencePolicySettings.flatMap((setting) =>
             .split("_")
             .filter((word) => !ignoredWords.has(word))
             .map(stem),
+          fieldNames: settingFieldNames[setting.key] ?? [],
         },
       ]
     : [],
@@ -252,12 +278,33 @@ function findPolicyLiterals(
         for (const setting of namedDefaults) {
           if (
             setting.value === value &&
-            setting.words.every((word) => words.has(word))
+            (setting.fieldNames.includes(name) ||
+              setting.words.every((word) => words.has(word)))
           ) {
             add(node, `${name} = ${value} is the default of ${setting.key}`);
           }
         }
       }
+    }
+    if (
+      (ts.isPropertyAccessExpression(node) && node.name.text === "default") ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        node.argumentExpression.text === "default")
+    ) {
+      add(node, "reads a setting's default");
+    }
+    if (
+      ts.isImportDeclaration(node) &&
+      node.importClause?.namedBindings &&
+      ts.isNamespaceImport(node.importClause.namedBindings) &&
+      catalogueModules.test(
+        ts.isStringLiteralLike(node.moduleSpecifier)
+          ? node.moduleSpecifier.text
+          : "",
+      )
+    ) {
+      add(node, "imports the catalogue's module as a namespace");
     }
     if (ts.isImportDeclaration(node) && node.importClause?.namedBindings) {
       const bindings = node.importClause.namedBindings;
@@ -444,6 +491,28 @@ describe("a planted policy literal", () => {
     ]);
   });
 
+  it("is found when the domain's own settings field name gets the setting's default", () => {
+    assert.deepEqual(find("const minCompanyStints = 10;"), [
+      "minCompanyStints = 10 is the default of tenure_baseline_min_company_stints",
+    ]);
+    assert.deepEqual(
+      find("const settings = { minCompanyStints: 10, minSizeBandStints: 30 };"),
+      [
+        "minCompanyStints = 10 is the default of tenure_baseline_min_company_stints",
+        "minSizeBandStints = 30 is the default of tenure_baseline_min_size_band_stints",
+      ],
+    );
+    assert.deepEqual(
+      find("class A { maxAgeYears = 6; typicalFromPercent = 75; }"),
+      [
+        "maxAgeYears = 6 is the default of tenure_baseline_max_age_years",
+        "typicalFromPercent = 75 is the default of tenure_typical_from_percent",
+      ],
+    );
+    assert.deepEqual(find("const minCompanyStints = 11;"), []);
+    assert.deepEqual(find("const minCompanyStints = policy.minCompany;"), []);
+  });
+
   it("is found as a table of defaults, once, whatever is inside it", () => {
     assert.deepEqual(
       find(
@@ -475,6 +544,38 @@ describe("a planted policy literal", () => {
       ),
       ["imports the catalogue's findTalentIntelligencePolicySetting"],
     );
+  });
+
+  it("is found when a module reads a setting's default, whatever the file", () => {
+    for (const file of [
+      "planted.ts",
+      "packages/database/src/talent-intelligence/x-repository.ts",
+    ]) {
+      assert.deepEqual(
+        find("const value = setting.default;", file),
+        ["reads a setting's default"],
+        file,
+      );
+      assert.deepEqual(
+        find('const value = setting["default"];', file),
+        ["reads a setting's default"],
+        file,
+      );
+    }
+    assert.deepEqual(
+      find("const low = setting.minimum + setting.maximum;"),
+      [],
+    );
+  });
+
+  it("is found when a module imports the catalogue as a namespace", () => {
+    assert.deepEqual(find('import * as policy from "./policy.ts";'), [
+      "imports the catalogue's module as a namespace",
+    ]);
+    assert.deepEqual(find('import * as domain from "@provena/domain";'), [
+      "imports the catalogue's module as a namespace",
+    ]);
+    assert.deepEqual(find('import * as path from "node:path";'), []);
   });
 
   it("lets a database repository read a limit", () => {
