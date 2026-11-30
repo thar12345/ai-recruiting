@@ -489,13 +489,12 @@ export function draftContextBrainItems(
           conflictLost += 1;
           continue;
         }
-        const verdict =
-          input.judge?.({
-            section: section.section,
-            text: item.text,
-            standingRefs: standing,
-            callRefs: sentRefs,
-          }) ?? { section: section.section };
+        const verdict = input.judge?.({
+          section: section.section,
+          text: item.text,
+          standingRefs: standing,
+          callRefs: sentRefs,
+        }) ?? { section: section.section };
         if ("drop" in verdict) {
           tally(verdict.drop);
           continue;
@@ -593,9 +592,7 @@ export function buildContextBrainCompositionDraft(
     (first, second) => {
       const a = sides(first);
       const b = sides(second);
-      return a === null || b === null
-        ? null
-        : settleContextBrainConflict(a, b);
+      return a === null || b === null ? null : settleContextBrainConflict(a, b);
     },
   );
   const drafted = draftContextBrainItems({
