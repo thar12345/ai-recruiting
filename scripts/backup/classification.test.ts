@@ -64,6 +64,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.person_profile_refresh_queue_cursor",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.schema_revisions",
     },
     {

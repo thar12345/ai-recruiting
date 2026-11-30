@@ -10,7 +10,7 @@
 -- The whole suite is one transaction, so every row it writes is undone with it. People that existed before the
 -- suite are excluded from the facts claim, and every request is made for a person this suite creates.
 begin;
-select plan(378);
+select plan(396);
 
 create temporary table pr_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -27,6 +27,7 @@ insert into pr_objects (signature, runtime_role, volatility) values
   ('private.person_profile_refresh_error_code_is_known(text)', null, 'i'),
   ('private.person_profile_refresh_json_text_or_null(jsonb, integer)', null, 'i'),
   ('private.person_profile_refresh_row_is_valid(jsonb)', null, 'i'),
+  ('private.person_profile_refresh_moved_month_is_valid(text, timestamp with time zone)', null, 's'),
   ('private.person_profile_refresh_move_is_valid(jsonb)', null, 's'),
   ('private.queue_person_profile_refresh(uuid, text, uuid, uuid, text, uuid, boolean)', null, 'v'),
   ('private.interrupt_stale_person_profile_refreshes(timestamp with time zone)', null, 'v'),
@@ -54,12 +55,12 @@ select is((select pg_catalog.count(*)::integer from app.schema_revisions as revi
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor');
 select is((select pg_catalog.count(*)::integer from pr_objects as object_row
-  where pg_catalog.to_regprocedure(object_row.signature) is not null), 23,
-  'the fifteen helpers and the eight doors exist');
+  where pg_catalog.to_regprocedure(object_row.signature) is not null), 24,
+  'the sixteen helpers and the eight doors exist');
 select is((select pg_catalog.count(*)::integer from pr_objects as object_row
   join pg_catalog.pg_proc as proc_row on proc_row.oid = pg_catalog.to_regprocedure(object_row.signature)
   where proc_row.provolatile::text = object_row.volatility and proc_row.prosecdef
-    and proc_row.proconfig = array['search_path=""']), 23,
+    and proc_row.proconfig = array['search_path=""']), 24,
   'each is security definer with an empty search path and the volatility it needs');
 select is((select pg_catalog.count(*)::integer
   from pr_objects as object_row
@@ -101,8 +102,8 @@ select function_privs_are('private', 'begin_person_profile_refresh', array['uuid
   'provena_dataset_reader', array[]::text[], 'the dataset reader cannot begin');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
-    and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-765.%'), 23,
-  'twenty-three functions carry a comment of this ticket');
+    and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-765.%'), 24,
+  'twenty-four functions carry a comment of this ticket');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and proc_row.proname = 'talent_intelligence_policy_limits'
@@ -476,16 +477,20 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
 
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_class as class_row
   where class_row.oid in ('app.person_profile_refreshes'::pg_catalog.regclass,
-      'app.person_moves'::pg_catalog.regclass) and class_row.relrowsecurity), 2,
-  'row-level security is enabled on both tables');
+      'app.person_moves'::pg_catalog.regclass,
+      'app.person_profile_refresh_queue_cursor'::pg_catalog.regclass) and class_row.relrowsecurity), 3,
+  'row-level security is enabled on all three tables');
 select is((select pg_catalog.string_agg(policy_row.tablename || ':' || policy_row.policyname || ':'
     || policy_row.cmd, ',' order by policy_row.tablename)
   from pg_catalog.pg_policies as policy_row
-  where policy_row.schemaname = 'app' and policy_row.tablename in ('person_profile_refreshes', 'person_moves')),
-  'person_moves:backup_select:SELECT,person_profile_refreshes:backup_select:SELECT',
+  where policy_row.schemaname = 'app' and policy_row.tablename in ('person_profile_refreshes', 'person_moves',
+    'person_profile_refresh_queue_cursor')),
+  'person_moves:backup_select:SELECT,person_profile_refresh_queue_cursor:backup_select:SELECT,'
+  || 'person_profile_refreshes:backup_select:SELECT',
   'only the backup read policy exists on each');
 select is((select pg_catalog.count(*)::integer
-  from (values ('app.person_profile_refreshes'), ('app.person_moves')) as table_row (name)
+  from (values ('app.person_profile_refreshes'), ('app.person_moves'),
+    ('app.person_profile_refresh_queue_cursor')) as table_row (name)
   cross join (values ('provena_web'), ('provena_worker'), ('provena_release_operator'),
     ('provena_dataset_reader'), ('anon'), ('authenticated'), ('service_role'), ('authenticator'),
     ('supabase_auth_admin'), ('public')) as runtime_role (role_name)
@@ -493,17 +498,19 @@ select is((select pg_catalog.count(*)::integer
     'SELECT,INSERT,UPDATE,DELETE')), 0,
   'no runtime and not the dataset reader holds a table privilege');
 select is((select pg_catalog.count(*)::integer
-  from (values ('app.person_profile_refreshes'), ('app.person_moves')) as table_row (name)
+  from (values ('app.person_profile_refreshes'), ('app.person_moves'),
+    ('app.person_profile_refresh_queue_cursor')) as table_row (name)
   where pg_catalog.has_table_privilege('provena_backup', table_row.name, 'SELECT')
-    and not pg_catalog.has_table_privilege('provena_backup', table_row.name, 'INSERT,UPDATE,DELETE')), 2,
-  'the backup role can read both and write neither');
+    and not pg_catalog.has_table_privilege('provena_backup', table_row.name, 'INSERT,UPDATE,DELETE')), 3,
+  'the backup role can read all three and write none');
 select is((select pg_catalog.string_agg(index_row.indexname || '=' || (index_row.indexdef like 'CREATE UNIQUE%')::text,
     ',' order by index_row.indexname)
   from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'person_profile_refreshes'
     and index_row.indexname like 'person_profile_refreshes\_%' and index_row.indexname <> 'person_profile_refreshes_pkey'
     and index_row.indexname <> 'person_profile_refreshes_idempotency_key_key'),
-  'person_profile_refreshes_dispatching_idx=false,person_profile_refreshes_due_idx=false,'
+  'person_profile_refreshes_claim_idx=false,person_profile_refreshes_dispatching_idx=false,'
+  || 'person_profile_refreshes_due_idx=false,'
   || 'person_profile_refreshes_one_dispatch_a_day_key=true,person_profile_refreshes_one_open_key=true,'
   || 'person_profile_refreshes_person_idx=false',
   'the two fences are unique indexes and the others are plain');
@@ -511,9 +518,28 @@ select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_
   from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'person_profile_refreshes'
     and index_row.indexdef like '%WHERE%'),
-  'person_profile_refreshes_dispatching_idx,person_profile_refreshes_due_idx,'
-  || 'person_profile_refreshes_one_dispatch_a_day_key,person_profile_refreshes_one_open_key',
-  'four of them are partial');
+  'person_profile_refreshes_claim_idx,person_profile_refreshes_dispatching_idx,'
+  || 'person_profile_refreshes_due_idx,person_profile_refreshes_one_dispatch_a_day_key,'
+  || 'person_profile_refreshes_one_open_key',
+  'five of them are partial');
+select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
+  where constraint_row.contype = 'f' and constraint_row.conrelid in (
+      'app.person_profile_refreshes'::pg_catalog.regclass, 'app.person_moves'::pg_catalog.regclass)
+    and constraint_row.confdeltype <> 'r'), 0,
+  'every foreign key of both tables restricts a delete, so a person, Role, snapshot or company with a refresh is never removed from under it');
+select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
+  where constraint_row.contype = 'f' and constraint_row.conrelid in (
+      'app.person_profile_refreshes'::pg_catalog.regclass, 'app.person_moves'::pg_catalog.regclass)), 11,
+  'and there are eleven of them');
+select is(pg_temp.n($q$select pg_catalog.count(*) from app.person_profile_refresh_queue_cursor
+  where singleton and after_candidacy_id is null and window_size = 2000$q$), 1,
+  'the queue cursor holds its one row, at the start, with a window of two thousand');
+select is(pg_temp.trap('insert into app.person_profile_refresh_queue_cursor (singleton) values (false)'),
+  'person_profile_refresh_queue_cursor_one_row_check', 'a second cursor row is refused');
+select is(pg_temp.trap('update app.person_profile_refresh_queue_cursor set window_size = 0'),
+  'person_profile_refresh_queue_cursor_window_check', 'a window of none is refused');
+select is(pg_temp.trap('update app.person_profile_refresh_queue_cursor set window_size = 10001'),
+  'person_profile_refresh_queue_cursor_window_check', 'and one over ten thousand');
 
 -- A valid pending request of a Member for the person 90, with any column replaced.
 create function pg_temp.ins(p_over jsonb default '{}'::jsonb) returns text language sql as $function$
@@ -790,6 +816,116 @@ select $vectors$
       "notFoundRetryDays": 365,
       "expected": "2026-02-28T00:00:00.000Z"
     }
+  ],
+  "movedMonth": [
+    {
+      "name": "the current month",
+      "month": "2026-08-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "the month before",
+      "month": "2026-07-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "the next month",
+      "month": "2026-09-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "two months ahead",
+      "month": "2026-10-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a far future year",
+      "month": "2099-01-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "the first month the range holds",
+      "month": "1900-01-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "the month before the range",
+      "month": "1899-12-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a year below the pattern",
+      "month": "0999-01-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a day that is not the first",
+      "month": "2026-08-15",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a month of zero",
+      "month": "2026-00-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a month of thirteen",
+      "month": "2026-13-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "a month without its leading zero",
+      "month": "2026-8-01",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "text that is not a date",
+      "month": "soon",
+      "now": "2026-08-15T10:00:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "the next month across a year end",
+      "month": "2027-01-01",
+      "now": "2026-12-31T23:59:59.000Z",
+      "valid": true
+    },
+    {
+      "name": "two months across a year end",
+      "month": "2027-02-01",
+      "now": "2026-12-31T23:59:59.000Z",
+      "valid": false
+    },
+    {
+      "name": "a month end in UTC counts as that month",
+      "month": "2026-08-01",
+      "now": "2026-07-31T23:30:00.000Z",
+      "valid": true
+    },
+    {
+      "name": "and the month after it is out of range",
+      "month": "2026-09-01",
+      "now": "2026-07-31T23:30:00.000Z",
+      "valid": false
+    },
+    {
+      "name": "the first instant of a month",
+      "month": "2026-09-01",
+      "now": "2026-08-01T00:00:00.000Z",
+      "valid": true
+    }
   ]
 }
 $vectors$::jsonb as doc;
@@ -803,6 +939,24 @@ select is(pg_temp.q($q$select (pg_catalog.count(*) = 14
       is not distinct from (case_row.value ->> 'expected')::timestamptz) = pg_catalog.count(*))::text
   from pr_vectors, pg_catalog.jsonb_array_elements(pr_vectors.doc -> 'nextEligibleAt') as case_row (value)$q$),
   'true', 'every shared vector gives the same next eligible time in SQL as in TypeScript');
+select is(pg_temp.q($q$select (pg_catalog.count(*) = 18
+    and pg_catalog.count(*) filter (where private.person_profile_refresh_moved_month_is_valid(
+      case_row.value ->> 'month', (case_row.value ->> 'now')::timestamptz)
+      = (case_row.value ->> 'valid')::boolean) = pg_catalog.count(*))::text
+  from pr_vectors, pg_catalog.jsonb_array_elements(pr_vectors.doc -> 'movedMonth') as case_row (value)$q$),
+  'true', 'every shared vector accepts the same moved month in SQL as in TypeScript');
+select is(pg_temp.q($q$select private.person_profile_refresh_move_is_valid(pg_catalog.jsonb_build_object(
+    'fromName', 'A', 'fromProvider', 'crust', 'fromProviderCompanyId', null, 'fromDomain', null,
+    'toName', 'B', 'toProviderCompanyId', null, 'toDomain', null,
+    'movedMonth', pg_catalog.to_char(pg_catalog.date_trunc('month', pg_catalog.timezone('UTC',
+      pg_catalog.transaction_timestamp())) + interval '1 month', 'YYYY-MM-DD')))::text$q$), 'true',
+  'a move whose month is the first of next month is valid now');
+select is(pg_temp.q($q$select private.person_profile_refresh_move_is_valid(pg_catalog.jsonb_build_object(
+    'fromName', 'A', 'fromProvider', 'crust', 'fromProviderCompanyId', null, 'fromDomain', null,
+    'toName', 'B', 'toProviderCompanyId', null, 'toDomain', null,
+    'movedMonth', pg_catalog.to_char(pg_catalog.date_trunc('month', pg_catalog.timezone('UTC',
+      pg_catalog.transaction_timestamp())) + interval '2 months', 'YYYY-MM-DD')))::text$q$), 'false',
+  'and one a month later is refused');
 select is(pg_temp.q($q$select private.person_profile_observed_at('exa', 5,
     '{"observedAt": "2026-03-01T00:00:00.000Z"}'::jsonb, '2026-05-01T00:00:00Z'::timestamptz)::text$q$),
   '2026-03-01 00:00:00+00', 'an Exa profile is as of its crawl date');
@@ -1117,6 +1271,55 @@ select is(pg_temp.q($q$select pg_catalog.bool_and(refresh_row.idempotency_key =
     and refresh_row.requested_by_member_id is null and refresh_row.status = 'pending')::text
   from app.person_profile_refreshes as refresh_row where refresh_row.requested_for = 'ready_pool'$q$), 'true',
   'each is pending, from no Member, with a key of the person and the day');
+
+-- The queue looks at one window of candidacies by id a run and keeps its place, so people who cannot be refreshed
+-- never keep an eligible person out of a later window. The window is three here. The earlier runs saw fewer
+-- candidacies than the window, so each wrapped the walk to the start.
+select is(pg_temp.q($q$select coalesce(after_candidacy_id::text, 'start')
+  from app.person_profile_refresh_queue_cursor$q$), 'start', 'the earlier runs left the walk at the start');
+select pg_temp.x($q$update app.person_profile_refresh_queue_cursor set window_size = 3$q$);
+-- Three candidacies of people who cannot be asked (an open request, a fresh profile) on an archived Role, then
+-- one of a person who can, all after the candidacies the earlier tests made.
+select pg_temp.approve(71, 21, 13, 2);
+select pg_temp.approve(72, 22, 13, 2);
+select pg_temp.approve(73, 23, 13, 2);
+select pg_temp.approve(75, 25, 12, 2);
+select pg_temp.x(pg_catalog.format($q$update app.person_profile_refresh_queue_cursor set after_candidacy_id = %L$q$,
+  pg_temp.tid(2007)));
+select is(pg_temp.wj(pg_catalog.format('select * from private.queue_ready_pool_profile_refreshes(3, %L)',
+  pg_temp.tid(9))), '{"outcome": "empty", "queued_count": 0}'::jsonb,
+  'a pool already full of open requests queues nothing');
+select is(pg_temp.q($q$select (after_candidacy_id = '00000000-0000-4000-8000-000003712007')::text
+  from app.person_profile_refresh_queue_cursor$q$), 'true', 'and does not move the walk');
+select is(pg_temp.wj(pg_catalog.format('select * from private.queue_ready_pool_profile_refreshes(10, %L)',
+  pg_temp.tid(9))), '{"outcome": "empty", "queued_count": 0}'::jsonb,
+  'a window of people who cannot be asked queues nobody');
+select is(pg_temp.q($q$select (after_candidacy_id = '00000000-0000-4000-8000-000003712073')::text
+  from app.person_profile_refresh_queue_cursor$q$), 'true', 'and the walk moves to the end of that window');
+select is(pg_temp.n(pg_catalog.format($q$select pg_catalog.count(*) from app.person_profile_refreshes
+  where person_id = %L and requested_for = 'ready_pool'$q$, pg_temp.tid(25))), 0,
+  'the person who can be asked is not yet queued');
+select is(pg_temp.wj(pg_catalog.format('select * from private.queue_ready_pool_profile_refreshes(10, %L)',
+  pg_temp.tid(9))), '{"outcome": "queued", "queued_count": 1}'::jsonb,
+  'the next window reaches the person the blocked ones were ahead of');
+select is(pg_temp.q(pg_catalog.format($q$select (refresh_row.role_id = %L)::text
+  from app.person_profile_refreshes as refresh_row
+  where refresh_row.person_id = %L and refresh_row.requested_for = 'ready_pool'$q$, pg_temp.rid(12),
+  pg_temp.tid(25))), 'true', 'for the Role they wait in');
+select is(pg_temp.q($q$select coalesce(after_candidacy_id::text, 'start')
+  from app.person_profile_refresh_queue_cursor$q$), 'start', 'and a short window wraps the walk to the start');
+-- Put the pool back as the later tests expect it.
+select pg_temp.x($q$update app.person_profile_refresh_queue_cursor set window_size = 2000$q$);
+select pg_temp.x(pg_catalog.format($q$delete from app.person_profile_refreshes
+  where person_id = %L and requested_for = 'ready_pool'$q$, pg_temp.tid(25)));
+select pg_temp.x(pg_catalog.format($q$update app.candidacies set current_pipeline_state = 'surfaced',
+  current_state_event_id = %L where id = %L$q$, pg_temp.tid(2171), pg_temp.tid(2071)));
+select pg_temp.x(pg_catalog.format($q$update app.candidacies set current_pipeline_state = 'surfaced',
+  current_state_event_id = %L where id = %L$q$, pg_temp.tid(2172), pg_temp.tid(2072)));
+select pg_temp.x(pg_catalog.format($q$update app.candidacies set current_pipeline_state = 'surfaced',
+  current_state_event_id = %L where id = %L$q$, pg_temp.tid(2173), pg_temp.tid(2073)));
+select pg_temp.x(pg_catalog.format($q$update app.candidacies set current_pipeline_state = 'surfaced',
+  current_state_event_id = %L where id = %L$q$, pg_temp.tid(2175), pg_temp.tid(2075)));
 
 -- ---------------------------------------------------------------------------
 -- The claim

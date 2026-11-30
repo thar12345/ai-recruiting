@@ -802,6 +802,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.person_profile_refresh_queue_cursor",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.person_profile_refreshes",
       "disposition": "exported"
     },

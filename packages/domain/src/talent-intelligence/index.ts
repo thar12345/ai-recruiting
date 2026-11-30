@@ -288,6 +288,7 @@ export {
 export {
   detectPersonProfileMove,
   isPersonProfileStale,
+  personProfileMovedMonthIsInRange,
   personProfileMoveReasons,
   personProfileRefreshAnswers,
   personProfileRefreshBeginOutcomes,

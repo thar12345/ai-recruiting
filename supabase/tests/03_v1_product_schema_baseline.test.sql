@@ -208,6 +208,7 @@ values
   ('person_highlights'),
   ('person_identifiers'),
   ('person_moves'),
+  ('person_profile_refresh_queue_cursor'),
   ('person_profile_refreshes'),
   ('person_profile_snapshots'),
   ('provider_campaign_control_requests'),
