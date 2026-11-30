@@ -8,6 +8,7 @@ import {
   isMarketSignalLive,
   marketOpennessScore,
   marketOpennessScoreCap,
+  marketOpennessScoreForFunction,
   marketSignalWeight,
   type MarketScoredSignal,
   type MarketSignalFunctionKey,
@@ -191,5 +192,61 @@ describe("marketOpennessScore", () => {
 
   it("is zero for no signal", () => {
     expect(marketOpennessScore([], defaultMarketSignalRules, asOf)).toBe(0);
+  });
+});
+
+describe("openness score for a team", () => {
+  const rules = defaultMarketSignalRules;
+  const company = scored({
+    kind: "layoffs",
+    occurredOn: asOf,
+    strength: "medium",
+  });
+  const sales = scored({
+    functionKey: "sales",
+    kind: "function_shrinking",
+    occurredOn: asOf,
+    strength: "high",
+  });
+  const engineering = scored({
+    functionKey: "engineering",
+    kind: "function_shrinking",
+    occurredOn: asOf,
+    strength: "low",
+  });
+
+  it("counts the signals that name the team and ignores the others", () => {
+    const all = [company, sales, engineering];
+    expect(marketOpennessScoreForFunction(all, rules, asOf, "sales")).toBe(
+      marketSignalWeight(company, rules, asOf) +
+        marketSignalWeight(sales, rules, asOf),
+    );
+    expect(
+      marketOpennessScoreForFunction(all, rules, asOf, "engineering"),
+    ).toBe(
+      marketSignalWeight(company, rules, asOf) +
+        marketSignalWeight(engineering, rules, asOf),
+    );
+    expect(marketOpennessScoreForFunction(all, rules, asOf, "legal")).toBe(
+      marketSignalWeight(company, rules, asOf),
+    );
+  });
+
+  it("counts company-wide signals only for no team and for other", () => {
+    const all = [company, sales];
+    const expected = marketOpennessScore(all, rules, asOf);
+    expect(marketOpennessScoreForFunction(all, rules, asOf, null)).toBe(
+      expected,
+    );
+    expect(marketOpennessScoreForFunction(all, rules, asOf, "other")).toBe(
+      expected,
+    );
+  });
+
+  it("caps like the company score", () => {
+    const many = Array.from({ length: 400 }, () => sales);
+    expect(marketOpennessScoreForFunction(many, rules, asOf, "sales")).toBe(
+      marketOpennessScoreCap,
+    );
   });
 });

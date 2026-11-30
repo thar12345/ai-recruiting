@@ -1438,6 +1438,8 @@ export {
 export {
   marketOpennessScore,
   marketOpennessScoreCap,
+  marketOpennessScoreForFunction,
+  marketSignalCountsForFunction,
   marketSignalWeight,
   type MarketScoredSignal,
 } from "./market-signals/openness-score.ts";
@@ -1489,6 +1491,7 @@ export {
   marketSignalDataRuleKinds,
   marketSignalDerivationSchemaVersion,
   marketSignalFadeMonthsRange,
+  marketSignalFadesOn,
   marketSignalFunctionKeys,
   marketSignalFunctionKinds,
   marketSignalFunctionRequiredKinds,

@@ -28,7 +28,7 @@ import {
   talentFunctionKeys,
   type TalentFunctionKey,
 } from "../talent-intelligence/role-function.ts";
-import { parseCalendarDay } from "./signal-days.ts";
+import { formatCalendarDay, parseCalendarDay } from "./signal-days.ts";
 
 /** Fifteen kinds of signal. The first ten are the kinds of the stored rules document. */
 export const marketSignalKinds = Object.freeze([
@@ -880,4 +880,30 @@ export function isMarketSignalLive(
   }
   const fade = rules.fadeMonths[signal.kind];
   return fade === null || wholeMonthsBetweenDays(occurred, today) < fade;
+}
+
+/**
+ * The first day the signal no longer counts: `isMarketSignalLive` is false from this day. It is
+ * the same day number as the event, `fade` months later, or the first day of the next month when
+ * that month has no such day (31 January with a fade of one month is 1 March, because 28 February
+ * is still less than a whole month). Null for a kind that does not fade and for a malformed day.
+ */
+export function marketSignalFadesOn(
+  signal: Pick<MarketSignalLiveness, "kind" | "occurredOn">,
+  rules: MarketSignalRules,
+): string | null {
+  const fade = rules.fadeMonths[signal.kind];
+  const occurred = parseCalendarDay(signal.occurredOn);
+  if (fade === null || occurred === null) return null;
+  const monthIndex = occurred.year * 12 + (occurred.month - 1) + fade;
+  const year = Math.floor(monthIndex / 12);
+  const month = monthIndex - year * 12 + 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const fades =
+    occurred.day <= lastDay
+      ? { day: occurred.day, month, year }
+      : month === 12
+        ? { day: 1, month: 1, year: year + 1 }
+        : { day: 1, month: month + 1, year };
+  return formatCalendarDay(fades);
 }
