@@ -8,6 +8,7 @@ import {
   formatEnrollmentControlIntegrationDiagnostic,
   invokeFunction,
   parseEnrichmentIntegrationFailureStage,
+  registeredFunctionEntries,
   requireAvailableLocalPorts,
   runWorkflowRuntimeCheck,
   runWorkflowRuntimeIntegrationChild,
@@ -557,4 +558,83 @@ test("independent logical invocations use different keys", async () => {
   await invokeFunction("dispatch-outbox-v1", dependencies);
   assert.equal(keys.length, 2);
   assert.notEqual(keys[0], keys[1]);
+});
+
+function functionsPage(
+  ids: readonly string[],
+  page: Record<string, unknown>,
+): Record<string, unknown> {
+  return { data: ids.map((id) => ({ id })), page };
+}
+
+test("reads the function registry across pages by following the cursor", async () => {
+  const requested: string[] = [];
+  const pages = new Map<string, Record<string, unknown>>([
+    [
+      "limit=100",
+      functionsPage(["a", "b"], { hasMore: true, cursor: "next page" }),
+    ],
+    ["limit=100&cursor=next+page", functionsPage(["c"], { hasMore: false })],
+  ]);
+  const entries = await registeredFunctionEntries(async (pathname) => {
+    const query = pathname.split("?")[1] ?? "";
+    requested.push(query);
+    return pages.get(query);
+  });
+  assert.deepEqual(entries, [{ id: "a" }, { id: "b" }, { id: "c" }]);
+  assert.deepEqual(requested, ["limit=100", "limit=100&cursor=next+page"]);
+});
+
+test("reads a one-page function registry with a single request", async () => {
+  let requests = 0;
+  const entries = await registeredFunctionEntries(async () => {
+    requests += 1;
+    return functionsPage(["a"], { hasMore: false });
+  });
+  assert.deepEqual(entries, [{ id: "a" }]);
+  assert.equal(requests, 1);
+});
+
+test("refuses a function registry that is unreadable, malformed or unbounded", async () => {
+  assert.equal(
+    await registeredFunctionEntries(async () => undefined),
+    undefined,
+  );
+  assert.equal(
+    await registeredFunctionEntries(async () => ({ data: "not a list" })),
+    undefined,
+  );
+  assert.equal(
+    await registeredFunctionEntries(async () =>
+      functionsPage(["a"], { hasMore: true }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    await registeredFunctionEntries(async () =>
+      functionsPage(["a"], { hasMore: true, cursor: "" }),
+    ),
+    undefined,
+  );
+  let requests = 0;
+  assert.equal(
+    await registeredFunctionEntries(async () => {
+      requests += 1;
+      return functionsPage(["a"], { hasMore: true, cursor: "again" });
+    }),
+    undefined,
+  );
+  assert.equal(requests, 5);
+});
+
+test("refuses a function registry whose second page cannot be read", async () => {
+  let requests = 0;
+  const entries = await registeredFunctionEntries(async () => {
+    requests += 1;
+    return requests === 1
+      ? functionsPage(["a"], { hasMore: true, cursor: "next" })
+      : undefined;
+  });
+  assert.equal(entries, undefined);
+  assert.equal(requests, 2);
 });

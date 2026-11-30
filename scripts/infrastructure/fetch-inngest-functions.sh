@@ -5,13 +5,18 @@ set -euo pipefail
 # larger than that is read by following page.cursor. The merged file keeps the
 # single-page shape, and page.hasMore stays true when the bounded walk did not
 # reach the end, so a caller's `hasMore == false` check still fails closed.
+# Pages and the merge live in files: a listing of real-sized entries is larger
+# than the argument length one process can take.
 output_file="$1"
 base_url="https://api.inngest.com/v2/apps/provena-workflows/functions?limit=100"
 max_pages=5
-page_file="${output_file}.page"
-trap 'rm -f "${page_file}"' EXIT
+work_dir="$(mktemp -d)"
+trap 'rm -rf "${work_dir}"' EXIT
+page_file="${work_dir}/page.json"
+merged_file="${work_dir}/merged.json"
+next_file="${work_dir}/next.json"
 
-merged='{"data":[],"page":{"hasMore":false}}'
+echo '{"data":[],"page":{"hasMore":false,"cursor":null}}' > "${merged_file}"
 cursor=""
 for page_number in $(seq 1 "${max_pages}"); do
   url="${base_url}"
@@ -36,16 +41,17 @@ for page_number in $(seq 1 "${max_pages}"); do
     ' "${page_file}" >&2 || true
     exit 1
   fi
-  merged="$(jq --exit-status --compact-output --argjson merged "${merged}" '
+  jq --exit-status --compact-output --slurpfile merged "${merged_file}" '
     select(.data | type == "array") |
     {
-      data: ($merged.data + .data),
+      data: ($merged[0].data + .data),
       page: {hasMore: (.page.hasMore // false), cursor: (.page.cursor // null)}
     }
-  ' "${page_file}")"
-  if [[ "$(jq --raw-output '.page.hasMore' <<< "${merged}")" != "true" ]]; then
+  ' "${page_file}" > "${next_file}"
+  mv "${next_file}" "${merged_file}"
+  if [[ "$(jq --raw-output '.page.hasMore' "${merged_file}")" != "true" ]]; then
     break
   fi
-  cursor="$(jq --exit-status --raw-output '.page.cursor | select(type == "string" and length > 0)' <<< "${merged}")"
+  cursor="$(jq --exit-status --raw-output '.page.cursor | select(type == "string" and length > 0)' "${merged_file}")"
 done
-jq --compact-output '.' <<< "${merged}" > "${output_file}"
+cp "${merged_file}" "${output_file}"

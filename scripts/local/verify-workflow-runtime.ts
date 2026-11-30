@@ -447,15 +447,17 @@ async function runInngestApi(
  * Inngest caps one page of the functions listing at 100 entries, so a larger
  * registry is read by following `page.cursor` until `page.hasMore` clears.
  */
-async function registeredFunctionEntries(): Promise<
-  readonly unknown[] | undefined
-> {
+export async function registeredFunctionEntries(
+  readPage: (
+    pathname: string,
+  ) => Promise<Record<string, unknown> | undefined> = runInngestApi,
+): Promise<readonly unknown[] | undefined> {
   const entries: unknown[] = [];
   let cursor: string | undefined;
   for (let pageNumber = 0; pageNumber < maximumFunctionPages; pageNumber += 1) {
     const query = new URLSearchParams({ limit: String(functionsPageLimit) });
     if (cursor !== undefined) query.set("cursor", cursor);
-    const response = await runInngestApi(
+    const response = await readPage(
       `/apps/${encodeURIComponent(workflowsAppId)}/functions?${query.toString()}`,
     );
     if (response === undefined || !Array.isArray(response.data)) {

@@ -24,7 +24,7 @@ limit="$(echo "$url" | grep -o 'limit=[0-9]*' | cut -d = -f 2)"
 start=0
 if [[ "$url" == *cursor=c%20* ]]; then start="$(echo "$url" | grep -o 'cursor=c%20[0-9]*' | sed 's/.*%20//')"; fi
 status=200
-if [[ "$TEST_FAIL" == 1 ]]; then
+if [[ "$TEST_FAIL" == 1 || ( "$TEST_SECOND_PAGE_FAILS" == 1 && "$start" != 0 ) ]]; then
   status=403
   echo '{"errors":[{"code":"forbidden","message":"no access"}]}' > "$output"
 elif (( limit > 100 )); then
@@ -34,9 +34,13 @@ else
   end=$(( start + limit ))
   more=true
   if [[ "$TEST_FOREVER" != 1 && "$end" -ge "$TEST_TOTAL" ]]; then end="$TEST_TOTAL"; more=false; fi
-  jq --null-input --argjson start "$start" --argjson end "$end" --argjson limit "$limit" --argjson more "$more" '
-    {data: [range($start; $end) | {id: ("f" + tostring)}],
-     page: ({limit: $limit, hasMore: $more} + (if $more then {cursor: ("c " + ($end | tostring))} else {} end))}
+  jq --null-input --argjson start "$start" --argjson end "$end" --argjson limit "$limit" \
+    --argjson more "$more" --argjson pad "$(( TEST_ENTRY_PADDING + 0 ))" \
+    --arg withoutCursor "$TEST_WITHOUT_CURSOR" --arg notArray "$TEST_DATA_NOT_ARRAY" '
+    [range($start; $end) | {id: ("f" + tostring), padding: ("x" * $pad)}] as $entries |
+    {data: (if $notArray == "1" then {id: "f"} else $entries end),
+     page: ({limit: $limit, hasMore: $more} +
+       (if $more and $withoutCursor != "1" then {cursor: ("c " + ($end | tostring))} else {} end))}
   ' > "$output"
 fi
 printf '%s' "$status"
@@ -109,4 +113,45 @@ test("an API failure exits closed and names the error code", () => {
   assert.match(result.stderr, /returned HTTP 403/u);
   assert.match(result.stderr, /forbidden: no access/u);
   assert.equal(merged, undefined);
+});
+
+test("a second page that fails after the first succeeded exits closed and writes nothing", () => {
+  const { result, requested, merged } = run({
+    TEST_TOTAL: "102",
+    TEST_SECOND_PAGE_FAILS: "1",
+  });
+  assert.notEqual(result.status, 0);
+  assert.equal(requested.length, 2);
+  assert.match(result.stderr, /returned HTTP 403/u);
+  assert.equal(merged, undefined);
+});
+
+test("a page that has more entries but no cursor exits closed", () => {
+  const { result, requested, merged } = run({
+    TEST_TOTAL: "102",
+    TEST_WITHOUT_CURSOR: "1",
+  });
+  assert.notEqual(result.status, 0);
+  assert.equal(requested.length, 1);
+  assert.equal(merged, undefined);
+});
+
+test("a page whose data is not an array exits closed", () => {
+  const { result, merged } = run({
+    TEST_TOTAL: "5",
+    TEST_DATA_NOT_ARRAY: "1",
+  });
+  assert.notEqual(result.status, 0);
+  assert.equal(merged, undefined);
+});
+
+test("merges pages of real-sized entries that exceed one argument's length", () => {
+  const { result, merged } = run({
+    TEST_TOTAL: "102",
+    TEST_ENTRY_PADDING: "2000",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const body = merged as { data: unknown[]; page: { hasMore: boolean } };
+  assert.equal(body.data.length, 102);
+  assert.equal(body.page.hasMore, false);
 });
