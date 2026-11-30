@@ -2326,7 +2326,7 @@ model context_item_imports {
   context_items  context_items? @relation(fields: [item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_item_imports_item_fkey")
   roles          roles          @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_item_imports_role_fkey")
 
-  @@id([source_table, source_id], map: "context_item_imports_pkey")
+  @@id([source_table, source_id])
   @@index([item_id], map: "context_item_imports_item_idx", where: raw("(item_id IS NOT NULL)"))
   @@index([role_id], map: "context_item_imports_role_idx")
   @@schema("app")
