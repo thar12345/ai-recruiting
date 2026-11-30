@@ -168,6 +168,7 @@ describe("the worker passes", () => {
       callCount: 3,
       idempotencyRecordCount: 4,
       authorizationRequestCount: 5,
+      questionTextCount: 6,
       hasMore: false,
     } as const;
     deps.deleteExpiredContextRecords.mockResolvedValue(answer);

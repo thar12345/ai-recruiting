@@ -458,6 +458,7 @@ export { createClientConnectionRepository } from "./client-connection-repository
 export { createClientContextItemRepository } from "./client-context-item-repository.ts";
 export { createClientContextManualRepository } from "./client-context-manual-repository.ts";
 export { createClientContextRetentionRepository } from "./client-context-retention-repository.ts";
+export { createClientContextFollowUpRepository } from "./client-context-follow-up-repository.ts";
 export { createClientContextRequestRepository } from "./client-context-request-repository.ts";
 export { createContextBrainRepository } from "./context-brain-repository.ts";
 export { createContextBrainBuildRepository } from "./context-brain-build-repository.ts";

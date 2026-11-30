@@ -74,6 +74,8 @@ export type DeleteExpiredContextRecordsResult =
       callCount: number;
       idempotencyRecordCount: number;
       authorizationRequestCount: number;
+      /** Member questions whose text was cleared 90 days after they were queued. */
+      questionTextCount: number;
       hasMore: boolean;
     }>
   | Readonly<{ outcome: "invalid_request" }>;

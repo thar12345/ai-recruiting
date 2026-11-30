@@ -54,6 +54,7 @@ function openAsk(
     roleId: null,
     roleTitle: null,
     roleReference: null,
+    questionText: null,
     ...overrides,
   };
 }
@@ -259,6 +260,7 @@ describe("listOpenContextAsks", () => {
           roleId: null,
           roleTitle: null,
           roleReference: null,
+          author: "provena",
           text: "The companies it competes with and how it differs from them.",
           itemKinds: ["document", "note", "chat_thread"],
           sourceHints: ["slack"],
@@ -368,6 +370,12 @@ describe("listOpenContextAsks", () => {
       "a request that cannot be answered",
       { requestStatus: "expired" as const },
     ],
+    ["a catalogue ask that carries text", { questionText: "Who are they?" }],
+    ["a Member question with no text", { askCode: "member_question" }],
+    [
+      "a Member question on a request that is not a follow-up",
+      { askCode: "member_question", questionText: "Who are they?" },
+    ],
   ])("throws for %s", async (_label, override) => {
     const fake = port();
     fake.loadOpenContextAsks.mockResolvedValue(
@@ -376,6 +384,67 @@ describe("listOpenContextAsks", () => {
     await expect(listOpenContextAsks(fake, scope)).rejects.toBeInstanceOf(
       ContextAskCatalogueDriftError,
     );
+  });
+});
+
+describe("a Member question among the open asks", () => {
+  const question = "Why did the last two senior hires leave within a year?";
+
+  it("is shown as written by a person at Provena, as a note, with no source hints", async () => {
+    const fake = port();
+    fake.loadOpenContextAsks.mockResolvedValue(
+      loaded(
+        [
+          openAsk({
+            askCode: "member_question",
+            requestKind: "follow_up",
+            questionText: question,
+          }),
+        ],
+        ["slack", "google_drive"],
+      ),
+    );
+    const result = await listOpenContextAsks(fake, scope);
+    if (result.outcome !== "loaded") throw new Error("expected loaded");
+    expect(result.asks).toEqual([
+      {
+        requestId,
+        askId,
+        askCode: "member_question",
+        scope: "company",
+        roleId: null,
+        roleTitle: null,
+        roleReference: null,
+        author: "provena_member",
+        text: question,
+        itemKinds: ["note"],
+        sourceHints: [],
+        answerableUntil: "2026-12-13T00:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("takes its scope from the Role the request is about", async () => {
+    const fake = port();
+    fake.loadOpenContextAsks.mockResolvedValue(
+      loaded([
+        openAsk({
+          askCode: "member_question",
+          requestKind: "follow_up",
+          questionText: question,
+          roleId,
+          roleTitle: "Staff Engineer",
+          roleReference,
+        }),
+      ]),
+    );
+    const result = await listOpenContextAsks(fake, scope);
+    if (result.outcome !== "loaded") throw new Error("expected loaded");
+    expect(result.asks[0]).toMatchObject({
+      scope: "role",
+      author: "provena_member",
+      roleReference,
+    });
   });
 });
 

@@ -345,6 +345,7 @@ describe("delete_expired_context_records", () => {
     callCount: 3,
     idempotencyRecordCount: 4,
     authorizationRequestCount: 5,
+    questionTextCount: 6,
     hasMore: false,
   };
 
@@ -360,7 +361,7 @@ describe("delete_expired_context_records", () => {
     );
   });
 
-  it("reads the five counts and the flag", async () => {
+  it("reads the six counts and the flag", async () => {
     await expect(
       repository(rows(answer)).deleteExpiredContextRecords({
         limit: 500,
@@ -371,6 +372,18 @@ describe("delete_expired_context_records", () => {
 
   it.each([
     ["a count above the limit", { ...answer, callCount: 501 }],
+    [
+      "a question text count above the limit",
+      { ...answer, questionTextCount: 501 },
+    ],
+    [
+      "a question text count that is negative",
+      { ...answer, questionTextCount: -1 },
+    ],
+    [
+      "a missing question text count",
+      { ...answer, questionTextCount: undefined },
+    ],
     ["a missing key", { ...answer, hasMore: undefined }],
     ["an extra key", { ...answer, requestId }],
     ["a count that is not a number", { ...answer, refusalCount: "2" }],

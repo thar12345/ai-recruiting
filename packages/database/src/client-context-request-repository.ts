@@ -9,8 +9,9 @@ import type {
 } from "@provena/application";
 import {
   clientContextSourceGroups,
-  contextAskCodes,
+  contextAskMemberQuestionCode,
   contextOpenAsksMaximum,
+  contextRequestAskCodes,
   contextRequestKinds,
   contextRequestResultsMaximum,
   contextRequestStatuses,
@@ -140,6 +141,7 @@ const openAskKeys = [
   "roleId",
   "roleTitle",
   "roleReference",
+  "questionText",
 ] as const;
 
 function openAsk(value: unknown): OpenContextAskRecord {
@@ -151,11 +153,12 @@ function openAsk(value: unknown): OpenContextAskRecord {
     expiresAt: readTimestampText(row.expiresAt),
     fulfilledAt: readNullableTimestampText(row.fulfilledAt),
     askId: readUuid(row.askId),
-    askCode: readMember(row.askCode, contextAskCodes),
+    askCode: readMember(row.askCode, contextRequestAskCodes),
     roleId: row.roleId === null ? null : readUuid(row.roleId),
     roleTitle: readNullableString(row.roleTitle),
     roleReference:
       row.roleReference === null ? null : readUuid(row.roleReference),
+    questionText: readNullableString(row.questionText),
   };
 }
 
@@ -181,7 +184,10 @@ function loadResult(value: unknown): LoadOpenContextAsksPortResult {
     // A Role ask names its Role and its reference, and a Company ask names neither.
     if (
       (ask.roleId === null) !== (ask.roleTitle === null) ||
-      (ask.roleId === null) !== (ask.roleReference === null)
+      (ask.roleId === null) !== (ask.roleReference === null) ||
+      // Question text is set exactly on a Member question.
+      (ask.askCode === contextAskMemberQuestionCode) !==
+        (ask.questionText !== null)
     )
       fail();
   }

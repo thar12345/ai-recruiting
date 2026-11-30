@@ -137,6 +137,7 @@ function deleteResult(
     "callCount",
     "idempotencyRecordCount",
     "authorizationRequestCount",
+    "questionTextCount",
     "hasMore",
   ]);
   return {
@@ -150,6 +151,7 @@ function deleteResult(
       0,
       limit,
     ),
+    questionTextCount: readInteger(row.questionTextCount, 0, limit),
     hasMore: readBoolean(row.hasMore),
   };
 }

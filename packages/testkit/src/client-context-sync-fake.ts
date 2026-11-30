@@ -14,6 +14,7 @@ import type {
 } from "@provena/application";
 import {
   contextAskCodesFor,
+  contextAskMemberQuestionCode,
   contextOpenAsksMaximum,
   isContextRequestAnswerable,
   type ClientContextSourceGroup,
@@ -41,6 +42,8 @@ export type FakeContextRequestInput = Readonly<{
   fulfilledAt?: string | null;
   /** Keep only the first `askCount` asks of the scope, to build a small request. */
   askCount?: number;
+  /** Make the request a Member's follow-up with this one question and no catalogue ask. */
+  memberQuestion?: string;
 }>;
 
 export type FakeContextRequest = Readonly<{
@@ -55,7 +58,12 @@ export type FakeContextRequest = Readonly<{
   roleId: string | null;
   roleTitle: string | null;
   roleReference: string | null;
-  asks: readonly Readonly<{ askId: string; askCode: string }>[];
+  asks: readonly Readonly<{
+    askId: string;
+    askCode: string;
+    /** Set exactly on a `member_question` ask. */
+    questionText: string | null;
+  }>[];
 }>;
 
 export type FakeContextItem = Readonly<{
@@ -135,10 +143,17 @@ export class FakeClientContextSync {
 
   /** A request with its asks, queued for a Company. Returns the ids a story needs. */
   addRequest(input: FakeContextRequestInput): FakeContextRequest {
-    const codes = contextAskCodesFor(input.scope).slice(
-      0,
-      input.askCount ?? undefined,
-    );
+    const asked =
+      input.memberQuestion === undefined
+        ? contextAskCodesFor(input.scope)
+            .slice(0, input.askCount ?? undefined)
+            .map((askCode) => ({ askCode, questionText: null }))
+        : [
+            {
+              askCode: contextAskMemberQuestionCode,
+              questionText: input.memberQuestion,
+            },
+          ];
     const roleId = input.scope === "role" ? this.next("b") : null;
     const roleReference =
       input.scope === "role" ? (input.roleReference ?? this.next("c")) : null;
@@ -151,7 +166,12 @@ export class FakeClientContextSync {
     const request: MutableRequest = {
       requestId: this.next("d"),
       companyId: input.companyId,
-      kind: input.scope === "company" ? "company_initial" : "role_initial",
+      kind:
+        input.memberQuestion !== undefined
+          ? "follow_up"
+          : input.scope === "company"
+            ? "company_initial"
+            : "role_initial",
       status: input.status ?? "queued",
       expiresAt: input.expiresAt ?? "2026-12-13T12:00:00.000Z",
       fulfilledAt: input.fulfilledAt ?? null,
@@ -160,7 +180,7 @@ export class FakeClientContextSync {
       roleTitle:
         input.scope === "role" ? (input.roleTitle ?? "Staff Engineer") : null,
       roleReference,
-      asks: codes.map((askCode) => ({ askId: this.next("e"), askCode })),
+      asks: asked.map((ask) => ({ askId: this.next("e"), ...ask })),
     };
     this.requests.push(request);
     return request;
@@ -234,6 +254,7 @@ export class FakeClientContextSync {
           roleId: request.roleId,
           roleTitle: request.roleTitle,
           roleReference: request.roleReference,
+          questionText: ask.questionText,
         });
       }
     }

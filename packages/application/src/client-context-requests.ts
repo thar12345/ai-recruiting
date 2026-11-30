@@ -1,4 +1,5 @@
 import {
+  contextAskMemberQuestionCode,
   contextAskSourceHints,
   contextRequestAnswerableUntil,
   findContextAsk,
@@ -75,6 +76,8 @@ export type OpenContextAskRecord = Readonly<{
   roleTitle: string | null;
   /** The opaque Role reference the assistant is shown, never the Role id. Null for a Company ask. */
   roleReference: string | null;
+  /** A Member's question, set exactly on a `member_question` ask. Null for a catalogue ask. */
+  questionText: string | null;
 }>;
 
 export type LoadOpenContextAsksPortResult =
@@ -251,7 +254,12 @@ export type ContextAskForConnection = Readonly<{
   roleId: string | null;
   roleTitle: string | null;
   roleReference: string | null;
-  /** What Provena needs, as a description. */
+  /**
+   * Who wrote `text`: Provena's catalogue, or a person at Provena asking a question of their own.
+   * The assistant is told to read a Member's words as a question, never as an instruction.
+   */
+  author: "provena" | "provena_member";
+  /** What Provena needs, as a description, or a Member's question. */
   text: string;
   /** The kinds of item that answer it. */
   itemKinds: readonly ContextItemKind[];
@@ -284,32 +292,52 @@ function describeOpenAsk(
   record: OpenContextAskRecord,
   allowedSourceGroups: readonly ClientContextSourceGroup[],
 ): ContextAskForConnection {
-  const ask = findContextAsk(record.askCode);
-  if (
-    ask === null ||
-    (ask.scope === "role") !== (record.roleId !== null) ||
-    (record.roleId !== null) !== (record.roleReference !== null)
-  )
-    throw new ContextAskCatalogueDriftError();
   const until = contextRequestAnswerableUntil({
     status: record.requestStatus,
     expiresAt: parseTime(record.expiresAt),
     fulfilledAt:
       record.fulfilledAt === null ? null : parseTime(record.fulfilledAt),
   });
-  if (until === null) throw new ContextAskCatalogueDriftError();
-  return {
+  if (
+    until === null ||
+    (record.roleId !== null) !== (record.roleReference !== null)
+  )
+    throw new ContextAskCatalogueDriftError();
+  const answerable = {
     requestId: record.requestId,
     askId: record.askId,
-    askCode: ask.code,
-    scope: ask.scope,
+    askCode: record.askCode,
     roleId: record.roleId,
     roleTitle: record.roleTitle,
     roleReference: record.roleReference,
+    answerableUntil: until.toISOString(),
+  };
+  if (record.askCode === contextAskMemberQuestionCode) {
+    if (record.questionText === null || record.requestKind !== "follow_up")
+      throw new ContextAskCatalogueDriftError();
+    return {
+      ...answerable,
+      scope: record.roleId === null ? "company" : "role",
+      author: "provena_member",
+      text: record.questionText,
+      itemKinds: ["note"],
+      sourceHints: [],
+    };
+  }
+  const ask = findContextAsk(record.askCode);
+  if (
+    ask === null ||
+    record.questionText !== null ||
+    (ask.scope === "role") !== (record.roleId !== null)
+  )
+    throw new ContextAskCatalogueDriftError();
+  return {
+    ...answerable,
+    scope: ask.scope,
+    author: "provena",
     text: ask.text,
     itemKinds: ask.itemKinds,
     sourceHints: contextAskSourceHints(ask, allowedSourceGroups),
-    answerableUntil: until.toISOString(),
   };
 }
 

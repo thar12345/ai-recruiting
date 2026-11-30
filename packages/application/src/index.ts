@@ -4210,6 +4210,28 @@ export {
 } from "./client-connection-calls.ts";
 
 export {
+  askClientAssistant,
+  loadContextFollowUpStatus,
+  planContextFollowUp,
+  type AskClientAssistantCommand,
+  type AskClientAssistantPortResult,
+  type AskClientAssistantResult,
+  type ClientContextFollowUpPort,
+  type ContextFollowUpAskView,
+  type ContextFollowUpGapView,
+  type ContextFollowUpStatus,
+  type ContextMemberQuestionRecord,
+  type LoadContextFollowUpPlanPortResult,
+  type LoadContextFollowUpStatusCommand,
+  type LoadContextFollowUpStatusPortResult,
+  type LoadContextFollowUpStatusResult,
+  type PlanContextFollowUpCommand,
+  type PlanContextFollowUpOutcome,
+  type PlanContextFollowUpResult,
+  type RequestContextFollowUpPortResult,
+} from "./client-context-follow-up.ts";
+
+export {
   ContextAskCatalogueDriftError,
   contextRequestSweepLimitMaximum,
   listOpenContextAsks,

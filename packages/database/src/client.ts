@@ -52,6 +52,7 @@ import type {
   ClientConnectionCallPort,
   ClientConnectionPort,
   ClientContextIntakePort,
+  ClientContextFollowUpPort,
   ClientContextManualPort,
   ClientContextRequestPort,
   ClientContextRetentionPort,
@@ -76,6 +77,7 @@ import { createClientConnectConsentRepository } from "./client-connect-consent-r
 import { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
 import { createClientConnectionRepository } from "./client-connection-repository.ts";
 import { createClientContextItemRepository } from "./client-context-item-repository.ts";
+import { createClientContextFollowUpRepository } from "./client-context-follow-up-repository.ts";
 import { createClientContextManualRepository } from "./client-context-manual-repository.ts";
 import { createClientContextRetentionRepository } from "./client-context-retention-repository.ts";
 import { createClientContextRequestRepository } from "./client-context-request-repository.ts";
@@ -770,6 +772,7 @@ export interface Database
     ClientConnectionCallPort,
     ClientConnectionPort,
     ClientContextIntakePort,
+    ClientContextFollowUpPort,
     ClientContextManualPort,
     ClientContextRequestPort,
     ClientContextRetentionPort,
@@ -1747,6 +1750,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientContextRequests = createClientContextRequestRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextFollowUps = createClientContextFollowUpRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3482,6 +3489,34 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return clientContextRequests.recordContextAskResults(...args);
+    },
+    loadContextFollowUpPlan: async (
+      ...args: Parameters<ClientContextFollowUpPort["loadContextFollowUpPlan"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextFollowUps.loadContextFollowUpPlan(...args);
+    },
+    requestContextFollowUp: async (
+      ...args: Parameters<ClientContextFollowUpPort["requestContextFollowUp"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextFollowUps.requestContextFollowUp(...args);
+    },
+    askClientAssistant: async (
+      ...args: Parameters<ClientContextFollowUpPort["askClientAssistant"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextFollowUps.askClientAssistant(...args);
+    },
+    loadContextFollowUpStatus: async (
+      ...args: Parameters<
+        ClientContextFollowUpPort["loadContextFollowUpStatus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextFollowUps.loadContextFollowUpStatus(...args);
     },
     claimCalcomConnectionWork: async (
       ...args: Parameters<

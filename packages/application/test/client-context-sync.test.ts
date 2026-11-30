@@ -43,6 +43,7 @@ const openAsk: OpenContextAskRecord = {
   roleId: null,
   roleTitle: null,
   roleReference: null,
+  questionText: null,
 };
 
 function loadedAsks(asks: readonly OpenContextAskRecord[] = [openAsk]) {

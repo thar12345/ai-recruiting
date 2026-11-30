@@ -52,6 +52,13 @@ const openAsk = {
   roleId,
   roleTitle: "Staff Engineer",
   roleReference,
+  questionText: null,
+};
+const memberQuestionAsk = {
+  ...openAsk,
+  requestKind: "follow_up",
+  askCode: "member_question",
+  questionText: "Why did the last two senior hires leave?",
 };
 const companyAsk = {
   ...openAsk,
@@ -308,6 +315,13 @@ describe("load_open_context_asks", () => {
     expect(callValues(execute)).toStrictEqual([connectionId, companyId]);
   });
 
+  it("maps a Member question with its text", async () => {
+    const value = { ...loadedAnswer, asks: [memberQuestionAsk] };
+    await expect(
+      repository(rows(value)).loadOpenContextAsks(scope),
+    ).resolves.toStrictEqual(value);
+  });
+
   it("maps an empty list with nothing allowed", async () => {
     const value = {
       outcome: "loaded",
@@ -334,6 +348,34 @@ describe("load_open_context_asks", () => {
     [
       "an ask code outside the catalogue",
       { ...loadedAnswer, asks: [{ ...openAsk, askCode: "role_golf" }] },
+    ],
+    [
+      "a catalogue ask that carries text",
+      {
+        ...loadedAnswer,
+        asks: [{ ...openAsk, questionText: "Who are they?" }],
+      },
+    ],
+    [
+      "a Member question with no text",
+      {
+        ...loadedAnswer,
+        asks: [{ ...memberQuestionAsk, questionText: null }],
+      },
+    ],
+    [
+      "a Member question whose text is not a string",
+      {
+        ...loadedAnswer,
+        asks: [{ ...memberQuestionAsk, questionText: 4 }],
+      },
+    ],
+    [
+      "an ask missing its question text key",
+      {
+        ...loadedAnswer,
+        asks: [{ ...openAsk, questionText: undefined }],
+      },
     ],
     [
       "an ask with an extra key",

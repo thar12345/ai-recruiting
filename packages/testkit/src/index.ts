@@ -91,6 +91,12 @@ export {
 } from "./campaign-copy-fakes.ts";
 export { FakeMcpClientMetadataFetcher } from "./mcp-client-metadata-fake.ts";
 export {
+  FakeClientContextFollowUpStore,
+  type FakeFollowUpBuild,
+  type FakeFollowUpRequest,
+  type FakeFollowUpScopeInput,
+} from "./client-context-follow-up-fake.ts";
+export {
   FakeClientContextSync,
   type FakeContextItem,
   type FakeContextRequest,
