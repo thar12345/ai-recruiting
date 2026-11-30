@@ -11,7 +11,7 @@
 -- Every Role, company and study the stories name is written here and named by id, so nothing another test
 -- left in the local database changes an answer except where a story says it reads the whole table.
 begin;
-select plan(375);
+select plan(397);
 
 -- ---------------------------------------------------------------------------
 -- Helpers of this suite
@@ -141,12 +141,13 @@ returns jsonb language sql as $function$
     $q$select * from private.claim_role_talent_study(%L, %L::uuid[])$q$, p_study, p_excluded))
 $function$;
 create function pg_temp.comparison(p_ids integer[], p_widened boolean default false,
-  p_basis text default 'client_stage', p_source text default 'client', p_headcount text default '100')
+  p_basis text default 'client_stage', p_source text default 'client', p_headcount text default '100',
+  p_truncated boolean default false)
 returns text language sql as $function$
   select pg_catalog.jsonb_build_object(
     'marketCompanyIds', (select pg_catalog.jsonb_agg(pg_temp.mid(item.id) order by item.position)
       from pg_catalog.unnest(p_ids) with ordinality as item (id, position)),
-    'widened', p_widened, 'sizeBasis', p_basis, 'industrySource', p_source,
+    'widened', p_widened, 'candidatesTruncated', p_truncated, 'sizeBasis', p_basis, 'industrySource', p_source,
     'clientHeadcount', p_headcount::jsonb)::text
 $function$;
 create function pg_temp.begin_study(p_study uuid, p_fp integer, p_comparison text default null,
@@ -180,13 +181,14 @@ create function pg_temp.st(p_study uuid) returns text language sql as $function$
 $function$;
 grant execute on function pg_temp.req(integer, integer, text),
   pg_temp.mreq(integer, integer, text, integer, text), pg_temp.claim(uuid, uuid[]),
-  pg_temp.comparison(integer[], boolean, text, text, text),
+  pg_temp.comparison(integer[], boolean, text, text, text, boolean),
   pg_temp.begin_study(uuid, integer, text, text, text, text, boolean),
   pg_temp.complete(uuid, text, text, text, text, text), pg_temp.sid(integer),
   pg_temp.st(uuid) to public;
 
--- A result the complete door reads: 30 people by default, of whom the feeders are 9, 6, 4, 3, 2 and 1
--- people, two title families, and two rows the provider returned that did not count.
+-- A result the complete door reads: 30 people by default, of whom the feeders are 9, 6, 4 and 3 people,
+-- two employers of fewer than three people that were not stored, two title families, and two rows the
+-- provider returned that did not count.
 create function pg_temp.result(p_sample integer default 30, p_extra text default null)
 returns text language sql as $function$
   select (pg_catalog.jsonb_build_object(
@@ -210,16 +212,8 @@ returns text language sql as $function$
       pg_catalog.jsonb_build_object('rank', 4, 'employerKey', 'name:old startup',
         'providerCompanyId', null, 'companyName', 'Old Startup', 'peopleCount', 3,
         'shareBp', (3 * 10000) / p_sample, 'medianTenureMonths', null, 'tenureSampleSize', 0,
-        'earlyJoinerCount', 1, 'earlyJoinerKnownCount', 2),
-      pg_catalog.jsonb_build_object('rank', 5, 'employerKey', 'crust:6004', 'providerCompanyId', '6004',
-        'companyName', 'Peer Four', 'peopleCount', 2, 'shareBp', (2 * 10000) / p_sample,
-        'medianTenureMonths', 7, 'tenureSampleSize', 2, 'earlyJoinerCount', 0,
-        'earlyJoinerKnownCount', 1),
-      pg_catalog.jsonb_build_object('rank', 6, 'employerKey', 'name:one off', 'providerCompanyId', null,
-        'companyName', 'One Off', 'peopleCount', 1, 'shareBp', (1 * 10000) / p_sample,
-        'medianTenureMonths', null, 'tenureSampleSize', 0, 'earlyJoinerCount', 0,
-        'earlyJoinerKnownCount', 0)) end,
-    'feedersOmitted', 0,
+        'earlyJoinerCount', 1, 'earlyJoinerKnownCount', 2)) end,
+    'feedersOmitted', case when p_sample = 0 then 0 else 2 end,
     'titles', case when p_sample = 0 then '[]'::jsonb else pg_catalog.jsonb_build_array(
       pg_catalog.jsonb_build_object('normalizedTitle', 'Account Executive', 'title', 'Account Executive',
         'peopleCount', 12),
@@ -366,7 +360,7 @@ select is((select pg_catalog.string_agg(attribute_row.attname::text, ',' order b
     and attribute_row.attnum > 0 and not attribute_row.attisdropped),
   'id,role_id,brief_fingerprint,request_reason,requested_by_member_id,idempotency_key,correlation_id,'
   || 'status,result_code,attempts,not_before,policy_version_id,comparison_market_company_ids,'
-  || 'comparison_widened,size_basis,industry_source,client_headcount,function_key,seniority_min,'
+  || 'comparison_widened,comparison_candidates_truncated,size_basis,industry_source,client_headcount,function_key,seniority_min,'
   || 'seniority_max,sample_limit,reservation_id,reserved_micro_usd,credit_price_micro_usd,'
   || 'credits_used_milli,cost_micro_usd,provider_row_count,dropped_count,sample_size,pool_estimate,'
   || 'median_role_tenure_months,role_tenure_sample_size,feeders_omitted,titles_omitted,requested_at,'
@@ -683,7 +677,8 @@ select pg_temp.x(pg_catalog.format($q$update app.role_talent_studies set settled
 select is(pg_temp.req(1, 1, 'aged-2') ->> 'reason', 'aged', 'a failed study older than the age is asked again too');
 select is(pg_temp.endit(pg_temp.sid(1), 'brief_not_ready'), 'ended', 'and ends');
 select pg_temp.x(pg_catalog.format($q$update app.role_talent_studies set settled_at = pg_catalog.now()
-  - interval '61 days' where role_id = %L$q$, pg_temp.tid(1)));
+  - interval '61 days' + case when status = 'failed' then interval '1 minute' else interval '0' end
+  where role_id = %L$q$, pg_temp.tid(1)));
 select is(pg_temp.save('{"role_study_max_age_days": 365}'), 'changed', 'the age is raised to a year');
 select is(pg_temp.req(1, 1, 'aged-3') ->> 'outcome', 'recently_failed',
   'so a failure 61 days old is recent again for the worker');
@@ -1193,16 +1188,16 @@ select is(pg_temp.complete(pg_temp.k('S8'), 'sampled', '5000', 'null', null, pg_
 select is(pg_temp.fields(pg_temp.k('S8'), 'status, result_code, sample_size, provider_row_count, dropped_count,
     pool_estimate, median_role_tenure_months, role_tenure_sample_size, feeders_omitted, titles_omitted,
     credits_used_milli, cost_micro_usd, settled_at is not null, reservation_id is not null'),
-  pg_catalog.jsonb_build_array('completed', null, 30, 32, 2, 4200, 14, 26, 0, 0, 5000, 1500000, true, true),
-  'with its counts, the cost at 5 credits and $0.30 a credit, and the reservation kept');
+  pg_catalog.jsonb_build_array('completed', null, 30, 32, 2, 4200, 14, 26, 2, 0, 5000, 1500000, true, true),
+  'with its counts, the two employers under the floor omitted, the cost at 5 credits and $0.30 a credit, and the reservation kept');
 select is(pg_temp.reservation(pg_temp.k('S8')), pg_catalog.jsonb_build_array('settled', 1500000, true),
   'the reservation is settled at that cost, reported');
-select is(pg_temp.child_count('role_talent_study_feeders', pg_temp.k('S8')), 6, 'six feeders are stored');
+select is(pg_temp.child_count('role_talent_study_feeders', pg_temp.k('S8')), 4, 'four feeders are stored, none of fewer than three people');
 select is(pg_temp.child_count('role_title_families', pg_temp.k('S8')), 2, 'and two title families');
 select is((select pg_catalog.string_agg(feeder_row.rank::text || ':' || coalesce(feeder_row.market_company_id::text, '-'),
     ',' order by feeder_row.rank)
   from app.role_talent_study_feeders as feeder_row where feeder_row.study_id = pg_temp.k('S8')),
-  '1:' || pg_temp.mid(2)::text || ',2:' || pg_temp.mid(3)::text || ',3:-,4:-,5:' || pg_temp.mid(4)::text || ',6:-',
+  '1:' || pg_temp.mid(2)::text || ',2:' || pg_temp.mid(3)::text || ',3:-,4:-',
   'each provider id is mapped to the market company that holds it, and a company Provena does not know and a name-only employer to none');
 select is((select pg_catalog.jsonb_build_array(feeder_row.employer_key, feeder_row.provider_company_id,
     feeder_row.company_name, feeder_row.people_count, feeder_row.share_bp, feeder_row.median_tenure_months,
@@ -1216,7 +1211,7 @@ select is((select pg_catalog.jsonb_build_array(title_row.normalized_title, title
   pg_catalog.jsonb_build_array(null, 'AE', 5), 'and a title its family and count');
 select is(pg_temp.complete(pg_temp.k('S8'), 'sampled', '5000', 'null', null, pg_temp.result(30)) ->> 'outcome',
   'unchanged', 'a second complete changes nothing');
-select is(pg_temp.child_count('role_talent_study_feeders', pg_temp.k('S8')), 6, 'and stores nothing twice');
+select is(pg_temp.child_count('role_talent_study_feeders', pg_temp.k('S8')), 4, 'and stores nothing twice');
 select is(pg_temp.reservation(pg_temp.k('S8')), pg_catalog.jsonb_build_array('settled', 1500000, true),
   'nor settles twice');
 
@@ -1225,7 +1220,7 @@ select is(pg_temp.complete(pg_temp.k('S9'), 'sampled', '4000', 'null', null, pg_
   'thin', 'a sample of 29 is thin');
 select is(pg_temp.fields(pg_temp.k('S9'), 'status, sample_size, cost_micro_usd'),
   pg_catalog.jsonb_build_array('thin', 29, 1200000), 'its counts are stored, at 4 credits');
-select is(pg_temp.child_count('role_talent_study_feeders', pg_temp.k('S9')), 6, 'with its feeders');
+select is(pg_temp.child_count('role_talent_study_feeders', pg_temp.k('S9')), 4, 'with its feeders');
 select is(pg_temp.complete(pg_temp.k('S10'), 'sampled', '1000', 'null', null, pg_temp.result(0)) ->> 'status',
   'thin', 'an empty answer is thin');
 select is(pg_temp.fields(pg_temp.k('S10'), 'status, sample_size, provider_row_count, dropped_count,
@@ -1499,7 +1494,7 @@ $function$;
 grant execute on function pg_temp.peers(uuid, integer) to public;
 select is(pg_temp.peers(pg_temp.k('S8'), 5) -> 'peers_json',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('providerCompanyId', '6900', 'companyName', 'Unknown Co')),
-  'the peers are the visible feeders with a Crustdata id that nobody tracks: not a tracked company, not a name-only employer, not one of two people');
+  'the peers are the visible feeders with a Crustdata id that nobody tracks: not a tracked company, not a name-only employer');
 select pg_temp.x($q$update app.market_companies set tracking_status = 'dormant', quiet_since = pg_catalog.now()::date
   where id = '00000000-0000-4000-8000-000003745003'$q$);
 select is((select pg_catalog.jsonb_agg(peer_row ->> 'providerCompanyId')
@@ -1519,6 +1514,133 @@ select is((select pg_catalog.jsonb_agg(peer_row ->> 'providerCompanyId')
   from pg_catalog.jsonb_array_elements(pg_temp.peers(pg_temp.k('S8'), 5) -> 'peers_json') as peer_row),
   '["6003"]'::jsonb, 'a feeder under it is not a peer');
 select is(pg_temp.save('{"role_study_feeder_minimum_people": 3}'), 'changed', 'and set back');
+
+-- ---------------------------------------------------------------------------
+-- A feeder of fewer than three people is never stored
+-- ---------------------------------------------------------------------------
+
+create function pg_temp.one_feeder(p_people integer, p_key text, p_id text, p_name text) returns text
+language sql as $function$
+  select pg_temp.result(30, pg_catalog.jsonb_build_object('feeders', pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_build_object('rank', 1, 'employerKey', p_key, 'providerCompanyId', p_id,
+      'companyName', p_name, 'peopleCount', p_people, 'shareBp', (p_people * 10000) / 30,
+      'medianTenureMonths', null, 'tenureSampleSize', 0, 'earlyJoinerCount', 0,
+      'earlyJoinerKnownCount', 0)), 'feedersOmitted', 1)::text)
+$function$;
+grant execute on function pg_temp.one_feeder(integer, text, text, text) to public;
+select is(pg_temp.trap(pg_catalog.format($q$insert into app.role_talent_study_feeders
+    (study_id, rank, employer_key, provider_company_id, company_name, people_count, share_bp,
+     tenure_sample_size, early_joiner_count, early_joiner_known_count)
+  values (%L, 90, 'name:two people', null, 'Two People', 2, 0, 0, 0, 0)$q$, pg_temp.k('S8'))),
+  'role_talent_study_feeders_people_check', 'a feeder row of two people is refused by the table');
+select is(pg_temp.bad_case(33, pg_temp.one_feeder(2, 'name:two people', null, 'Two People')),
+  pg_temp.bad_expect(), 'an answer that carries an employer of two people is payload_refused, nothing stored');
+select is(pg_temp.bad_case(34, pg_temp.one_feeder(1, 'name:one person', null, 'One Person')),
+  pg_temp.bad_expect(), 'and one of a single person');
+select is(pg_temp.complete(pg_temp.sampling(35), 'sampled', '1000', 'null', null,
+    pg_temp.one_feeder(3, 'name:three people', null, 'Three People')) ->> 'status', 'completed',
+  'an employer of three people is the least that is stored');
+
+-- ---------------------------------------------------------------------------
+-- A study that cannot read its companies ends with no spend
+-- ---------------------------------------------------------------------------
+
+select is(pg_temp.req(36, 1) ->> 'outcome', 'requested', 'a study is requested');
+select is(pg_temp.endit(pg_temp.sid(36), 'companies_unreadable'), 'ended', 'it ends for companies the worker cannot read');
+select is(pg_temp.st(pg_catalog.format('%s', (select study_row.id from app.role_talent_studies as study_row
+    where study_row.role_id = pg_temp.tid(36)))::uuid), 'failed|companies_unreadable',
+  'failed, with that code');
+select is((select pg_catalog.count(*)::integer from app.role_talent_studies as study_row
+  where study_row.role_id = pg_temp.tid(36) and study_row.reservation_id is not null), 0, 'and no reservation');
+
+-- ---------------------------------------------------------------------------
+-- The truncation of the candidates is recorded on the study
+-- ---------------------------------------------------------------------------
+
+select is(pg_temp.req(37, 1) ->> 'outcome', 'requested', 'a study is requested for a truncated read');
+select is(pg_temp.begin_study(pg_temp.sid(37), 1, pg_temp.comparison(array[2, 3, 4], false, 'client_stage',
+    'client', '100', true)) ->> 'outcome', 'admitted', 'it begins');
+select is(pg_temp.fields(pg_temp.sid(37), 'comparison_candidates_truncated'), pg_catalog.jsonb_build_array(true),
+  'and the study keeps that the candidates were cut');
+select is(pg_temp.complete(pg_temp.sid(37), 'refused', 'null', '1000', 'provider_rate_limited') ->> 'outcome',
+  'released', 'a refusal returns it to the queue');
+select is(pg_temp.fields(pg_temp.sid(37), 'comparison_candidates_truncated'), pg_catalog.jsonb_build_array(null),
+  'with no comparison kept');
+select is(pg_temp.begin_study(pg_temp.sid(37), 1, (pg_temp.comparison(array[2, 3, 4])::jsonb
+    - 'candidatesTruncated')::text, 'sales', 'senior', 'director', false) ->> 'outcome', 'invalid_request',
+  'a comparison without the flag is refused');
+select is(pg_temp.begin_study(pg_temp.sid(37), 1, (pg_temp.comparison(array[2, 3, 4])::jsonb
+    || '{"candidatesTruncated": "yes"}'::jsonb)::text, 'sales', 'senior', 'director', false) ->> 'outcome',
+  'invalid_request', 'and one whose flag is not a boolean');
+
+-- ---------------------------------------------------------------------------
+-- The candidates are cut at 2000, and the flag says whether more were there
+-- ---------------------------------------------------------------------------
+
+select pg_temp.mk_market(91, 'Bulk Client', 'bulk-client.example', '7000001', array['bulk374'], 100);
+insert into app.market_companies (id, exa_company_id, name, domain, crust_company_id,
+  crust_match_confidence, industries, latest_headcount, entry_reason, tracking_status)
+select pg_catalog.gen_random_uuid(), 'exa-374-bulk-' || bulk.n::text, 'Bulk ' || bulk.n::text,
+  'bulk-' || bulk.n::text || '.example', (7100000 + bulk.n)::text, 0.9, array['bulk374'], 100,
+  'role_target', 'tracked'
+from pg_catalog.generate_series(1, 2000) as bulk (n);
+create function pg_temp.bulk(p_study uuid) returns jsonb language sql as $function$
+  select pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_array_length(pg_temp.companies(p_study, 'bulk-client.example', array[]::text[])
+      -> 'companies_json' -> 'candidates'),
+    pg_temp.companies(p_study, 'bulk-client.example', array[]::text[])
+      -> 'companies_json' -> 'candidatesTruncated')
+$function$;
+grant execute on function pg_temp.bulk(uuid) to public;
+select is(pg_temp.req(38, 1) ->> 'outcome', 'requested', 'a study is requested for the bulk read');
+select is(pg_temp.bulk(pg_temp.sid(38)), pg_catalog.jsonb_build_array(2000, false),
+  'exactly 2000 candidates are all returned and the read is not truncated');
+insert into app.market_companies (id, exa_company_id, name, domain, crust_company_id,
+  crust_match_confidence, industries, latest_headcount, entry_reason, tracking_status)
+values (pg_catalog.gen_random_uuid(), 'exa-374-bulk-2001', 'Bulk 2001', 'bulk-2001.example', '7102001',
+  0.9, array['bulk374'], 100, 'role_target', 'tracked');
+select is(pg_temp.bulk(pg_temp.sid(38)), pg_catalog.jsonb_build_array(2000, true),
+  'one more company gives the first 2000 by key and a truncated read');
+
+-- ---------------------------------------------------------------------------
+-- A company's industry keys are bounded, and the door gives what the tracker compares
+-- ---------------------------------------------------------------------------
+
+select pg_temp.mk_market(92, 'Many Industries', 'many-industries.example', '7000002',
+  (select pg_catalog.array_agg('Ind' || pg_catalog.lpad(label.n::text, 3, '0'))
+    || array[pg_catalog.repeat('x', 250), E'\tTabbed ']
+   from pg_catalog.generate_series(1, 150) as label (n)), 100);
+create function pg_temp.keys_of(p_domain text) returns jsonb language sql as $function$
+  select pg_temp.companies(pg_temp.sid(38), p_domain, array[]::text[]) -> 'companies_json' -> 'client' -> 'industryKeys'
+$function$;
+grant execute on function pg_temp.keys_of(text) to public;
+select is(pg_catalog.jsonb_array_length(pg_temp.keys_of('many-industries.example')), 100,
+  'a company with more than a hundred labels gives the first hundred in key order');
+select is((select pg_catalog.max(pg_catalog.char_length(key_text))::integer
+  from pg_catalog.jsonb_array_elements_text(pg_temp.keys_of('many-industries.example')) as key_row (key_text)),
+  7, 'and none longer than 200 characters (the tab key is the longest at 7), the 250-character label left out');
+select is(pg_temp.keys_of('many-industries.example') -> 0, '"\ttabbed"'::jsonb,
+  'a label is trimmed of spaces only, so a tab stays and the first key in code point order is the tab');
+
+-- ---------------------------------------------------------------------------
+-- A peer is a feeder with a name of its own
+-- ---------------------------------------------------------------------------
+
+create function pg_temp.two_feeders() returns text language sql as $function$
+  select pg_temp.result(30, pg_catalog.jsonb_build_object('feeders', pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_build_object('rank', 1, 'employerKey', 'crust:6991', 'providerCompanyId', '6991',
+      'companyName', 'crust:6991', 'peopleCount', 5, 'shareBp', 1666, 'medianTenureMonths', null,
+      'tenureSampleSize', 0, 'earlyJoinerCount', 0, 'earlyJoinerKnownCount', 0),
+    pg_catalog.jsonb_build_object('rank', 2, 'employerKey', 'crust:6992', 'providerCompanyId', '6992',
+      'companyName', 'Named Unknown', 'peopleCount', 4, 'shareBp', 1333, 'medianTenureMonths', null,
+      'tenureSampleSize', 0, 'earlyJoinerCount', 0, 'earlyJoinerKnownCount', 0)), 'feedersOmitted', 2)::text)
+$function$;
+grant execute on function pg_temp.two_feeders() to public;
+select pg_temp.complete(pg_temp.sampling(39), 'sampled', '1000', 'null', null, pg_temp.two_feeders());
+select is((select pg_catalog.jsonb_agg(peer_row ->> 'providerCompanyId')
+  from pg_catalog.jsonb_array_elements(pg_temp.peers((select study_row.id from app.role_talent_studies as study_row
+    where study_row.role_id = pg_temp.tid(39)), 5) -> 'peers_json') as peer_row), '["6992"]'::jsonb,
+  'a feeder whose only name is its key is not offered as a peer');
 
 select * from finish();
 rollback;

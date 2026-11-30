@@ -182,7 +182,8 @@ type Scenario = Readonly<{
   claims: readonly ClaimRoleTalentStudyPortResult[];
   walks?: readonly WalkRoleTalentStudyRolesPortResult[];
   begins?: readonly BeginRoleTalentStudyPortResult[];
-  completes?: readonly CompleteRoleTalentStudyPortResult[];
+  completes?: readonly (CompleteRoleTalentStudyPortResult | Error)[];
+  companies?: readonly { outcome: "unreadable" | "invalid_request" | "read" }[];
   trackingAnswers?: readonly ("queued" | "limit_reached")[];
 }>;
 
@@ -192,6 +193,7 @@ function store(scenario: Scenario) {
   let begin = 0;
   let complete = 0;
   let tracking = 0;
+  let companies = 0;
   const doors = {
     beginRoleTalentStudy: vi
       .fn<RoleTalentStudyWorkerPort["beginRoleTalentStudy"]>()
@@ -212,6 +214,7 @@ function store(scenario: Scenario) {
       .mockImplementation(async () => {
         const next = scenario.completes?.[complete] ?? recorded("completed");
         complete += 1;
+        if (next instanceof Error) throw next;
         return next;
       }),
     endRoleTalentStudy: vi
@@ -229,27 +232,34 @@ function store(scenario: Scenario) {
     })),
     readRoleTalentStudyCompanies: vi
       .fn<RoleTalentStudyWorkerPort["readRoleTalentStudyCompanies"]>()
-      .mockResolvedValue({
-        companies: {
-          candidates: [1, 2].map((n) => ({
-            crustCompanyId: String(1000 + n),
-            headcount: 100,
-            industryKeys: ["software"],
-            marketCompanyId: id(100 + n),
-            trackingStatus: "tracked" as const,
-          })),
-          candidatesTruncated: false,
-          client: {
-            crustCompanyId: "9000",
-            headcount: 100,
-            industryKeys: ["software"],
-            marketCompanyId: id(190),
-            trackingStatus: "tracked" as const,
+      .mockImplementation(async () => {
+        const next = scenario.companies?.[companies];
+        companies += 1;
+        if (next !== undefined && next.outcome !== "read") {
+          return { outcome: next.outcome };
+        }
+        return {
+          companies: {
+            candidates: [1, 2].map((n) => ({
+              crustCompanyId: String(1000 + n),
+              headcount: 100,
+              industryKeys: ["software"],
+              marketCompanyId: id(100 + n),
+              trackingStatus: "tracked" as const,
+            })),
+            candidatesTruncated: false,
+            client: {
+              crustCompanyId: "9000",
+              headcount: 100,
+              industryKeys: ["software"],
+              marketCompanyId: id(190),
+              trackingStatus: "tracked" as const,
+            },
+            named: [],
+            unresolvedNamedCount: 0,
           },
-          named: [],
-          unresolvedNamedCount: 0,
-        },
-        outcome: "read",
+          outcome: "read",
+        };
       }),
     readRoleTalentStudyFeederPeers: vi
       .fn<RoleTalentStudyWorkerPort["readRoleTalentStudyFeederPeers"]>()
@@ -623,6 +633,68 @@ describe("run role talent studies", () => {
       studies: { peersLimitReached: 1, peersQueued: 1, peersRead: 2 },
     });
     expect(doors.requestMarketCompanyPeerTracking).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends a study whose companies cannot be used and goes on to the next, so one study never starves the queue", async () => {
+    const fp = await fingerprint();
+    const doors = store({
+      claims: [
+        claimed(2, fp, { peerTrackingCount: 0 }),
+        claimed(3, fp, { peerTrackingCount: 0 }),
+        empty(),
+      ],
+      companies: [{ outcome: "unreadable" }, { outcome: "read" }],
+    });
+    const provider = new FakeRoleTalentSample({ outcomes: [accepted] });
+    const result = await workflow(doors, provider).execute({
+      events: [requestEvent(2)],
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      outcome: "done",
+      studies: { completed: 1, studiesEnded: 1, studiesRan: 1 },
+    });
+    expect(doors.endRoleTalentStudy).toHaveBeenCalledTimes(1);
+    expect(doors.endRoleTalentStudy).toHaveBeenCalledWith({
+      resultCode: "companies_unreadable",
+      studyId: id(2),
+    });
+    expect(doors.beginRoleTalentStudy).toHaveBeenCalledTimes(1);
+    expect(doors.beginRoleTalentStudy.mock.calls[0]![0].studyId).toBe(id(3));
+    expect(provider.calls).toHaveLength(1);
+    // The study that could not be read is left out of the next claim, whatever the database says.
+    expect(doors.claimRoleTalentStudy.mock.calls[1]).toEqual([
+      { excludedStudyIds: [id(2)], studyId: null },
+    ]);
+  });
+
+  it("leaves a study sampling when its settlement fails after the paid call, and the retry sends nothing", async () => {
+    const fp = await fingerprint();
+    const unavailable = new Error("database unavailable");
+    // The database does not offer a sampling study to a claim, so the retry finds nothing to run.
+    const doors = store({
+      claims: [claimed(2, fp, { peerTrackingCount: 0 }), empty()],
+      completes: [unavailable],
+    });
+    const provider = new FakeRoleTalentSample({ outcomes: [accepted] });
+    const first = await workflow(doors, provider).execute({
+      events: [requestEvent(2)],
+    });
+    expect(first.error).toBeDefined();
+    expect(provider.calls).toHaveLength(1);
+    expect(doors.beginRoleTalentStudy).toHaveBeenCalledTimes(1);
+    expect(doors.completeRoleTalentStudy).toHaveBeenCalledTimes(1);
+    // Nothing else settles or ends the study: it stays sampling for the claim that interrupts it.
+    expect(doors.endRoleTalentStudy).not.toHaveBeenCalled();
+
+    const retried = await workflow(doors, provider).execute({
+      events: [requestEvent(2)],
+    });
+    expect(retried.error).toBeUndefined();
+    expect(retried.result).toMatchObject({ outcome: "done" });
+    expect(provider.calls).toHaveLength(1);
+    expect(doors.beginRoleTalentStudy).toHaveBeenCalledTimes(1);
+    expect(doors.completeRoleTalentStudy).toHaveBeenCalledTimes(1);
   });
 
   it("ends the run after an account-level provider stop", async () => {

@@ -15,7 +15,10 @@ import {
   roleTalentStudyComparisonMaximum,
   roleTalentStudyEndCodes,
   roleTalentStudyEndOutcomes,
+  roleTalentStudyFeederFloor,
   roleTalentStudyFeederMaximum,
+  roleTalentStudyIndustryKeyLengthMaximum,
+  roleTalentStudyIndustryKeysMaximum,
   roleTalentStudyIndustrySources,
   roleTalentStudyInterruptMinutes,
   roleTalentStudyLoadOutcomes,
@@ -354,6 +357,36 @@ test("the bounds, windows and keys of the doors are the domain's", async () => {
       roleTalentStudyTitleMaximum,
     );
   }
+
+  assert.equal(
+    number(
+      table("role_talent_study_feeders_people_check"),
+      /people_count >= (\d+)/u,
+      "the feeder floor of the table",
+    ),
+    roleTalentStudyFeederFloor,
+  );
+  assert.equal(
+    number(
+      functionBody(sql, "role_talent_study_result_is_valid"),
+      /item -> 'peopleCount', (\d+), 500, false\)\s+or not private\.role_talent_study_int_in\(item -> 'shareBp'/u,
+      "the feeder floor of the complete door",
+    ),
+    roleTalentStudyFeederFloor,
+  );
+  const companyJson = functionBody(sql, "role_talent_study_company_json");
+  assert.equal(
+    number(
+      companyJson,
+      /char_length\(key_row\.key\) <= (\d+)/u,
+      "the industry key length",
+    ),
+    roleTalentStudyIndustryKeyLengthMaximum,
+  );
+  assert.equal(
+    number(companyJson, /limit (\d+)/u, "the industry key count"),
+    roleTalentStudyIndustryKeysMaximum,
+  );
 
   const walk = functionBody(sql, "walk_role_talent_study_roles");
   assert.equal(

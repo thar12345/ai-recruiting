@@ -174,6 +174,18 @@ function profiles(): readonly RoleTalentSampleProfile[] {
       normalizedTitle: null,
       past: [],
     },
+    {
+      current: [job({ crustCompanyId: "1003", companyName: "Delta" })],
+      normalizedTitle: null,
+      past: [
+        job({
+          companyName: "Gamma",
+          crustCompanyId: "2001",
+          end: month("2021-01"),
+          start: month("2020-01"),
+        }),
+      ],
+    },
   ];
 }
 
@@ -185,7 +197,9 @@ function harness(
     claim?:
       | Partial<Extract<ClaimRoleTalentStudyPortResult, { outcome: "claimed" }>>
       | ClaimRoleTalentStudyPortResult;
-    companies?: RoleTalentCompaniesRead | { outcome: "not_found" };
+    companies?:
+      | RoleTalentCompaniesRead
+      | { outcome: "not_found" | "unreadable" | "invalid_request" };
     begin?: BeginRoleTalentStudyPortResult;
     sampled?: RoleTalentSampleOutcome | (() => never);
     fingerprint?: string;
@@ -292,6 +306,15 @@ function harness(
               headcountPoints: [],
               listedOn: null,
               marketCompanyId: uuid(102),
+              rounds: [],
+              trackingStatus: "untracked",
+            },
+            {
+              fundingStoredOn: null,
+              functionMonths: [],
+              headcountPoints: [],
+              listedOn: null,
+              marketCompanyId: uuid(103),
               rounds: [],
               trackingStatus: "untracked",
             },
@@ -717,6 +740,38 @@ describe("runRoleTalentStudyStep: a study that cannot be sampled ends with no sp
     expect(await ended(changed)).toMatchObject({ resultCode: "brief_changed" });
   });
 
+  it("ends a study whose companies cannot be used, with no spend, instead of raising on every try", async () => {
+    const fingerprint = await fingerprintOf();
+    for (const companies of [
+      { outcome: "unreadable" },
+      { outcome: "invalid_request" },
+    ] as const) {
+      const h = harness({ companies, fingerprint });
+      expect(await ended(h)).toMatchObject({
+        resultCode: "companies_unreadable",
+        status: "failed",
+        studyId,
+      });
+      expect(h.doors.endRoleTalentStudy).toHaveBeenCalledWith({
+        resultCode: "companies_unreadable",
+        studyId,
+      });
+      expect(h.doors.beginRoleTalentStudy).not.toHaveBeenCalled();
+      expect(h.sample).not.toHaveBeenCalled();
+      expect(h.settled).toEqual([]);
+    }
+  });
+
+  it("still raises when the companies read itself fails, which a retry may cure", async () => {
+    const fingerprint = await fingerprintOf();
+    const h = harness({ fingerprint });
+    h.doors.readRoleTalentStudyCompanies.mockRejectedValueOnce(
+      new Error("database unavailable"),
+    );
+    await expect(run(h)).rejects.toThrow("database unavailable");
+    expect(h.doors.endRoleTalentStudy).not.toHaveBeenCalled();
+  });
+
   it("does not end a study that is no longer queued, and throws on a refused end", async () => {
     const fingerprint = await fingerprintOf();
     const h = harness({
@@ -757,6 +812,7 @@ describe("runRoleTalentStudyStep: the begin door", () => {
     expect(h.doors.beginRoleTalentStudy).toHaveBeenCalledWith({
       briefFingerprint: fingerprint,
       comparison: {
+        candidatesTruncated: false,
         clientHeadcount: 100,
         industrySource: "client",
         marketCompanyIds: Array.from({ length: 12 }, (_, index) =>
@@ -770,6 +826,19 @@ describe("runRoleTalentStudyStep: the begin door", () => {
       seniorityMin: "senior",
       studyId,
     });
+  });
+
+  it("tells the begin door when the read cut the candidates it chose from", async () => {
+    const fingerprint = await fingerprintOf();
+    const h = harness({
+      companies: { ...companiesRead(12), candidatesTruncated: true },
+      fingerprint,
+    });
+    await run(h);
+    expect(
+      h.doors.beginRoleTalentStudy.mock.calls[0]![0].comparison
+        .candidatesTruncated,
+    ).toBe(true);
   });
 
   it("widens the size range once when too few companies qualify, and says so", async () => {
@@ -864,26 +933,26 @@ describe("runRoleTalentStudyStep: the sample", () => {
     if (command.answer !== "sampled") return;
     expect(command.result).toMatchObject({
       droppedCount: 2,
-      feedersOmitted: 0,
+      feedersOmitted: 1,
       medianRoleTenureMonths: 32,
       poolEstimate: 4200,
-      providerRowCount: 4,
-      roleTenureSampleSize: 2,
-      sampleSize: 2,
+      providerRowCount: 5,
+      roleTenureSampleSize: 3,
+      sampleSize: 3,
       titles: [],
       titlesOmitted: 0,
     });
+    // Epsilon Labs came from one person, below the floor of three, so it is counted and not kept.
     expect(command.result.feeders.map((feeder) => feeder.employerKey)).toEqual([
       "crust:2001",
-      "name:epsilon labs",
     ]);
     expect(command.result.feeders[0]).toMatchObject({
       earlyJoinerCount: 1,
       earlyJoinerKnownCount: 1,
-      medianTenureMonths: 21,
-      peopleCount: 2,
+      medianTenureMonths: 18,
+      peopleCount: 3,
       shareBp: 10000,
-      tenureSampleSize: 2,
+      tenureSampleSize: 3,
     });
     expect(result).toMatchObject({
       outcome: "ran",
@@ -895,10 +964,10 @@ describe("runRoleTalentStudyStep: the sample", () => {
     expect(result.counts).toEqual({
       comparisonCompanies: 12,
       droppedCount: 2,
-      earlyJoinerAsked: 2,
+      earlyJoinerAsked: 3,
       earlyJoinerKnown: 1,
-      feeders: 2,
-      sampleSize: 2,
+      feeders: 1,
+      sampleSize: 3,
       titles: 0,
       widened: false,
     });
@@ -940,9 +1009,9 @@ describe("runRoleTalentStudyStep: the sample", () => {
     );
     const result = await run(h);
     expect(result.counts).toMatchObject({
-      earlyJoinerAsked: 2,
+      earlyJoinerAsked: 3,
       earlyJoinerKnown: 0,
-      sampleSize: 2,
+      sampleSize: 3,
     });
     expect(h.settled[0]).toMatchObject({ answer: "sampled" });
   });

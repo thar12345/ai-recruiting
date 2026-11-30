@@ -30,6 +30,8 @@ import {
   roleTalentStudyEndOutcomes,
   roleTalentStudyFeederFloor,
   roleTalentStudyFeederMaximum,
+  roleTalentStudyIndustryKeyLengthMaximum,
+  roleTalentStudyIndustryKeysMaximum,
   roleTalentStudyIndustrySources,
   roleTalentStudyWalkLimitMaximum,
   roleTalentStudyWalkOutcomes,
@@ -88,6 +90,17 @@ function fail(): never {
 
 function readNull(value: unknown): void {
   if (value !== null) fail();
+}
+
+/**
+ * What the companies door returned for one study that cannot be used. It is raised only for the content of
+ * that read, so the reader can turn it into an answer the worker ends the study on. Every other refusal,
+ * a wrong shape of the row or of the document, still raises: it would hit every study.
+ */
+class UnreadableCompanies extends Error {}
+
+function unreadable(): never {
+  throw new UnreadableCompanies();
 }
 
 const requestKeys = ["outcome", "studyId", "reason"] as const;
@@ -331,24 +344,34 @@ function readClaim(value: unknown): ClaimRoleTalentStudyPortResult {
   });
 }
 
+/*
+ * An industry key is whatever the door's `lower(btrim(label))` makes of a label, which is not what
+ * JavaScript's `trim` and `toLowerCase` make of it (the database trims spaces only), so a key is checked
+ * for what the door promises and not for how it was made: not empty, at most 200 characters, once each,
+ * and at most 100 of them.
+ */
 function readCompany(value: unknown, tracked: boolean) {
   const record = readRecord(value, companyKeys);
-  const industryKeys = readStringArray(record.industryKeys, 100);
-  if (
-    industryKeys.some(
-      (key) => key === "" || key !== key.trim().toLowerCase(),
-    ) ||
-    new Set(industryKeys).size !== industryKeys.length
-  ) {
-    fail();
-  }
+  const keys = record.industryKeys;
+  if (!Array.isArray(keys) || keys.length > roleTalentStudyIndustryKeysMaximum)
+    unreadable();
+  const industryKeys = keys.map((key: unknown) => {
+    if (typeof key !== "string") unreadable();
+    const length = [...key].length;
+    if (length < 1 || length > roleTalentStudyIndustryKeyLengthMaximum)
+      unreadable();
+    return key;
+  });
+  if (new Set(industryKeys).size !== industryKeys.length) unreadable();
   const trackingStatus = readMember(record.trackingStatus, [
     "tracked",
     "dormant",
   ] as const);
-  if (tracked && trackingStatus !== "tracked") fail();
+  if (tracked && trackingStatus !== "tracked") unreadable();
   const crustCompanyId = readNullableString(record.crustCompanyId);
-  if (crustCompanyId !== null && [...crustCompanyId].length > 64) fail();
+  if (crustCompanyId !== null && [...crustCompanyId].length > 64) {
+    unreadable();
+  }
   return Object.freeze({
     crustCompanyId,
     headcount: readNullableInteger(record.headcount, 0),
@@ -375,37 +398,43 @@ function readCompanies(value: unknown): ReadRoleTalentStudyCompaniesPortResult {
     fail();
   }
   const candidatesTruncated = readBoolean(record.candidatesTruncated);
-  if (
-    candidatesTruncated !==
-    (record.candidates.length === candidatesMaximum)
-  ) {
-    fail();
-  }
-  const candidates = record.candidates.map((item: unknown) =>
-    readCompany(item, true),
+  const unresolvedNamedCount = readInteger(
+    record.unresolvedNamedCount,
+    0,
+    roleTalentStudyNamedMaximum,
   );
-  if (
-    new Set(candidates.map((candidate) => candidate.marketCompanyId)).size !==
-    candidates.length
-  ) {
-    fail();
+  const items = record.candidates;
+  const namedItems = record.named;
+  const clientItem = record.client;
+  try {
+    // The door takes one candidate more than it returns and sets the flag only when that one was there, so
+    // a flag implies a full list and a full list does not imply the flag.
+    if (candidatesTruncated && items.length !== candidatesMaximum) unreadable();
+    const candidates = items.map((item: unknown) => readCompany(item, true));
+    if (
+      new Set(candidates.map((candidate) => candidate.marketCompanyId)).size !==
+      candidates.length
+    ) {
+      unreadable();
+    }
+    return Object.freeze({
+      companies: Object.freeze({
+        candidates: Object.freeze(candidates),
+        candidatesTruncated,
+        client: clientItem === null ? null : readCompany(clientItem, false),
+        named: Object.freeze(
+          namedItems.map((item: unknown) => readCompany(item, false)),
+        ),
+        unresolvedNamedCount,
+      }),
+      outcome,
+    });
+  } catch (error) {
+    if (error instanceof UnreadableCompanies) {
+      return Object.freeze({ outcome: "unreadable" as const });
+    }
+    throw error;
   }
-  return Object.freeze({
-    companies: Object.freeze({
-      candidates: Object.freeze(candidates),
-      candidatesTruncated,
-      client: record.client === null ? null : readCompany(record.client, false),
-      named: Object.freeze(
-        record.named.map((item: unknown) => readCompany(item, false)),
-      ),
-      unresolvedNamedCount: readInteger(
-        record.unresolvedNamedCount,
-        0,
-        roleTalentStudyNamedMaximum,
-      ),
-    }),
-    outcome,
-  });
 }
 
 function readBegin(
@@ -742,8 +771,14 @@ function serializeComparison(
     roleTalentStudyComparisonMaximum,
   );
   if (ids.length < 1 || new Set(ids).size !== ids.length) throw new Error();
-  if (typeof comparison.widened !== "boolean") throw new Error();
+  if (
+    typeof comparison.widened !== "boolean" ||
+    typeof comparison.candidatesTruncated !== "boolean"
+  ) {
+    throw new Error();
+  }
   return JSON.stringify({
+    candidatesTruncated: comparison.candidatesTruncated,
     clientHeadcount: requireNullableInteger(
       comparison.clientHeadcount,
       0,
@@ -768,6 +803,12 @@ function serializeResult(result: RoleTalentStudyResultPayload): string {
   ) {
     throw new Error();
   }
+  const feederCount = (value: unknown) => {
+    const people = count(value);
+    // An employer of fewer people than the floor would point at one or two of them; the door refuses it.
+    if (people < roleTalentStudyFeederFloor) throw new Error();
+    return people;
+  };
   const count = (value: unknown) =>
     requireInteger(value, 0, Number.MAX_SAFE_INTEGER);
   return JSON.stringify({
@@ -782,7 +823,7 @@ function serializeResult(result: RoleTalentStudyResultPayload): string {
         0,
         Number.MAX_SAFE_INTEGER,
       ),
-      peopleCount: count(feeder.peopleCount),
+      peopleCount: feederCount(feeder.peopleCount),
       providerCompanyId: requireNullableText(feeder.providerCompanyId, 19),
       rank: count(feeder.rank),
       shareBp: count(feeder.shareBp),

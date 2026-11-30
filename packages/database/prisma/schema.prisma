@@ -4852,6 +4852,7 @@ model role_talent_studies {
   policy_version_id                      String?                                 @db.Uuid
   comparison_market_company_ids          String[]                                @db.Uuid
   comparison_widened                     Boolean?
+  comparison_candidates_truncated        Boolean?
   size_basis                             String?
   industry_source                        String?
   client_headcount                       Int?

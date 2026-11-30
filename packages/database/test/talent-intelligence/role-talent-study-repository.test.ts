@@ -505,14 +505,9 @@ describe("the companies door", () => {
     for (const bad of [
       read({ candidates: [{ ...company(), name: "Acme" }] }),
       read({ client: { ...company(), domain: "acme.example" } }),
-      read({ candidates: [company({ trackingStatus: "dormant" })] }),
-      read({ candidates: [company({ industryKeys: ["Software"] })] }),
-      read({ candidates: [company({ industryKeys: ["a", "a"] })] }),
-      read({ candidates: [company({ industryKeys: [" "] })] }),
-      read({ candidates: [company(), company()] }),
-      read({ candidatesTruncated: true }),
       read({ unresolvedNamedCount: 51 }),
       read({ named: Array.from({ length: 51 }, () => company()) }),
+      read({ candidates: Array.from({ length: 2001 }, () => company()) }),
       read({ extra: 1 }),
       [{ companiesJson: read()[0]!.companiesJson, outcome: "not_found" }],
     ]) {
@@ -523,20 +518,68 @@ describe("the companies door", () => {
     }
   });
 
-  it("reads a cut list of exactly 2000 candidates as truncated", async () => {
-    const many = Array.from({ length: 2000 }, (_, index) =>
+  it("answers unreadable, and does not raise, for a read whose content cannot be used", async () => {
+    for (const bad of [
+      read({ candidates: [company({ trackingStatus: "dormant" })] }),
+      read({ candidates: [company({ industryKeys: ["a", "a"] })] }),
+      read({ candidates: [company({ industryKeys: [""] })] }),
+      read({ candidates: [company({ industryKeys: ["x".repeat(201)] })] }),
+      read({
+        candidates: [
+          company({
+            industryKeys: Array.from({ length: 101 }, (_, i) => `k${i}`),
+          }),
+        ],
+      }),
+      read({ candidates: [company({ industryKeys: [1] })] }),
+      read({ candidates: [company({ crustCompanyId: "9".repeat(65) })] }),
+      read({ candidates: [company(), company()] }),
+      read({ candidatesTruncated: true }),
+      read({ client: company({ industryKeys: [""] }) }),
+    ]) {
+      const { worker } = repository(bad);
+      expect(await worker.readRoleTalentStudyCompanies(command)).toEqual({
+        outcome: "unreadable",
+      });
+    }
+  });
+
+  it("reads every key the door can make of a label, as it is and not as JavaScript would make it", async () => {
+    const keys = ["Software", " ", "\tfintech", "x".repeat(200)];
+    const { worker } = repository(
+      read({ candidates: [company({ industryKeys: keys })] }),
+    );
+    const answer = await worker.readRoleTalentStudyCompanies(command);
+    if (answer.outcome !== "read") throw new Error("expected read");
+    expect(answer.companies.candidates[0]?.industryKeys).toEqual(keys);
+  });
+
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
       company({
         crustCompanyId: String(10_000 + index),
         marketCompanyId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
       }),
     );
+
+  it("reads a cut list of exactly 2000 candidates as truncated", async () => {
     const { worker } = repository(
-      read({ candidates: many, candidatesTruncated: true }),
+      read({ candidates: many(2000), candidatesTruncated: true }),
     );
     const answer = await worker.readRoleTalentStudyCompanies(command);
     if (answer.outcome !== "read") throw new Error("expected read");
     expect(answer.companies.candidates).toHaveLength(2000);
     expect(answer.companies.candidatesTruncated).toBe(true);
+  });
+
+  it("reads exactly 2000 candidates that were all the door found as not truncated", async () => {
+    const { worker } = repository(
+      read({ candidates: many(2000), candidatesTruncated: false }),
+    );
+    const answer = await worker.readRoleTalentStudyCompanies(command);
+    if (answer.outcome !== "read") throw new Error("expected read");
+    expect(answer.companies.candidates).toHaveLength(2000);
+    expect(answer.companies.candidatesTruncated).toBe(false);
   });
 
   it("refuses an operand the door could not take", async () => {
@@ -566,6 +609,7 @@ describe("the begin door", () => {
   const command: BeginRoleTalentStudyCommand = {
     briefFingerprint: fingerprint,
     comparison: {
+      candidatesTruncated: false,
       clientHeadcount: 100,
       industrySource: "client",
       marketCompanyIds: [ids.market, ids.role],
@@ -595,6 +639,7 @@ describe("the begin door", () => {
     const values = sent(execute);
     expect(values.slice(0, 2)).toEqual([ids.study, fingerprint]);
     expect(JSON.parse(values[2] as string)).toEqual({
+      candidatesTruncated: false,
       clientHeadcount: 100,
       industrySource: "client",
       marketCompanyIds: [ids.market, ids.role],
@@ -1025,6 +1070,15 @@ describe("the complete door", () => {
         },
         studyId: ids.study,
       },
+      {
+        answer: "sampled",
+        creditsUsedMilli: 0,
+        result: {
+          ...payload,
+          feeders: [{ ...payload.feeders[0], peopleCount: 2 }],
+        },
+        studyId: ids.study,
+      },
     ] as unknown as CompleteRoleTalentStudyCommand[]) {
       await expect(worker.completeRoleTalentStudy(bad)).rejects.toThrow(
         "database unavailable",
@@ -1441,6 +1495,7 @@ describe("the doors' runtime", () => {
       worker.beginRoleTalentStudy({
         briefFingerprint: fingerprint,
         comparison: {
+          candidatesTruncated: false,
           clientHeadcount: null,
           industrySource: "none",
           marketCompanyIds: [ids.market],

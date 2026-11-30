@@ -408,6 +408,8 @@ export {
   roleTalentStudyEndOutcomes,
   roleTalentStudyFeederFloor,
   roleTalentStudyFeederMaximum,
+  roleTalentStudyIndustryKeyLengthMaximum,
+  roleTalentStudyIndustryKeysMaximum,
   roleTalentStudyIndustrySources,
   roleTalentStudyInterruptMinutes,
   roleTalentStudyJobsMaximum,

@@ -206,7 +206,12 @@ export type ReadRoleTalentStudyCompaniesPortResult =
     }>
   | Readonly<{
       outcome: Extract<RoleTalentStudyCompaniesOutcome, "invalid_request">;
-    }>;
+    }>
+  /**
+   * Not a door outcome: the door answered, and what it returned for this study cannot be used, for
+   * example a company the adapter refuses to read. The same answer would come back on every try.
+   */
+  | Readonly<{ outcome: "unreadable" }>;
 
 export type BeginRoleTalentStudyCommand = Readonly<{
   studyId: string;
@@ -214,6 +219,7 @@ export type BeginRoleTalentStudyCommand = Readonly<{
   comparison: Readonly<{
     marketCompanyIds: readonly string[];
     widened: boolean;
+    candidatesTruncated: boolean;
     sizeBasis: RoleTalentStudySizeBasis;
     industrySource: RoleTalentStudyIndustrySource;
     clientHeadcount: number | null;
@@ -870,10 +876,13 @@ export async function runRoleTalentStudyStep(
     namedTexts: namedTextsOf(brief.brief.targetCompanies),
     studyId,
   });
-  if (read.outcome === "invalid_request") {
-    throw new Error("role_talent_study_companies_refused");
-  }
   if (read.outcome === "not_found") return emptyResult("skipped", base);
+  // An answer that cannot be used is the same on every try, so it ends this study with no spend. Raising
+  // would make the claim name the same study first on each retry and every hourly run, and no study behind
+  // it would ever run.
+  if (read.outcome === "invalid_request" || read.outcome === "unreadable") {
+    return end("companies_unreadable");
+  }
   const set = decideRoleTalentComparisonSet(
     { clientHeadcount: brief.brief.clientStage?.headcount ?? null },
     read.companies,
@@ -889,6 +898,7 @@ export async function runRoleTalentStudyStep(
       marketCompanyIds: set.companies.map((company) => company.marketCompanyId),
       sizeBasis: set.sizeBasis,
       widened: set.widened,
+      candidatesTruncated: set.candidatesTruncated,
     },
     functionKey,
     seniorityMax: brief.brief.seniority.max,

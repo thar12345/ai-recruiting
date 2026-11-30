@@ -157,6 +157,19 @@ describe("role study comparison set", () => {
     expect(set.sizeBasis).toBe("client_stage");
   });
 
+  it("says whether the read cut the candidates it chose from", () => {
+    const candidates = [company(20, { headcount: 100 })];
+    const client = company(1, { industryKeys: ["software"] });
+    for (const candidatesTruncated of [false, true]) {
+      const set = decideRoleTalentComparisonSet(
+        brief,
+        { ...emptyRead, client, candidates, candidatesTruncated },
+        { ...settings, minimumCompanies: 1 },
+      );
+      expect(set.candidatesTruncated).toBe(candidatesTruncated);
+    }
+  });
+
   it("uses the named companies' industries when the client has no row", () => {
     const set = decideRoleTalentComparisonSet(
       brief,
@@ -526,6 +539,14 @@ function past(
   });
 }
 
+/** `count` people with the same past jobs: an employer needs three of them to be kept. */
+function crowd(
+  count: number,
+  jobs: () => RoleTalentSampleJob[],
+): RoleTalentEligiblePerson[] {
+  return Array.from({ length: count }, () => person(jobs()));
+}
+
 const noVerdicts = new Map<number, RoleTalentEarlyJoinerVerdict>();
 const context = {
   providerRowCount: 0,
@@ -549,19 +570,19 @@ function build(
 
 describe("role study feeders", () => {
   it("counts a person with three previous employers once for each", () => {
-    const result = build([
-      person([
+    const result = build(
+      crowd(3, () => [
         past("2001", "Gamma", null, null),
         past("2002", "Delta", null, null),
         past(null, "Epsilon Labs", null, null),
       ]),
-    ]);
+    );
     expect(result.feeders.map((feeder) => feeder.employerKey)).toEqual([
       "crust:2001",
       "crust:2002",
       "name:epsilon labs",
     ]);
-    expect(result.feeders.every((feeder) => feeder.peopleCount === 1)).toBe(
+    expect(result.feeders.every((feeder) => feeder.peopleCount === 3)).toBe(
       true,
     );
     expect(result.feeders.map((feeder) => feeder.shareBp)).toEqual([
@@ -570,28 +591,28 @@ describe("role study feeders", () => {
   });
 
   it("counts two stints at one employer once and sums the months", () => {
-    const result = build([
-      person([
+    const result = build(
+      crowd(3, () => [
         past("2001", "Gamma", "2018-01", "2019-01"),
         past("2001", "Gamma", "2020-01", "2020-07"),
       ]),
-    ]);
+    );
     expect(result.feeders).toHaveLength(1);
     expect(result.feeders[0]).toMatchObject({
-      peopleCount: 1,
+      peopleCount: 3,
       medianTenureMonths: 18,
-      tenureSampleSize: 1,
+      tenureSampleSize: 3,
     });
   });
 
   it("skips past jobs at the company the person holds the matching job in", () => {
-    const result = build([
-      person([
+    const result = build(
+      crowd(3, () => [
         past("1001", "Alpha Works", "2020-01", "2024-02"),
         past(null, "  ALPHA   works ", "2019-01", "2019-12"),
         past("2001", "Gamma", null, null),
       ]),
-    ]);
+    );
     expect(result.feeders.map((feeder) => feeder.employerKey)).toEqual([
       "crust:2001",
     ]);
@@ -613,7 +634,7 @@ describe("role study feeders", () => {
   });
 
   it("falls back to the key as the name of an employer the provider sent without one", () => {
-    const result = build([person([past("2001", null, null, null)])]);
+    const result = build(crowd(3, () => [past("2001", null, null, null)]));
     expect(result.feeders[0]?.companyName).toBe("crust:2001");
     expect(result.feeders[0]?.providerCompanyId).toBe("2001");
   });
@@ -625,9 +646,8 @@ describe("role study feeders", () => {
 
   it("takes the floor of the share in basis points", () => {
     const result = build([
-      person([past("2001", "Gamma", null, null)]),
-      person([]),
-      person([]),
+      ...crowd(3, () => [past("2001", "Gamma", null, null)]),
+      ...crowd(6, () => []),
     ]);
     expect(result.feeders[0]?.shareBp).toBe(3_333);
   });
@@ -645,6 +665,8 @@ describe("role study feeders", () => {
       tenureSampleSize: 3,
     });
     const even = build([
+      person([past("2001", "Gamma", "2020-01", "2020-04")]),
+      person([past("2001", "Gamma", "2020-01", "2020-06")]),
       person([past("2001", "Gamma", "2020-01", "2020-04")]),
       person([past("2001", "Gamma", "2020-01", "2020-06")]),
     ]);
@@ -686,15 +708,9 @@ describe("role study feeders", () => {
 
   it("orders by people then key and numbers the ranks from one", () => {
     const result = build([
-      person([
-        past("2002", "Delta", null, null),
-        past("2001", "Gamma", null, null),
-      ]),
-      person([
-        past("2003", "Zeta", null, null),
-        past("2001", "Gamma", null, null),
-      ]),
-      person([past("2002", "Delta", null, null)]),
+      ...crowd(4, () => [past("2001", "Gamma", null, null)]),
+      ...crowd(3, () => [past("2003", "Zeta", null, null)]),
+      ...crowd(3, () => [past("2002", "Delta", null, null)]),
     ]);
     expect(
       result.feeders.map((feeder) => [feeder.rank, feeder.employerKey]),
@@ -706,33 +722,44 @@ describe("role study feeders", () => {
   });
 
   it("keeps at most 500 feeders and counts the rest", () => {
-    const result = build(
-      Array.from({ length: 3 }, (_, index) =>
-        person(
-          Array.from({ length: 20 }, (__, jobIndex) =>
-            past(String(10_000 + index * 20 + jobIndex), "Gamma", null, null),
-          ),
-        ),
-      ),
-    );
+    const jobs = (count: number) => () =>
+      Array.from({ length: count }, (_, jobIndex) =>
+        past(String(10_000 + jobIndex), "Gamma", null, null),
+      );
+    const result = build(crowd(3, jobs(60)));
     expect(result.feeders).toHaveLength(60);
     expect(result.feedersOmitted).toBe(0);
-    const many = buildRoleTalentStudyResult(
-      Array.from({ length: 30 }, (_, index) =>
-        person(
-          Array.from({ length: 20 }, (__, jobIndex) =>
-            past(String(10_000 + index * 20 + jobIndex), "Gamma", null, null),
-          ),
-        ),
-      ),
-      noVerdicts,
-      "2026-11-01",
-      settings,
-      context,
-    );
+    const many = build(crowd(3, jobs(600)));
     expect(many.feeders).toHaveLength(500);
     expect(many.feedersOmitted).toBe(100);
     expect(many.feeders[499]?.rank).toBe(500);
+  });
+
+  it("does not keep an employer of fewer than three people and counts it as omitted", () => {
+    const result = build([
+      ...crowd(3, () => [past("2001", "Gamma", "2020-01", "2021-01")]),
+      ...crowd(2, () => [past("2002", "Delta", "2020-01", "2021-01")]),
+      ...crowd(1, () => [past(null, "One Off", "2020-01", "2021-01")]),
+    ]);
+    expect(result.feeders.map((feeder) => feeder.employerKey)).toEqual([
+      "crust:2001",
+    ]);
+    expect(result.feeders[0]?.rank).toBe(1);
+    expect(result.feedersOmitted).toBe(2);
+    expect(JSON.stringify(result)).not.toContain("Delta");
+    expect(JSON.stringify(result)).not.toContain("One Off");
+  });
+
+  it("counts both the employers under the floor and those past the maximum as omitted", () => {
+    const wide = Array.from({ length: 502 }, (_, index) =>
+      past(String(20_000 + index), "Gamma", null, null),
+    );
+    const result = build([
+      ...crowd(3, () => wide),
+      ...crowd(2, () => [past("2999", "Small", null, null)]),
+    ]);
+    expect(result.feeders).toHaveLength(500);
+    expect(result.feedersOmitted).toBe(3);
   });
 });
 
@@ -837,11 +864,13 @@ describe("role study titles", () => {
   });
 
   it("leaves out months above the table's bound", () => {
-    const result = build([
-      person([past("2001", "Gamma", "1000-01", "2000-01")], {
-        matching: job({ start: date("1900-01") }),
-      }),
-    ]);
+    const result = build(
+      Array.from({ length: 3 }, () =>
+        person([past("2001", "Gamma", "1000-01", "2000-01")], {
+          matching: job({ start: date("1900-01") }),
+        }),
+      ),
+    );
     expect(result.feeders[0]).toMatchObject({
       medianTenureMonths: null,
       tenureSampleSize: 0,

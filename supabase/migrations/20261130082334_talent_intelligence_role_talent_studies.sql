@@ -166,7 +166,7 @@ comment on column app.talent_intelligence_policy_versions.role_study_sample_limi
 comment on column app.talent_intelligence_policy_versions.role_study_minimum_sample is
   'PRO-760. A study whose eligible sample is smaller than this many people ends thin: its counts are stored and marked. Read when the study is settled, from the version the study began under.';
 comment on column app.talent_intelligence_policy_versions.role_study_feeder_minimum_people is
-  'PRO-760. A previous employer that fewer sampled people came from is stored and never returned by a read. The limits keep it at 3 or more so no figure points at one or two people. Read at every read.';
+  'PRO-760. A previous employer that fewer sampled people came from is stored but never returned by a read. The limits keep it at 3 or more so no figure points at one or two people, and an employer with fewer than 3 is never stored. Read at every read.';
 comment on column app.talent_intelligence_policy_versions.role_study_title_minimum_people is
   'PRO-760. A title family that fewer sampled people use is dropped when the study is settled. Read when the study is settled, from the version the study began under.';
 comment on column app.talent_intelligence_policy_versions.role_study_minimum_companies is
@@ -266,6 +266,7 @@ create table app.role_talent_studies (
   policy_version_id uuid,
   comparison_market_company_ids uuid[],
   comparison_widened boolean,
+  comparison_candidates_truncated boolean,
   size_basis text,
   industry_source text,
   client_headcount integer,
@@ -314,7 +315,8 @@ create table app.role_talent_studies (
     status in ('queued', 'sampling', 'completed', 'thin', 'failed')),
   constraint role_talent_studies_result_code_check check (
     result_code in ('brief_not_ready', 'role_unavailable', 'brief_changed',
-      'function_not_sampleable', 'no_comparison_companies', 'provider_failed', 'payload_refused',
+      'function_not_sampleable', 'no_comparison_companies', 'companies_unreadable', 'provider_failed',
+      'payload_refused',
       'provider_ambiguous', 'interrupted', 'retries_exhausted')),
   constraint role_talent_studies_attempts_check check (attempts between 0 and 3),
   constraint role_talent_studies_comparison_check check (
@@ -371,6 +373,7 @@ create table app.role_talent_studies (
       when status = 'queued' then
         result_code is null and policy_version_id is null
         and comparison_market_company_ids is null and comparison_widened is null
+        and comparison_candidates_truncated is null
         and size_basis is null and industry_source is null and client_headcount is null
         and function_key is null and seniority_min is null and sample_limit is null
         and reservation_id is null and reserved_micro_usd is null
@@ -383,6 +386,7 @@ create table app.role_talent_studies (
       when status = 'sampling' then
         result_code is null and policy_version_id is not null
         and comparison_market_company_ids is not null and comparison_widened is not null
+        and comparison_candidates_truncated is not null
         and size_basis is not null and industry_source is not null
         and function_key is not null and seniority_min is not null and sample_limit is not null
         and reservation_id is not null and reserved_micro_usd is not null
@@ -395,6 +399,7 @@ create table app.role_talent_studies (
       when status in ('completed', 'thin') then
         result_code is null and policy_version_id is not null
         and comparison_market_company_ids is not null and comparison_widened is not null
+        and comparison_candidates_truncated is not null
         and size_basis is not null and industry_source is not null
         and function_key is not null and seniority_min is not null and sample_limit is not null
         and reservation_id is not null and reserved_micro_usd is not null
@@ -430,6 +435,8 @@ comment on column app.role_talent_studies.comparison_market_company_ids is
   'PRO-760. The market companies the search named, in the order the comparison set chose them, at most 50. Set when the study begins.';
 comment on column app.role_talent_studies.comparison_widened is
   'PRO-760. True when fewer companies than the policy minimum qualified at the first size range and the range was doubled once.';
+comment on column app.role_talent_studies.comparison_candidates_truncated is
+  'PRO-760. True when more than 2000 tracked companies shared an industry with the client, so the candidates the comparison set was chosen from were the first 2000 by key and not all of them.';
 comment on column app.role_talent_studies.size_basis is
   'PRO-760. Where the client size came from: client_stage (the brief''s stage), client_market (the client''s own market row) or unknown, in which case no size range applies.';
 comment on column app.role_talent_studies.industry_source is
@@ -453,7 +460,7 @@ comment on column app.role_talent_studies.pool_estimate is
 comment on column app.role_talent_studies.median_role_tenure_months is
   'PRO-760. The median whole months the sampled people have held the current job, over role_tenure_sample_size people. Null when no sampled person has a usable start.';
 comment on column app.role_talent_studies.feeders_omitted is
-  'PRO-760. How many previous employers beyond the 500 kept were not stored.';
+  'PRO-760. How many previous employers were not stored: those with fewer than three people, the floor below which an employer would point at one or two people, and those beyond the 500 kept.';
 comment on column app.role_talent_studies.titles_omitted is
   'PRO-760. How many title families at or above the minimum beyond the 200 kept were not stored.';
 
@@ -504,7 +511,7 @@ create table app.role_talent_study_feeders (
   constraint role_talent_study_feeders_name_check check (
     company_name = pg_catalog.btrim(company_name)
     and pg_catalog.char_length(company_name) between 1 and 300),
-  constraint role_talent_study_feeders_people_check check (people_count >= 1),
+  constraint role_talent_study_feeders_people_check check (people_count >= 3),
   constraint role_talent_study_feeders_share_check check (share_bp between 0 and 10000),
   constraint role_talent_study_feeders_tenure_check check (
     median_tenure_months between 0 and 1200
@@ -516,7 +523,7 @@ create table app.role_talent_study_feeders (
 );
 
 comment on table app.role_talent_study_feeders is
-  'PRO-760. For one settled study, a previous employer of the sampled people and how many came from there: the count, the share in basis points of the sample, the median whole months those people spent there (over tenure_sample_size people) and how many of them joined their current company early. Stored at any count and returned only at or above the policy''s feeder minimum, so no figure points at one or two people. No personal data: counts of an employer, never a person.';
+  'PRO-760. For one settled study, a previous employer of the sampled people and how many came from there: the count, the share in basis points of the sample, the median whole months those people spent there (over tenure_sample_size people) and how many of them joined their current company early. Stored only at three people or more, the hard floor, and returned only at or above the policy''s feeder minimum, so no figure points at one or two people and no row holds one. No personal data: counts of an employer, never a person.';
 comment on column app.role_talent_study_feeders.employer_key is
   'PRO-760. crust:<provider company id> when the past job carried one, else name:<the folded name>. One company seen both ways appears twice.';
 comment on column app.role_talent_study_feeders.market_company_id is
@@ -766,7 +773,7 @@ begin
       return false;
     end if;
     if not private.role_talent_study_int_in(item -> 'rank', 1, 500, false)
-      or not private.role_talent_study_int_in(item -> 'peopleCount', 1, 500, false)
+      or not private.role_talent_study_int_in(item -> 'peopleCount', 3, 500, false)
       or not private.role_talent_study_int_in(item -> 'shareBp', 0, 10000, false)
       or not private.role_talent_study_int_in(item -> 'medianTenureMonths', 0, 1200, true)
       or not private.role_talent_study_int_in(item -> 'tenureSampleSize', 0, 500, false)
@@ -841,8 +848,8 @@ end
 $function$;
 
 -- A market company as the study's read door gives it: its key, its Crustdata id, its headcount, its industry
--- labels as the tracker compares them (trimmed, lower-cased, never empty, once each) and whether it is
--- tracked. No name, domain or any other column.
+-- labels as the tracker compares them (trimmed of spaces, lower-cased, never empty, once each, the first 100
+-- of at most 200 characters in key order) and whether it is tracked. No name, domain or any other column.
 create function private.role_talent_study_company_json(p_company app.market_companies)
 returns jsonb
 language sql
@@ -855,12 +862,17 @@ as $function$
     'crustCompanyId', p_company.crust_company_id,
     'headcount', p_company.latest_headcount,
     'industryKeys', coalesce((
-      select pg_catalog.jsonb_agg(distinct key_row.key order by key_row.key)
+      select pg_catalog.jsonb_agg(bounded_row.key order by bounded_row.key)
       from (
-        select nullif(pg_catalog.lower(pg_catalog.btrim(label_row.label)), '') as key
-        from pg_catalog.unnest(p_company.industries) as label_row (label)
-      ) as key_row
-      where key_row.key is not null), '[]'::pg_catalog.jsonb),
+        select distinct key_row.key
+        from (
+          select nullif(pg_catalog.lower(pg_catalog.btrim(label_row.label)), '') as key
+          from pg_catalog.unnest(p_company.industries) as label_row (label)
+        ) as key_row
+        where key_row.key is not null and pg_catalog.char_length(key_row.key) <= 200
+        order by key_row.key
+        limit 100
+      ) as bounded_row), '[]'::pg_catalog.jsonb),
     'trackingStatus', p_company.tracking_status);
 $function$;
 
@@ -932,7 +944,8 @@ as $function$
       select pg_catalog.count(*)
       from app.role_talent_study_feeders as feeder_row
       where feeder_row.study_id = p_study.id
-        and feeder_row.people_count < greatest(p_feeder_minimum, 3)),
+        and feeder_row.people_count < greatest(p_feeder_minimum, 3))
+      + coalesce(p_study.feeders_omitted, 0),
     'titles', coalesce((
       select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
           'normalizedTitle', title_row.normalized_title,
@@ -1671,9 +1684,11 @@ begin
       > pg_catalog.array_position(ladder, p_seniority_max)
     or p_comparison is null
     or not private.role_talent_study_keys_are(p_comparison, array[
-      'marketCompanyIds', 'widened', 'sizeBasis', 'industrySource', 'clientHeadcount'])
+      'marketCompanyIds', 'widened', 'candidatesTruncated', 'sizeBasis', 'industrySource',
+      'clientHeadcount'])
     or pg_catalog.jsonb_typeof(p_comparison -> 'marketCompanyIds') is distinct from 'array'
     or pg_catalog.jsonb_typeof(p_comparison -> 'widened') is distinct from 'boolean'
+    or pg_catalog.jsonb_typeof(p_comparison -> 'candidatesTruncated') is distinct from 'boolean'
     or pg_catalog.jsonb_typeof(p_comparison -> 'sizeBasis') is distinct from 'string'
     or (p_comparison ->> 'sizeBasis') not in ('client_stage', 'client_market', 'unknown')
     or pg_catalog.jsonb_typeof(p_comparison -> 'industrySource') is distinct from 'string'
@@ -1809,6 +1824,7 @@ begin
     policy_version_id = policy_record.id,
     comparison_market_company_ids = comparison_ids,
     comparison_widened = (p_comparison ->> 'widened')::boolean,
+    comparison_candidates_truncated = (p_comparison ->> 'candidatesTruncated')::boolean,
     size_basis = p_comparison ->> 'sizeBasis',
     industry_source = p_comparison ->> 'industrySource',
     client_headcount = headcount_value::integer,
@@ -1847,7 +1863,7 @@ declare
 begin
   if p_study_id is null or p_result_code is null or p_result_code not in (
     'brief_not_ready', 'role_unavailable', 'brief_changed', 'function_not_sampleable',
-    'no_comparison_companies')
+    'no_comparison_companies', 'companies_unreadable')
   then
     return query select 'invalid_request'::text;
     return;
@@ -2004,6 +2020,7 @@ begin
         policy_version_id = null,
         comparison_market_company_ids = null,
         comparison_widened = null,
+        comparison_candidates_truncated = null,
         size_basis = null,
         industry_source = null,
         client_headcount = null,
@@ -2027,6 +2044,7 @@ begin
         policy_version_id = null,
         comparison_market_company_ids = null,
         comparison_widened = null,
+        comparison_candidates_truncated = null,
         size_basis = null,
         industry_source = null,
         client_headcount = null,
@@ -2172,6 +2190,7 @@ begin
       where feeder_row.study_id = study_record.id
         and feeder_row.people_count >= feeder_minimum
         and feeder_row.provider_company_id is not null
+        and feeder_row.company_name <> feeder_row.employer_key
         and (market_row.id is null or market_row.tracking_status = 'dormant')
       order by feeder_row.rank
       limit p_limit
@@ -2263,7 +2282,7 @@ comment on function private.end_role_talent_study(uuid, text) is
 comment on function private.complete_role_talent_study(uuid, text, bigint, bigint, text, jsonb) is
   'PRO-760. Worker only. Settles the spend of one paid call and stores the counts it found, or sends the study back to queued after a refusal. A call that was paid for always settles, an unreadable answer included. Outcomes: recorded, released, unchanged, not_found, invalid_request.';
 comment on function private.read_role_talent_study_feeder_peers(uuid, integer) is
-  'PRO-760. Worker only. The visible feeders of a settled study that have a Crustdata id and no tracked market company, by rank, at most the limit. Outcomes: read, not_ready, not_found, invalid_request.';
+  'PRO-760. Worker only. The visible feeders of a settled study that have a Crustdata id, a name of their own and no tracked market company, by rank, at most the limit. Outcomes: read, not_ready, not_found, invalid_request.';
 comment on function private.load_role_talent_study(uuid) is
   'PRO-760. Worker only. The latest usable study of a Role and the one that is queued or sampling. A failed study is never the study. Takes no lock and writes nothing. Outcomes: loaded, role_not_found.';
 

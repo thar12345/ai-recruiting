@@ -168,6 +168,7 @@ export const roleTalentStudyResultCodes = Object.freeze([
   "brief_changed",
   "function_not_sampleable",
   "no_comparison_companies",
+  "companies_unreadable",
   "provider_failed",
   "payload_refused",
   "provider_ambiguous",
@@ -184,6 +185,7 @@ export const roleTalentStudyEndCodes = Object.freeze([
   "brief_changed",
   "function_not_sampleable",
   "no_comparison_companies",
+  "companies_unreadable",
 ] as const);
 export type RoleTalentStudyEndCode = (typeof roleTalentStudyEndCodes)[number];
 
@@ -283,6 +285,9 @@ export const roleTalentStudyTitleLengthMaximum = 200;
 export const roleTalentStudyReservationKeyPrefix = "role-talent-study:";
 export const roleTalentStudyPeerKeyPrefix = "role-study:";
 export const roleTalentStudyCompaniesCandidateMaximum = 2000;
+/** The industry keys of one company the companies read returns, and the longest key. */
+export const roleTalentStudyIndustryKeysMaximum = 100;
+export const roleTalentStudyIndustryKeyLengthMaximum = 200;
 export const roleTalentStudyNamedMaximum = 50;
 export const roleTalentStudySampleMaximum = 500;
 export const roleTalentStudyWalkLimitMaximum = 200;
@@ -429,6 +434,8 @@ export type RoleTalentComparisonSet = Readonly<{
     crustCompanyId: string;
   }>[];
   widened: boolean;
+  /** True when the read cut the candidates at its bound, so the set was chosen from a part of them. */
+  candidatesTruncated: boolean;
   sizeBasis: RoleTalentStudySizeBasis;
   clientHeadcount: number | null;
   industrySource: RoleTalentStudyIndustrySource;
@@ -599,6 +606,7 @@ export function decideRoleTalentComparisonSet(
       ),
     ),
     widened,
+    candidatesTruncated: read.candidatesTruncated,
     sizeBasis,
     clientHeadcount,
     industrySource,
@@ -1003,6 +1011,8 @@ function titleFamilies(
 
 /**
  * Counts the sample. A person counts once for each previous employer, whatever the number of stints there;
+ * an employer fewer than `roleTalentStudyFeederFloor` people came from is counted in `feedersOmitted` and
+ * not kept, because its figures would describe one or two people;
  * past jobs at the company they hold the matching job in are skipped. An employer is the provider's company
  * id, else its folded name. The months a person spent at an employer are the whole months of their stints
  * there that have both dates; the median is over the people with a figure and is kept with its size. Titles
@@ -1029,23 +1039,24 @@ export function buildRoleTalentStudyResult(
     ([leftKey, left], [rightKey, right]) =>
       right.peopleCount - left.peopleCount || codePointOrder(leftKey, rightKey),
   );
-  const feeders = tallies
-    .slice(0, roleTalentStudyFeederMaximum)
-    .map(([key, feeder], index): RoleTalentFeeder => {
-      const median = roleTalentStudyMedian(feeder.tenures);
-      return Object.freeze({
-        rank: index + 1,
-        employerKey: key,
-        providerCompanyId: feeder.providerCompanyId,
-        companyName: feeder.names.size === 0 ? key : mostFrequent(feeder.names),
-        peopleCount: feeder.peopleCount,
-        shareBp: Math.floor((feeder.peopleCount * 10_000) / sampleSize),
-        medianTenureMonths: median,
-        tenureSampleSize: feeder.tenures.length,
-        earlyJoinerCount: feeder.earlyJoinerCount,
-        earlyJoinerKnownCount: feeder.earlyJoinerKnownCount,
-      });
+  const kept = tallies
+    .filter(([, feeder]) => feeder.peopleCount >= roleTalentStudyFeederFloor)
+    .slice(0, roleTalentStudyFeederMaximum);
+  const feeders = kept.map(([key, feeder], index): RoleTalentFeeder => {
+    const median = roleTalentStudyMedian(feeder.tenures);
+    return Object.freeze({
+      rank: index + 1,
+      employerKey: key,
+      providerCompanyId: feeder.providerCompanyId,
+      companyName: feeder.names.size === 0 ? key : mostFrequent(feeder.names),
+      peopleCount: feeder.peopleCount,
+      shareBp: Math.floor((feeder.peopleCount * 10_000) / sampleSize),
+      medianTenureMonths: median,
+      tenureSampleSize: feeder.tenures.length,
+      earlyJoinerCount: feeder.earlyJoinerCount,
+      earlyJoinerKnownCount: feeder.earlyJoinerKnownCount,
     });
+  });
   const titles = titleFamilies(eligible, settings.titleMinimumPeople);
 
   const asOfBounds = partialDateDayBounds({
@@ -1073,7 +1084,7 @@ export function buildRoleTalentStudyResult(
     medianRoleTenureMonths: roleTalentStudyMedian(tenures),
     roleTenureSampleSize: tenures.length,
     feeders: Object.freeze(feeders),
-    feedersOmitted: Math.max(0, tallies.length - roleTalentStudyFeederMaximum),
+    feedersOmitted: tallies.length - feeders.length,
     titles: titles.titles,
     titlesOmitted: titles.omitted,
     status: roleTalentStudyStatusFor(sampleSize, settings.minimumSample),
