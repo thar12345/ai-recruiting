@@ -21,9 +21,11 @@ vi.mock("../observability", () => ({
 }));
 
 import type {
+  OutcomeStatsWorkerPort,
   PersonCareerFactsWorkerPort,
   UnlinkedEmployerGroup,
 } from "@provena/application";
+import { talentRoleKindPageSize } from "@provena/domain";
 import { assertNoPersonalData } from "@provena/testkit";
 
 import {
@@ -34,7 +36,26 @@ import {
 type Doors = Pick<
   PersonCareerFactsWorkerPort,
   "readUnlinkedEmployerCounts" | "relinkPersonEmploymentStints"
->;
+> &
+  Pick<
+    OutcomeStatsWorkerPort,
+    "loadTalentRoleKindInputs" | "recordTalentRoleKinds"
+  >;
+
+const uuid = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const band = {
+  levelMax: "lead",
+  levelMin: "senior",
+  yearsMax: 12,
+  yearsMin: 5,
+} as const;
+const role = (n: number) => ({
+  functionCorrection: null,
+  roleId: uuid(n),
+  roleTitle: "Canary Role Title",
+  seniorityBand: band,
+});
 
 const group = (
   employerKey: string,
@@ -50,12 +71,33 @@ const group = (
   providerCompanyId: employerKey,
 });
 
+/** Pages of Roles: each entry is how many Roles the page holds, the last page being the first that is not full. */
 function doors(
   relinks: readonly number[],
   groups: readonly UnlinkedEmployerGroup[] = [],
+  pages: readonly number[] = [],
 ) {
   let index = 0;
+  let pageIndex = 0;
+  let nextRole = 1;
   return {
+    loadTalentRoleKindInputs: vi
+      .fn<Doors["loadTalentRoleKindInputs"]>()
+      .mockImplementation(async () => {
+        const size = pages[pageIndex] ?? 0;
+        pageIndex += 1;
+        const roles = Array.from({ length: size }, () => role(nextRole++));
+        return { outcome: "loaded", roles };
+      }),
+    recordTalentRoleKinds: vi
+      .fn<Doors["recordTalentRoleKinds"]>()
+      .mockImplementation(async ({ kinds }) => ({
+        missingCount: 0,
+        outcome: "recorded",
+        recordedCount: kinds.length,
+        removedCount: 0,
+        unchangedCount: 0,
+      })),
     readUnlinkedEmployerCounts: vi
       .fn<Doors["readUnlinkedEmployerCounts"]>()
       .mockResolvedValue(groups),
@@ -118,6 +160,15 @@ describe("sweep talent intelligence", () => {
     expect(result.result).toEqual({
       relinkComplete: true,
       relinked: 620,
+      roleKinds: {
+        complete: true,
+        missing: 0,
+        read: 0,
+        recorded: 0,
+        removed: 0,
+        rounds: 1,
+        unchanged: 0,
+      },
       rounds: 3,
       unlinked: { conflictGroups: 1, groups: 2, topGroupPeople: 40 },
     });
@@ -174,6 +225,7 @@ describe("sweep talent intelligence", () => {
       "talent_intelligence_sweep_step",
       "talent_intelligence_sweep_step",
       "talent_intelligence_sweep_unlinked_employers",
+      "talent_intelligence_sweep_role_kinds",
     ]);
     expect(Object.keys(logged[0]!.fields).sort()).toEqual([
       "outcome",
@@ -184,6 +236,103 @@ describe("sweep talent intelligence", () => {
       "conflict_groups",
       "groups",
       "top_group_people",
+    ]);
+  });
+
+  it("records Role kinds after the other steps, a page at a time, until a page is not full", async () => {
+    const store = doors([], [], [talentRoleKindPageSize, 30]);
+    const result = await engine(store).execute({ events: [cronEvent] });
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      roleKinds: {
+        complete: true,
+        read: talentRoleKindPageSize + 30,
+        recorded: talentRoleKindPageSize + 30,
+        rounds: 2,
+      },
+    });
+    // The first page starts at the beginning and the second after the last Role of the first.
+    expect(
+      store.loadTalentRoleKindInputs.mock.calls.map(([query]) => query),
+    ).toEqual([
+      { afterRoleId: null, limit: talentRoleKindPageSize },
+      {
+        afterRoleId: uuid(talentRoleKindPageSize),
+        limit: talentRoleKindPageSize,
+      },
+    ]);
+    expect(store.recordTalentRoleKinds).toHaveBeenCalledTimes(2);
+    expect(
+      store.relinkPersonEmploymentStints.mock.invocationCallOrder[0]!,
+    ).toBeLessThan(store.loadTalentRoleKindInputs.mock.invocationCallOrder[0]!);
+    expect(
+      store.readUnlinkedEmployerCounts.mock.invocationCallOrder[0]!,
+    ).toBeLessThan(store.loadTalentRoleKindInputs.mock.invocationCallOrder[0]!);
+  });
+
+  it("stops after twenty pages and says the Roles were not all reached", async () => {
+    const store = doors(
+      [],
+      [],
+      Array.from({ length: 30 }, () => talentRoleKindPageSize),
+    );
+    const result = await engine(store).execute({ events: [cronEvent] });
+    expect(result.result).toMatchObject({
+      roleKinds: { complete: false, rounds: 20 },
+    });
+    expect(store.loadTalentRoleKindInputs).toHaveBeenCalledTimes(20);
+  });
+
+  it("fails the run when a page cannot be written, and the next run starts again from the first Role", async () => {
+    const store = doors([], [], [talentRoleKindPageSize, 5]);
+    store.recordTalentRoleKinds
+      .mockResolvedValueOnce({
+        missingCount: 0,
+        outcome: "recorded",
+        recordedCount: talentRoleKindPageSize,
+        removedCount: 0,
+        unchangedCount: 0,
+      })
+      .mockRejectedValueOnce(new Error("database unavailable"));
+    const failed = await engine(store).execute({ events: [cronEvent] });
+    expect(failed.error).toBeDefined();
+    const retried = doors([], [], [5]);
+    const result = await engine(retried).execute({ events: [cronEvent] });
+    expect(result.result).toMatchObject({
+      roleKinds: { complete: true, read: 5, recorded: 5, rounds: 1 },
+    });
+  });
+
+  it("fails the run when the door refuses the page, rather than counting it", async () => {
+    const store = doors([], [], [3]);
+    store.loadTalentRoleKindInputs.mockResolvedValueOnce({
+      outcome: "invalid_request",
+    });
+    const result = await engine(store).execute({ events: [cronEvent] });
+    expect(result.error).toBeDefined();
+    expect(store.recordTalentRoleKinds).not.toHaveBeenCalled();
+  });
+
+  it("answers, logs and stores counts and a Role id only, never a title", async () => {
+    const store = doors([], [], [4]);
+    const result = await engine(store).execute({ events: [cronEvent] });
+    assertNoPersonalData("sweep result", result.result);
+    assertNoPersonalData("sweep logs", logged);
+    assertNoPersonalData("sweep step outputs", Object.values(result.state));
+    expect(
+      JSON.stringify([result.result, logged, Object.values(result.state)]),
+    ).not.toContain("Canary Role Title");
+    const kindLog = logged.find(
+      (entry) => entry.message === "talent_intelligence_sweep_role_kinds",
+    );
+    expect(Object.keys(kindLog!.fields).sort()).toEqual([
+      "missing",
+      "outcome",
+      "read",
+      "recorded",
+      "removed",
+      "round",
+      "unchanged",
     ]);
   });
 });

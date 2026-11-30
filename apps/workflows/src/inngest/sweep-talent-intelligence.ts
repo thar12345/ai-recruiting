@@ -1,10 +1,13 @@
 import { cron, type Inngest } from "inngest";
 
 import {
+  recordTalentRoleKindsPage,
   runPersonEmploymentStintRelink,
   summarizeUnlinkedEmployers,
+  type OutcomeStatsWorkerPort,
   type PersonCareerFactsWorkerPort,
 } from "@provena/application";
+import { talentRoleKindRoundsPerSweep } from "@provena/domain";
 
 import { workflowsLogger } from "../observability";
 
@@ -29,7 +32,13 @@ const unlinkedEmployerMinimumPeople = 10;
  * least ten people list and no tracked company holds, so the most common ones can be tracked later; only
  * the counts are logged.
  *
- * Both steps are idempotent database work and compute only: no provider, no spend, so it runs without
+ * Then it records each Role's kind of job (its function and seniority range), because the outcome stats keep
+ * their figures inside one kind of role and only TypeScript's title rules know a Role's function. Roles are
+ * read in pages of 500 by key, from the first, until a page is not full or the round limit: twenty rounds
+ * cover ten thousand Roles, every one each run, and the answer says when they did not. A Role whose kind
+ * changed or went is written again or removed; one that did not change is left as it is.
+ *
+ * All three steps are idempotent database work and compute only: no provider, no spend, so it runs without
  * `TALENT_INTELLIGENCE_ENABLED`. One run at a time. Retries are 8: it is cheap, and an hour is a long wait
  * for a failed round.
  */
@@ -38,7 +47,11 @@ export function createSweepTalentIntelligence(
   database: Pick<
     PersonCareerFactsWorkerPort,
     "readUnlinkedEmployerCounts" | "relinkPersonEmploymentStints"
-  >,
+  > &
+    Pick<
+      OutcomeStatsWorkerPort,
+      "loadTalentRoleKindInputs" | "recordTalentRoleKinds"
+    >,
 ) {
   return inngest.createFunction(
     {
@@ -98,7 +111,53 @@ export function createSweepTalentIntelligence(
         return summary;
       });
 
-      return { relinkComplete, relinked, rounds, unlinked };
+      const roleKinds = {
+        complete: false,
+        missing: 0,
+        read: 0,
+        recorded: 0,
+        removed: 0,
+        rounds: 0,
+        unchanged: 0,
+      };
+      let afterRoleId: string | null = null;
+      for (let round = 0; round < talentRoleKindRoundsPerSweep; round += 1) {
+        const page = await step.run(`record-role-kinds-${round}`, async () => {
+          const result = await recordTalentRoleKindsPage(
+            { doors: database },
+            { afterRoleId },
+          );
+          if (result.outcome === "invalid_request") {
+            throw new Error("The role kind page was refused.");
+          }
+          workflowsLogger.info(
+            {
+              missing: result.missingCount,
+              outcome: result.outcome,
+              read: result.readCount,
+              recorded: result.recordedCount,
+              removed: result.removedCount,
+              round,
+              unchanged: result.unchangedCount,
+            },
+            "talent_intelligence_sweep_role_kinds",
+          );
+          return result;
+        });
+        roleKinds.rounds = round + 1;
+        roleKinds.read += page.readCount;
+        roleKinds.recorded += page.recordedCount;
+        roleKinds.removed += page.removedCount;
+        roleKinds.unchanged += page.unchangedCount;
+        roleKinds.missing += page.missingCount;
+        afterRoleId = page.nextAfterRoleId;
+        if (!page.pageFull) {
+          roleKinds.complete = true;
+          break;
+        }
+      }
+
+      return { relinkComplete, relinked, roleKinds, rounds, unlinked };
     },
   );
 }
