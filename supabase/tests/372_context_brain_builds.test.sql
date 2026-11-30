@@ -533,10 +533,11 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
 select is((select pg_catalog.array_agg(constraint_row.conname::text order by constraint_row.conname collate pg_catalog."C")
   from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.context_brain_builds'::regclass and constraint_row.contype = 'f'),
-  array['context_brain_builds_ai_run_fkey', 'context_brain_builds_brain_fkey', 'context_brain_builds_brain_role_fkey',
+  array['context_brain_builds_ai_run_fkey', 'context_brain_builds_background_version_fkey',
+    'context_brain_builds_brain_fkey', 'context_brain_builds_brain_role_fkey',
     'context_brain_builds_member_fkey', 'context_brain_builds_previous_version_fkey',
     'context_brain_builds_prompt_fkey', 'context_brain_builds_version_fkey'],
-  'a build points at its Brain, the versions it read and made, its call, its prompt and its Member');
+  'a build points at its Brain, the versions it read and made, the background it read, its call, its prompt and its Member');
 
 -- The prompt row shipped by the migration.
 select is((select pg_catalog.count(*)::integer from app.ai_prompt_versions
@@ -776,7 +777,7 @@ select is(private.queue_context_brain_build_for_trigger(pg_temp.c(21), null, 'ex
 select is(private.queue_context_brain_build_for_trigger(pg_temp.c(21), null, 'extraction_finished', pg_temp.xrecord(1), pg_temp.bevent(1), null)->>'outcome',
   'invalid_request', 'a missing correlation id is an invalid request');
 select is(pg_temp.trig(21, 'extraction_finished', pg_temp.xrecord(1), pg_temp.bevent(1), pg_temp.c(51)),
-  '{"outcome":"role_scope_unsupported"}'::jsonb, 'a Role build is not built yet');
+  '{"outcome":"not_found"}'::jsonb, 'an event that names no Role is not the request of a Role build');
 select is(pg_temp.trig(21, 'extraction_finished', pg_temp.xrecord(1), pg_temp.c(999))->>'outcome', 'not_found',
   'an event id that names no event is not found');
 select is(pg_temp.trig(21, 'extraction_finished', pg_temp.xrecord(1), pg_temp.c(301))->>'outcome', 'not_found',
@@ -1007,8 +1008,8 @@ select is(private.request_context_brain_build(pg_temp.c(11), pg_temp.c(1), null,
   'invalid_request', 'a missing Company is an invalid request');
 select is(private.request_context_brain_build(pg_temp.c(11), pg_temp.c(1), pg_temp.c(21), null, null)->>'outcome',
   'invalid_request', 'a missing correlation id is an invalid request');
-select is(private.request_context_brain_build(pg_temp.c(11), pg_temp.c(1), pg_temp.c(21), pg_temp.c(51), pg_temp.c(900))->>'outcome',
-  'invalid_request', 'a Role is refused until the Role Brain build exists');
+select is(private.request_context_brain_build(pg_temp.c(11), pg_temp.c(1), pg_temp.c(21), pg_temp.c(999), pg_temp.c(900))->>'outcome',
+  'not_found', 'a Role that is not one of the Company''s is not found');
 select is(private.request_context_brain_build(pg_temp.c(11), pg_temp.c(1), pg_temp.c(999), null, pg_temp.c(900))->>'outcome',
   'not_found', 'an unknown Company is not found');
 select is(private.request_context_brain_build(pg_temp.c(11), pg_temp.c(1), pg_temp.c(23), null, pg_temp.c(900))->>'outcome',
@@ -1463,8 +1464,16 @@ select is(pg_temp.begin_b((pg_temp.res('m27')->>'buildId')::uuid), '{"outcome":"
 select is(pg_temp.run_count((pg_temp.res('m27')->>'buildId')::uuid) || ':' || coalesce(pg_temp.calls(27), 'no-counter'), '0:no-counter', 'so none was written or counted');
 
 -- The sweep: it queues the Company Brain builds that are due, at most the limit in a pass, and wakes
--- the builds whose driver was lost.
+-- the builds whose driver was lost. It queues Role Brains as well (supabase/tests/373), so the one Role these
+-- cases hold is archived first and they keep counting Company Brains.
 reset role;
+create function pg_temp.archive_role(p_role integer) returns void language plpgsql security definer as $fn$
+begin
+  update app.roles set status = 'archived'::app.role_status, archived_at = pg_catalog.now() where id = pg_temp.c(p_role);
+end
+$fn$;
+grant execute on function pg_temp.archive_role(integer) to public;
+select pg_temp.archive_role(51);
 create function pg_temp.mkcompany(p_n integer) returns void language sql as $fn$
   insert into app.companies(id, name, slug, time_zone, created_by_member_id)
   values (pg_temp.c(p_n), 'Sweep Company ' || p_n::text, 'sweep-company-' || p_n::text, 'UTC', pg_temp.c(11));

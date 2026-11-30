@@ -235,3 +235,16 @@ test("Company Brain composition readiness pins the reviewed prompt and its two e
     ],
   );
 });
+
+test("Role Brain composition readiness pins the reviewed prompt", () => {
+  assert.deepEqual(
+    localAiPromptExpectations.find(
+      ([capability]) => capability === "role_context_brain_composition",
+    ),
+    [
+      "role_context_brain_composition",
+      "ac000000-0000-4000-8000-000000000003",
+      "gpt-5.6-luna",
+    ],
+  );
+});

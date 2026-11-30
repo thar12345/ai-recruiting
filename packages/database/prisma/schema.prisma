@@ -2364,8 +2364,11 @@ model context_brain_builds {
   completed_at                                                                                     DateTime?                    @db.Timestamptz(6)
   updated_at                                                                                       DateTime                     @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
   correlation_id                                                                                   String                       @db.Uuid
+  background_version_id                                                                            String?                      @db.Uuid
+  seniority_band_outcome                                                                           String?
   context_brain_build_inputs                                                                       context_brain_build_inputs[]
   ai_runs                                                                                          ai_runs?                     @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_builds_ai_run_fkey")
+  context_brain_versions_context_brain_builds_background_version_idTocontext_brain_versions        context_brain_versions?      @relation("context_brain_builds_background_version_idTocontext_brain_versions", fields: [background_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_builds_background_version_fkey")
   context_brains_context_brain_builds_brain_id_company_id_scopeTocontext_brains                    context_brains               @relation("context_brain_builds_brain_id_company_id_scopeTocontext_brains", fields: [brain_id, company_id, scope], references: [id, company_id, scope], onUpdate: NoAction, map: "context_brain_builds_brain_fkey")
   context_brains_context_brain_builds_brain_id_role_idTocontext_brains                             context_brains?              @relation("context_brain_builds_brain_id_role_idTocontext_brains", fields: [brain_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "context_brain_builds_brain_role_fkey")
   members                                                                                          members?                     @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_builds_member_fkey")
@@ -2466,6 +2469,7 @@ model context_brain_versions {
   withdrawn_at                                                                                                  DateTime?                @db.Timestamptz(6)
   created_at                                                                                                    DateTime                 @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
   correlation_id                                                                                                String                   @db.Uuid
+  context_brain_builds_context_brain_builds_background_version_idTocontext_brain_versions                       context_brain_builds[]   @relation("context_brain_builds_background_version_idTocontext_brain_versions")
   context_brain_builds_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions                context_brain_builds[]   @relation("context_brain_builds_previous_version_id_brain_idTocontext_brain_versions")
   context_brain_builds_context_brain_builds_version_id_brain_idTocontext_brain_versions                         context_brain_builds[]   @relation("context_brain_builds_version_id_brain_idTocontext_brain_versions")
   context_brain_items                                                                                           context_brain_items[]

@@ -1221,7 +1221,11 @@ describe("schema compatibility", () => {
     // The Company Brain build adds worker doors the build function calls and a Member door nothing
     // calls yet, so the head and the worker minimum move together again: an older database fails
     // the worker's readiness instead of its first build. The web minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129212703");
+    // The Role Brain build replaces doors the build function calls and adds a settle door that carries
+    // the seniority band, and the worker parses the Role answers, so the head and the worker minimum
+    // move together once more. The old settle signature stays as a wrapper, so no deployed caller
+    // loses an object: the web minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130002045");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1395,7 +1399,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129161622");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129212703");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130002045");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
