@@ -1041,20 +1041,51 @@ reset role;
 set local role provena_worker;
 select is(pg_temp.claim((pg_temp.res('m54b')->>'buildId')::uuid)->>'outcome', 'claimed', 'a second build of Role 54 is claimed');
 select pg_temp.keep('b54', pg_temp.begin_b((pg_temp.res('m54b')->>'buildId')::uuid));
-select is(pg_temp.res('b54')->>'path' || ':' || jsonb_array_length(pg_temp.res('b54')->'runs'), 'by_section:9',
-  'a Role''s 225 long items take one call for each of its nine sections');
+select is(pg_temp.res('b54')->>'path' || ':' || jsonb_array_length(pg_temp.res('b54')->'runs'), 'by_section:8',
+  'a Role''s 225 long items take one call for each section but selling_point: it has no fact and no earlier item of its own');
 select is((select pg_catalog.array_agg(run_entry ->> 'sectionKey' order by run_ordinality)
   from pg_catalog.jsonb_array_elements(pg_temp.res('b54')->'runs') with ordinality as run_entry(run_entry, run_ordinality)),
   array['must_have', 'nice_to_have', 'anti_pattern', 'target_company', 'target_background', 'salary_band', 'location_rule',
-    'seniority', 'selling_point'], 'in Role section order');
-select is(pg_temp.bcounts((pg_temp.res('m54b')->>'buildId')::uuid) || ':' || pg_temp.calls(21), '9/1/0/225/0/0/0/0/0:9:true',
-  'nine calls are counted against the Company, and 225 carried items');
+    'seniority'], 'in Role section order, though the Company Brain has selling points to read as background');
+select is(pg_temp.bcounts((pg_temp.res('m54b')->>'buildId')::uuid) || ':' || pg_temp.calls(21), '8/1/0/225/0/0/0/0/0:8:true',
+  'eight calls are counted against the Company, and 225 carried items');
 select is(pg_temp.bscope((pg_temp.res('m54b')->>'buildId')::uuid), 'role:' || pg_temp.c(54)::text || ':by_section:-:true:false', 'the path is recorded');
 select is(pg_temp.settle((pg_temp.res('m54b')->>'buildId')::uuid, 'b-run', pg_temp.ok_runs(pg_temp.res('b54')), pg_temp.counts(1, 1),
   pg_temp.rsections(array['must_have', 'nice_to_have', 'anti_pattern', 'target_company', 'target_background', 'salary_band',
     'location_rule', 'seniority', 'selling_point']), pg_temp.bulk_items(), null)->>'outcome',
-  'unchanged', 'nine calls and 225 items are accepted by the settle door');
-select is(pg_temp.run_count((pg_temp.res('m54b')->>'buildId')::uuid, 'role_context_brain_composition', 'succeeded'), 9, 'and all nine calls were settled');
+  'unchanged', 'eight calls and 225 items are accepted by the settle door');
+select is(pg_temp.run_count((pg_temp.res('m54b')->>'buildId')::uuid, 'role_context_brain_composition', 'succeeded'), 8, 'and all eight calls were settled');
+reset role;
+
+-- A fact for the selling_point section brings its call back: nine calls, one for each of the nine sections.
+set local role provena_migrator;
+select pg_temp.mkitem(10, pg_temp.c(21), pg_temp.c(54), 'note',
+  array['Candidates hear that the team ships weekly and values calm releases.']);
+select pg_temp.mkevent(10);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x10', pg_temp.extract(10, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(54), 'selling_point', 'The team ships weekly and values calm releases.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'the team ships weekly and values calm releases'))))));
+reset role;
+set local role provena_web;
+select pg_temp.keep('m54c', pg_temp.request(21, 54));
+reset role;
+set local role provena_worker;
+select is(pg_temp.claim((pg_temp.res('m54c')->>'buildId')::uuid)->>'outcome', 'claimed', 'a third build of Role 54 is claimed');
+select pg_temp.keep('b54c', pg_temp.begin_b((pg_temp.res('m54c')->>'buildId')::uuid));
+select is(pg_temp.res('b54c')->>'path' || ':' || jsonb_array_length(pg_temp.res('b54c')->'runs'), 'by_section:9',
+  'a Role with a selling_point fact takes one call for each of its nine sections');
+select is((select pg_catalog.array_agg(run_entry ->> 'sectionKey' order by run_ordinality)
+  from pg_catalog.jsonb_array_elements(pg_temp.res('b54c')->'runs') with ordinality as run_entry(run_entry, run_ordinality)),
+  array['must_have', 'nice_to_have', 'anti_pattern', 'target_company', 'target_background', 'salary_band', 'location_rule',
+    'seniority', 'selling_point'], 'in Role section order, selling_point last');
+select is(pg_temp.bcounts((pg_temp.res('m54c')->>'buildId')::uuid) || ':' || pg_temp.calls(21), '9/2/0/225/0/0/0/0/0:17:true',
+  'nine more calls are counted against the Company');
+select is(pg_temp.settle((pg_temp.res('m54c')->>'buildId')::uuid, 'b-run', pg_temp.ok_runs(pg_temp.res('b54c')), pg_temp.counts(1, 1),
+  pg_temp.rsections(array['must_have', 'nice_to_have', 'anti_pattern', 'target_company', 'target_background', 'salary_band',
+    'location_rule', 'seniority', 'selling_point']), pg_temp.bulk_items(), null)->>'outcome',
+  'unchanged', 'and nine calls are accepted by the settle door');
 reset role;
 
 -- The Member door: a Role is accepted, the audit row and the compose event name it.
@@ -1098,16 +1129,16 @@ select is(pg_temp.due_roles(31), pg_temp.c(61)::text || ',' || pg_temp.c(62)::te
 reset role;
 set local role provena_worker;
 select pg_temp.keep('sw1', pg_temp.sweep(1));
-select is(pg_temp.res('sw1'), '{"outcome":"queued","queuedCount":1,"redispatchedCount":0,"hasMore":true}'::jsonb,
+select is(pg_temp.res('sw1'), '{"outcome":"queued","queuedCount":1,"redispatchedCount":0,"expiredCount":0,"hasMore":true}'::jsonb,
   'with a limit of one the sweep queues one Role and says another is due');
 select is(pg_temp.rcount(61) || ':' || pg_temp.rcount(62), '1:0', 'the Role with the lower id was queued first');
 select is(pg_temp.bstate(pg_temp.latest_build(61)), 'queued:-:1:extraction_finished:false', 'its reason is extraction_finished');
 select is(pg_temp.driver_roles(pg_temp.latest_build(61)), pg_temp.c(61)::text, 'and a compose event naming the Role drives it');
 select is(pg_temp.rbrain(61), 'role:0:-', 'the sweep created its Role Brain with no version');
-select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":1,"redispatchedCount":0,"hasMore":false}'::jsonb,
+select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":1,"redispatchedCount":0,"expiredCount":0,"hasMore":false}'::jsonb,
   'the next pass queues the other Role and has nothing more');
 select is(pg_temp.rcount(63), 0, 'an archived Role was never queued');
-select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":0,"redispatchedCount":0,"hasMore":false}'::jsonb,
+select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":0,"redispatchedCount":0,"expiredCount":0,"hasMore":false}'::jsonb,
   'a Role with a queued build is not queued again');
 
 -- A queued build whose driver was lost is woken with a compose event naming its Role; an archived Role's ends.
@@ -1118,7 +1149,7 @@ select pg_temp.set_build(pg_temp.latest_build(61), $set$updated_at = pg_catalog.
 select pg_temp.set_build(pg_temp.latest_build(62), $set$updated_at = pg_catalog.statement_timestamp() - interval '16 minutes'$set$);
 select pg_temp.archive_role(62);
 set local role provena_worker;
-select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":0,"redispatchedCount":1,"hasMore":false}'::jsonb,
+select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":0,"redispatchedCount":1,"expiredCount":0,"hasMore":false}'::jsonb,
   'a queued Role build untouched for fifteen minutes is woken');
 select isnt(pg_temp.event_of(pg_temp.latest_build(61))::text, pg_temp.res('driver_before') #>> '{}', 'its driver is a new event');
 select is(pg_temp.driver_roles(pg_temp.latest_build(61)), pg_temp.c(61)::text, 'which names the Role');
@@ -1156,6 +1187,105 @@ reset role;
 select pg_temp.set_build(pg_temp.latest_build(61), $set$completed_at = pg_catalog.statement_timestamp() - interval '61 minutes'$set$);
 set local role provena_migrator;
 select is(pg_temp.role_due(61), 'item_removed', 'after an hour it is due again');
+reset role;
+
+-- A composing Role build whose run is gone is ended by the sweep once its lease has lapsed, so the Role can be
+-- built again after the cooldown. Role builds are ended as Company builds are.
+set local role provena_migrator;
+insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
+  (pg_temp.c(34), 'Lapse Role Build', 'lapse-role-build', 'UTC', pg_temp.c(11));
+insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id) values
+  (pg_temp.c(67), pg_temp.c(34), 'Lapse Role', 'active', 'UTC', pg_temp.c(11));
+select pg_temp.mkitem(14, pg_temp.c(34), pg_temp.c(67), 'job_description', array['The lapse role keeps the lights on for analysts.']);
+select pg_temp.mkevent(14);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x14', pg_temp.extract(14, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(67), 'must_have', 'The lapse role keeps the lights on.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'The lapse role keeps the lights on for analysts.'))))));
+reset role;
+set local role provena_web;
+select pg_temp.keep('m67', pg_temp.request(34, 67));
+reset role;
+set local role provena_worker;
+select is(pg_temp.claim(pg_temp.latest_build(67))->>'outcome', 'claimed', 'a Role build of Company 34 is claimed');
+select pg_temp.keep('b67', pg_temp.begin_b(pg_temp.latest_build(67)));
+select is(pg_temp.run_count(pg_temp.latest_build(67), 'role_context_brain_composition', 'processing'), 1, 'its call is open');
+select is(pg_temp.sweep()->>'expiredCount', '0', 'a sweep leaves a Role build whose lease is live alone');
+select is(pg_temp.bstate(pg_temp.latest_build(67)), 'composing:-:1:member_request:true', 'it is still composing');
+reset role;
+select pg_temp.set_build(pg_temp.latest_build(67), $set$lease_expires_at = pg_catalog.statement_timestamp() - interval '1 minute'$set$);
+set local role provena_worker;
+select pg_temp.keep('sw67', pg_temp.sweep());
+select is(pg_temp.res('sw67')->>'expiredCount', '1', 'a sweep ends the Role build whose lease lapsed');
+select is(pg_temp.bstate(pg_temp.latest_build(67)), 'failed:lease_expired:1:member_request:false', 'as failed lease_expired, with its fence cleared');
+select is(pg_temp.run_count(pg_temp.latest_build(67), 'role_context_brain_composition', 'processing') || ':'
+  || pg_temp.run_count(pg_temp.latest_build(67), 'role_context_brain_composition', 'cancelled'), '0:1', 'and its open call is cancelled');
+select is(pg_temp.rcount(67), 1, 'nothing is queued while the failure holds the Role back');
+select is(pg_temp.sweep()->>'expiredCount', '0', 'a second sweep has nothing to end');
+reset role;
+select pg_temp.set_build(pg_temp.latest_build(67), $set$completed_at = pg_catalog.statement_timestamp() - interval '61 minutes'$set$);
+set local role provena_worker;
+select pg_temp.sweep();
+select is(pg_temp.bstate(pg_temp.latest_build(67)), 'queued:-:1:extraction_finished:false', 'after the cooldown the Role is queued for a build again');
+reset role;
+
+-- A publication that keeps finding an item it cannot resolve is read again three times in a row. The fourth Role
+-- build fails as version_refused instead of queueing a fifth, so the sweep''s cooldown holds the Role back.
+set local role provena_migrator;
+insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
+  (pg_temp.c(33), 'Limit Role Build', 'limit-role-build', 'UTC', pg_temp.c(11));
+insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id) values
+  (pg_temp.c(66), pg_temp.c(33), 'Limit Role', 'active', 'UTC', pg_temp.c(11));
+select pg_temp.mkitem(15, pg_temp.c(33), pg_temp.c(66), 'job_description', array['The limit role audits the release process.']);
+select pg_temp.mkevent(15);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x15', pg_temp.extract(15, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(66), 'must_have', 'The limit role audits the release process.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'The limit role audits the release process.'))))));
+reset role;
+set local role provena_web;
+select pg_temp.keep('m66', pg_temp.request(33, 66));
+reset role;
+set local role provena_worker;
+select is(pg_temp.claim(pg_temp.latest_build(66))->>'outcome', 'claimed', 'the first build of Role 66 is claimed');
+select pg_temp.keep('b66a', pg_temp.begin_b(pg_temp.latest_build(66)));
+select is(pg_temp.settle(pg_temp.latest_build(66), 'b-run', pg_temp.ok_runs(pg_temp.res('b66a')), pg_temp.counts(1, 1),
+  pg_temp.rsections(array['must_have']), jsonb_build_array(pg_temp.item('must_have', 1, 'The limit role audits the release process.', 1,
+    jsonb_build_array(pg_temp.seg_ev(1, 15, 1, 'A quote the item does not hold.')))), null),
+  '{"outcome":"superseded"}'::jsonb, 'the first Role build is superseded and read again');
+select is(pg_temp.claim(pg_temp.latest_build(66))->>'outcome', 'claimed', 'the second build of Role 66 is claimed');
+select pg_temp.keep('b66b', pg_temp.begin_b(pg_temp.latest_build(66)));
+select is(pg_temp.settle(pg_temp.latest_build(66), 'b-run', pg_temp.ok_runs(pg_temp.res('b66b')), pg_temp.counts(1, 1),
+  pg_temp.rsections(array['must_have']), jsonb_build_array(pg_temp.item('must_have', 1, 'The limit role audits the release process.', 1,
+    jsonb_build_array(pg_temp.seg_ev(1, 15, 1, 'A quote the item does not hold.')))), null),
+  '{"outcome":"superseded"}'::jsonb, 'the second is superseded: one before it was');
+select is(pg_temp.claim(pg_temp.latest_build(66))->>'outcome', 'claimed', 'the third build of Role 66 is claimed');
+select pg_temp.keep('b66c', pg_temp.begin_b(pg_temp.latest_build(66)));
+select is(pg_temp.settle(pg_temp.latest_build(66), 'b-run', pg_temp.ok_runs(pg_temp.res('b66c')), pg_temp.counts(1, 1),
+  pg_temp.rsections(array['must_have']), jsonb_build_array(pg_temp.item('must_have', 1, 'The limit role audits the release process.', 1,
+    jsonb_build_array(pg_temp.seg_ev(1, 15, 1, 'A quote the item does not hold.')))), null),
+  '{"outcome":"superseded"}'::jsonb, 'the third is superseded: two before it were');
+select is(pg_temp.rcount(66), 4, 'three builds are superseded and a fourth is queued');
+select is(pg_temp.bstate(pg_temp.latest_build(66)), 'queued:-:1:member_request:false', 'with the reason of the others');
+select is(pg_temp.claim(pg_temp.latest_build(66))->>'outcome', 'claimed', 'the fourth build of Role 66 is claimed');
+select pg_temp.keep('b66d', pg_temp.begin_b(pg_temp.latest_build(66)));
+select is(pg_temp.settle(pg_temp.latest_build(66), 'b-run', pg_temp.ok_runs(pg_temp.res('b66d')), pg_temp.counts(1, 1),
+  pg_temp.rsections(array['must_have']), jsonb_build_array(pg_temp.item('must_have', 1, 'The limit role audits the release process.', 1,
+    jsonb_build_array(pg_temp.seg_ev(1, 15, 1, 'A quote the item does not hold.')))), null),
+  '{"outcome":"failed","errorCode":"version_refused"}'::jsonb, 'the fourth is not read again: three in a row were superseded');
+select is(pg_temp.bstate(pg_temp.latest_build(66)), 'failed:version_refused:1:member_request:false', 'it failed as version_refused');
+select is(pg_temp.rcount(66), 4, 'and queued nothing');
+select is(pg_temp.run_state(pg_temp.first_run(pg_temp.res('b66d'))), 'succeeded:-:calculated:1234:100', 'its call was still settled and priced');
+select is(pg_temp.rversion_count(66), 0, 'no version was published');
+select pg_temp.sweep();
+select is(pg_temp.rcount(66), 4, 'the sweep leaves the Role alone for the cooldown');
+reset role;
+select pg_temp.set_build(pg_temp.latest_build(66), $set$completed_at = pg_catalog.statement_timestamp() - interval '61 minutes'$set$);
+set local role provena_worker;
+select pg_temp.sweep();
+select is(pg_temp.rcount(66), 5, 'and queues a build again once it has passed');
 reset role;
 
 -- What holds after every case above.
