@@ -1022,12 +1022,14 @@ export async function verifyContextBrainBuildRaces(
       );
       assert.equal(result.winner.outcome, "queued");
       assert.equal(result.loser.outcome, "queued");
-      assert.deepEqual(await roleBuildState(owner, roleId), {
-        total: 1,
-        queued: 1,
-        requestCount: 1,
-        brains: 1,
-      });
+      // Whichever came second either merged its request into the queued build or found the Role no
+      // longer due, so the request count is one or two, never a second build.
+      const state = await roleBuildState(owner, roleId);
+      assert.deepEqual(
+        { total: state.total, queued: state.queued, brains: state.brains },
+        { total: 1, queued: 1, brains: 1 },
+      );
+      assert.ok([1, 2].includes(state.requestCount));
     });
   } finally {
     for (const connection of [first, second, ...contenders, owner]) {
