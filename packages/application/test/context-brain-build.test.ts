@@ -807,6 +807,54 @@ describe("composeContextBrain", () => {
     expect(composedItems(command).items).toHaveLength(2);
   });
 
+  it("drops what a section call says about a reference or a section it was never sent", async () => {
+    const fixture = setup(
+      begun({
+        path: "by_section",
+        runs: [
+          { aiRunId: runOne, sectionKey: "stage_and_funding" },
+          { aiRunId: runTwo, sectionKey: "what_they_do" },
+        ],
+      }),
+      [
+        succeeded(
+          proposal([
+            {
+              section: "stage_and_funding",
+              items: [
+                { text: fundingFactText, factRefs: ["f1"] },
+                { text: "Borrowed from the other call.", factRefs: ["f2"] },
+              ],
+            },
+            {
+              section: "what_they_do",
+              items: [{ text: productFactText, factRefs: ["f2"] }],
+            },
+          ]),
+        ),
+        succeeded(
+          proposal([
+            {
+              section: "what_they_do",
+              items: [{ text: productFactText, factRefs: ["f2"] }],
+            },
+          ]),
+        ),
+      ],
+    );
+    const result = await run(fixture);
+    expect(result).toMatchObject({
+      outcome: "published",
+      keptItemCount: 2,
+      droppedItemCount: 2,
+    });
+    const items = composedItems(settled(fixture)).items!;
+    expect(items.map((item) => item.text)).toEqual([
+      productFactText,
+      fundingFactText,
+    ]);
+  });
+
   it("settles an answer that is not the contract as a failed call that is not retried", async () => {
     const fixture = setup(
       begun(),

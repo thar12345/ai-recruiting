@@ -281,10 +281,25 @@ export type ContextBrainCompositionDraftItem = Readonly<{
   evidence: readonly ContextBrainDraftEvidence[];
 }>;
 
+/**
+ * What one model call answered and what it was sent: the sections it was asked for and the
+ * references of the facts, web items and earlier items in its input. Section by section, a call
+ * sees only its own section, and nothing it says about another section or about a reference it was
+ * never given can stand.
+ */
+export type ContextBrainCompositionCallOutput = Readonly<{
+  output: ContextBrainCompositionProposal;
+  sections: readonly ContextBrainCompanySection[];
+  refs: readonly string[];
+}>;
+
 export type ContextBrainCompositionDraftCounts = Readonly<{
   /** Items the model proposed. */
   proposed: number;
-  /** Items dropped because a reference named nothing the build was given. */
+  /**
+   * Items dropped because a reference named nothing the call was given, or because the item names
+   * a section the call was not asked for.
+   */
   unresolved: number;
   /** Items dropped because every reference they cited lost a conflict. */
   conflictLost: number;
@@ -347,16 +362,17 @@ function webEvidence(
  * Turns what the model proposed into items for the grounding, which still checks every quote and
  * address. For each proposed item, in order:
  *
- * - a reference that names no fact or web item of this build drops the item as unresolved;
+ * - a reference that names no fact or web item the call was sent drops the item as unresolved, and
+ *   so does an item in a section the call was not asked for;
  * - the conflicts the model reported are settled by `settleContextBrainConflict`; a reference that
  *   lost is taken off every item, and an item left with no reference is dropped as conflict-lost;
  *   a conflict that could not be settled is counted and takes nothing away, so the client's side
- *   stands whenever it is one of the two;
+ *   stands whenever it is one of the two; a conflict names only references its call was sent;
  * - the evidence is built from the references that stand: each fact's quotes as context segments,
  *   then each web item's sources as web sources, with the address normalized and the publisher the
  *   stored host or the host of the address;
- * - a `previousRef` that names an item of the same section, used for the first time, gives the item
- *   that item's stable key and, unless the model says the new material contradicts it, its wording.
+ * - a `previousRef` that names an item of the same section that the call was sent, used for the
+ *   first time, gives the item that item's stable key and, unless the model says the new material contradicts it, its wording.
  *
  * Member-authored and pinned items of the previous version come first in their sections, with the
  * text, key, origin, pin and evidence they had, so they survive every build. The result carries
@@ -364,7 +380,7 @@ function webEvidence(
  */
 export function buildContextBrainCompositionDraft(
   input: Readonly<{
-    outputs: readonly ContextBrainCompositionProposal[];
+    calls: readonly ContextBrainCompositionCallOutput[];
     facts: readonly ContextBrainCompositionFact[];
     webItems: readonly ContextBrainCompositionWebItem[];
     previousItems: readonly ContextBrainCompositionPreviousItem[];
@@ -374,20 +390,25 @@ export function buildContextBrainCompositionDraft(
   const facts = new Map(input.facts.map((fact) => [fact.ref, fact]));
   const webItems = new Map(input.webItems.map((web) => [web.ref, web]));
   const previous = new Map(input.previousItems.map((item) => [item.ref, item]));
-  const sides = (
-    ref: string,
-  ): { kind: ContextBrainConflictKind; datedOn: string | null } | null => {
-    const fact = facts.get(ref);
-    if (fact !== undefined) return { kind: "client", datedOn: fact.datedOn };
-    const web = webItems.get(ref);
-    if (web !== undefined) return { kind: "web", datedOn: web.publishedOn };
-    return null;
-  };
+  const sidesFor =
+    (sent: ReadonlySet<string>) =>
+    (
+      ref: string,
+    ): { kind: ContextBrainConflictKind; datedOn: string | null } | null => {
+      if (!sent.has(ref)) return null;
+      const fact = facts.get(ref);
+      if (fact !== undefined) return { kind: "client", datedOn: fact.datedOn };
+      const web = webItems.get(ref);
+      if (web !== undefined) return { kind: "web", datedOn: web.publishedOn };
+      return null;
+    };
+  const callSides = input.calls.map((call) => sidesFor(new Set(call.refs)));
 
   const losers = new Set<string>();
   const unsettled = new Set<string>();
-  for (const output of input.outputs) {
-    for (const conflict of output.conflicts) {
+  for (const [index, call] of input.calls.entries()) {
+    const sides = callSides[index]!;
+    for (const conflict of call.output.conflicts) {
       const [first, second] = conflict.refs;
       if (first === second) continue;
       const a = sides(first);
@@ -424,12 +445,18 @@ export function buildContextBrainCompositionDraft(
   let proposed = 0;
   let unresolved = 0;
   let conflictLost = 0;
-  for (const output of input.outputs) {
-    for (const section of output.sections) {
+  for (const [index, call] of input.calls.entries()) {
+    const sides = callSides[index]!;
+    const sentRefs = new Set(call.refs);
+    for (const section of call.output.sections) {
       for (const item of section.items) {
         proposed += 1;
         const refs = [...item.factRefs, ...item.webRefs];
-        if (refs.length === 0 || refs.some((ref) => sides(ref) === null)) {
+        if (
+          !call.sections.includes(section.section) ||
+          refs.length === 0 ||
+          refs.some((ref) => sides(ref) === null)
+        ) {
           unresolved += 1;
           continue;
         }
@@ -467,6 +494,7 @@ export function buildContextBrainCompositionDraft(
             : previous.get(item.previousRef);
         if (
           earlier !== undefined &&
+          sentRefs.has(earlier.ref) &&
           earlier.sectionKey === section.section &&
           !usedPrevious.has(earlier.ref)
         ) {

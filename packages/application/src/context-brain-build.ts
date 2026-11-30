@@ -12,6 +12,7 @@ import {
   type ContextBrainBuildErrorCode,
   type ContextBrainBuildStatus,
   type ContextBrainCompanySection,
+  type ContextBrainCompositionCallOutput,
   type ContextBrainCompositionFact,
   type ContextBrainCompositionPath,
   type ContextBrainCompositionPreviousItem,
@@ -792,7 +793,31 @@ export async function composeContextBrain(
     return settledResult(settled, base);
   }
 
-  const outputs = results.map((result) => result.output!);
+  // What each call answers is held to what it was sent: its section, and the references of its input.
+  const callOutputs: ContextBrainCompositionCallOutput[] = results.map(
+    (result, index) => {
+      const section = begun.runs[index]!.sectionKey;
+      const wanted = (name: ContextBrainCompanySection) =>
+        section === null || name === section;
+      return Object.freeze({
+        output: result.output!,
+        sections: Object.freeze(
+          section === null ? [...contextBrainCompanySections] : [section],
+        ),
+        refs: Object.freeze([
+          ...[...factRefs]
+            .filter(([, fact]) => wanted(fact.sectionKey))
+            .map(([ref]) => ref),
+          ...[...webRefs]
+            .filter(([, item]) => wanted(item.sectionKey))
+            .map(([ref]) => ref),
+          ...previousItems
+            .filter((item) => wanted(item.sectionKey))
+            .map((item) => item.ref),
+        ]),
+      });
+    },
+  );
   const facts: ContextBrainCompositionFact[] = [...factRefs].map(
     ([ref, fact]) =>
       Object.freeze({
@@ -820,7 +845,7 @@ export async function composeContextBrain(
       }),
   );
   const draft = buildContextBrainCompositionDraft({
-    outputs,
+    calls: callOutputs,
     facts,
     webItems,
     previousItems,

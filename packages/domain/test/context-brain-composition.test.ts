@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildContextBrainCompositionDraft,
   carriedContextBrainItems,
+  contextBrainCompanySections,
   contextBrainCompositionSectionFor,
   contextBrainResearchSectionMap,
   contextBrainSegmentKey,
@@ -11,6 +12,7 @@ import {
   settleContextBrainConflict,
   type CarriedContextBrainItem,
   type ContextBrainCarriedMemberItem,
+  type ContextBrainCompositionCallOutput,
   type ContextBrainCompositionDraftItem,
   type ContextBrainCompositionFact,
   type ContextBrainCompositionPreviousItem,
@@ -93,18 +95,37 @@ function item(
   };
 }
 
-function draft(
-  overrides: Partial<
-    Parameters<typeof buildContextBrainCompositionDraft>[0]
-  > = {},
-) {
-  return buildContextBrainCompositionDraft({
-    outputs: [proposal([item()])],
+type DraftOverrides = Partial<
+  Omit<Parameters<typeof buildContextBrainCompositionDraft>[0], "calls">
+> & {
+  /** Answers of calls that were sent everything, so each can cite any reference. */
+  outputs?: readonly ContextBrainCompositionProposal[];
+  calls?: Parameters<typeof buildContextBrainCompositionDraft>[0]["calls"];
+};
+
+function draft(overrides: DraftOverrides = {}) {
+  const { outputs = [proposal([item()])], calls, ...rest } = overrides;
+  const input = {
     facts: [fact()],
     webItems: [webItem()],
     previousItems: [],
     carried: [],
-    ...overrides,
+    ...rest,
+  };
+  const everyRef = [
+    ...input.facts.map((entry) => entry.ref),
+    ...input.webItems.map((entry) => entry.ref),
+    ...input.previousItems.map((entry) => entry.ref),
+  ];
+  return buildContextBrainCompositionDraft({
+    ...input,
+    calls:
+      calls ??
+      outputs.map((output) => ({
+        output,
+        sections: contextBrainCompanySections,
+        refs: everyRef,
+      })),
   });
 }
 
@@ -751,5 +772,139 @@ describe("buildContextBrainCompositionDraft", () => {
     });
     expect(result.counts).toMatchObject({ proposed: 2, unresolved: 1 });
     expect(result.items).toHaveLength(1);
+  });
+
+  describe("section by section", () => {
+    const funding = fact();
+    const product = fact({
+      ref: "f2",
+      sectionKey: "what_they_do",
+      quotes: [
+        { contextItemId: itemId, segmentPosition: 1, quote: productQuote },
+      ],
+    });
+    const fundingCall = (
+      output: ContextBrainCompositionProposal,
+    ): ContextBrainCompositionCallOutput => ({
+      output,
+      sections: ["stage_and_funding"],
+      refs: ["f1", "w1"],
+    });
+    const productCall = (
+      output: ContextBrainCompositionProposal,
+    ): ContextBrainCompositionCallOutput => ({
+      output,
+      sections: ["what_they_do"],
+      refs: ["f2"],
+    });
+
+    it("drops an item that cites a reference which exists but was sent to another section's call", () => {
+      const result = draft({
+        facts: [funding, product],
+        calls: [
+          fundingCall(
+            proposal([
+              item(),
+              item({ text: "Borrowed from another call.", factRefs: ["f2"] }),
+            ]),
+          ),
+          productCall(
+            proposal(
+              [item({ text: "Sells freight software.", factRefs: ["f2"] })],
+              [],
+              "what_they_do",
+            ),
+          ),
+        ],
+      });
+      expect(result.items.map((candidate) => candidate.text)).toEqual([
+        "Northwind closed a Series C in March 2026.",
+        "Sells freight software.",
+      ]);
+      expect(result.counts).toMatchObject({ proposed: 3, unresolved: 1 });
+    });
+
+    it("drops an item in a section the call was not asked for", () => {
+      const result = draft({
+        facts: [funding, product],
+        calls: [
+          fundingCall({
+            sections: [
+              {
+                section: "stage_and_funding",
+                coverage: "covered",
+                items: [item()],
+              },
+              {
+                section: "what_they_do",
+                coverage: "covered",
+                items: [
+                  item({ text: "Named a section it was not asked for." }),
+                ],
+              },
+            ],
+            conflicts: [],
+          }),
+        ],
+      });
+      expect(result.items.map((candidate) => candidate.text)).toEqual([
+        "Northwind closed a Series C in March 2026.",
+      ]);
+      expect(result.counts).toMatchObject({ proposed: 2, unresolved: 1 });
+    });
+
+    it("lets a call settle a conflict only between references it was sent", () => {
+      const result = draft({
+        facts: [funding, product],
+        webItems: [webItem()],
+        calls: [
+          fundingCall(
+            proposal([
+              item({
+                text: "The press reported a Series B.",
+                factRefs: [],
+                webRefs: ["w1"],
+              }),
+            ]),
+          ),
+          productCall(
+            proposal(
+              [item({ text: "Sells freight software.", factRefs: ["f2"] })],
+              [{ section: "what_they_do", refs: ["f2", "w1"] }],
+              "what_they_do",
+            ),
+          ),
+        ],
+      });
+      expect(result.counts).toMatchObject({
+        conflictLost: 0,
+        conflicts: 0,
+        unresolved: 0,
+      });
+      expect(result.items).toHaveLength(2);
+    });
+
+    it("gives a previous reference only to the call that was sent it", () => {
+      const earlier: ContextBrainCompositionPreviousItem = {
+        ref: "p1",
+        sectionKey: "stage_and_funding",
+        text: "Earlier wording.",
+        stableKey: "a".repeat(32),
+      };
+      const result = draft({
+        previousItems: [earlier],
+        calls: [
+          {
+            output: proposal([item({ previousRef: "p1" })]),
+            sections: ["stage_and_funding"],
+            refs: ["f1", "w1"],
+          },
+        ],
+      });
+      expect(result.items[0]!.stableKey).toBeUndefined();
+      expect(result.items[0]!.text).toBe(
+        "Northwind closed a Series C in March 2026.",
+      );
+    });
   });
 });

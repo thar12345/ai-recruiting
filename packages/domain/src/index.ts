@@ -185,6 +185,7 @@ export {
   type ContextBrainBuildErrorCode,
   type ContextBrainBuildReason,
   type ContextBrainBuildStatus,
+  type ContextBrainCompositionCallOutput,
   type ContextBrainCompositionDraft,
   type ContextBrainCompositionDraftCounts,
   type ContextBrainCompositionDraftItem,
