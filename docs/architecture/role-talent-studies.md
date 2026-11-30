@@ -25,13 +25,14 @@ A role study answers who holds a Role's kind of job at companies like the client
 ### Comparison set
 
 1. The step loads the brief again. A study whose Role is gone, whose brief is not ready, whose fingerprint changed or whose function has no provider label ends through `private.end_role_talent_study` with a code and no spend.
-2. `private.read_role_talent_study_companies` returns the client's market company, the companies the brief names that resolve to exactly one, and the tracked companies that share an industry label. It returns no name or domain.
+2. `private.read_role_talent_study_companies` returns the client's market company, the companies the brief names that resolve to exactly one, and up to 2000 tracked companies that share an industry label, by key. It returns no name or domain, at most 100 industry keys of at most 200 characters for each company, and whether the candidates were cut.
 3. `decideRoleTalentComparisonSet` takes the named companies first, in the brief's order. Then it takes the tracked companies in the size range around the client's headcount, closest first, up to 50. When fewer than `role_study_minimum_companies` qualify and the size is known, the range widens once.
 4. The client's size is the brief's stage headcount, else its own market row, else unknown. An unknown size means no range and no widening. A company without a usable Crustdata id is counted and never named.
+5. A read the repository cannot use for this study ends the study with `companies_unreadable` and no spend, so the claim does not name it again. A read that fails to run raises and the retry tries again.
 
 ### Begin
 
-`private.begin_role_talent_study` locks the Role, the study, the Crustdata pacing gate, the day and the reservation, in that order. It answers `waiting` with the time when the account's pacing says to wait, `daily_limit_reached` over `role_study_daily_limit_micro_usd`, and `cap_reached` over the ledger's cap. Otherwise it writes the reservation `role-talent-study:<study id>:<attempt>` with the purpose `role_study` and the sampling row in one transaction, and pins the policy settings to the study. A change of policy between claim and begin never invalidates a paid answer.
+`private.begin_role_talent_study` locks the Role, the study, the Crustdata pacing gate, the day and the reservation, in that order. It answers `waiting` with the time when the account's pacing says to wait, `daily_limit_reached` over `role_study_daily_limit_micro_usd`, and `cap_reached` over the ledger's cap. Otherwise it writes the reservation `role-talent-study:<study id>:<attempt>` with the purpose `role_study` and the sampling row in one transaction, and pins the policy settings to the study. It also keeps on the study whether the candidates were cut. A change of policy between claim and begin never invalidates a paid answer.
 
 ### Call and complete
 
@@ -42,7 +43,7 @@ A role study answers who holds a Role's kind of job at companies like the client
 
 ### Feeders as peers
 
-After a study settles usable, the function reads up to `role_study_peer_tracking_count` visible feeders that have a Crustdata id and no tracked market company. It asks the tracker for each as a peer, under the key `role-study:<study id>:<Crustdata id>`. The first `limit_reached` stops the asking.
+After a study settles usable, the function reads up to `role_study_peer_tracking_count` visible feeders that have a Crustdata id, a name of their own and no tracked market company. It asks the tracker for each as a peer, under the key `role-study:<study id>:<Crustdata id>`. The first `limit_reached` stops the asking.
 
 ## What a study keeps
 
@@ -54,7 +55,7 @@ After a study settles usable, the function reads up to `role_study_peer_tracking
 | Early joiners  | Per feeder, how many people joined their current company early, and how many were known              |
 | Sample figures | Rows read, rows dropped, sample size and the provider's pool estimate when it reports one            |
 
-A person counts once for each previous employer. A feeder below `role_study_feeder_minimum_people` is stored and hidden at read, and the floor is 3 whatever the setting. A title below `role_study_title_minimum_people` is dropped.
+A person counts once for each previous employer. An employer fewer than 3 people came from is not stored and is counted in the study's omitted feeders, because its figures would describe one or two people. A feeder below `role_study_feeder_minimum_people` is stored and hidden at read, and the floor is 3 whatever the setting. A title below `role_study_title_minimum_people` is dropped.
 
 ## Components
 
@@ -82,7 +83,7 @@ A person counts once for each previous employer. A feeder below `role_study_feed
 | `app.role_title_families`       | The count of one title for a settled study. `study_id -> role_talent_studies`, cascade delete.                  | none                                                |
 | `app.role_talent_study_cursors` | The last Role key the sweep read, the laps completed and the Roles scanned. One row, `role_sweep`.              | none                                                |
 
-A partial unique index allows one `queued` or `sampling` study per Role. No column holds a person, a profile, a URL or a provider response, and the migration's post-check fails on a column that looks like one. Row level security is on, no runtime role holds a table privilege, and the backup role can read the four tables. The backup classification marks all four `exported`.
+A partial unique index allows one `queued` or `sampling` study per Role. No column holds a person, a profile, a URL or a provider response, and the migration's post-check fails on a column that looks like one. Row level security is on, no runtime role holds a table privilege, and the backup role can read the four tables. The backup classification marks the study, feeder and title tables `exported` and the cursor table `migration-recreated`, because the migration seeds its one row and a restore would collide with it. A restored sweep starts its lap again.
 
 ## Doors and settings
 
@@ -144,7 +145,7 @@ The event carries ids only, and a step's output is ids, codes and counts. See [b
 - A call that was paid for always settles, whatever the answer.
 - A Role has at most one `queued` or `sampling` study.
 - No event, claim, step output, log or table holds a person, a profile, a URL or a provider response.
-- A feeder below the floor of 3 people is never read.
+- A feeder of fewer than 3 people is never stored or read, and the table and the complete door refuse one.
 
 ## Known gaps
 
