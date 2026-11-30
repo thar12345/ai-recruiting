@@ -13,7 +13,9 @@ import {
   publishComposedContextBrainVersion,
   type ComposedContextBrainItem,
   type ContextBrainPort,
+  type ContextBrainItemDocument,
   type ContextBrainPublishPortResult,
+  type ContextBrainVersionDocument,
   type PublishComposedContextBrainCommand,
 } from "../src/context-brain.ts";
 
@@ -80,6 +82,7 @@ function command(
     aiRunId,
     buildId,
     correlationId,
+    currentVersion: null,
     items: [item()],
     seniorityBand: null,
     segments,
@@ -346,26 +349,137 @@ describe("publishComposedContextBrainVersion", () => {
     });
   });
 
-  it("accepts a Member item with a Member statement", async () => {
-    const brain = port();
-    brain.publishContextBrainVersion.mockResolvedValue(published);
+  describe("a Member item", () => {
+    const memberItem = (overrides: Partial<ComposedContextBrainItem> = {}) =>
+      item({
+        origin: "member",
+        pinned: true,
+        stableKey,
+        evidence: [{ kind: "member_statement", memberId }],
+        ...overrides,
+      });
+    const current = (
+      overrides: Partial<ContextBrainItemDocument> = {},
+    ): ContextBrainVersionDocument => ({
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      versionNumber: 2,
+      source: "member_edit",
+      aiRunId: null,
+      buildId: null,
+      replacesVersionId: null,
+      restoredFromVersionId: null,
+      createdByMemberId: memberId,
+      createdAt: "2026-11-29T18:00:00+00:00",
+      withdrawn: false,
+      seniorityBand: null,
+      sections: [],
+      items: [
+        {
+          id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          sectionKey: "what_they_do",
+          position: 1,
+          text: "Sells to mid-size logistics firms",
+          origin: "member",
+          stableKey,
+          pinned: true,
+          evidence: [
+            {
+              position: 1,
+              kind: "member_statement",
+              contextItemId: null,
+              segmentPosition: null,
+              quote: null,
+              webUrl: null,
+              webTitle: null,
+              webPublisher: null,
+              memberId,
+            },
+          ],
+          ...overrides,
+        },
+      ],
+    });
 
-    await publishComposedContextBrainVersion(
-      brain,
-      command({
-        items: [
-          item({
-            origin: "member",
-            pinned: true,
-            evidence: [{ kind: "member_statement", memberId }],
-          }),
-        ],
-      }),
+    it("is kept when the current version holds it unchanged", async () => {
+      const brain = port();
+      brain.publishContextBrainVersion.mockResolvedValue(published);
+
+      const result = await publishComposedContextBrainVersion(
+        brain,
+        command({ items: [memberItem()], currentVersion: current() }),
+      );
+
+      expect(result).toMatchObject({
+        outcome: "published",
+        dropped: { ungrounded: 0 },
+      });
+      expect(
+        brain.publishContextBrainVersion.mock.calls[0]![0].items[0],
+      ).toMatchObject({ origin: "member", pinned: true, stableKey });
+    });
+
+    it.each([
+      ["new when nothing is current", memberItem(), null],
+      [
+        "new beside a current version without it",
+        memberItem({ stableKey: "b".repeat(32) }),
+        current(),
+      ],
+      [
+        "changed in its text",
+        memberItem({ text: "Sells to large firms" }),
+        current(),
+      ],
+      ["changed in its pinned flag", memberItem({ pinned: false }), current()],
+      [
+        "given to another Member",
+        memberItem({
+          evidence: [
+            {
+              kind: "member_statement",
+              memberId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            },
+          ],
+        }),
+        current(),
+      ],
+      [
+        "claimed against a composed item of the same key",
+        memberItem(),
+        current({ origin: "composed" }),
+      ],
+    ] as const)(
+      "is refused when it is %s",
+      async (_name, proposed, currentVersion) => {
+        const brain = port();
+
+        expect(
+          await publishComposedContextBrainVersion(
+            brain,
+            command({
+              items: [proposed],
+              currentVersion: currentVersion as never,
+            }),
+          ),
+        ).toEqual({
+          outcome: "nothing_to_publish",
+          dropped: { ungrounded: 1, duplicate: 0, invalid: 0, refused: 0 },
+        });
+        expect(brain.publishContextBrainVersion).not.toHaveBeenCalled();
+      },
     );
 
-    expect(
-      brain.publishContextBrainVersion.mock.calls[0]![0].items[0],
-    ).toMatchObject({ origin: "member", pinned: true });
+    it("is refused without a usable current version", async () => {
+      const brain = port();
+
+      expect(
+        await publishComposedContextBrainVersion(
+          brain,
+          command({ currentVersion: {} as never }),
+        ),
+      ).toEqual({ outcome: "invalid_request" });
+      expect(brain.publishContextBrainVersion).not.toHaveBeenCalled();
+    });
   });
 
   it.each<ContextBrainPublishPortResult>([
@@ -510,6 +624,7 @@ describe("the Brain reads", () => {
     { limit: "10" },
     { limit: null },
     { beforeVersionNumber: 0 },
+    { beforeVersionNumber: 2_147_483_648 },
     { beforeVersionNumber: 1.5 },
     { beforeVersionNumber: "3" },
     { beforeVersionNumber: undefined },

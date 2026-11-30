@@ -46,6 +46,7 @@ function publish(
     aiRunId: null,
     buildId,
     correlationId,
+    currentVersion: null,
     items: [
       {
         sectionKey: "must_have",

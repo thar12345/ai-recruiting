@@ -21,6 +21,7 @@ import {
   contextBrainRoleSections,
   contextBrainScopes,
   contextBrainVersionListMaximum,
+  contextBrainVersionNumberMaximum,
   contextBrainVersionSources,
   isContextBrainStableKey,
   isValidRoleBrainSeniorityBand,
@@ -529,6 +530,12 @@ export function createContextBrainRepository(
               command.beforeVersionNumber < 1))
         )
           fail();
+        // A cursor past the integer column is a bad request, not a database error.
+        if (
+          command.beforeVersionNumber !== null &&
+          command.beforeVersionNumber > contextBrainVersionNumberMaximum
+        )
+          return { outcome: "invalid_request" as const };
         return listResult(
           readSingleRow(
             await execute`select private.list_context_brain_versions(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(command.companyId)}::uuid, ${nullableIdentifier(command.roleId)}::uuid, ${command.limit}::integer, ${command.beforeVersionNumber}::integer)::jsonb as value`,

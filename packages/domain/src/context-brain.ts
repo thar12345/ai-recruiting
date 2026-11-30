@@ -106,6 +106,8 @@ export const contextBrainWebTitleMaximumCharacters = 300;
 export const contextBrainWebUrlMaximumCharacters = 2_048;
 export const contextBrainWebPublisherMaximumCharacters = 253;
 export const contextBrainVersionListMaximum = 50;
+/** The largest version number, as the database stores it in an integer. */
+export const contextBrainVersionNumberMaximum = 2_147_483_647;
 
 /**
  * The characters a quote may differ in from its segment: every kind of white
@@ -314,6 +316,18 @@ export type GroundedContextBrainDraft = Readonly<{
 }>;
 
 /**
+ * A Member item of the Brain's current version. A composed build may keep such an
+ * item only unchanged, and never author one.
+ */
+export type ContextBrainCarriedMemberItem = Readonly<{
+  sectionKey: ContextBrainSection;
+  stableKey: string;
+  text: string;
+  pinned: boolean;
+  memberId: string;
+}>;
+
+/**
  * Segment texts by `"<context item id>:<segment position>"`, null where the
  * item was removed. The caller lists only the segments the Brain may cite.
  */
@@ -430,6 +444,10 @@ function itemTextIsUsable(text: string): boolean {
  *   an item repeating an earlier key or an earlier text of its section as a
  *   duplicate.
  *
+ * A Member item is kept only when `carriedMemberItems` holds it unchanged: the
+ * same section, stable key, text, pinned flag and Member. A build cannot author
+ * one, so any other is dropped as ungrounded.
+ *
  * Positions are renumbered from 1 in each section. A section is covered
  * exactly when it keeps an item. A band survives only on a Role Brain whose
  * `seniority` section is covered and only when it has the stored shape.
@@ -437,6 +455,7 @@ function itemTextIsUsable(text: string): boolean {
 export function groundContextBrainDraft(
   draft: ContextBrainDraft,
   segments: ContextBrainSegmentTexts,
+  carriedMemberItems: readonly ContextBrainCarriedMemberItem[] = [],
 ): GroundedContextBrainDraft {
   const sections = contextBrainSectionsFor(draft.scope);
   const keptBySection = new Map<
@@ -482,7 +501,18 @@ export function groundContextBrainDraft(
       item.origin === "member"
         ? rows.slice(0, 1)
         : rows.slice(0, contextBrainEvidencePerItemMaximum);
-    if (evidenceRows.length === 0) {
+    if (
+      evidenceRows.length === 0 ||
+      (item.origin === "member" &&
+        !carriedMemberItems.some(
+          (carried) =>
+            carried.sectionKey === item.sectionKey &&
+            carried.stableKey === item.stableKey &&
+            carried.pinned === item.pinned &&
+            carried.memberId === evidenceRows[0]!.memberId &&
+            normalizeContextBrainItemText(carried.text) === text,
+        ))
+    ) {
       ungrounded += 1;
       continue;
     }

@@ -2,9 +2,11 @@ import { contextBrainItemTextRefusal } from "@provena/contracts";
 import {
   contextBrainSectionsFor,
   contextBrainVersionListMaximum,
+  contextBrainVersionNumberMaximum,
   deriveContextBrainStableKey,
   groundContextBrainDraft,
   normalizeContextBrainItemText,
+  type ContextBrainCarriedMemberItem,
   type ContextBrainCoverage,
   type ContextBrainDraftItem,
   type ContextBrainDropCounts,
@@ -241,6 +243,11 @@ export type PublishComposedContextBrainCommand = Readonly<{
   aiRunId: unknown;
   buildId: unknown;
   correlationId: unknown;
+  /**
+   * The Brain's current version as `loadContextBrainForBuild` returned it, or null when nothing is
+   * current. A composed build may keep a Member item only as this version holds it, unchanged.
+   */
+  currentVersion: ContextBrainVersionDocument | null;
   items: readonly ComposedContextBrainItem[];
   /** Anything the composition returned for a seniority band. */
   seniorityBand: unknown;
@@ -260,6 +267,28 @@ export type PublishComposedContextBrainResult =
       dropped: ContextBrainDroppedCounts;
     }>
   | Readonly<{ outcome: "invalid_request" }>;
+
+function carriedMemberItems(
+  version: ContextBrainVersionDocument | null,
+): readonly ContextBrainCarriedMemberItem[] {
+  if (version === null) return [];
+  return version.items.flatMap((item) => {
+    const statement = item.evidence.find(
+      (row) => row.kind === "member_statement",
+    );
+    return item.origin === "member" && statement?.memberId
+      ? [
+          {
+            sectionKey: item.sectionKey,
+            stableKey: item.stableKey,
+            text: item.text,
+            pinned: item.pinned,
+            memberId: statement.memberId,
+          },
+        ]
+      : [];
+  });
+}
 
 async function withStableKey(
   scope: ContextBrainScope,
@@ -286,7 +315,7 @@ async function withStableKey(
  * Each item then loses a missing stable key (derived from its section and text),
  * is dropped when its text mentions age or gender or holds contact details, and
  * is grounded: only an item with evidence that is really in the cited segments
- * stays. When nothing is left the answer is `nothing_to_publish`; otherwise the
+ * stays. A Member item stays only when the current version holds it unchanged. When nothing is left the answer is `nothing_to_publish`; otherwise the
  * port gets the normalized text, keys and positions and its answer comes back
  * with the counts of what was dropped. The answer never carries text.
  */
@@ -303,6 +332,9 @@ export async function publishComposedContextBrainVersion(
     !isUuid(command.buildId) ||
     !isUuid(command.correlationId) ||
     !Array.isArray(command.items) ||
+    (command.currentVersion !== null &&
+      (typeof command.currentVersion !== "object" ||
+        !Array.isArray(command.currentVersion.items))) ||
     command.items.length > contextBrainDraftItemsMaximum ||
     !(command.segments instanceof Map)
   )
@@ -327,6 +359,7 @@ export async function publishComposedContextBrainVersion(
   const grounded = groundContextBrainDraft(
     { scope, items: allowed, seniorityBand: command.seniorityBand },
     command.segments,
+    carriedMemberItems(command.currentVersion),
   );
   const dropped = Object.freeze({ ...grounded.dropped, refused });
   if (grounded.items.length === 0)
@@ -389,7 +422,8 @@ export function listContextBrainVersionsForMember(
     (command.beforeVersionNumber !== null &&
       (typeof command.beforeVersionNumber !== "number" ||
         !Number.isSafeInteger(command.beforeVersionNumber) ||
-        command.beforeVersionNumber < 1))
+        command.beforeVersionNumber < 1 ||
+        command.beforeVersionNumber > contextBrainVersionNumberMaximum))
   )
     return Promise.resolve(invalidRequest);
   return port.listContextBrainVersions(command.actor, {

@@ -877,6 +877,29 @@ describe("list_context_brain_versions", () => {
     );
   });
 
+  it("sends the largest cursor the integer column holds", async () => {
+    const execute = rows({ outcome: "not_built" });
+
+    await repository(execute).listContextBrainVersions(actor, {
+      ...listCommand,
+      beforeVersionNumber: 2_147_483_647,
+    });
+
+    expect(callValues(execute)[5]).toBe(2_147_483_647);
+  });
+
+  it("answers invalid_request, without asking the database, for a cursor past the integer column", async () => {
+    const execute = rows({ outcome: "not_built" });
+
+    expect(
+      await repository(execute).listContextBrainVersions(actor, {
+        ...listCommand,
+        beforeVersionNumber: 2_147_483_648,
+      }),
+    ).toStrictEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("sends a null cursor and a null Role", async () => {
     const execute = rows({ outcome: "not_built" });
 

@@ -11,6 +11,7 @@ import {
   isContextBrainStableKey,
   normalizeContextBrainItemText,
   normalizeContextQuoteText,
+  type ContextBrainCarriedMemberItem,
   type ContextBrainDraft,
   type ContextBrainDraftEvidence,
   type ContextBrainDraftItem,
@@ -53,6 +54,19 @@ function composed(
     stableKey: key("a"),
     pinned: false,
     evidence: [cite("mid-size logistics firms")],
+    ...overrides,
+  };
+}
+
+function carriedMember(
+  overrides: Partial<ContextBrainCarriedMemberItem> = {},
+): ContextBrainCarriedMemberItem {
+  return {
+    sectionKey: "what_they_do",
+    stableKey: key("a"),
+    text: "Sells to mid-size logistics firms",
+    pinned: true,
+    memberId,
     ...overrides,
   };
 }
@@ -325,6 +339,7 @@ describe("groundContextBrainDraft", () => {
         }),
       ]),
       segments(),
+      [carriedMember({ pinned: false })],
     );
     expect(member.items[0]!.evidence).toEqual([
       expect.objectContaining({
@@ -357,8 +372,57 @@ describe("groundContextBrainDraft", () => {
           }),
         ]),
         segments(),
+        [carriedMember({ pinned: false })],
       ).dropped.ungrounded,
     ).toBe(1);
+  });
+
+  it("keeps a Member item only when it is carried over unchanged from the current version", () => {
+    const proposed = (overrides: Partial<ContextBrainDraftItem> = {}) =>
+      composed({
+        origin: "member",
+        pinned: true,
+        evidence: [{ kind: "member_statement", memberId }],
+        ...overrides,
+      });
+    const ground = (
+      item: ContextBrainDraftItem,
+      carried: readonly ContextBrainCarriedMemberItem[],
+    ) => groundContextBrainDraft(draft([item]), segments(), carried);
+
+    const kept = ground(proposed(), [carriedMember()]);
+    expect(kept.items).toHaveLength(1);
+    expect(kept.items[0]).toMatchObject({ origin: "member", pinned: true });
+    expect(
+      ground(proposed({ text: "  Sells to   mid-size logistics firms " }), [
+        carriedMember(),
+      ]).items,
+    ).toHaveLength(1);
+
+    for (const [name, item, carried] of [
+      ["no carried item", proposed(), []],
+      [
+        "another text",
+        proposed({ text: "Sells to large firms" }),
+        [carriedMember()],
+      ],
+      ["another key", proposed({ stableKey: key("f") }), [carriedMember()]],
+      ["another pinned flag", proposed({ pinned: false }), [carriedMember()]],
+      [
+        "another Member",
+        proposed(),
+        [carriedMember({ memberId: "44444444-4444-4444-8444-444444444444" })],
+      ],
+      [
+        "another section",
+        proposed(),
+        [carriedMember({ sectionKey: "selling_points" })],
+      ],
+    ] as const) {
+      const result = ground(item, carried);
+      expect(result.items, name).toEqual([]);
+      expect(result.dropped.ungrounded, name).toBe(1);
+    }
   });
 
   it("drops an item that repeats an earlier key or an earlier text of its section", () => {
