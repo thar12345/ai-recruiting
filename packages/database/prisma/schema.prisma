@@ -3108,7 +3108,6 @@ model market_companies {
   person_moves_person_moves_to_market_company_idTomarket_companies person_moves[] @relation("person_moves_to_market_company_idTomarket_companies")
   role_talent_study_feeders                                                                                            role_talent_study_feeders[]
   tenure_baselines                                                                                                     tenure_baselines[]
-  role_target_recommendations                                                  role_target_recommendations[]
 
   @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
   @@schema("app")
@@ -5025,12 +5024,10 @@ model role_target_recommendations {
   openness_state                  String?
   openness_score                  Int?
   stage_verdict                   String?
-  market_companies                market_companies                @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "role_target_recommendations_company_fkey")
   role_target_recommendation_sets role_target_recommendation_sets @relation(fields: [set_id], references: [id], onUpdate: NoAction, map: "role_target_recommendations_set_fkey")
 
   @@id([set_id, rank])
   @@unique([set_id, market_company_id], map: "role_target_recommendations_company_key")
-  @@index([market_company_id], map: "role_target_recommendations_company_idx")
   @@schema("app")
 }
 

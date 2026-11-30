@@ -12,7 +12,7 @@
 -- and 374 write theirs, because their writers are other tickets' and are tested there; the doors under test
 -- run as the runtime roles. The whole suite is one transaction, so every row it writes is undone with it.
 begin;
-select plan(106);
+select plan(108);
 
 create temporary table rt_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -309,6 +309,12 @@ select is((select pg_catalog.string_agg(attribute_row.attname, ',' order by attr
     and attribute_row.attnum > 0 and not attribute_row.attisdropped),
   'set_id,rank,market_company_id,company_name,score,sources,parts_json,reasons_json,unavailable_parts,openness_state,openness_score,stage_verdict',
   'an entry holds the company, the score and the figures, and no person field');
+select is((select pg_catalog.count(*) filter (where constraint_row.confrelid = 'app.market_companies'::pg_catalog.regclass)::text
+    || '/' || pg_catalog.count(*)::text
+  from pg_catalog.pg_constraint as constraint_row
+  where constraint_row.conrelid = 'app.role_target_recommendations'::pg_catalog.regclass
+    and constraint_row.contype = 'f'), '0/1',
+  'an entry''s company is a plain uuid: its only foreign key is its set, so a publish takes no lock on a market company');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_attribute as attribute_row
   where attribute_row.attrelid in ('app.role_target_recommendation_sets'::pg_catalog.regclass,
       'app.role_target_recommendations'::pg_catalog.regclass,
@@ -1005,6 +1011,38 @@ select is(pg_temp.m(pg_catalog.format('select outcome, changes_json from private
     pg_temp.tid(11), '00000000-0000-4000-8000-000000037701', pg_temp.tid(6))) -> 'changes_json',
   pg_temp.w(pg_catalog.format('select outcome, changes_json from private.load_role_target_recommendation_changes(%L)', pg_temp.tid(6))) -> 'changes_json',
   'and the same changes');
+-- The worker's reads of a set and of the changes between two sets while the market companies in them are gone:
+-- the delete is undone, as the foreign keys and triggers are off so the company's own rows need not go too.
+create function pg_temp.reads_without_companies() returns text language plpgsql as $function$
+declare found_text text;
+begin
+  begin
+    perform pg_temp.xr(pg_catalog.format('delete from app.market_companies where id in (%L, %L, %L)',
+      pg_temp.mid(33), pg_temp.mid(48), pg_temp.mid(49)));
+    found_text := pg_catalog.concat_ws('|',
+      pg_temp.q(pg_catalog.format('select count(*)::text from app.market_companies where id in (%L, %L, %L)',
+        pg_temp.mid(33), pg_temp.mid(48), pg_temp.mid(49))),
+      (select pg_catalog.jsonb_array_length(read_row.set_json -> 'entries')::text || '|'
+        || (pg_catalog.right(read_row.set_json #>> '{entries,2,marketCompanyId}', 4)::integer - 5000)::text || ':'
+        || (read_row.set_json #>> '{entries,2,companyName}')
+        from (select pg_temp.w(pg_catalog.format('select set_json from private.load_role_target_recommendations(%L)',
+          pg_temp.tid(1))) -> 'set_json' as set_json) as read_row),
+      (select (pg_catalog.right(change -> 'entered' -> 0 ->> 'marketCompanyId', 4)::integer - 5000)::text || ':'
+          || (change -> 'entered' -> 0 ->> 'companyName') || '|'
+          || (pg_catalog.right(change -> 'left' -> 0 ->> 'marketCompanyId', 4)::integer - 5000)::text || ':'
+          || (change -> 'left' -> 0 ->> 'companyName')
+        from (select pg_temp.w(pg_catalog.format('select changes_json from private.load_role_target_recommendation_changes(%L)',
+          pg_temp.tid(6))) -> 'changes_json' as change) as read_row));
+    raise exception using errcode = 'PT999', message = 'undo';
+  exception when sqlstate 'PT999' then
+    null;
+  end;
+  return found_text;
+end
+$function$;
+grant execute on function pg_temp.reads_without_companies() to public;
+select is(pg_temp.reads_without_companies(), '0|3|33:Charlie Co|49:n08|48:n08',
+  'a set and its changes are read whole when a company in them is gone: its id and the name stored with it are answered');
 select is((select pg_catalog.concat_ws('|', change ->> 'firstSet', change ->> 'currentSetNumber',
     pg_catalog.jsonb_array_length(change -> 'entered')::text, pg_catalog.jsonb_array_length(change -> 'left')::text,
     pg_catalog.jsonb_array_length(change -> 'moved')::text)

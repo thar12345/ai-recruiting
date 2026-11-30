@@ -50,9 +50,14 @@ set search_path = '';
 -- role-target-ranking:<role id>), then insert rows; the publish door reads the current set under it and
 -- settles only the request ids it is given that are unsettled. The walk door takes its one cursor row for
 -- update skip locked (busy when held) and reads every other table without a lock. The read doors and the
--- candidates door take no lock. No door locks a market, study, outcome or sourcing row, and the run's Inngest
--- concurrency is one per Role, so two publishes for one Role never overlap; the advisory key and
--- unique (role_id, set_number) are the backstop. No provider is called. No column holds a person.
+-- candidates door take no lock. No door locks a market, outcome or sourcing row (the set's own keys take a key
+-- share on its one Role, study and policy row, which no writer of those rows blocks): an entry's market company is a
+-- plain uuid, not a foreign key, because a publish inserts up to five hundred entries and a key share lock on
+-- each market company, taken in the entries' order, could deadlock with private.settle_market_company_tracking,
+-- which locks many market companies for update in another order. The publish door checks that the companies
+-- exist without locking them, and a reader tolerates a company that is gone. The run's Inngest concurrency is
+-- one per Role, so two publishes for one Role never overlap; the advisory key and unique (role_id, set_number)
+-- are the backstop. No provider is called. No column holds a person.
 
 -- ---------------------------------------------------------------------------
 -- 0. Reliance check
@@ -498,8 +503,6 @@ create table app.role_target_recommendations (
   constraint role_target_recommendations_company_key unique (set_id, market_company_id),
   constraint role_target_recommendations_set_fkey
     foreign key (set_id) references app.role_target_recommendation_sets (id) on delete restrict,
-  constraint role_target_recommendations_company_fkey
-    foreign key (market_company_id) references app.market_companies (id) on delete restrict,
   constraint role_target_recommendations_rank_check check (rank between 1 and 500),
   constraint role_target_recommendations_name_check check (
     company_name = pg_catalog.btrim(company_name)
@@ -531,15 +534,14 @@ create table app.role_target_recommendations (
 
 comment on table app.role_target_recommendations is
   'PRO-762. One company of a ranked set: its place, score, sources, the parts that made the score with their figures, the reasons as template keys with stored figures (a screen renders them), the parts it lacked, its openness at the time and the verdict of the stage rule. The name is the name at build time. Never updated or deleted. No personal data.';
+comment on column app.role_target_recommendations.market_company_id is
+  'PRO-762. A plain reference with no foreign key: a publish inserts up to five hundred entries, and a foreign key would take a key share lock on each market company, in an order of its own, against private.settle_market_company_tracking, which locks many market companies for update in another. The publish door checks that every company exists when it stores a set, and a reader answers the id and the name stored at build time whether or not the company is still there.';
 comment on column app.role_target_recommendations.parts_json is
   'PRO-762. An object keyed by each present part: value (basis points, 0 to 10000), points (the weight times the value over 10000, rounded down) and the whole-number figures the value came from.';
 comment on column app.role_target_recommendations.reasons_json is
   'PRO-762. One to eight objects of part, template and values: named_in_brief, study_share, openness_signal, outcomes_approved, early_joiners.';
 comment on column app.role_target_recommendations.stage_verdict is
   'PRO-762. below or stage_unknown, the two verdicts of the sourcing stage rule that let a company through; null when the client''s stage was not known and the rule did not run.';
-
-create index role_target_recommendations_company_idx
-  on app.role_target_recommendations (market_company_id);
 
 create table app.role_target_ranking_requests (
   id uuid not null default pg_catalog.gen_random_uuid(),
@@ -2427,7 +2429,6 @@ begin
         and policy_row.role_target_hint_feeder_count = 10)
     or pg_catalog.to_regclass('app.role_target_ranking_requests_pending_idx') is null
     or pg_catalog.to_regclass('app.role_target_ranking_requests_settled_idx') is null
-    or pg_catalog.to_regclass('app.role_target_recommendations_company_idx') is null
     or pg_catalog.to_regclass('app.outcome_events_role_projected_idx') is null
   then
     raise exception 'The target ranking objects are incomplete.';
@@ -2442,6 +2443,15 @@ begin
           'role_target_recommendation_sets_immutable', 'role_target_recommendations_immutable')) <> 2
   then
     raise exception 'A target set is not immutable.';
+  end if;
+
+  if exists (
+    select 1 from pg_catalog.pg_constraint as constraint_row
+    where constraint_row.conrelid = 'app.role_target_recommendations'::pg_catalog.regclass
+      and constraint_row.contype = 'f'
+      and constraint_row.confrelid = 'app.market_companies'::pg_catalog.regclass)
+  then
+    raise exception 'A target entry holds a foreign key to a market company.';
   end if;
 
   for function_signature in
@@ -2553,7 +2563,7 @@ begin
         'role_target_recommendation_sets', 'role_target_recommendations',
         'role_target_ranking_requests', 'role_target_ranking_cursors',
         'role_target_ranking_requests_pending_idx', 'role_target_ranking_requests_settled_idx',
-        'role_target_recommendations_company_idx', 'outcome_events_role_projected_idx')
+        'outcome_events_role_projected_idx')
       and pg_catalog.char_length(class_row.relname::text) >= 63
   ) then
     raise exception 'A target ranking identifier is too long.';
