@@ -72,7 +72,7 @@ A Role archived while the call ran is the one exception: the door leaves out the
 
 The Inngest run id is stored on the job run when the attempt is claimed, with a lease of `contextExtractionLeaseSeconds` that each begin renews. A redelivery by the same run resumes. Another run gets `busy` while the lease lives and may take the attempt over after it lapses. A door called under a different run id answers `stale`.
 
-Every door locks the item first (`for share`, or `for no key update` when it may queue an attempt), then the attempt, its job run, the window and the Company's counter row. A Member removal locks the item `for update`, so it waits for a door and a record never writes a fact for text that was just removed. An item that is no longer `complete` cancels the attempt as `item_unavailable`.
+Every door locks the item first (`for share`, or `for no key update` when it may queue an attempt), then the attempt, its job run, the window and the Company's counter row. A Member removal locks the item `for update`, so it waits for a door and a record never writes a fact for text that was just removed. An item that is no longer `complete` cancels the attempt as `item_unavailable`. The removal also ends a queued or running attempt of the item that way and deletes the item's facts and quotes before it clears the text, in the same transaction, so a call that returns afterwards answers `stale` and keeps nothing. A finished attempt row stays as the record of what ran.
 
 ## Spend
 
@@ -93,6 +93,7 @@ Facts, quotes and item text are client text and count as personal data. They are
 
 - Every stored quote was found by position in the normalized text of its segment, inside the window, when it was written.
 - A Role fact of a Role item names that item's Role, and a Role fact of a Company item names a Role of the Company that is not archived when it is stored.
+- A redacted item has no fact and no quote.
 - Every model call has one AI run, settled once with its cost.
 - A door call is fenced by the run id on the job run.
 - Facts belong to the attempt that wrote them and go with it when it fails.
@@ -100,6 +101,6 @@ Facts, quotes and item text are client text and count as personal data. They are
 ## Known gaps
 
 - Nothing consumes `provena/context-brain.build.requested.v1`. The dispatcher publishes it and no function listens.
-- Nothing removes facts and quotes when a Member removes an item after its extraction. The deletion flow is not built.
+- A Member's removal deletes the facts and quotes of an item, but no door redacts a connector item, so a connector item's facts stay until the retention flow (MC-11) removes the item.
 - No page or action calls the retry door, and no read door returns facts.
 - No recorded evaluation measures how often a real model paraphrases a quote or follows text planted in an item.

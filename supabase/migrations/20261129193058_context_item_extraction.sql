@@ -1631,6 +1631,82 @@ end
 $function$;
 comment on function private.retry_context_item_extraction(uuid, uuid, uuid, uuid) is
   'Active-Member door that asks for the facts of one context item to be extracted again. Any active Member may retry any item. Checks in order: the Member pair (actor_forbidden), shape (invalid_request), the item, locked for no key update (not_found for an unknown item or one still receiving or refused; not_extractable for a redacted item or an archived Company), then the latest attempt: a live one answers already_queued and an extracted one already_extracted. Otherwise it queues the next attempt with the Member as requester, one ids-only extraction event and one member audit row holding the Company, Role, kind, source group and attempt number. A refusal writes nothing. Never raises for a refusal and never returns text. Outcomes: queued, already_queued, already_extracted, not_found, not_extractable, invalid_request, actor_forbidden. Web only.';
+
+create or replace function private.remove_member_context_item(
+  p_actor_member_id uuid, p_actor_auth_user_id uuid, p_item_id uuid, p_correlation_id uuid)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare
+  now_at constant timestamptz := pg_catalog.statement_timestamp();
+  item_row app.context_items%rowtype;
+  new_outbox_id uuid := pg_catalog.gen_random_uuid();
+  live_extraction_id uuid;
+begin
+  if not exists (select 1 from app.members as member_row
+    where member_row.id = p_actor_member_id
+      and member_row.auth_user_id = p_actor_auth_user_id
+      and member_row.status = 'active'::app.member_status) then
+    return pg_catalog.jsonb_build_object('outcome', 'actor_forbidden');
+  end if;
+  if p_item_id is null or p_correlation_id is null then
+    return pg_catalog.jsonb_build_object('outcome', 'invalid_request');
+  end if;
+
+  select item_candidate.* into item_row
+  from app.context_items as item_candidate
+  where item_candidate.id = p_item_id
+  for update;
+  if item_row.id is null or item_row.status in ('receiving', 'refused') then
+    return pg_catalog.jsonb_build_object('outcome', 'not_found');
+  end if;
+  if item_row.provenance = 'assistant_reported' then
+    return pg_catalog.jsonb_build_object('outcome', 'connector_item');
+  end if;
+  if item_row.status = 'redacted' then
+    return pg_catalog.jsonb_build_object('outcome', 'already_removed', 'itemId', item_row.id);
+  end if;
+
+  update app.context_items
+  set status = 'redacted', content = null, redacted_at = now_at
+  where id = item_row.id;
+  update app.context_item_segments set text = null where item_id = item_row.id;
+
+  -- The facts and quotes read out of the text go with it, after any extraction still open for the item
+  -- has ended: the item lock is held, so no window is recorded in between.
+  for live_extraction_id in
+    select extraction_row.id from app.context_item_extractions as extraction_row
+    where extraction_row.item_id = item_row.id and extraction_row.status in ('queued', 'extracting')
+    order by extraction_row.id
+  loop
+    perform private.end_context_item_extraction(live_extraction_id, 'cancelled', 'item_unavailable');
+  end loop;
+  delete from app.context_fact_quotes as quote_row where quote_row.item_id = item_row.id;
+  delete from app.context_facts as fact_row where fact_row.item_id = item_row.id;
+
+  insert into app.outbox_events (
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id)
+  values (
+    new_outbox_id, 'context_item', item_row.id, 'provena/context-item.removed.v1',
+    pg_catalog.jsonb_build_object(
+      'schemaVersion', 1, 'correlationId', p_correlation_id, 'causationId', null,
+      'outboxEventId', new_outbox_id, 'companyId', item_row.company_id, 'roleId', item_row.role_id,
+      'candidacyId', null, 'recordId', item_row.id),
+    1, 'context-item.removed.v1:' || item_row.id::text, p_correlation_id);
+  insert into app.audit_events (
+    action, resource_type, resource_id, actor_kind, member_id, correlation_id, after_json,
+    occurred_at)
+  values ('context_item.removed', 'context_item', item_row.id,
+    'member'::app.actor_kind, p_actor_member_id, p_correlation_id,
+    pg_catalog.jsonb_build_object('companyId', item_row.company_id, 'roleId', item_row.role_id,
+      'kind', item_row.kind, 'sourceGroup', item_row.source_group),
+    now_at);
+  return pg_catalog.jsonb_build_object('outcome', 'removed', 'itemId', item_row.id,
+    'outboxEventId', new_outbox_id);
+end
+$function$;
+comment on function private.remove_member_context_item(uuid, uuid, uuid, uuid) is
+  'Active-Member door that removes the text of a Member or imported item. Any active Member may remove any such item, on an archived Company or Role too. The item is locked for update. An unknown item, or one still receiving or refused, answers not_found; a connector item answers connector_item and is removed through the retention flow (MC-11); an item already removed answers already_removed with its id. Otherwise the item becomes redacted: its content and every segment text are cleared, while the title, origin, kind, group, dates, digest and segment positions stay. The facts and quotes read out of the item are deleted, and a queued or running extraction of it is cancelled as item_unavailable, in the same transaction. One ids-only removal event and one member audit row holding the Company, Role, kind and source group are written in the same transaction. A refusal writes nothing. Outcomes: removed, already_removed, connector_item, not_found, invalid_request, actor_forbidden. Web only.';
+
 do $grants$
 declare f text;
 begin
@@ -1683,6 +1759,7 @@ begin
     or pg_catalog.to_regprocedure('private.dead_letter_context_item_extraction(uuid,text)') is null
     or pg_catalog.to_regprocedure('private.requeue_context_item_extractions(integer,uuid)') is null
     or pg_catalog.to_regprocedure('private.retry_context_item_extraction(uuid,uuid,uuid,uuid)') is null
+    or pg_catalog.to_regprocedure('private.remove_member_context_item(uuid,uuid,uuid,uuid)') is null
     or not exists (
       select 1 from app.ai_prompt_versions as prompt_row
       where prompt_row.id = 'ac000000-0000-4000-8000-000000000001'::uuid

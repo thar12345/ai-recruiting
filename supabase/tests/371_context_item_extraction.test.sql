@@ -476,9 +476,10 @@ select pg_temp.mkitem(49, pg_temp.c(21), null,
   (select pg_catalog.array_agg('S' || s::text || ' ' || pg_catalog.repeat('a', 10000 - pg_catalog.length('S' || s::text || ' ')) order by s)
     from pg_catalog.generate_series(1, 9) as s));
 select pg_temp.mkitem(50, pg_temp.c(21), null, array['Item 50: a single short segment of text.']);
--- 51 sees a Role archived mid-call.
-select pg_temp.mkitem(n, pg_temp.c(21), null, pg_temp.texts(n)) from pg_catalog.generate_series(51, 51) as n;
-select pg_temp.mkevent(n) from pg_catalog.generate_series(51, 51) as n;
+-- 51 sees a Role archived mid-call, 52 and 53 are extracted, 54 is mid-call and 55 queued when 52, 54 and 55
+-- are removed.
+select pg_temp.mkitem(n, pg_temp.c(21), null, pg_temp.texts(n)) from pg_catalog.generate_series(51, 55) as n;
+select pg_temp.mkevent(n) from pg_catalog.generate_series(51, 55) as n;
 select pg_temp.mkevent(n) from pg_catalog.generate_series(1, 45) as n
   where n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 42, 43, 45) or n between 11 and 41;
 reset role;
@@ -1268,8 +1269,52 @@ select is((pg_temp.res('r51') ->> 'outcome') || '|' || pg_temp.state(51) || '|' 
   'recorded|1:extracting:-|1', 'the other fact of the window is kept and the attempt goes on');
 select is(pg_temp.extraction_counts(51) || '|' || pg_temp.window_state(51, 1), '2/0/0/1/0/0/0|recorded:1:2:1',
   'with the archived Role''s fact counted as a scope drop');
-reset role;
 
+-- Removing an item takes its facts and quotes, and ends the work still open for it.
+select pg_temp.go(52);
+select pg_temp.try_rec(52, pg_catalog.jsonb_build_array(pg_temp.good()));
+select is(pg_temp.cmp(pg_temp.xid(52)) ->> 'outcome', 'extracted', 'an item is extracted before its removal');
+select pg_temp.go(53);
+select pg_temp.try_rec(53, pg_catalog.jsonb_build_array(pg_temp.good()));
+select is(pg_temp.cmp(pg_temp.xid(53)) ->> 'outcome', 'extracted', 'another item is extracted');
+select pg_temp.go(54);
+reset role;
+set local role provena_migrator;
+select private.queue_context_item_extraction(pg_temp.c(155), pg_temp.c(21), null, 1, null, pg_temp.c(355),
+  'context-item.extraction.requested.v1:' || pg_temp.c(155)::text, pg_temp.c(900));
+reset role;
+select is(pg_temp.fact_count(52)::text || '/' || pg_temp.quote_count(52)::text || '|'
+    || pg_temp.fact_count(53)::text || '/' || pg_temp.quote_count(53)::text, '1/1|1/1',
+  'each extracted item holds a fact and its quote');
+select is(pg_temp.state(54) || '|' || pg_temp.state(55), '1:extracting:-|1:queued:-', 'one attempt is running and one queued');
+
+set local role provena_web;
+select pg_temp.keep('rm52', private.remove_member_context_item(pg_temp.c(11), pg_temp.c(1), pg_temp.c(152), pg_temp.c(900)));
+select pg_temp.keep('rm54', private.remove_member_context_item(pg_temp.c(11), pg_temp.c(1), pg_temp.c(154), pg_temp.c(900)));
+select pg_temp.keep('rm55', private.remove_member_context_item(pg_temp.c(11), pg_temp.c(1), pg_temp.c(155), pg_temp.c(900)));
+select pg_temp.keep('rm52b', private.remove_member_context_item(pg_temp.c(11), pg_temp.c(1), pg_temp.c(152), pg_temp.c(900)));
+reset role;
+select is((pg_temp.res('rm52') ->> 'outcome') || '|' || (pg_temp.res('rm54') ->> 'outcome') || '|'
+    || (pg_temp.res('rm55') ->> 'outcome') || '|' || (pg_temp.res('rm52b') ->> 'outcome'),
+  'removed|removed|removed|already_removed',
+  'the Member removes the three items and a second removal changes nothing');
+select is(pg_temp.fact_count(52)::text || '/' || pg_temp.quote_count(52)::text, '0/0',
+  'the removed item keeps no fact and no quote');
+select is(pg_temp.state(52), '1:extracted:-', 'its finished attempt stays as the record of what ran');
+select is(pg_temp.fact_count(53)::text || '/' || pg_temp.quote_count(53)::text, '1/1',
+  'the facts of another item are untouched');
+select is(pg_temp.state(54) || '|' || pg_temp.job_state(54), '1:cancelled:item_unavailable|cancelled:item_unavailable:false:run-a',
+  'a running attempt is cancelled with its job run');
+select is(pg_catalog.split_part(pg_temp.run_state((pg_temp.res('b54') ->> 'aiRunId')::uuid), ':', 1) || ':'
+    || pg_catalog.split_part(pg_temp.run_state((pg_temp.res('b54') ->> 'aiRunId')::uuid), ':', 2), 'cancelled:extraction_ended',
+  'and so is its open model call');
+select is(pg_temp.state(55) || '|' || pg_temp.job_state(55), '1:cancelled:item_unavailable|cancelled:item_unavailable:false:-',
+  'a queued attempt is cancelled with its job run');
+set local role provena_worker;
+select is(pg_temp.try_rec(54, pg_catalog.jsonb_build_array(pg_temp.good())) ->> 'outcome', 'stale',
+  'a window recorded after the removal is stale and keeps nothing');
+reset role;
+select is(pg_temp.fact_count(54), 0, 'so the removed running item holds no fact');
 
 -- With no active prompt the claim fails closed and says so.
 set local role provena_migrator;
