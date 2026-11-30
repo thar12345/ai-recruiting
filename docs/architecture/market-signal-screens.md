@@ -20,14 +20,16 @@ tracked companies in [market-signals.md](market-signals.md).
 
 ## Screens
 
-| Route                               | Reads                                                    | Shows                                                                         |
-| ----------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `/beta/market-signals`              | `private.load_market_signals_overview`                   | Tracked companies with live signals and score, and the signals changed today. |
-| `/beta/market-signals/[id]`         | `private.load_market_company_signals`                    | One company: live signals, 90 days of changes, the listing day and its form.  |
-| Companies list and each review card | `private.load_autonomous_sourcing_target_market_signals` | The market side of the Role's target companies, by target id.                 |
+| Route                               | Reads                                                    | Shows                                                                          |
+| ----------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `/beta/market-signals`              | `private.load_market_signals_overview`                   | Tracked companies with live signals and score, and the signals changed today.  |
+| `/beta/market-signals/[id]`         | `private.load_market_company_signals`                    | One company: live signals, 90 days of changes, the listing day and its form.   |
+| `/beta/market-signals/[id]?team=`   | `private.load_market_openness_for_function_for_member`   | The same page with the company's score for a role on one team and its reasons. |
+| Companies list and each review card | `private.load_autonomous_sourcing_target_market_signals` | The market side of the Role's target companies, by target id.                  |
 
 The Beta sidebar links the first route. The overview is read only. The company page has one form, the listing
-dialog behind its trigger, and no other button than Try again.
+dialog behind its trigger, and no other button than Try again. Its team section chooses a team with links to the same page, so the address
+says what it shows.
 
 ## Doors and authority
 
@@ -36,6 +38,7 @@ dialog behind its trigger, and no other button than Try again.
 | `private.load_market_signals_overview`                   | web     | Counts, tracked companies, today's changes. Stable.            |
 | `private.load_market_company_signals`                    | web     | One company, tracked or dormant. Stable.                       |
 | `private.load_autonomous_sourcing_target_market_signals` | web     | Up to 200 distinct target ids of one Role, in the order asked. |
+| `private.load_market_openness_for_function_for_member`   | web     | One company for one team, with its reasons. Stable.            |
 | `private.set_market_company_listed_on`                   | web     | Sets, changes or clears the listing day. Volatile.             |
 | `private.market_signal_score_state`                      | no role | Unscored, current or stale for a day.                          |
 | `private.market_signal_score_json`                       | no role | A score as a state, a number only while current, and its day.  |
@@ -58,7 +61,9 @@ write and no fade; a catalogue check in the migration refuses a body that does.
 - The view model keeps a score only while it is current, every live signal is listed and there is at least one.
 - A signal shows its kind and strength as words with an icon, its day and its source: the publisher's page for news,
   in a new tab with the host as the link text, or the history a data rule reads (the funding and headcount history, the
-  funding rounds, the team's headcount history or the open jobs over recent months). No evidence figure leaves the database.
+  funding rounds, the team's headcount history or the open jobs over recent months). The signal lists show no evidence figure: the
+  openness door returns a data rule's stored figures, which are company-level figures from public sources (headcounts, open jobs and funding
+  rounds), and a news signal gives only its closed detail, its page and its publisher.
 - A signal that names a function also shows `Team: <function>` and a line saying it counts for roles on that team only and does not
   change the company's openness score, in words and not in colour. A change that names a team reads `<kind> (<team>), <strength>`.
   The twelve function names are `Product.MarketSignals.functions` in `apps/web/messages/en.json`.
@@ -69,6 +74,20 @@ write and no fade; a catalogue check in the migration refuses a body that does.
   target id that was not asked for.
 - The Companies list and the review queue read the market apart from the list or the queue. A failed read leaves every
   row and card whole and says once that signals could not be loaded; it is never drawn as not tracked.
+
+## Openness for a team
+
+The section under the signals reads `?team=`, which `apps/web/src/features/market-signals/market-team-openness-query.ts` accepts only when it is one of the
+twelve functions a signal can name. A missing, repeated or unknown team asks the Member to choose one and makes no read. The rules of the read are in
+[market-openness-score.md](market-openness-score.md).
+
+- `loadMarketTeamOpennessData` calls the Member door for the one company. A refused Member goes to the not-authorized page. A failed read, a refused
+  request and a company that is not tracked are `unavailable`: an alert, with the rest of the page whole, and never a score of zero.
+- A score is drawn only for a current company, as `<score> for a role in <team>` beside the company score and always with its reasons.
+  A stale company shows its day and an unscored one says so, and neither has a number.
+- A reason shows its sentence, or the kind of the signal when the stored figures give none, its strength and what it adds in words, the
+  day, `Counts until <day>` or `Counts while it stays true`, whether it is about the whole company or this team, and for news the page it
+  came from. `apps/web/src/features/market-signals/market-openness-sentence.ts` renders the sentence from the template key and values.
 
 ## Listing day
 
@@ -120,6 +139,7 @@ with `pg_blocking_pids`.
 - A number is never drawn without the signals that make it up, and a stale or unscored company has none.
 - A Member's decision on a listing day is never written over by news, a clear included.
 - The only write of the screens is the listing day, by an active Member, with a compare and set on the lock version.
+- A score for a team is never drawn without its reasons, and a stale or unscored company has none.
 
 ## Known gaps
 

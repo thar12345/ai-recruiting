@@ -1,6 +1,6 @@
 # Talent intelligence
 
-The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. It enriches each tracked company from Crustdata once a month and pays for that call from this ledger, as described in [market-company-enrichment.md](market-company-enrichment.md). It turns each person's stored work history into dated stints linked to tracked companies, without a provider call, as described in [career-facts.md](career-facts.md). The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing. It works out how long people usually stay per company and team from the stays it holds, as described in [tenure-baselines.md](tenure-baselines.md). It looks a stored profile up again with one Crustdata call by LinkedIn URL and pays for that call from this ledger, as described in [person-profile-refresh.md](person-profile-refresh.md). It copies every decision and result of every search into one record with the employer at the time, as described in [talent-intelligence-outcomes.md](talent-intelligence-outcomes.md).
+The talent intelligence module has a policy a Member can change with a reason, and a daily spend ledger of its own with its own cap. A paid call reserves an amount before it is made and settles its real cost after. It reads a Role through one brief: its function, level, stage, target companies and must-haves, from the approved Role Brain. It tracks companies a Member or a job asks for and links each across providers, as described in [market-company-tracking.md](market-company-tracking.md), and pays for the one Exa lookup that needs from this ledger. It refreshes the tracker on demand and records each run, as described in [market-refresh-runs.md](market-refresh-runs.md); those runs spend through the market's own ledger, not this one. It enriches each tracked company from Crustdata once a month and pays for that call from this ledger, as described in [market-company-enrichment.md](market-company-enrichment.md). It turns each person's stored work history into dated stints linked to tracked companies, without a provider call, as described in [career-facts.md](career-facts.md). The module's code lives in a `talent-intelligence` folder of the domain, application and database packages, apart from the market tracker and autonomous sourcing. It works out how long people usually stay per company and team from the stays it holds, as described in [tenure-baselines.md](tenure-baselines.md). It looks a stored profile up again with one Crustdata call by LinkedIn URL and pays for that call from this ledger, as described in [person-profile-refresh.md](person-profile-refresh.md). It copies every decision and result of every search into one record with the employer at the time, as described in [talent-intelligence-outcomes.md](talent-intelligence-outcomes.md). It reads how open a company is for a role on one team, and why, from the stored score and signals without storing anything, as described in [market-openness-score.md](market-openness-score.md).
 
 ## Flow
 
@@ -56,19 +56,23 @@ The talent intelligence module has a policy a Member can change with a reason, a
 | Application company tracking | `packages/application/src/talent-intelligence/company-tracking.ts`           |
 | Application enrichment       | `packages/application/src/talent-intelligence/company-enrichment.ts`         |
 | Application career facts     | `packages/application/src/talent-intelligence/career-facts.ts`               |
+| Application market openness  | `packages/application/src/talent-intelligence/market-openness.ts`            |
 | Spend adapter                | `packages/database/src/talent-intelligence/spend-repository.ts`              |
 | Policy adapter               | `packages/database/src/talent-intelligence/policy-repository.ts`             |
 | Role brief adapter           | `packages/database/src/talent-intelligence/role-brief-repository.ts`         |
 | Company tracking adapter     | `packages/database/src/talent-intelligence/company-tracking-repository.ts`   |
 | Company enrichment adapter   | `packages/database/src/talent-intelligence/company-enrichment-repository.ts` |
 | Career facts adapter         | `packages/database/src/talent-intelligence/career-facts-repository.ts`       |
+| Market openness adapter      | `packages/database/src/talent-intelligence/market-openness-repository.ts`    |
 | Domain company enrichment    | `packages/domain/src/talent-intelligence/company-enrichment.ts`              |
 | Domain career facts          | `packages/domain/src/talent-intelligence/career-facts.ts`                    |
+| Domain role openness         | `packages/domain/src/talent-intelligence/role-openness.ts`                   |
 | Domain company identity      | `packages/domain/src/talent-intelligence/company-identity.ts`                |
 | Domain company tracking      | `packages/domain/src/talent-intelligence/company-tracking.ts`                |
 | Gate helper                  | `apps/workflows/src/lib/talent-intelligence.ts`                              |
 | Catalogue test               | `scripts/database/talent-intelligence-policy-catalogue.test.ts`              |
 | Function test                | `scripts/database/talent-intelligence-role-function-catalogue.test.ts`       |
+| Role openness test           | `scripts/database/talent-intelligence-role-openness-catalogue.test.ts`       |
 | Concurrency lane             | `scripts/local/verify-talent-intelligence-spend-concurrency.ts`              |
 
 Each package exports the folder through one `export *` line in its main barrel. The domain functions are pure and take the time as an argument. The database applies the same rules under its transaction time.
@@ -113,8 +117,18 @@ The gate is not in readiness and not in the cloud forced-off list. Jobs that onl
 | `private.load_talent_role_brief_inputs_for_member`       | `provena_web`    | `loaded`, `role_not_found`, `actor_forbidden`.                                                             |
 | `private.set_talent_role_function`                       | `provena_web`    | `set`, `cleared`, `unchanged`, `version_conflict`, `invalid_request`, `role_not_found`, `actor_forbidden`. |
 | `private.load_market_company_as_of`                      | `provena_worker` | `loaded`, `invalid_request`.                                                                               |
+| `private.load_market_openness_for_function`              | `provena_worker` | `loaded`, `invalid_request`.                                                                               |
+| `private.load_market_openness_for_function_for_member`   | `provena_web`    | `loaded`, `invalid_request`, `actor_forbidden`.                                                            |
+| `private.load_market_openness_for_person`                | `provena_worker` | `loaded`, `invalid_request`.                                                                               |
 
 Any active Member may save the policy or correct a Role's function. There is no role model, and the Member is audited. A business refusal is an outcome. The doors raise only for a broken invariant. `packages/database/src/client.ts` refuses a web method on the worker runtime and the reverse.
+
+### Openness for a team
+
+1. A caller asks for 1 to 500 market companies and a function, through `loadMarketOpennessForFunction` or, for a Member, `loadMarketOpennessForFunctionForMember`, or for 1 to 500 people through `loadMarketOpennessForPeople`. The use cases are `packages/application/src/talent-intelligence/market-openness.ts`.
+2. A batch the database would refuse is `invalid_request` with no call. The door answers each company in the order asked with its stored state, score, policy version and the live signals that count for the function.
+3. `marketOpennessForFunction` in `packages/domain/src/talent-intelligence/role-openness.ts` weighs the signals with the rules in force of the policy version that scored the company, orders the reasons and writes each sentence as a template key with values.
+4. The read runs with the gate off, takes no lock and writes nothing. A person's answer names their employer and is never put in an event or a log.
 
 ## The spend ledger
 
@@ -265,6 +279,7 @@ The change table is exported and the version table is rebuilt. Both triggers tha
 - Only the company tracking lookup and the company enrichment reserve spend, and each does so in SQL inside its begin door. No job calls the worker reserve or settle doors, and nothing calls the release door on a schedule.
 - The worker runtime has no read door for the policy.
 - No screen calls the brief doors and no job reads the brief yet.
+- Only the Beta company page reads openness for a team, through the Member door. No job calls the two worker doors by team and by person yet.
 - A title no rule matches has no function until a Member corrects it. No model classifies it.
 - The brief reads the current Role Brain only. A second source implements `TalentRoleBriefSource`.
 - A team name in a company enrichment is mapped to the function list by its label with case and punctuation ignored. A name no label matches is stored as `other` with the name kept, and no model classifies it.

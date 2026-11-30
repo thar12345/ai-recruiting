@@ -12,7 +12,8 @@ stores the event day, the day a data rule stopped holding, and the result of the
 evaluates a fade or a rule, and no fade day is stored.
 
 The score counts company-wide signals only. A signal that names a function is about one team: it is live and
-listed, and it does not change the score, arm the queue-first stamp or count in a search's kinds.
+listed, and it does not change the score, arm the queue-first stamp or count in a search's kinds. A role on that
+team counts it through a separate read, described under "Openness for a team".
 
 ## Flow
 
@@ -39,6 +40,7 @@ picks it up, and the function reports how many are left.
 | Domain kinds       | `packages/domain/src/market-signals/signal-kinds.ts`                                                                                                                                   |
 | Domain rules       | `packages/domain/src/market-signals/signal-rules.ts`                                                                                                                                   |
 | Domain score       | `packages/domain/src/market-signals/openness-score.ts`                                                                                                                                 |
+| Domain for a team  | `packages/domain/src/talent-intelligence/role-openness.ts`                                                                                                                             |
 | Golden vectors     | `packages/domain/src/market-signals/market-signals.vectors.json`                                                                                                                       |
 | Migration          | `supabase/migrations/20261123043434_market_signals.sql`                                                                                                                                |
 | Kinds migration    | `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`                                                                                                         |
@@ -48,6 +50,11 @@ picks it up, and the function reports how many are left.
 | Concurrency lane   | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                                                                                  |
 | Use cases          | `packages/application/src/market-signal-recompute.ts`                                                                                                                                  |
 | Repository         | `packages/database/src/market-signal-repository.ts`                                                                                                                                    |
+| Team use cases     | `packages/application/src/talent-intelligence/market-openness.ts`                                                                                                                      |
+| Team repository    | `packages/database/src/talent-intelligence/market-openness-repository.ts`                                                                                                              |
+| Team migration     | `supabase/migrations/20261130063048_talent_intelligence_role_openness.sql`                                                                                                             |
+| Team database test | `supabase/tests/373_talent_intelligence_role_openness.test.sql`                                                                                                                        |
+| Team catalogue     | `scripts/database/talent-intelligence-role-openness-catalogue.test.ts`                                                                                                                 |
 | Provider-free port | `packages/testkit/src/market-signal-fake.ts`                                                                                                                                           |
 
 The catalogue test fails when a literal in a migration differs from a list, a range or the default rules
@@ -199,6 +206,42 @@ derivation that is not consistent. Closed outcomes: `applied`, `stale`, `policy_
   applies from one read cannot both land, an apply that read its inputs before a Member set the listing day answers `stale`, and so
   does one that read them before a new enrichment was stored.
 
+## Openness for a team
+
+A role on one team has its own answer: how open the company is for it, and why. The read is never stored. It
+changes no stored score, no signal and no `is_live`.
+
+- The input is 1 to 500 distinct market company ids and one function, or 1 to 500 distinct person ids. The function is one of the role
+  functions, or none. None and `other` count company-wide signals only. A person is read for the function of the current job their career
+  facts name, and a person with no built facts is `no_facts`, with no current job `no_current_employer`, and with an employer that is
+  not a tracked company `untracked`.
+- Each company is answered in the order asked with one state. The state is the tracker's own rule, `private.market_signal_score_state`.
+  A dormant company is `unscored`, an id with no company is `untracked`, and neither is a score of zero. A `stale` company carries its day
+  and nothing else. Only a `current` company carries a score, its stored score, the policy version that scored it and its reasons.
+- The score is `marketOpennessScoreForFunction`: the weights of the live company-wide signals and of the live signals that name the
+  function, capped at 10,000. `marketOpennessScore` is its case with no function. The weights and the curve of an `acquired` signal come
+  from the rules in force of the policy version that scored the company, as of the day it was scored, so a company with no signal for the
+  team scores exactly its stored score.
+- SQL selects the stored live rows and the state. It never evaluates a weight or a fade.
+- A reason is one live signal: kind, strength, weight, event day, scope (`company` or `team`), function, the stored figures of a data rule,
+  the page and publisher of a news signal, and a sentence. Reasons run by weight, then newest event, then kind, function and id.
+- `fadesOn` is the first day the signal stops counting, from `marketSignalFadesOn`. A data rule has none and counts while it is true.
+- A sentence is a closed template key with values: one for each data rule and one for each closed news detail. `marketOpennessSentenceFor` in
+  `packages/domain/src/talent-intelligence/role-openness.ts` writes it, and the web renders English from `Product.MarketSignals.reasons` in
+  `apps/web/messages/en.json`. Figures that are not exactly the keys and kinds the rule writes give no figures and no sentence, and the
+  screen shows the kind instead. A raise's round type is never in a sentence.
+
+| Door                                                   | Runtime | Outcomes                                       |
+| ------------------------------------------------------ | ------- | ---------------------------------------------- |
+| `private.load_market_openness_for_function`            | worker  | `loaded`, `invalid_request`                    |
+| `private.load_market_openness_for_function_for_member` | web     | `loaded`, `invalid_request`, `actor_forbidden` |
+| `private.load_market_openness_for_person`              | worker  | `loaded`, `invalid_request`                    |
+
+The doors take no lock and write nothing, and each is one stable function, so a company's state, score and signals come from one snapshot.
+A data rule's stored figures leave through these doors, and a news signal gives only its closed detail, its page and its publisher. The
+task, scope, schema version and leader role of its evidence never leave. The door by person returns no name, title, employer name or
+domain, but its answer names a person's employer, so it never goes into an event, a log or an error report.
+
 ## Who reads the score
 
 The score and the signals feed the target list. `private.autonomous_sourcing_target_order` orders the market group by the
@@ -226,8 +269,9 @@ read, an apply against the dormancy pass and an apply against the record of an a
   daily function reports how many.
 - A fade change reaches the signals at the next daily evaluation, up to a day later.
 - The score names the autonomous sourcing policy version it was worked out under and not the talent intelligence version whose fades it used.
-- A signal that names a function is excluded from the company's score, the queue-first stamp and the search kinds, and nothing
-  scores it for a Role on that team yet.
+- A signal that names a function is excluded from the company's score, the queue-first stamp and the search kinds. Openness for a
+  team scores it for a role on that team. Only the Beta company page calls that read, and no job calls the two worker doors.
+- A score for a team reaches 10,000 like the company score, and the `/v2` chat mock caps a score at 100. Nothing rescales it.
 - The shapes of the stored team headcount and open jobs series have not been seen in a recorded answer, so those series may be
   `unrecognized` and `function_shrinking` and `hiring_slowdown` stay `unknown` until a stored answer carries them. Only
   `recent_raise` can fire from the series proven so far.
