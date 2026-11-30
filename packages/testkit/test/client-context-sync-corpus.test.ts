@@ -15,6 +15,7 @@ import {
   protectedAttributesContextItem,
   roleBrainCorpus,
   type ClientContextSyncFixture,
+  type CompanyBrainCorpusDocument,
   type ClientContextSyncProfile,
 } from "../src/index.js";
 
@@ -301,13 +302,12 @@ describe("the client context sync corpus", () => {
   });
 
   it("keeps every quote of the Company Brain and Role Brain corpora valid in its item", () => {
-    const company = [
-      ...companyBrainCorpus.documents.filter((document) =>
-        ["product", "customers"].includes(document.key),
-      ),
-    ].flatMap((document) => document.facts);
-    for (const fact of company)
-      expect(item("company_overview").content).toContain(fact.quote);
+    const documents: readonly CompanyBrainCorpusDocument[] =
+      companyBrainCorpus.documents;
+    for (const document of documents)
+      if (["product", "customers"].includes(document.key))
+        for (const fact of document.facts)
+          expect(item("company_overview").content).toContain(fact.quote);
     for (const role of roleBrainCorpus.roles)
       for (const document of role.documents)
         for (const fact of document.facts)
