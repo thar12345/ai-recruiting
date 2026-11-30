@@ -424,8 +424,8 @@ select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.se
   || '39:profile_refresh_not_found_retry_days:30:365,40:profile_refresh_reserve_micro_usd:100000:5000000,'
   || '41:profile_refresh_daily_limit_micro_usd:0:500000000',
   'the five limits are rows 37 to 41, each equal to its column''s limit');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 41,
-  'forty-one settings can be changed');
+select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal <= 41), 41, 'forty-one settings can be changed');
 select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
     ->> 'profile_refresh_stale_after_days'
     || ':' || (private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb

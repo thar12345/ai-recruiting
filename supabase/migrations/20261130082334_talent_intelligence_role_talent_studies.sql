@@ -494,7 +494,8 @@ create table app.role_talent_study_feeders (
     foreign key (market_company_id) references app.market_companies (id) on delete set null,
   constraint role_talent_study_feeders_rank_check check (rank between 1 and 500),
   constraint role_talent_study_feeders_key_check check (
-    employer_key ~ '^crust:[1-9][0-9]{0,18}$' or employer_key ~ '^name:.{1,300}$'),
+    employer_key ~ '^crust:[1-9][0-9]{0,18}$'
+    or (employer_key like 'name:%' and pg_catalog.char_length(employer_key) between 6 and 305)),
   constraint role_talent_study_feeders_provider_id_check check (
     (provider_company_id is null) = (employer_key !~ '^crust:')
     and (provider_company_id is null
@@ -782,7 +783,8 @@ begin
     if (item ->> 'rank')::numeric <> feeder_item.item_position
       or count_value > sample_size
       or (item ->> 'shareBp')::numeric::integer <> (count_value * 10000) / sample_size
-      or (entry_key !~ '^crust:[1-9][0-9]{0,18}$' and entry_key !~ '^name:.{1,300}$')
+      or (entry_key !~ '^crust:[1-9][0-9]{0,18}$'
+        and not (entry_key like 'name:%' and pg_catalog.char_length(entry_key) between 6 and 305))
       or (item -> 'providerCompanyId' = 'null'::jsonb) is distinct from (entry_key !~ '^crust:')
       or (item -> 'providerCompanyId' <> 'null'::jsonb
         and ((item ->> 'providerCompanyId') !~ '^[1-9][0-9]{0,18}$'
