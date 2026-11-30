@@ -82,7 +82,11 @@ export async function expectNoAccessibilityViolations({
     ]);
   }, animationSettleTimeoutMs);
 
-  const builder = new AxeBuilder({ page }).withTags(wcagTags);
+  // All selected rules still run; retain every failing or manual-review node
+  // without serializing the large passing-node report on specimen pages.
+  const builder = new AxeBuilder({ page })
+    .options({ resultTypes: ["violations", "incomplete"] })
+    .withTags(wcagTags);
 
   if (allowPageWithoutHeading) {
     builder.disableRules(["page-has-heading-one"]);

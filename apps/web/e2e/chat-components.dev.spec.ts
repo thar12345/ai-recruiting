@@ -321,6 +321,11 @@ test.describe("chat component kit", () => {
         }
 
         await expectNoHorizontalOverflow(page);
+        await attachScreenshot(
+          page,
+          testInfo,
+          `chat-components-${viewport.name}-${theme}`,
+        );
       });
 
       test(`keeps every component accessible at ${String(viewport.width)} px in ${theme} mode`, async ({
@@ -335,11 +340,6 @@ test.describe("chat component kit", () => {
           page,
           testInfo,
         });
-        await attachScreenshot(
-          page,
-          testInfo,
-          `chat-components-${viewport.name}-${theme}`,
-        );
       });
     }
 
