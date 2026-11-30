@@ -235,6 +235,11 @@ build reads the learnings version in force and sends its lines to the agent. The
 build does not pin a version, and it does not write one. See
 [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
 
+The trigger of a learning run and the learning attempt read the answers of a Role, an approval or a
+rejection at the head of a result's chain, and never an undo. The worker begins an attempt through
+`private.begin_autonomous_sourcing_learning_attempt_v3`. See
+[autonomous-sourcing-one-click-review.md](autonomous-sourcing-one-click-review.md).
+
 A learning replay reads a version's human lines and the dismissals up to that version, and
 keeps what it learns on its own row. It writes no version, line, citation, example or
 dismissal and never takes the pointer's lock, so a Member's save is never blocked by it and

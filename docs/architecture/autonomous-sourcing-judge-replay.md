@@ -47,7 +47,8 @@ logs carry ids, counts and closed codes.
 The request selects the current decision of each result, newest first, up to the
 most-decisions limit. `private.autonomous_sourcing_judge_replay_eligible` reads them
 from `app.autonomous_sourcing_review_decisions`. A decision is current when no later
-decision made by the time asked supersedes it. The decision must carry a judged
+decision made by the time asked supersedes it, and it is listed only when it is an approval or a rejection: an undo at the
+head of a result's chain is no decision. See [autonomous-sourcing-one-click-review.md](autonomous-sourcing-one-click-review.md). The decision must carry a judged
 judgement with a stored profile snapshot.
 
 A decision is left out for the first of four reasons, counted by reason on the replay.

@@ -43,7 +43,7 @@ The enqueue door picks a Role when either trigger holds. `trigger_kind` records 
 
 | Trigger          | Rule                                                                                                                                                                                                                                                                                                                                                 |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `decision_batch` | At least `decision_batch_min` current decisions are past the learnings watermark, the pair `(decided_at, id)`. A superseded decision does not count.                                                                                                                                                                                                 |
+| `decision_batch` | At least `decision_batch_min` current answers are past the learnings watermark, the pair `(decided_at, id)`. A superseded decision does not count, and neither does an undo.                                                                                                                                                                         |
 | `cycle_decided`  | The Role's latest ended cycle is decided to at least `cycle_decided_percent`, and no completed or failed run carries that cycle. A superseded run does not count as having run it. Shown is what a Member can still decide plus the current decisions, from `private.autonomous_sourcing_cycle_decided_share`, the definition the start rule shares. |
 
 A Role is skipped when the switch is off, the Role or Company is inactive, the Role Brain
@@ -107,7 +107,7 @@ masks and cuts it before the call in `buildAutonomousSourcingLearningRequest`.
 - The base version's lines in order, with their origin. A Member's line is kept by the
   database and is not rewritten.
 - The lines Members deleted, newest first, at most 30.
-- The snapshot: the Role's newest current decisions, at most `learning_decisions_max`,
+- The snapshot: the Role's newest current answers, at most `learning_decisions_max`,
   each with its outcome, the judge's verdict, the example kind, the quick picks, the
   note and the target company's name and group.
 
@@ -158,15 +158,15 @@ reads 10, 80 and 150. Checks keep each inside its range.
 All doors are `private` functions granted to `provena_worker` alone. Helpers are
 granted to no role.
 
-| Door                                                    | Purpose                                                                                                                             |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `private.enqueue_due_autonomous_sourcing_learning_runs` | Queue a run for each due Role, write its job run, audit row and event.                                                              |
-| `private.claim_autonomous_sourcing_learning_run`        | Take the lease, 660 seconds. A lapsed lease settles whatever the last claimant left in flight as interrupted and charges a reserve. |
-| `private.begin_autonomous_sourcing_learning_attempt`    | Pin the inputs on the first attempt, write the AI run as processing, and return the prompt and the bounded context.                 |
-| `private.record_autonomous_sourcing_learning_attempt`   | Settle an attempt with no usable answer. Not fenced by the claim, because the provider was paid.                                    |
-| `private.complete_autonomous_sourcing_learning_run`     | Check the answer again, write the version or discard it as superseded, and settle the cost.                                         |
-| `private.fail_autonomous_sourcing_learning_run`         | End the run with a closed code that costs nothing.                                                                                  |
-| `private.dead_letter_autonomous_sourcing_learning_run`  | End the run when retries are exhausted. Waits through a live lease.                                                                 |
+| Door                                                    | Purpose                                                                                                                                                               |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private.enqueue_due_autonomous_sourcing_learning_runs` | Queue a run for each due Role, write its job run, audit row and event.                                                                                                |
+| `private.claim_autonomous_sourcing_learning_run`        | Take the lease, 660 seconds. A lapsed lease settles whatever the last claimant left in flight as interrupted and charges a reserve.                                   |
+| `private.begin_autonomous_sourcing_learning_attempt`    | Pin the inputs on the first attempt, write the AI run as processing, and return the prompt and the bounded context. The worker calls `_v3`, which reads answers only. |
+| `private.record_autonomous_sourcing_learning_attempt`   | Settle an attempt with no usable answer. Not fenced by the claim, because the provider was paid.                                                                      |
+| `private.complete_autonomous_sourcing_learning_run`     | Check the answer again, write the version or discard it as superseded, and settle the cost.                                                                           |
+| `private.fail_autonomous_sourcing_learning_run`         | End the run with a closed code that costs nothing.                                                                                                                    |
+| `private.dead_letter_autonomous_sourcing_learning_run`  | End the run when retries are exhausted. Waits through a live lease.                                                                                                   |
 
 A begin refusal is `not_enabled`, `role_inactive`, `role_brain_not_approved`,
 `prompt_unavailable`, `monthly_cap_reached`, `no_decisions` or `attempts_exhausted`. The

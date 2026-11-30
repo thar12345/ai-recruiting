@@ -120,11 +120,13 @@ passes. `private.autonomous_sourcing_cycle_review_counts` counts one cycle:
 | Count      | Definition                                                                                                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | waiting    | `private.autonomous_sourcing_waiting_results`: the results a Member can decide now, by the review queue's rule, the reject sample included. |
-| decided    | Current decisions on the cycle's results, the sample included. A decision a later one supersedes is not counted.                            |
+| decided    | Current answers on the cycle's results, the sample included. A decision a later one supersedes is not counted, and neither is an undo.      |
 | non-sample | The same without the sample, and the approvals among them. These feed the low approval rule.                                                |
 
 A person who is suppressed or in the pipeline, a redacted profile and a company an exclusion
-covers leave the waiting count and the denominator. The waiting count equals the review
+covers leave the waiting count and the denominator. The candidacy an undone approval closed
+does not count as the pipeline, so that card waits again; see
+[autonomous-sourcing-one-click-review.md](autonomous-sourcing-one-click-review.md). The waiting count equals the review
 queue's `waitingCount`. `private.autonomous_sourcing_cycle_decided_share` returns the same
 numbers to the learning trigger, so one definition serves both.
 
@@ -136,7 +138,7 @@ start gate's reason, then `too_few_decisions`, then `waiting_for_learning`, and 
 nothing. A request that passes reaches the first door, which stays the one writer of a
 manual cycle.
 
-- `too_few_decisions` holds when fewer current decisions, the sample included, were made since
+- `too_few_decisions` holds when fewer current answers, the sample included, were made since
   the newest cycle was created than `decision_batch_min`. It does not apply before the first
   cycle since the switch, so a Member can start the first one.
 - The button reads Start cycle until a cycle has run since the switch, then Run next cycle now.
