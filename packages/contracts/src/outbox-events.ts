@@ -660,6 +660,32 @@ export type MarketCompanyTrackRequestedEnvelope = z.infer<
   typeof marketCompanyTrackRequestedEnvelopeSchema
 >;
 
+export const personProfileRefreshRequestedEventName =
+  "provena/person-profile-refresh.requested.v1" as const;
+
+/**
+ * `private.queue_person_profile_refresh` is the producer for this event, called by
+ * `private.request_person_profile_refresh` for a Member and by
+ * `private.request_person_profile_refresh_for_pool_match` for the talent pool; the hourly Ready pool queue
+ * writes no event, because the function's own cron claims its requests. `recordId` is the pending
+ * `app.person_profile_refreshes` id. The person, the Role and every profile stay off this envelope and
+ * are reloaded by the claim and the begin door, so the event only wakes the function.
+ */
+export const personProfileRefreshRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type PersonProfileRefreshRequestedEnvelope = z.infer<
+  typeof personProfileRefreshRequestedEnvelopeSchema
+>;
+
 export const marketNewsResearchRequestedEventName =
   "provena/market-news.research.requested.v1" as const;
 
@@ -1092,6 +1118,11 @@ const outboxEventRegistrySource = {
   "provena/outbox.scan.requested.v1": Object.freeze({
     lane: "recovery",
     schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [personProfileRefreshRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: personProfileRefreshRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/provider-command.execute.requested.v1": Object.freeze({

@@ -122,6 +122,11 @@ export {
   type MarketCompanyEnrichmentFakeScenario,
 } from "./market-company-enrichment-fake.ts";
 export {
+  FakePersonProfileRefresh,
+  unscriptedPersonProfileRefresh,
+  type PersonProfileRefreshFakeScenario,
+} from "./person-profile-refresh-fake.ts";
+export {
   FakeMarketHeadcountHistory,
   unscriptedMarketHeadcountFetch,
   unscriptedMarketHeadcountIdentify,

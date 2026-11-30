@@ -20,6 +20,7 @@ import {
   messageDraftGenerateRequestedEventName,
   outboxEventNames,
   outboxEventRegistry,
+  personProfileRefreshRequestedEventName,
   slackChannelCheckRequestedEventName,
   slackChannelInviteRequestedEventName,
   slackChannelProvisionRequestedEventName,
@@ -76,6 +77,7 @@ describe("outbox event registry", () => {
       "provena/market-refresh.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
+      "provena/person-profile-refresh.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
@@ -485,6 +487,52 @@ describe("outbox event registry", () => {
     }
     expect(
       validateOutboxEvent(marketCompanyTrackRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a person profile refresh through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(personProfileRefreshRequestedEventName).toBe(
+      "provena/person-profile-refresh.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(personProfileRefreshRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(
+      personProfileRefreshRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      personProfileRefreshRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      personProfileRefreshRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // The person and the profile never travel in the event: a strict envelope keeps them out.
+      { ...payload, personId: "7e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, linkedinUrl: "https://www.linkedin.com/in/example" },
+      { ...payload, fullName: "Example Person" },
+    ]) {
+      expect(
+        validateOutboxEvent(personProfileRefreshRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(personProfileRefreshRequestedEventName, 2, payload),
     ).toMatchObject({
       error: { code: "unsupported_schema_version" },
       ok: false,
@@ -986,6 +1034,7 @@ describe("outbox event registry", () => {
       "provena/market-refresh.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
+      "provena/person-profile-refresh.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
@@ -1053,6 +1102,7 @@ describe("outbox event registry", () => {
       "provena/market-refresh.requested.v1": true,
       "provena/message-draft.generate.requested.v1": true,
       "provena/outbox.scan.requested.v1": true,
+      "provena/person-profile-refresh.requested.v1": true,
       "provena/provider-campaign.launch.requested.v1": true,
       "provena/provider-command.execute.requested.v1": true,
       "provena/provider.reconcile.requested.v1": true,

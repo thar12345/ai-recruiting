@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 107;
+export const workflowRuntimeFunctionCount = 108;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -167,6 +167,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["refresh-market-company-enrichment-v1", 1],
     ["refresh-market-company-v1", 1],
     ["refresh-market-company-v1-failure", 1],
+    ["refresh-person-profile-v1", 2],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1", 1],
