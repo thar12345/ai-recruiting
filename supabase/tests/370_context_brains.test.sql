@@ -80,7 +80,7 @@ $fn$;
 
 -- Direct inserts built from a stored row and overrides, run and rolled back. The result is the violated
 -- constraint, the SQLSTATE when none is named, or 'none' when the row was accepted.
-create function pg_temp.try_version(p_override jsonb, p_base text default 'v2') returns text language sql as $fn$
+create function pg_temp.try_version(p_override jsonb, p_base text default 'v1') returns text language sql as $fn$
   select pg_temp.try_sql(pg_catalog.format(
     $sql$insert into app.context_brain_versions select * from pg_catalog.jsonb_populate_record(
       null::app.context_brain_versions, %L::jsonb)$sql$,
@@ -159,6 +159,17 @@ create function pg_temp.company_items() returns jsonb language sql immutable as 
       pg_catalog.jsonb_build_array(pg_temp.seg(1, pg_temp.c(101), 2, '"we don''t ship on Fridays"'))),
     pg_temp.itm('selling_points', 2, 'Has a public about page', pg_temp.k(3),
       pg_catalog.jsonb_build_array(pg_temp.web(1, 'https://example.test/about', 'About Example', 'example.test'))));
+$fn$;
+-- Version 2 of the Company Brain: the first version's items, one more segment item and a pinned Member
+-- item. The Member item's fields can be changed to show what a composed build may not do with it.
+create function pg_temp.v2_items(p_text text default 'Ships on Tuesdays', p_key text default pg_temp.k(5),
+  p_pinned boolean default true, p_member uuid default pg_temp.c(11)) returns jsonb language sql immutable as $fn$
+  select pg_catalog.jsonb_build_array(
+    pg_temp.company_items() -> 0, pg_temp.company_items() -> 1, pg_temp.company_items() -> 2,
+    pg_temp.itm('selling_points', 3, 'Offers a remote first culture', pg_temp.k(4),
+      pg_catalog.jsonb_build_array(pg_temp.seg(1, pg_temp.c(101), 1, 'We sell to mid-size logistics firms.'))),
+    pg_temp.itm('what_they_do', 2, p_text, p_key, pg_catalog.jsonb_build_array(pg_temp.mem(1, p_member)),
+      'member', p_pinned));
 $fn$;
 create function pg_temp.role_secs() returns jsonb language sql immutable as $fn$
   select pg_temp.secs('role', array['must_have', 'seniority']);
@@ -555,22 +566,19 @@ select is(pg_temp.pub(1, pg_temp.company_secs(), jsonb_set(pg_temp.company_items
   'a known build id is replayed with the version it made, whatever else was sent');
 select is(pg_temp.counts(), (select v #>> '{}' from r where name = 'counts_v1'), 'unchanged and replayed publishes wrote nothing');
 
--- Version 2 adds an item, a Member item and a pinned flag.
-select pg_temp.keep('v2', pg_temp.pub(4, pg_temp.company_secs(),
-  pg_catalog.jsonb_build_array(
-    pg_temp.company_items() -> 0, pg_temp.company_items() -> 1, pg_temp.company_items() -> 2,
-    pg_temp.itm('selling_points', 3, 'Offers a remote first culture', pg_temp.k(4),
-      pg_catalog.jsonb_build_array(pg_temp.seg(1, pg_temp.c(101), 1, 'We sell to mid-size logistics firms.'))),
-    pg_temp.itm('what_they_do', 2, 'Ships on Tuesdays', pg_temp.k(5),
-      pg_catalog.jsonb_build_array(pg_temp.mem(1, pg_temp.c(11))), 'member', true)),
-  1));
+-- Version 2 is a Member edit that adds an item and a pinned Member item. Only a Member door authors a
+-- Member item, so the writer is called as its owner role.
+set local role provena_migrator;
+select pg_temp.keep('v2', private.store_context_brain_version(pg_temp.c(21), null, 1, 'member_edit', null, null, null,
+  pg_temp.c(11), null, pg_temp.company_secs(), pg_temp.v2_items(), pg_temp.c(900)));
+reset role;
 select is(pg_temp.res('v2') - 'brainId' - 'versionId', '{"outcome":"published","versionNumber":2,"lockVersion":2}'::jsonb,
-  'a changed publish at the current lock is version 2 and moves the lock to 2');
+  'a Member edit at the current lock is version 2 and moves the lock to 2');
 set local role provena_migrator;
 select is((select pg_catalog.to_jsonb(version_row) - 'id' - 'brain_id' - 'created_at' - 'content_checksum' - 'company_id'
     - 'role_id' - 'scope' - 'correlation_id' - 'created_by_member_id' - 'ai_run_id'
   from app.context_brain_versions as version_row where version_row.id = (pg_temp.res('v2')->>'versionId')::uuid),
-  pg_catalog.jsonb_build_object('version_number', 2, 'source', 'composed', 'build_id', pg_temp.c(2004),
+  pg_catalog.jsonb_build_object('version_number', 2, 'source', 'member_edit', 'build_id', null,
     'replaces_version_id', pg_temp.res('v1')->>'versionId', 'restored_from_version_id', null,
     'seniority_band_json', null, 'item_count', 5, 'withdrawn_at', null),
   'version 2 replaces version 1');
@@ -702,6 +710,28 @@ select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), jsonb_set(pg_temp.
 select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), jsonb_set(jsonb_set(pg_temp.company_items(), '{0,origin}', '"member"'),
     '{0,evidence}', pg_catalog.jsonb_build_array(pg_temp.mem(1, pg_temp.c(99)))), 2)), 'evidence_unresolved:0',
   'a Member statement naming an unknown Member is refused');
+select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), pg_temp.v2_items(), 2)), 'unchanged',
+  'a Member item carried over unchanged is accepted in a composed publish');
+select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), pg_temp.v2_items(p_text => 'Ships on Wednesdays'), 2)),
+  'evidence_unresolved:4', 'a composed publish cannot change the text of a Member item');
+select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), pg_temp.v2_items(p_key => pg_temp.k(15)), 2)),
+  'evidence_unresolved:4', 'a composed publish cannot add a Member item under a new key');
+select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), pg_temp.v2_items(p_pinned => false), 2)),
+  'evidence_unresolved:4', 'a composed publish cannot change the pinned flag of a Member item');
+select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), pg_temp.v2_items(p_member => pg_temp.c(12)), 2)),
+  'evidence_unresolved:4', 'a composed publish cannot give a Member item another Member');
+select is(pg_temp.why(pg_temp.pub(10, pg_temp.secs('role', array['must_have', 'seniority', 'selling_point']),
+    pg_catalog.jsonb_build_array(pg_temp.role_items() -> 0, pg_temp.role_items() -> 1,
+      pg_temp.itm('selling_point', 1, 'Ships on Tuesdays', pg_temp.k(30), pg_catalog.jsonb_build_array(pg_temp.mem(1, pg_temp.c(11))),
+        'member', false)),
+    1, pg_temp.c(21), pg_temp.c(51), pg_temp.band())), 'evidence_unresolved:2',
+  'a Brain with no Member item cannot get one from a composed publish');
+select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), jsonb_set(pg_temp.company_items(), '{0,text}',
+    pg_catalog.to_jsonb(E'Mail \u00e9jane@example.com'::text)), 2)), 'refused_content:0',
+  'an email address after an accented letter in item text is refused');
+select is(pg_temp.why(pg_temp.pub(10, pg_temp.company_secs(), jsonb_set(pg_temp.company_items(), '{2,evidence,0,webTitle}',
+    pg_catalog.to_jsonb(E'Reach \u00e9jane@example.com'::text)), 2)), 'refused_content:2',
+  'an email address after an accented letter in a web title is refused');
 select is(pg_temp.why(pg_temp.pub(10, pg_temp.role_secs(), pg_temp.role_items(), 1, pg_temp.c(21), pg_temp.c(51), pg_temp.band())),
   'unchanged', 'the Role Brain content, republished, is unchanged');
 select is(pg_temp.why(pg_temp.pub(10, pg_temp.role_secs(), jsonb_set(pg_temp.role_items(), '{0,evidence,0,contextItemId}',
@@ -830,7 +860,7 @@ select is(pg_temp.try_version('{"item_count":0}'::jsonb), 'context_brain_version
 select is(pg_temp.try_version('{"item_count":226}'::jsonb), 'context_brain_versions_item_count_check', 'a version has at most 225 items');
 select is(pg_temp.try_version('{"version_number":0}'::jsonb), 'context_brain_versions_number_check', 'a version number is positive');
 select is(pg_temp.try_version('{"version_number":2}'::jsonb), 'context_brain_versions_number_key', 'a version number is used once per Brain');
-select is(pg_temp.try_version(pg_catalog.jsonb_build_object('build_id', pg_temp.c(2004))), 'context_brain_versions_build_key',
+select is(pg_temp.try_version(pg_catalog.jsonb_build_object('build_id', pg_temp.c(2001))), 'context_brain_versions_build_key',
   'a build makes one version');
 select is(pg_temp.try_version('{"source":"x"}'::jsonb), 'context_brain_versions_source_check', 'a source is composed, member_edit or rollback');
 select is(pg_temp.try_version(pg_catalog.jsonb_build_object('id', pg_temp.c(777), 'replaces_version_id', pg_temp.c(777))),
@@ -1034,10 +1064,11 @@ set local role provena_worker;
 select pg_temp.keep('v3', pg_temp.pub(6, pg_temp.company_secs(),
   pg_catalog.jsonb_build_array(
     pg_temp.company_items() -> 0, pg_temp.company_items() -> 1, pg_temp.company_items() -> 2,
-    pg_temp.itm('what_they_do', 2, 'Ships on Wednesdays', pg_temp.k(6),
+    pg_temp.v2_items() -> 4,
+    pg_temp.itm('what_they_do', 3, 'Ships on Wednesdays', pg_temp.k(6),
       pg_catalog.jsonb_build_array(pg_temp.seg(1, pg_temp.c(101), 2, 'it stuck')))), 2));
 select is(pg_temp.res('v3') - 'brainId' - 'versionId', '{"outcome":"published","versionNumber":3,"lockVersion":3}'::jsonb,
-  'version 3 is published at lock 3');
+  'version 3 is published at lock 3, carrying the Member item over unchanged');
 reset role;
 set local role provena_migrator;
 select pg_temp.keep('w1', private.withdraw_context_brain_versions(array[(pg_temp.res('v2')->>'versionId')::uuid]));
@@ -1058,7 +1089,8 @@ set local role provena_web;
 select pg_temp.keep('read_v3', pg_temp.load());
 select is(pg_temp.res('read_v3')->>'comparedWithVersionId', pg_temp.res('v1')->>'versionId',
   'the comparison skips a withdrawn version');
-select is(pg_temp.res('read_v3')->'newStableKeys', pg_catalog.jsonb_build_array(pg_temp.k(6)), 'the new keys are those the base lacks');
+select is(pg_temp.res('read_v3')->'newStableKeys', pg_catalog.jsonb_build_array(pg_temp.k(5), pg_temp.k(6)),
+  'the new keys are those the base lacks');
 select is((select pg_catalog.array_agg((entry.value->>'versionNumber') || ':' || (entry.value->>'withdrawn') || ':' || (entry.value->>'current')
     order by entry.ordinality)
   from pg_catalog.jsonb_array_elements(pg_temp.lst()->'versions') with ordinality as entry(value, ordinality)),

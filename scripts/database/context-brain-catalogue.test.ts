@@ -364,17 +364,24 @@ test("the quote normalizer lists the domain's quote and white-space characters",
 test("the writer's contact-detail patterns agree with the domain's on its vectors", async () => {
   const sql = await brainMigration();
   const store = functionBody(sql, "store_context_brain_version");
-  const sources = Array.from(
-    store.matchAll(/item_text ~\*? '([^']+)'/gu),
-    (match) => match[1]!,
-  ).filter((source) => !source.includes("[[:cntrl:]]"));
+  const email = /contact_email_pattern constant text :=\s*'([^']+)'/u.exec(
+    store,
+  );
+  assert.ok(email, "the writer names its email pattern");
+  const sources = [
+    email[1]!,
+    ...Array.from(
+      store.matchAll(/item_text ~\*? '([^']+)'/gu),
+      (match) => match[1]!,
+    ).filter((source) => !source.includes("[[:cntrl:]]")),
+  ];
   assert.equal(sources.length, 3, "email, phone and profile link");
+  assert.ok(
+    sources.every((source) => !source.includes(String.raw`\y`)),
+    "no boundary treats a Unicode letter as a word character",
+  );
   const patterns = sources.map(
-    (source, index) =>
-      new RegExp(
-        source.replaceAll(String.raw`\y`, String.raw`\b`),
-        index === 1 ? "u" : "iu",
-      ),
+    (source, index) => new RegExp(source, index === 1 ? "u" : "iu"),
   );
   const refused = [
     "Write to jane.doe@example.test for details",
@@ -383,6 +390,9 @@ test("the writer's contact-detail patterns agree with the domain's on its vector
     "See https://www.linkedin.com/in/someone for the profile",
     "See http://linkedin.com/in/someone",
     "JANE@EXAMPLE.TEST",
+    "Mail \u00e9jane@example.com",
+    "Mail jane@example.com\u00e9",
+    "x_jane@example.test",
   ];
   const allowed = [
     "Series B in 2024 with 5+ years of experience",

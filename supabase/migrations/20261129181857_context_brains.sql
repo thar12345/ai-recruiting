@@ -444,6 +444,10 @@ declare
   now_at constant timestamptz := pg_catalog.statement_timestamp();
   item_limit constant integer := 25;
   evidence_limit constant integer := 10;
+  -- The domain's pattern with ASCII-only word boundaries: a letter outside A to Z does not hide a
+  -- boundary, so the backstop refuses what textContainsContactDetails refuses.
+  contact_email_pattern constant text :=
+    '(?:(?<![A-Za-z0-9_])(?=[A-Za-z0-9_])|(?<=[A-Za-z0-9_])(?![A-Za-z0-9_]))[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?:(?<![A-Za-z0-9_])(?=[A-Za-z0-9_])|(?<=[A-Za-z0-9_])(?![A-Za-z0-9_]))';
   uuid_pattern constant text :=
     '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
   scope_name constant text := case when p_role_id is null then 'company' else 'role' end;
@@ -646,7 +650,7 @@ begin
     section_counts[section_slot] := section_counts[section_slot] + 1;
     section_maximums[section_slot] := greatest(section_maximums[section_slot], item_position);
 
-    if item_text ~* '\y[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\y'
+    if item_text ~* contact_email_pattern
       or item_text ~ '\+?[0-9][0-9 ().-]{7,}[0-9]'
       or item_text ~* 'https?://(?:[a-z0-9-]+\.)?linkedin\.com/in/' then
       return pg_catalog.jsonb_build_object('outcome', 'invalid_version', 'reason', 'refused_content',
@@ -775,7 +779,7 @@ begin
           or (evidence_record.element ->> 'webPublisher') !~ '^[a-z0-9.-]+$' then
           return unresolved_item;
         end if;
-        if (evidence_record.element ->> 'webTitle') ~* '\y[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\y'
+        if (evidence_record.element ->> 'webTitle') ~* contact_email_pattern
           or (evidence_record.element ->> 'webTitle') ~ '\+?[0-9][0-9 ().-]{7,}[0-9]'
           or (evidence_record.element ->> 'webTitle') ~* 'https?://(?:[a-z0-9-]+\.)?linkedin\.com/in/' then
           return pg_catalog.jsonb_build_object('outcome', 'invalid_version', 'reason', 'refused_content',
@@ -822,6 +826,33 @@ begin
       or restored_version.withdrawn_at is not null then
       return pg_catalog.jsonb_build_object('outcome', 'invalid_version', 'reason', 'restored_from_invalid');
     end if;
+  end if;
+
+  -- A composed build cannot author a Member item: it may only carry one over unchanged from the
+  -- current version. The statement of a Member item has been checked to be exactly one row.
+  if p_source = 'composed' then
+    for item_record in
+      select item_element.value as element, (item_element.ordinality - 1)::integer as item_index
+      from pg_catalog.jsonb_array_elements(p_items) with ordinality as item_element(value, ordinality)
+      where item_element.value ->> 'origin' = 'member'
+    loop
+      if not exists (
+        select 1
+        from app.context_brain_items as carried_item
+        join app.context_brain_item_evidence as carried_evidence
+          on carried_evidence.item_id = carried_item.id
+        where carried_item.version_id = brain_row.current_version_id
+          and carried_item.origin = 'member'
+          and carried_item.section_key = item_record.element ->> 'sectionKey'
+          and carried_item.stable_key = item_record.element ->> 'stableKey'
+          and carried_item.text = item_record.element ->> 'text'
+          and carried_item.pinned = (item_record.element ->> 'pinned')::boolean
+          and carried_evidence.kind = 'member_statement'
+          and carried_evidence.member_id = (item_record.element #>> '{evidence,0,memberId}')::uuid) then
+        return pg_catalog.jsonb_build_object('outcome', 'invalid_version',
+          'reason', 'evidence_unresolved', 'itemIndex', item_record.item_index);
+      end if;
+    end loop;
   end if;
 
   checksum_text := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
@@ -941,7 +972,7 @@ begin
 end
 $function$;
 comment on function private.store_context_brain_version(uuid, uuid, bigint, text, uuid, uuid, uuid, uuid, jsonb, jsonb, jsonb, uuid) is
-  'Internal writer of every Brain version, granted to no role and called only by private.publish_context_brain_version and, later, the Member edit and rollback doors, which have already checked their actor. The scope is the Company, or the Role of that Company when p_role_id is set. Order: shape (invalid_request, nothing locked), a known build id (replayed), the scope (not_found, company_archived, role_archived; the scope row is locked for share), then the whole payload, then the Brain, then the checksum and the lock. The payload must list exactly the scope''s sections and its items as objects with exactly the keys sectionKey, position, text, origin, stableKey, pinned and evidence, positions 1 to n in each section, unique stable keys, and each evidence object with exactly the keys position, kind, contextItemId, segmentPosition, quote, webUrl, webTitle, webPublisher and memberId. Refusals are invalid_version with a reason and, for an item, itemIndex counted from 0: sections_incomplete, coverage_mismatch (covered exactly when the section has an item), item_invalid, refused_content (an email address, phone number or personal profile link in the text or a web title), evidence_missing (a composed item needs a context segment or web source and no Member statement, a Member item exactly one Member statement and nothing else, at most 10 rows), evidence_unresolved (the context item is not complete, of another Company, a Role item in a Company Brain or another Role''s item in a Role Brain, the segment is missing or redacted, the quote is not in normalized form or is not found in the normalized segment text, a web source on a Role Brain or with an unusable address, title or publisher, an unknown Member), band_invalid (a band on a Company Brain, of the wrong shape, or with seniority not covered) and restored_from_invalid (a rollback of a version that is not this Brain''s or is withdrawn). Cited context items are locked for share before the Brain is locked for update. A content checksum equal to the current version''s answers unchanged before the lock check, a different lock version answers stale, and a first publish names lock version 0. A refusal writes nothing, not even the Brain. Otherwise one version with the next number, its sections, items and evidence are written and the Brain''s pointer and lock_version move in the same transaction. Never raises for a refusal. Outcomes: published, unchanged, replayed, stale, not_found, company_archived, role_archived, invalid_version, invalid_request.';
+  'Internal writer of every Brain version, granted to no role and called only by private.publish_context_brain_version and, later, the Member edit and rollback doors, which have already checked their actor. The scope is the Company, or the Role of that Company when p_role_id is set. Order: shape (invalid_request, nothing locked), a known build id (replayed), the scope (not_found, company_archived, role_archived; the scope row is locked for share), then the whole payload, then the Brain, then the checksum and the lock. The payload must list exactly the scope''s sections and its items as objects with exactly the keys sectionKey, position, text, origin, stableKey, pinned and evidence, positions 1 to n in each section, unique stable keys, and each evidence object with exactly the keys position, kind, contextItemId, segmentPosition, quote, webUrl, webTitle, webPublisher and memberId. Refusals are invalid_version with a reason and, for an item, itemIndex counted from 0: sections_incomplete, coverage_mismatch (covered exactly when the section has an item), item_invalid, refused_content (an email address, phone number or personal profile link in the text or a web title), evidence_missing (a composed item needs a context segment or web source and no Member statement, a Member item exactly one Member statement and nothing else, at most 10 rows), evidence_unresolved (the context item is not complete, of another Company, a Role item in a Company Brain or another Role''s item in a Role Brain, the segment is missing or redacted, the quote is not in normalized form or is not found in the normalized segment text, a web source on a Role Brain or with an unusable address, title or publisher, an unknown Member, a Member item in a composed version that the current version does not hold unchanged), band_invalid (a band on a Company Brain, of the wrong shape, or with seniority not covered) and restored_from_invalid (a rollback of a version that is not this Brain''s or is withdrawn). Cited context items are locked for share before the Brain is locked for update. A content checksum equal to the current version''s answers unchanged before the lock check, a different lock version answers stale, and a first publish names lock version 0. A refusal writes nothing, not even the Brain. Otherwise one version with the next number, its sections, items and evidence are written and the Brain''s pointer and lock_version move in the same transaction. Never raises for a refusal. Outcomes: published, unchanged, replayed, stale, not_found, company_archived, role_archived, invalid_version, invalid_request.';
 
 create function private.publish_context_brain_version(
   p_company_id uuid, p_role_id uuid, p_expected_lock_version bigint, p_ai_run_id uuid,
