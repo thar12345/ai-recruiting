@@ -79,6 +79,14 @@ describe("a signal as the screens draw it", () => {
     });
   });
 
+  it("refuses a signal drawn as data whose kind is not a data rule", () => {
+    expect(() =>
+      toMarketSignalItemView(
+        dataSignal(2, { kind: "layoffs", origin: "data_rule" }),
+      ),
+    ).toThrow("must be a data rule");
+  });
+
   it("keeps the function of a signal and nothing else about it", () => {
     expect(toMarketSignalItemView(newsSignal(1)).functionKey).toBeNull();
     expect(

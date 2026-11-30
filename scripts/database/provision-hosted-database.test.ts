@@ -5248,7 +5248,7 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
     );
   try {
     assert.equal(MAX_SCHEMA_REVISION, "20261130011349");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081500");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261129184629");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),

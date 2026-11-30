@@ -11,13 +11,14 @@
 -- The whole suite is one transaction, so every row it writes has one creation time and is undone with
 -- it. Fixtures that need a window are written with explicit times in the past.
 begin;
-select plan(340);
+select plan(370);
 
 create temporary table mr_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
 insert into mr_objects (signature, runtime_role, volatility) values
-  ('private.market_refresh_request_decision(boolean, integer, integer, integer, integer, bigint, bigint)',
+  ('private.market_refresh_request_decision(boolean, boolean, integer, integer, integer, integer, bigint, bigint)',
     null, 'i'),
+  ('private.market_refresh_scheduled_run_pending(timestamp with time zone)', null, 's'),
   ('private.market_refresh_estimate_micro_usd(integer, integer, bigint, bigint, integer)', null, 'i'),
   ('private.market_refresh_scope_companies(date, integer)', null, 's'),
   ('private.market_refresh_news_task_bound(date)', null, 's'),
@@ -52,7 +53,7 @@ select is((select pg_catalog.count(*)::integer from app.schema_revisions as revi
   'the ledger records the revision and keeps the floor');
 select is((select pg_catalog.count(*)::integer from mr_objects as object_row
   where pg_catalog.to_regprocedure(object_row.signature) is not null),
-  22, 'the ten helpers, the four web doors and the eight worker doors exist');
+  23, 'the eleven helpers, the four web doors and the eight worker doors exist');
 select has_function('private', 'estimate_market_refresh', array['uuid', 'uuid'],
   'the estimate door exists');
 select has_function('private', 'request_market_refresh', array['uuid', 'uuid', 'uuid', 'uuid'],
@@ -89,7 +90,7 @@ select is((select pg_catalog.string_agg(proc_row.proname || ':' || proc_row.prov
   || 'market_refresh_estimate:s:true:true,market_refresh_estimate_micro_usd:i:true:true,'
   || 'market_refresh_news_task_bound:s:true:true,market_refresh_request_counts:s:true:true,'
   || 'market_refresh_request_decision:i:true:true,market_refresh_request_json:s:true:true,'
-  || 'market_refresh_scope_companies:s:true:true,open_scheduled_market_refresh:v:true:true,'
+  || 'market_refresh_scheduled_run_pending:s:true:true,market_refresh_scope_companies:s:true:true,open_scheduled_market_refresh:v:true:true,'
   || 'queue_market_refresh_news:v:true:true,queue_market_refresh_request_job:v:true:true,'
   || 'queue_market_refresh_snapshots:v:true:true,read_market_refresh_request_progress:s:true:true,'
   || 'request_market_refresh:v:true:true,settle_market_refresh_request:v:true:true',
@@ -119,7 +120,7 @@ select function_privs_are('private', 'end_market_refresh_request', array['uuid',
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-753.%'),
-  22, 'twenty-two functions carry a comment of this ticket');
+  23, 'twenty-three functions carry a comment of this ticket');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and proc_row.proname in ('talent_intelligence_policy_limits',
@@ -219,27 +220,12 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
   where constraint_row.conname = 'job_runs_market_refresh_request_shape_check'
     and constraint_row.conrelid = 'app.job_runs'::pg_catalog.regclass
     and constraint_row.convalidated), 1, 'the job run shape check exists and is validated');
-select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
-    - 'daily_cap_micro_usd' - 'reservation_timeout_minutes' - 'company_lookup_reserve_micro_usd'
-    - 'peer_tracking_daily_limit' - 'market_leadership_arrival_fade_months'
-    - 'market_tender_offer_fade_months' - 'company_enrichment_reserve_micro_usd'
-    - 'crustdata_credit_price_micro_usd' - 'company_enrichment_daily_limit_micro_usd'
-    - 'company_enrichment_not_found_retry_days'
-    - 'market_recent_raise_months' - 'market_recent_raise_strength_level'
-    - 'market_function_shrinking_months' - 'market_function_shrinking_min_decline_percent'
-    - 'market_function_shrinking_high_decline_percent'
-    - 'market_function_shrinking_min_team_headcount'
-    - 'market_function_shrinking_min_gap_percent' - 'market_hiring_slowdown_average_months'
-    - 'market_hiring_slowdown_min_drop_percent'
-    - 'market_hiring_slowdown_min_average_open_jobs'
-    - 'market_hiring_slowdown_strength_level' - 'market_enrichment_fresh_days'
-    - 'company_as_of_headcount_tolerance_months' - 'company_early_joiner_headcount_under'
-    - 'company_early_joiner_before_stage_rank' - 'tenure_baseline_min_company_stints'
-    - 'tenure_baseline_min_size_band_stints' - 'tenure_baseline_max_age_years'
-    - 'tenure_typical_from_percent' - 'tenure_longer_from_percent'
-    - 'tenure_much_longer_from_percent' - 'profile_refresh_stale_after_days'
-    - 'profile_refresh_min_interval_days' - 'profile_refresh_not_found_retry_days'
-    - 'profile_refresh_reserve_micro_usd' - 'profile_refresh_daily_limit_micro_usd'
+select is((select pg_catalog.jsonb_build_object(
+    'manual_refresh_daily_limit', policy_row.manual_refresh_daily_limit,
+    'manual_refresh_max_companies', policy_row.manual_refresh_max_companies,
+    'refresh_headcount_move_min_percent', policy_row.refresh_headcount_move_min_percent,
+    'refresh_headcount_move_min_people', policy_row.refresh_headcount_move_min_people,
+    'refresh_openness_move_min_points', policy_row.refresh_openness_move_min_points)
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,
@@ -748,6 +734,7 @@ select $vectors$
     {
       "name": "admissible",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 0,
       "manualDailyLimit": 3,
       "companyCount": 10,
@@ -759,6 +746,7 @@ select $vectors$
     {
       "name": "remaining equal to the estimate is admissible",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 2,
       "manualDailyLimit": 3,
       "companyCount": 10,
@@ -770,6 +758,7 @@ select $vectors$
     {
       "name": "one microdollar short",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 0,
       "manualDailyLimit": 3,
       "companyCount": 10,
@@ -781,6 +770,7 @@ select $vectors$
     {
       "name": "an active run",
       "activeRun": true,
+      "scheduledRunPending": false,
       "manualRunsToday": 0,
       "manualDailyLimit": 3,
       "companyCount": 10,
@@ -792,6 +782,7 @@ select $vectors$
     {
       "name": "an active run beats every other refusal",
       "activeRun": true,
+      "scheduledRunPending": false,
       "manualRunsToday": 9,
       "manualDailyLimit": 3,
       "companyCount": 0,
@@ -801,8 +792,45 @@ select $vectors$
       "expected": "already_running"
     },
     {
+      "name": "the scheduled run is due and not yet opened",
+      "activeRun": false,
+      "scheduledRunPending": true,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 50000000,
+      "expected": "scheduled_run_pending"
+    },
+    {
+      "name": "an active run beats a pending scheduled run",
+      "activeRun": true,
+      "scheduledRunPending": true,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 50000000,
+      "expected": "already_running"
+    },
+    {
+      "name": "a pending scheduled run beats every refusal below it",
+      "activeRun": false,
+      "scheduledRunPending": true,
+      "manualRunsToday": 9,
+      "manualDailyLimit": 3,
+      "companyCount": 0,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 0,
+      "expected": "scheduled_run_pending"
+    },
+    {
       "name": "the allowance is used",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 3,
       "manualDailyLimit": 3,
       "companyCount": 10,
@@ -814,6 +842,7 @@ select $vectors$
     {
       "name": "the allowance is exceeded",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 4,
       "manualDailyLimit": 3,
       "companyCount": 10,
@@ -825,6 +854,7 @@ select $vectors$
     {
       "name": "a limit of zero refuses every request",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 0,
       "manualDailyLimit": 0,
       "companyCount": 10,
@@ -836,6 +866,7 @@ select $vectors$
     {
       "name": "the allowance beats nothing to refresh",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 3,
       "manualDailyLimit": 3,
       "companyCount": 0,
@@ -847,6 +878,7 @@ select $vectors$
     {
       "name": "no companies and no news",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 0,
       "manualDailyLimit": 3,
       "companyCount": 0,
@@ -858,6 +890,7 @@ select $vectors$
     {
       "name": "nothing to refresh beats a low cap",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 0,
       "manualDailyLimit": 3,
       "companyCount": 0,
@@ -869,6 +902,7 @@ select $vectors$
     {
       "name": "news alone is something to refresh",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 0,
       "manualDailyLimit": 3,
       "companyCount": 0,
@@ -880,6 +914,7 @@ select $vectors$
     {
       "name": "an exhausted cap",
       "activeRun": false,
+      "scheduledRunPending": false,
       "manualRunsToday": 0,
       "manualDailyLimit": 3,
       "companyCount": 1,
@@ -895,8 +930,10 @@ grant select on mr_vectors to public;
 
 select is((select pg_catalog.jsonb_array_length(doc -> 'estimate') from mr_vectors), 8,
   'the estimate vectors are the eight of the domain file');
-select is((select pg_catalog.jsonb_array_length(doc -> 'decision') from mr_vectors), 13,
-  'the decision vectors are the thirteen of the domain file');
+select is((select pg_catalog.jsonb_array_length(doc -> 'decision') from mr_vectors), 16,
+  'the decision vectors are the sixteen of the domain file');
+-- The helpers are granted to no role, so the table owner runs them.
+set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer
   from mr_vectors
   cross join lateral pg_catalog.jsonb_to_recordset(mr_vectors.doc -> 'estimate') as vector(
@@ -909,20 +946,22 @@ select is((select pg_catalog.count(*)::integer
 select is((select pg_catalog.count(*)::integer
   from mr_vectors
   cross join lateral pg_catalog.jsonb_to_recordset(mr_vectors.doc -> 'decision') as vector(
-    "activeRun" boolean, "manualRunsToday" integer, "manualDailyLimit" integer,
+    "activeRun" boolean, "scheduledRunPending" boolean, "manualRunsToday" integer,
+    "manualDailyLimit" integer,
     "companyCount" integer, "newsTaskCount" integer, "estimatedMicroUsd" bigint,
     "remainingMicroUsd" bigint, expected text)
-  where private.market_refresh_request_decision(vector."activeRun", vector."manualRunsToday",
-    vector."manualDailyLimit", vector."companyCount", vector."newsTaskCount",
+  where private.market_refresh_request_decision(vector."activeRun", vector."scheduledRunPending",
+    vector."manualRunsToday", vector."manualDailyLimit", vector."companyCount", vector."newsTaskCount",
     vector."estimatedMicroUsd", vector."remainingMicroUsd")
     is distinct from vector.expected), 0,
   'the SQL decision gives every vector the answer the domain function gives');
 select is((select pg_catalog.string_agg(distinct vector ->> 'expected', ',' order by vector ->> 'expected')
   from mr_vectors cross join lateral pg_catalog.jsonb_array_elements(mr_vectors.doc -> 'decision') as vector),
-  'admissible,already_running,cap_too_low,nothing_to_refresh,rate_limited',
+  'admissible,already_running,cap_too_low,nothing_to_refresh,rate_limited,scheduled_run_pending',
   'and the vectors reach every decision');
-select is(private.market_refresh_request_decision(null, 0, 3, 1, 1, 1, 1), null,
+select is(private.market_refresh_request_decision(null, false, 0, 3, 1, 1, 1, 1), null,
   'a null input answers null and never admissible');
+reset role;
 
 -- ---------------------------------------------------------------------------
 -- The estimate door
@@ -968,13 +1007,46 @@ returns jsonb language sql as $function$
     'companyCount', p_companies, 'newsTaskCount', p_news, 'estimatedMicroUsd', p_estimate,
     'capMicroUsd', 50000000, 'spentMicroUsd', p_spent, 'heldMicroUsd', p_held,
     'remainingMicroUsd', 50000000 - p_spent - p_held, 'manualRunsToday', p_runs,
-    'manualDailyLimit', p_limit, 'activeRun', p_active, 'decision', p_decision)
+    'manualDailyLimit', p_limit, 'scheduledRunPending', false, 'activeRun', p_active,
+    'decision', p_decision)
 $function$;
 grant execute on function pg_temp.prompt(boolean), pg_temp.pv(), pg_temp.set(text),
   pg_temp.est(uuid, uuid), pg_temp.estj(),
   pg_temp.expect_est(integer, integer, bigint, bigint, bigint, integer, integer, text, jsonb)
   to public;
 
+-- The door answers scheduled_run_pending after 03:37 UTC until the day's scheduled run exists, and a
+-- suite cannot move the clock. So the suite keeps a finished scheduled run of today in place, marked by
+-- its correlation id and left out of the counts of `written`, except where a test needs the day without
+-- one.
+create function pg_temp.sched_on() returns void language sql as $function$
+  select pg_temp.x(pg_catalog.format($q$insert into app.market_refresh_requests
+    select (pg_catalog.jsonb_populate_record(null::app.market_refresh_requests, %L::jsonb)).*$q$,
+    pg_temp.done(pg_catalog.jsonb_build_object('trigger', 'scheduled', 'requested_by_member_id', null,
+      'run_date', pg_temp.today()::text, 'idempotency_key', 'scheduled:' || pg_temp.today()::text,
+      'correlation_id', pg_temp.tid(97),
+      'requested_at', pg_catalog.transaction_timestamp() - interval '5 hours',
+      'started_at', pg_catalog.transaction_timestamp() - interval '4 hours',
+      'ended_at', pg_catalog.transaction_timestamp() - interval '3 hours',
+      'deadline_at', pg_catalog.transaction_timestamp() - interval '2 hours',
+      'estimated_company_count', null, 'estimated_news_task_count', null,
+      'estimated_micro_usd', null, 'remaining_at_request_micro_usd', null))))
+$function$;
+create function pg_temp.sched_off() returns void language sql as $function$
+  select pg_temp.x($q$delete from app.market_refresh_requests where correlation_id = pg_temp.tid(97)$q$)
+$function$;
+grant execute on function pg_temp.sched_on(), pg_temp.sched_off() to public;
+create function pg_temp.pending_at(p_at text) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format(
+    $q$select private.market_refresh_scheduled_run_pending(%L::timestamptz)::text$q$, p_at))
+$function$;
+create function pg_temp.pending_now() returns text language sql as $function$
+  select pg_temp.q($q$select private.market_refresh_scheduled_run_pending(
+    pg_catalog.transaction_timestamp())::text$q$)
+$function$;
+grant execute on function pg_temp.pending_at(text), pg_temp.pending_now() to public;
+
+select pg_temp.sched_on();
 select pg_temp.prompt(false);
 
 select is(pg_temp.est(p_auth => pg_temp.au(2)),
@@ -990,6 +1062,7 @@ select is(pg_temp.estj(), pg_temp.expect_est(3, 0, 21000),
   'the scope counts the pointed and Member-tracked companies that have no job today, with the cap whole');
 select is(pg_temp.n($q$select pg_catalog.count(*)::text from app.market_refresh_runs
     where run_date = pg_temp.today()$q$), 0, 'and reading it created no run row');
+set local role provena_migrator;
 select is((select pg_catalog.string_agg(scope_row.scope_position || ':' || company_row.exa_company_id,
     ',' order by scope_row.scope_position)
   from private.market_refresh_scope_companies(pg_temp.today(), null) as scope_row
@@ -1000,6 +1073,7 @@ select is((select pg_catalog.count(*)::integer
 select is((select pg_catalog.count(*)::integer
   from private.market_refresh_scope_companies(pg_temp.today() + 1, null)), 4,
   'and another day has no jobs, so j1 is in its scope');
+reset role;
 
 select is(pg_temp.set('{"manual_refresh_max_companies": 2}'), 'changed',
   'the Member sets the manual company maximum to two');
@@ -1097,9 +1171,11 @@ language sql as $function$
 $function$;
 -- How many rows the refresh doors have written, as one line: requests, jobs, events, audit rows.
 create function pg_temp.written() returns text language sql as $function$
-  select pg_temp.q($q$select (select pg_catalog.count(*) from app.market_refresh_requests)
+  select pg_temp.q($q$select (select pg_catalog.count(*) from app.market_refresh_requests
+      where correlation_id <> pg_temp.tid(97))
     || '/' || (select pg_catalog.count(*) from app.job_runs as job_row
-      where job_row.id in (select job_run_id from app.market_refresh_requests))
+      where job_row.id in (select job_run_id from app.market_refresh_requests
+        where correlation_id <> pg_temp.tid(97)))
     || '/' || (select pg_catalog.count(*) from app.outbox_events
       where event_type = 'provena/market-refresh.requested.v1' and idempotency_key like 'market-refresh.%')
     || '/' || (select pg_catalog.count(*) from app.audit_events
@@ -1246,8 +1322,12 @@ select is(pg_temp.q(pg_catalog.format($q$select audit_row.actor_kind::text || '|
 select pg_temp.x(pg_catalog.format($q$update app.market_refresh_requests set
     requested_at = pg_catalog.transaction_timestamp() - interval '3 hours',
     deadline_at = pg_catalog.transaction_timestamp() - interval '1 hour' where id = %L$q$, pg_temp.rid(1)));
-select is(pg_temp.estj() -> 'activeRun' ->> 'requestId', pg_temp.rid(1)::text,
-  'an overdue run still reads as active until a door closes it');
+select is(pg_temp.estj() -> 'activeRun', 'null'::jsonb,
+  'an overdue run no longer reads as active, though no door has closed it yet');
+select is(pg_temp.estj() ->> 'decision', 'admissible',
+  'so the estimate does not answer already_running for it');
+select is(pg_temp.q(pg_catalog.format($q$select status from app.market_refresh_requests where id = %L$q$,
+  pg_temp.rid(1))), 'queued', 'and the estimate, which writes nothing, left it as it was');
 select is(pg_temp.req(2, 13, 3), 'queued|false',
   'the next request after the deadline is admitted');
 select is(pg_temp.q(pg_catalog.format($q$select request_row.status || '|' || request_row.result_code || '|'
@@ -1338,7 +1418,9 @@ grant execute on function pg_temp.jobof(uuid), pg_temp.req_of(uuid), pg_temp.opn
   pg_temp.prg(uuid), pg_temp.stl(uuid, text), pg_temp.dlq(uuid), pg_temp.active(),
   pg_temp.line(uuid), pg_temp.jline(uuid), pg_temp.links(uuid) to public;
 
--- The second Member's run is active and queued.
+-- The second Member's run is active and queued. The scheduled open looks at the day without the
+-- suite's finished scheduled run.
+select pg_temp.sched_off();
 select is(pg_temp.opn(), pg_catalog.jsonb_build_object('outcome', 'manual_running',
     'request_id', pg_temp.rid(2, 13), 'wait_until', pg_temp.q(pg_catalog.format(
       $q$select to_json(deadline_at)#>>'{}' from app.market_refresh_requests where id = %L$q$,
@@ -1351,6 +1433,7 @@ select is(pg_temp.written(), '3/3/2/2', 'neither wrote anything');
 select is(pg_temp.active() ->> 'outcome' || '|' || (pg_temp.active() ->> 'trigger') || '|'
     || (pg_temp.active() ->> 'request_id' = pg_temp.rid(2, 13)::text)::text, 'active|manual|true',
   'the news cron sees the manual run as active');
+select pg_temp.sched_on();
 
 select is(pg_temp.clm(null), '{"outcome": "not_found", "request_id": null, "trigger": null, "deadline_at": null, "was_replayed": false}'::jsonb,
   'a claim without a job is not found');
@@ -1378,10 +1461,12 @@ select is(pg_temp.jline(pg_temp.jobof(pg_temp.rid(2, 13))), 'processing|-|true|t
 
 -- m1 has an older snapshot, so its turn comes after the two that have never been looked up.
 select pg_temp.snap(pg_temp.job('exa-364-m1', pg_temp.today() - 3), pg_temp.today() - 3);
+set local role provena_migrator;
 select is((select pg_catalog.string_agg(company_row.exa_company_id, ',' order by scope_row.scope_position)
   from private.market_refresh_scope_companies(pg_temp.today(), null) as scope_row
   join app.market_companies as company_row on company_row.id = scope_row.market_company_id),
   'exa-364-p1,exa-364-p2,exa-364-m1', 'so the scope runs p1, p2, m1');
+reset role;
 
 select is(pg_temp.qs(pg_temp.jobof(pg_temp.rid(2, 13)), 0) ->> 'outcome', 'invalid_request',
   'a batch of zero is invalid');
@@ -1674,6 +1759,15 @@ select is(pg_temp.active() ->> 'outcome', 'none', 'no run is active');
 -- The scheduled run: opened by the 03:37 cron, watched by its function, settled with the day's work
 -- ---------------------------------------------------------------------------
 
+select pg_temp.sched_off();
+
+-- Whatever the time the suite runs at, the estimate says what the helper says of this moment, and the
+-- decision is scheduled_run_pending exactly when the helper says so.
+select is(pg_temp.estj() ->> 'scheduledRunPending', pg_temp.pending_now(),
+  'the estimate carries whether the scheduled run is pending');
+select is((pg_temp.estj() ->> 'decision' = 'scheduled_run_pending') = (pg_temp.pending_now() = 'true'), true,
+  'and the decision is scheduled_run_pending exactly then');
+
 -- Yesterday's scheduled run never ended and its deadline has passed.
 select pg_temp.x(pg_catalog.format($q$insert into app.market_refresh_requests
     select (pg_catalog.jsonb_populate_record(null::app.market_refresh_requests, %L::jsonb)).*$q$,
@@ -1685,7 +1779,8 @@ select pg_temp.x(pg_catalog.format($q$insert into app.market_refresh_requests
     'deadline_at', pg_catalog.transaction_timestamp() - interval '1 hour'))));
 select is(pg_temp.active() ->> 'outcome', 'none',
   'the news cron does not wait for a run past its deadline');
-select is(pg_temp.estj() -> 'activeRun' ->> 'trigger', 'scheduled', 'the estimate still shows it as the active run');
+select is(pg_temp.estj() -> 'activeRun', 'null'::jsonb,
+  'the estimate does not show it as an active run, whatever the door has yet to close');
 
 select is(pg_temp.opn() ->> 'outcome', 'opened', 'the 03:37 cron opens the day''s run');
 select is(pg_temp.q($q$select request_row.status || '|' || request_row.result_code || '|'
@@ -1777,6 +1872,174 @@ select is(pg_temp.req(9), 'nothing_to_refresh|false',
   'a company checked today is never queued again: with every company done there is nothing to refresh');
 select is(pg_temp.opn() ->> 'outcome', 'already_open', 'a finished day is not opened again');
 select is(pg_temp.active() ->> 'outcome', 'none', 'and no run is active');
+
+-- ---------------------------------------------------------------------------
+-- Whether a run hit the cap: the scheduled run owns the day's unlinked work, a manual run its links
+-- ---------------------------------------------------------------------------
+
+-- A finished run row of a day, scheduled or manual, with the day's run row beside it. Only one run may
+-- be active, so these are final, and the counts are read from the rows they attribute to themselves.
+create function pg_temp.capday(p_day date, p_trigger text, p_key integer) returns uuid language plpgsql
+as $function$
+declare document jsonb := pg_temp.done(pg_catalog.jsonb_build_object('trigger', p_trigger,
+  'run_date', p_day::text, 'started_at', p_day::text || ' 00:10:00+00',
+  'ended_at', p_day::text || ' 00:20:00+00',
+  'requested_at', p_day::text || ' 00:00:00+00', 'deadline_at', p_day::text || ' 23:00:00+00',
+  'idempotency_key', case p_trigger when 'scheduled' then 'scheduled:' || p_day::text
+    else 'member:' || pg_temp.tid(11)::text || ':' || pg_temp.kid(p_key)::text end,
+  'requested_by_member_id', case p_trigger when 'manual' then pg_temp.tid(11) end,
+  'estimated_company_count', case p_trigger when 'manual' then 1 end,
+  'estimated_news_task_count', case p_trigger when 'manual' then 0 end,
+  'estimated_micro_usd', case p_trigger when 'manual' then 7000 end,
+  'remaining_at_request_micro_usd', case p_trigger when 'manual' then 50000000 end));
+begin
+  perform pg_temp.runrow(p_day);
+  perform pg_temp.x(pg_catalog.format($q$insert into app.market_refresh_requests
+    select (pg_catalog.jsonb_populate_record(null::app.market_refresh_requests, %L::jsonb)).*$q$,
+    document));
+  return (document ->> 'id')::uuid;
+end
+$function$;
+-- A snapshot job of a company that ended at the cap, linked to a run or left to the day.
+create function pg_temp.capjob(p_exa text, p_day date, p_link uuid default null) returns uuid
+language plpgsql as $function$
+declare job_id uuid := pg_temp.job(p_exa, p_day, 'failed');
+begin
+  perform pg_temp.x(pg_catalog.format($q$update app.job_runs set error_code = 'cap_reached'
+    where id = %L$q$, job_id));
+  if p_link is not null then
+    perform pg_temp.x(pg_catalog.format($q$insert into app.market_refresh_request_jobs
+      (request_id, job_run_id, kind) values (%L, %L, 'snapshot')$q$, p_link, job_id));
+  end if;
+  return job_id;
+end
+$function$;
+-- Whether the run's counts say the cap stopped it, and what ending it now would record.
+create function pg_temp.capstop(p_request uuid) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select counted.cap_stopped::text
+    from app.market_refresh_requests as request_row,
+      lateral private.market_refresh_request_counts(request_row) as counted
+    where request_row.id = %L$q$, p_request))
+$function$;
+create function pg_temp.endnow(p_request uuid) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select private.end_market_refresh_request(%L, null)$q$,
+    p_request))
+$function$;
+grant execute on function pg_temp.capday(date, text, integer), pg_temp.capjob(text, date, uuid),
+  pg_temp.capstop(uuid), pg_temp.endnow(uuid) to public;
+
+-- A scheduled run whose day has an unlinked snapshot job that ended at the cap stops at the cap, though
+-- the day's door deferred nothing.
+select pg_temp.capday(date '2026-10-25', 'scheduled', 0) as scheduled_cap \gset
+select is(pg_temp.capstop(:'scheduled_cap'), 'false', 'a scheduled run with no job at the cap did not stop at it');
+select pg_temp.capjob('exa-364-u1', date '2026-10-25');
+select is(pg_temp.capstop(:'scheduled_cap'), 'true',
+  'a scheduled run stops at the cap when an unlinked snapshot job of its day ended cap_reached');
+select is(pg_temp.endnow(:'scheduled_cap'), 'stopped_at_cap', 'and is recorded stopped_at_cap, not completed');
+
+-- A manual run's own cap_reached job is not the scheduled run's, and nothing is subtracted from the
+-- day's deferred count for it: one company the daily door deferred still stops the scheduled run.
+select pg_temp.capday(date '2026-10-26', 'scheduled', 0) as scheduled_cap2 \gset
+select pg_temp.capday(date '2026-10-26', 'manual', 41) as manual_cap2 \gset
+select pg_temp.capjob('exa-364-u1', date '2026-10-26', :'manual_cap2');
+select is(pg_temp.capstop(:'scheduled_cap2'), 'false',
+  'a manual run''s linked cap_reached job does not stop the scheduled run of its day');
+select is(pg_temp.capstop(:'manual_cap2'), 'true', 'and does stop the manual run that linked it');
+select pg_temp.x($q$update app.market_refresh_runs set snapshots_cap_deferred = 1
+  where run_date = date '2026-10-26'$q$);
+select is(pg_temp.capstop(:'scheduled_cap2'), 'true',
+  'a company the daily door deferred stops the scheduled run, whatever manual jobs ended at the cap');
+
+-- Both kinds on one day: each run counts only its own.
+select pg_temp.capday(date '2026-10-27', 'scheduled', 0) as scheduled_cap3 \gset
+select pg_temp.capday(date '2026-10-27', 'manual', 42) as manual_cap3 \gset
+select pg_temp.capjob('exa-364-u1', date '2026-10-27', :'manual_cap3');
+select pg_temp.capjob('exa-364-p1', date '2026-10-27');
+select is(pg_temp.capstop(:'scheduled_cap3') || '/' || pg_temp.capstop(:'manual_cap3'), 'true/true',
+  'with a linked and an unlinked job at the cap on one day both runs stopped at it');
+select pg_temp.x($q$delete from app.market_refresh_request_jobs where request_id in (
+  select id from app.market_refresh_requests where run_date = date '2026-10-27' and trigger = 'manual')$q$);
+select is(pg_temp.capstop(:'scheduled_cap3') || '/' || pg_temp.capstop(:'manual_cap3'), 'true/false',
+  'and the manual run that linked none no longer does, while the unlinked job still stops the scheduled run');
+
+-- ---------------------------------------------------------------------------
+-- An event delivered after the deadline queues nothing
+-- ---------------------------------------------------------------------------
+
+-- A manual run of a past day whose deadline passed an hour ago, with the job run the request door would
+-- have written for it, as queued or running.
+create function pg_temp.late(p_status text) returns uuid language plpgsql as $function$
+declare
+  request_id uuid := pg_catalog.gen_random_uuid();
+  job_id uuid := pg_temp.q(pg_catalog.format(
+    $q$select private.queue_market_refresh_request_job(%L, %L)::text$q$, request_id, pg_temp.tid(95)))::uuid;
+  document jsonb := pg_temp.rbase(pg_catalog.jsonb_build_object('id', request_id, 'job_run_id', job_id,
+    'status', p_status, 'run_date', '2026-10-28', 'requested_at',
+    pg_catalog.transaction_timestamp() - interval '3 hours',
+    'started_at', case p_status when 'running' then pg_catalog.transaction_timestamp() - interval '2 hours' end,
+    'deadline_at', pg_catalog.transaction_timestamp() - interval '1 hour'));
+begin
+  perform pg_temp.x(pg_catalog.format($q$insert into app.market_refresh_requests
+    select (pg_catalog.jsonb_populate_record(null::app.market_refresh_requests, %L::jsonb)).*$q$, document));
+  return request_id;
+end
+$function$;
+grant execute on function pg_temp.late(text) to public;
+
+select pg_temp.late('queued') as late_claim \gset
+select is(pg_temp.clm(pg_temp.jobof(:'late_claim')) ->> 'outcome', 'stale',
+  'a claim after the deadline is stale');
+select is(pg_temp.line(:'late_claim'), 'failed|deadline_passed|true|true|0/0/0/0/0/0',
+  'and closes the run as failed with deadline_passed, never started');
+select is(pg_temp.jline(pg_temp.jobof(:'late_claim')), 'failed|deadline_passed|false|false',
+  'with its job run failed and no claim held');
+select is(pg_temp.active() ->> 'outcome', 'none', 'so no run is active');
+
+select pg_temp.late('running') as late_queue \gset
+select is(pg_temp.qs(pg_temp.jobof(:'late_queue')) ->> 'outcome', 'stale',
+  'a snapshot queue after the deadline is stale');
+select is(pg_temp.line(:'late_queue'), 'failed|deadline_passed|true|true|0/0/0/0/0/0',
+  'and closes the run as failed with deadline_passed');
+select is(pg_temp.links(:'late_queue'), '-', 'and queues no job for it');
+
+select pg_temp.late('running') as late_news \gset
+select is(pg_temp.qn(pg_temp.jobof(:'late_news')) ->> 'outcome', 'stale',
+  'a news queue after the deadline is stale');
+select is(pg_temp.line(:'late_news'), 'failed|deadline_passed|true|true|0/0/0/0/0/0',
+  'and closes the run as failed with deadline_passed');
+select is(pg_temp.q($q$select news_queued_at is null from app.market_refresh_requests
+  where id = $q$ || quote_literal(:'late_news')), 'true', 'without asking for the day''s news');
+
+-- The suite's own rows for these days are not part of the run list.
+select pg_temp.x($q$delete from app.market_refresh_request_jobs where request_id in (
+    select id from app.market_refresh_requests where run_date between date '2026-10-25' and date '2026-10-28');
+  delete from app.market_refresh_requests where run_date between date '2026-10-25' and date '2026-10-28';
+  delete from app.job_runs where job_type = 'refresh-market-company-v1'
+    and refresh_bucket between date '2026-10-25' and date '2026-10-28';
+  delete from app.market_refresh_runs where run_date between date '2026-10-25' and date '2026-10-28'$q$);
+
+-- ---------------------------------------------------------------------------
+-- A manual request waits for the scheduled run that is due and not yet opened
+-- ---------------------------------------------------------------------------
+
+
+select is(pg_temp.pending_at('2020-05-05 03:36:59+00'), 'false',
+  'the scheduled run is not due before 03:37 UTC');
+select is(pg_temp.pending_at('2020-05-05 03:37:00+00'), 'true', 'it is due at 03:37 UTC');
+select is(pg_temp.pending_at('2020-05-05 23:59:59+00'), 'true', 'and stays due until the day ends');
+select is(pg_temp.pending_at('2020-05-05 23:36:59-04'), 'false', 'the minute is read in UTC, so 23:36:59 at -04 is 03:36:59');
+select is(pg_temp.pending_at('2020-05-05 23:37:00-04'), 'true', 'and 23:37:00 at -04 is 03:37:00 of the next UTC day');
+select pg_temp.x(pg_catalog.format($q$insert into app.market_refresh_requests
+    select (pg_catalog.jsonb_populate_record(null::app.market_refresh_requests, %L::jsonb)).*$q$,
+  pg_temp.done(pg_catalog.jsonb_build_object('trigger', 'scheduled', 'requested_by_member_id', null,
+    'run_date', '2020-05-05', 'idempotency_key', 'scheduled:2020-05-05',
+    'estimated_company_count', null, 'estimated_news_task_count', null, 'estimated_micro_usd', null,
+    'remaining_at_request_micro_usd', null))));
+select is(pg_temp.pending_at('2020-05-05 12:00:00+00'), 'false', 'a day whose scheduled run was opened is never pending');
+select is(pg_temp.pending_at('2020-05-06 12:00:00+00'), 'true', 'and the next day, without one, is');
+select pg_temp.x($q$delete from app.market_refresh_requests where run_date = date '2020-05-05'$q$);
+select is(pg_temp.pending_at('2020-05-05 12:00:00+00'), 'true', 'and a day without one is pending again');
+
 
 -- ---------------------------------------------------------------------------
 -- What a run changed, across two consecutive runs

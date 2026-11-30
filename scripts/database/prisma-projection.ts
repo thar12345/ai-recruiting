@@ -52,6 +52,10 @@ const inferredManyRelationCorrections = Object.freeze([
     "people_people_current_profile_snapshot_id_idToperson_profile_snapshots",
     "people",
   ],
+  // person_id is the facts row's primary key, so the composite (snapshot, person) foreign key looks
+  // one-to-one to Prisma. A snapshot can still be named by one person's facts only until the next run
+  // replaces them, and the checked Client keeps the many-side shape.
+  ["person_profile_snapshots", "person_career_facts", "person_career_facts"],
   ["sourcing_run_results", "review_actions", "review_actions"],
   // The result+strategy uniqueness implies at most one evaluation, but Prisma
   // cannot validate the inferred optional inverse without an exact five-column

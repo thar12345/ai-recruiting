@@ -700,10 +700,10 @@ test("the market news research prompt version 2 is the reviewed row the migratio
     "utf8",
   );
   assert.ok(marketNewsV2File.slice(0, 14) <= MAX_SCHEMA_REVISION);
-  // The ledger floor stays where the previous head left it.
+  // The ledger floor is this revision: both runtimes read what it adds.
   assert.match(
     migration,
-    /values \('20261129125525', '20261127081500', null\);/u,
+    /values \('20261129125525', '20261129125525', null\);/u,
   );
 });
 
@@ -736,7 +736,7 @@ test("the market news version 2 template is its version 1 with the three reviewe
     "- function: for the detail arrival_function_head, the function the new leader heads: one of sales, engineering, product, marketing, customer_success, operations, finance, people, design, legal, research or consulting. For every other detail, null.",
     ...before.slice(detailLine + 1, listedLine),
     "- leadership_arrival: a new leader joined. arrival_ceo is a new chief executive and arrival_function_head is a new head of a function such as engineering, sales or finance; report arrival_function_head only when a page says which function the leader heads. Write only the role of the leader, never the person. A leader who left is leadership_exits, and when one leader left and another joined, report both events.",
-    "- tender_offer: the company, or investors with its approval, offered to buy shares from its staff or other shareholders. tender_announced is a tender offer or company-run secondary sale that was announced and tender_completed is one that closed.",
+    "- tender_offer: the company, or investors with its approval, offered to buy shares from its staff or other shareholders. tender_announced is a tender offer or company-run secondary sale that was announced and tender_completed is one that closed. Report a tender offer or buyback by the company itself even though the company is the buyer of the shares: the rule against deals in which it is the buyer covers its purchases of other companies.",
     ...before.slice(listedLine),
   ];
   assert.deepEqual(after, expected);
