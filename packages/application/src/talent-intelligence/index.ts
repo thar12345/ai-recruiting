@@ -114,6 +114,15 @@ export {
   type SettleMarketRefreshRequestResult,
 } from "./market-refresh.ts";
 export {
+  projectOutcomeSourceWindow,
+  restampOutcomeEventWindow,
+  type OutcomeProjectionWorkerPort,
+  type ProjectOutcomeEventsCommand,
+  type ProjectOutcomeEventsPortResult,
+  type RestampOutcomeEventsCommand,
+  type RestampOutcomeEventsPortResult,
+} from "./outcome-events.ts";
+export {
   loadTalentIntelligencePolicy,
   saveTalentIntelligencePolicy,
   type SaveTalentIntelligencePolicyCommand,
