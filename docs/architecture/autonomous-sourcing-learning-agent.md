@@ -98,6 +98,12 @@ input as untrusted quoted data, and returns an outcome with a closed failure cod
 never throws. The model sees short refs, not ids: `d1`, `d2` for decisions and `l1`, `l2`
 for lines.
 
+A second prompt version reads personas and per-decision facts, writes lessons that can be about one persona and
+has the database drop a line that names a person. Code then picks the examples. It is described in
+[autonomous-sourcing-persona-lessons.md](autonomous-sourcing-persona-lessons.md). The worker begins attempts through
+`private.begin_autonomous_sourcing_learning_attempt_v4` and completes them through
+`private.complete_autonomous_sourcing_learning_run_v2`. This page describes the first version's request and answer.
+
 ## What the agent reads
 
 The begin door returns the stored text of the inputs the run pinned. Application code

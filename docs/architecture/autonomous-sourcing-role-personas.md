@@ -200,7 +200,7 @@ The begin door answers `opened`, `replayed`, `ended`, `run_open`, `idempotency_c
 key update, answers a repeat of a request key before it judges the Role, and checks the Role, its Company, its
 mode, the requesting Member, the brief and the cycle. It checks no switch, pause, prompt or cap.
 
-The inputs hold the brief, the lessons of the pinned version numbered `l1`, `l2`, the pinned limits, the first
+The inputs hold the brief, the lessons of the pinned version numbered `l1`, `l2`, each against the persona it is about when it has one (see [autonomous-sourcing-persona-lessons.md](autonomous-sourcing-persona-lessons.md)), the pinned limits, the first
 `persona_company_pool` offered companies with their reasons, the active personas with their numbers and the
 companies the latest completed run left uncovered.
 

@@ -405,7 +405,12 @@ What reaches the model:
 - Learning agent: the approved Role Brain items, the base version's lines, the lines
   Members deleted and a snapshot of the Role's newest current decisions with their
   outcomes, quick picks, notes and target company names, by short ref. Every string
-  is masked and cut first. No profile, person name or judge reason is sent.
+  is masked and cut first. No profile, person name or judge reason is sent. The second version adds the
+  personas that found the people, by short ref and label, and each decision's persona, search scope and
+  inferred must-have count.
+- Fit judge: the brief, one blind profile and the persona. A call also carries up to `learning_examples_max`
+  decided profiles of the same Role in the same projection, with the outcome and quick picks, when the cycle
+  pinned a version that keeps examples.
 - Target company agent: the Role title, the client's name and domain, up to
   twenty items of each Role Brain list, up to forty Company Brain items from
   seven sections (not `founders_and_team` or `selling_point`) and the job
@@ -533,17 +538,20 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   sent, counts every drop by closed reason, and fails the whole answer only when
   it is not the three lists or a reason mentions age or gender. The build is in
   [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
-- `autonomous_sourcing_learning` has one version, on `gpt-6-sol` at medium effort,
+- `autonomous_sourcing_learning` has two versions, on `gpt-6-sol` at medium effort. The first is
   seeded inactive by a data-only migration that computes both digests in SQL, and
   activated by a later migration that re-checks the model, effort and both digests
   first and refuses a retired row. The enqueue door queues no run and
   `private.begin_autonomous_sourcing_learning_attempt` ends a run `prompt_unavailable`
   when no row is active, and retirement is one-way, so that is also where a rollback
-  ends. The answer is resolved by `resolveAutonomousSourcingLearningAnswer`, and the
+  ends. The second version is seeded inactive and no migration activates it. It reads personas and per-decision
+  facts, and the database drops a line that names a person, see
+  [autonomous-sourcing-persona-lessons.md](autonomous-sourcing-persona-lessons.md). The first version's answer is resolved
+  by `resolveAutonomousSourcingLearningAnswer`, and the
   complete door checks it again. The agent is in
   [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
   A learning replay can ask the agent again with a row that is inactive and not retired
-  and has version 1's output schema, so a candidate row is tried before it is activated,
+  and has the first version's output schema, so a candidate row is tried before it is activated,
   and it never pins, activates or retires a row. Its AI runs carry the capability
   `autonomous_sourcing_learning_replay` and the idempotency key prefix
   `autonomous-sourcing-learning-replay:`, so they never count towards a Role's month spend.

@@ -69,14 +69,14 @@ with the `backup_select` policy, and are `exported` in
 Role, so a row stays inside one Role. The line text is Member-typed or agent-written
 free text and can name people.
 
-| Table                                             | Purpose                                                                                                         |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `app.autonomous_sourcing_learnings`               | One pointer row per Role: `current_version_id` and `lock_version`. Created by the first version. Holds no text. |
-| `app.autonomous_sourcing_learning_versions`       | One immutable version. Its source is `agent` or `human_edit`. Holds no text.                                    |
-| `app.autonomous_sourcing_learning_lines`          | The numbered lines of a version, with origin, stable key, the line it was edited from and its author.           |
-| `app.autonomous_sourcing_learning_line_decisions` | The review decisions a line cites.                                                                              |
-| `app.autonomous_sourcing_learning_examples`       | Decisions a version keeps as examples for the judge: `reject`, `approval` or `overrule`.                        |
-| `app.autonomous_sourcing_learning_dismissals`     | A line a Member deleted, with the version that deleted it. Holds ids and the stable key, not the text.          |
+| Table                                             | Purpose                                                                                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `app.autonomous_sourcing_learnings`               | One pointer row per Role: `current_version_id` and `lock_version`. Created by the first version. Holds no text.                |
+| `app.autonomous_sourcing_learning_versions`       | One immutable version. Its source is `agent` or `human_edit`. Holds no text.                                                   |
+| `app.autonomous_sourcing_learning_lines`          | The numbered lines of a version, with origin, stable key, the line it was edited from, its author and the persona it is about. |
+| `app.autonomous_sourcing_learning_line_decisions` | The review decisions a line cites.                                                                                             |
+| `app.autonomous_sourcing_learning_examples`       | Decisions a version keeps as examples for the judge: `reject`, `approval` or `overrule`.                                       |
+| `app.autonomous_sourcing_learning_dismissals`     | A line a Member deleted, with the version that deleted it. Holds ids and the stable key, not the text.                         |
 
 The five version tables carry `private.reject_immutable_product_row`, which raises
 `55000` on update or delete. Only the pointer is updated.
@@ -109,7 +109,7 @@ Constraints that carry the design:
 `learning_examples_max`. They were added with defaults, which leaves the immutable
 row unchanged, so version 1 holds 15 and 10. A check keeps lines between 1 and 50
 and examples between 0 and 50. An operator may set lines up to 50 but examples only up to
-10, because examples come only from the agent and the active learning prompt's output schema
+10, because examples come only from the agent's run and the active learning prompt's output schema
 accepts at most 10. `learning_lines_max` caps the whole list, a Member's lines and the
 agent's together, and the agent adds at most the smaller of the setting less the Member's
 lines and 15, the most lines its output schema accepts in one run. The edit door reads the
@@ -232,13 +232,15 @@ function is involved.
 
 While the active target companies prompt is version 2 or later, the target list
 build reads the learnings version in force and sends its lines to the agent. The
-build does not pin a version, and it does not write one. See
+build does not pin a version, because it belongs to no cycle, and it does not write one. See
 [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
 
 The trigger of a learning run and the learning attempt read the answers of a Role, an approval or a
 rejection at the head of a result's chain, and never an undo. The worker begins an attempt through
-`private.begin_autonomous_sourcing_learning_attempt_v3`. See
-[autonomous-sourcing-one-click-review.md](autonomous-sourcing-one-click-review.md).
+`private.begin_autonomous_sourcing_learning_attempt_v4`, which adds the personas that found the people in the decisions.
+See [autonomous-sourcing-one-click-review.md](autonomous-sourcing-one-click-review.md) and
+[autonomous-sourcing-persona-lessons.md](autonomous-sourcing-persona-lessons.md). The persona writer reads a
+line's persona. The fit judge reads the version's examples. Both read the version the cycle or run pinned.
 
 A learning replay reads a version's human lines and the dismissals up to that version, and
 keeps what it learns on its own row. It writes no version, line, citation, example or

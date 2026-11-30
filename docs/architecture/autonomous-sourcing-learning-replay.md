@@ -135,6 +135,7 @@ batches are the judge replay's planner's, run over the same rows the claim plans
 
 ## Known gaps
 
+- A replay rebuilds the first request and answer, so it cannot replay the persona-aware second prompt version and answers `learning_prompt_schema_unsupported` for it, see [autonomous-sourcing-persona-lessons.md](autonomous-sourcing-persona-lessons.md).
 - The learning call and the judge are samples of models that are not deterministic. The
   figure mixes the effect of the prompt, the noise of the rebuild and the noise of the judge.
   The replay has no control arm, so the effect of a prompt is the difference between the

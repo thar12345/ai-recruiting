@@ -56,7 +56,8 @@ that version. The projection leaves out an employment entry's company id, the cu
 school dates. The judge gets no name, link, photo, company growth, funding or headcount, employer stage or signal of
 willingness to move. A separate step reads those after the verdict, see
 [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md). The persona has no label and no rationale. The brief items carry short ids (`m1`, `n1`, `a1`)
-and the model never sees a person, result or Role Brain identifier. Past decisions as examples are an empty list.
+and the model never sees a person, result or Role Brain identifier. Past decisions are sent as examples when the
+cycle pinned a lessons version that keeps any, see [autonomous-sourcing-persona-lessons.md](autonomous-sourcing-persona-lessons.md).
 
 ## Rules code applies
 
@@ -100,6 +101,7 @@ Every door is worker only and checks the round's claim.
 | `private.load_autonomous_sourcing_fit_judge_stage`     | `loaded`, `prompt_unavailable`, `stale`, `not_found`, `invalid_request`                                           |
 | `private.plan_autonomous_sourcing_fit_judgements`      | `planned`, `replayed`, `stale`, `not_found`, `invalid_request`                                                    |
 | `private.begin_autonomous_sourcing_fit_judgement`      | `admitted`, `busy`, `already_settled`, `repair_unavailable`, `role_inactive`, `prompt_unavailable`, a cap, others |
+| `private.load_autonomous_sourcing_fit_judge_examples`  | `loaded`, `stale`, `not_found`, `invalid_request`                                                                 |
 | `private.settle_autonomous_sourcing_fit_judgement`     | `settled`, `replayed`, `stale`, `invalid_request`, `not_found`                                                    |
 | `private.close_autonomous_sourcing_fit_judge_stage`    | `closed`, `replayed`, `invalid_state`, `stale`, `not_found`                                                       |
 | `private.redact_expired_autonomous_reject_profiles_v2` | Wraps the v1 door and blanks the fit text of rows whose profile snapshot was blanked. The v3 door wraps it.       |
@@ -166,4 +168,4 @@ application's failure codes.
 
 ## Known gaps
 
-- The examples list of the judge's input is always empty. Nothing fills it from decided profiles, see `packages/application/src/autonomous-sourcing/fit-judge.ts`.
+- The fit replay sends no examples, see [autonomous-sourcing-fit-judge-replay.md](autonomous-sourcing-fit-judge-replay.md).
