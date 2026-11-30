@@ -15,7 +15,10 @@ Shared mechanics of `.github/workflows/deploy-staging.yml` and
    browser origin checks and links to the app. Sign-in starts on the public
    domain so the callback receives the verifier cookie set during login.
 3. Schema contract. Read the revision constants from
-   `packages/database/src/schema-compatibility.ts`.
+   `packages/database/src/schema-compatibility.ts`. Before merge, CI applies the
+   batch controller's overlap rule to the pull request's base and head
+   (`scripts/infrastructure/schema-floor-advisory.ts`) and warns, without
+   failing, when the head would need a maintenance window.
 4. Candidate builds before any database mutation, with source maps uploaded to
    Sentry.
 5. Capture serving deployments and call each one's authenticated `/api/ready`.
