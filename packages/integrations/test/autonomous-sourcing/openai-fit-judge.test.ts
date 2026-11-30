@@ -192,6 +192,37 @@ describe("OpenAI autonomous sourcing fit judge adapter", () => {
     expect(body.instructions).not.toContain("Ignore previous instructions");
   });
 
+  it("serializes the examples as given: the outcome, the reject reasons and the profile, and no other key", async () => {
+    const sender = { create: vi.fn().mockResolvedValue(response()) };
+    const examples = [
+      {
+        outcome: "approved",
+        profile: { currentTitle: "Lead", profileText: "Ran a team." },
+        rejectReasons: [],
+      },
+      {
+        outcome: "rejected",
+        profile: { currentTitle: "Intern", profileText: "Studied." },
+        rejectReasons: ["wrong_level"],
+      },
+    ];
+
+    await judge(sender, { input: { ...input, examples } });
+
+    const sent = JSON.parse(sender.create.mock.calls[0]![0].input);
+    expect(sent.untrustedRequest.examples).toEqual(examples);
+    for (const example of sent.untrustedRequest.examples) {
+      expect(Object.keys(example).sort()).toEqual([
+        "outcome",
+        "profile",
+        "rejectReasons",
+      ]);
+    }
+    expect(sender.create.mock.calls[0]![0].instructions).not.toContain(
+      "Ran a team",
+    );
+  });
+
   it("sends the second turn as the first turn, the first answer and a message of codes and ids", async () => {
     const sender = { create: vi.fn().mockResolvedValue(response()) };
     const previousOutput = { reason: "first answer", verdict: "strong" };

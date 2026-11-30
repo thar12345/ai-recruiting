@@ -35,6 +35,7 @@ describe("OpenAI learning agent client", () => {
       "synthetic-not-a-key",
     );
     await agent.draftLearnings({
+      inputVersion: 1,
       input: {
         currentLines: [],
         decisions: [],

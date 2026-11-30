@@ -392,6 +392,12 @@ export type AutonomousSourcingLearningAgentFakeScenario =
   | "success"
   /** Well-formed JSON the contract rejects, on every call. */
   | "invalid"
+  /**
+   * A persona-aware answer: besides the plain lines, one line about each persona that found three
+   * decisions with one outcome, tagged with that persona. The first request version has no personas,
+   * so it answers as `success`.
+   */
+  | "persona_success"
   /** Invalid on the first call and valid after. */
   | "invalid_once"
   /** A line that cites two decisions, and one that cites a decision never sent. */
@@ -450,20 +456,33 @@ export class FakeAutonomousSourcingLearningAgent implements AutonomousSourcingLe
       ): AutonomousSourcingLearningAgentOutcome =>
         Object.freeze({ errorCode, outcome: "failed" as const, retryable });
 
-      const { decisions, limits } = request.input;
+      const { decisions } = request.input;
+      const maxLines = request.input.limits.maxLines;
+      // The first request version asks for examples too and has no persona on a line; the
+      // persona-aware one asks for neither the examples nor anything but the lines.
+      const withPersona = request.inputVersion === 2;
+      const line = (
+        decisionRefs: readonly string[],
+        text: string,
+        personaRef: string | null = null,
+      ) =>
+        withPersona
+          ? { basedOnLineRef: null, decisionRefs, personaRef, text }
+          : { basedOnLineRef: null, decisionRefs, text };
+      const shaped = (lines: unknown[]) =>
+        withPersona ? { lines } : { examples: [], lines };
       const refsOf = (outcome: "approved" | "rejected") =>
         decisions
           .filter((decision) => decision.outcome === outcome)
           .map((decision) => decision.ref);
       const answer = (lineText: (outcome: string) => string) => {
         const lines = (["rejected", "approved"] as const)
-          .map((outcome) => ({
-            basedOnLineRef: null,
-            decisionRefs: refsOf(outcome).slice(0, 3),
-            text: lineText(outcome),
-          }))
-          .filter((line) => line.decisionRefs.length === 3)
-          .slice(0, limits.maxLines);
+          .map((outcome) =>
+            line(refsOf(outcome).slice(0, 3), lineText(outcome)),
+          )
+          .filter((entry) => entry.decisionRefs.length === 3)
+          .slice(0, maxLines);
+        if (request.inputVersion === 2) return { lines };
         const firstOfKind = new Map<string, string>();
         for (const decision of decisions) {
           if (!firstOfKind.has(decision.kind)) {
@@ -472,9 +491,34 @@ export class FakeAutonomousSourcingLearningAgent implements AutonomousSourcingLe
         }
         return {
           examples: [...firstOfKind.values()]
-            .slice(0, limits.maxExamples)
+            .slice(0, request.input.limits.maxExamples)
             .map((decisionRef) => ({ decisionRef })),
           lines,
+        };
+      };
+      // A line about each persona that found three decisions with one outcome, then the plain lines.
+      const personaAnswer = () => {
+        if (request.inputVersion !== 2) return answer(plain);
+        const found = new Map<string, string[]>();
+        for (const decision of request.input.decisions) {
+          if (decision.persona === null) continue;
+          const key = `${decision.persona}:${decision.outcome}`;
+          found.set(key, [...(found.get(key) ?? []), decision.ref]);
+        }
+        const tagged = [...found]
+          .filter(([, refs]) => refs.length >= 3)
+          .map(([key, refs]) => {
+            const [persona, outcome] = key.split(":") as [string, string];
+            return line(
+              refs.slice(0, 3),
+              outcome === "rejected"
+                ? `People found by ${persona} keep being rejected as the wrong level.`
+                : `People found by ${persona} keep being approved for leading a team.`,
+              persona,
+            );
+          });
+        return {
+          lines: [...tagged, ...answer(plain).lines].slice(0, maxLines),
         };
       };
       const plain = (outcome: string) =>
@@ -485,6 +529,8 @@ export class FakeAutonomousSourcingLearningAgent implements AutonomousSourcingLe
       switch (scenario) {
         case "success":
           return succeeded(answer(plain));
+        case "persona_success":
+          return succeeded(personaAnswer());
         case "invalid":
           return succeeded({ lines: [] });
         case "invalid_once":
@@ -492,35 +538,27 @@ export class FakeAutonomousSourcingLearningAgent implements AutonomousSourcingLe
             this.requests.length === 1 ? { lines: [] } : answer(plain),
           );
         case "weak":
-          return succeeded({
-            examples: [],
-            lines: [
-              {
-                basedOnLineRef: null,
-                decisionRefs: refsOf("rejected").slice(0, 2),
-                text: "Two rejections are not a pattern.",
-              },
-              {
-                basedOnLineRef: null,
-                decisionRefs: ["d998", "d999", "d997"],
-                text: "Decisions that were never sent.",
-              },
-            ],
-          });
+          return succeeded(
+            shaped([
+              line(
+                refsOf("rejected").slice(0, 2),
+                "Two rejections are not a pattern.",
+              ),
+              line(["d998", "d999", "d997"], "Decisions that were never sent."),
+            ]),
+          );
         case "mixed":
-          return succeeded({
-            examples: [],
-            lines: [
-              {
-                basedOnLineRef: null,
-                decisionRefs: [
+          return succeeded(
+            shaped([
+              line(
+                [
                   ...refsOf("rejected").slice(0, 2),
                   ...refsOf("approved").slice(0, 1),
                 ],
-                text: "Some are approved and some are rejected.",
-              },
-            ],
-          });
+                "Some are approved and some are rejected.",
+              ),
+            ]),
+          );
         case "protected":
           return succeeded(
             answer((outcome) =>

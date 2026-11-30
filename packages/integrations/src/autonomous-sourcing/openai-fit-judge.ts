@@ -146,6 +146,7 @@ function firstTurnInput(input: AutonomousSourcingFitJudgeInput): string {
       examples: input.examples.map((example) => ({
         outcome: example.outcome,
         profile: example.profile,
+        rejectReasons: example.rejectReasons,
       })),
       learnings: input.learnings,
       persona: input.persona,
