@@ -80,6 +80,7 @@ export function createWriteAutonomousSourcingPersonas(
         error_code: result.errorCode,
         feedback_loaded: result.feedbackLoaded,
         hints_unavailable: result.hintsUnavailable,
+        lessons_for_inactive_personas: result.lessonsForInactivePersonas,
         outcome: result.outcome,
         run_id: runId,
       },

@@ -165,7 +165,10 @@ const refusedAnswer = Object.freeze({
 
 function admitted(
   attemptNumber: 1 | 2 = 1,
-): Awaited<ReturnType<Doors["beginAutonomousSourcingPersonaWritingAttempt"]>> {
+): Extract<
+  Awaited<ReturnType<Doors["beginAutonomousSourcingPersonaWritingAttempt"]>>,
+  { outcome: "admitted" }
+> {
   return {
     aiRunId: ids.aiRun,
     attemptNumber,
@@ -221,6 +224,9 @@ function database(overrides: Partial<Doors> = {}): Doors {
     loadAutonomousSourcingPersonaRunFeedback: vi
       .fn<Doors["loadAutonomousSourcingPersonaRunFeedback"]>()
       .mockResolvedValue({ outcome: "none" }),
+    loadAutonomousSourcingPersonaRunLessonPersonas: vi
+      .fn<Doors["loadAutonomousSourcingPersonaRunLessonPersonas"]>()
+      .mockResolvedValue({ lessons: [], outcome: "loaded" }),
     recordAutonomousSourcingPersonaWritingAttempt: vi
       .fn<Doors["recordAutonomousSourcingPersonaWritingAttempt"]>()
       .mockResolvedValue({ outcome: "retry" }),
@@ -439,6 +445,46 @@ describe("write autonomous sourcing personas workflow", () => {
     expect(JSON.stringify(result.result)).not.toContain("wrong_level");
     expect(JSON.stringify(logged)).not.toContain("wrong_level");
     expect(logged[0]?.fields).toMatchObject({ feedback_loaded: true });
+  });
+
+  it("sends a lesson about a persona against that persona's ref and holds back one about a retired persona", async () => {
+    vi.mocked(
+      db.beginAutonomousSourcingPersonaWritingAttempt,
+    ).mockResolvedValue({
+      ...admitted(),
+      inputs: {
+        ...inputs,
+        lessons: [
+          { origin: "agent", ref: "l1", text: "Payments leads are rejected." },
+          { origin: "agent", ref: "l2", text: "Retired persona lesson." },
+          { origin: "human", ref: "l3", text: "Whole-Role lesson." },
+        ],
+      },
+    });
+    vi.mocked(
+      db.loadAutonomousSourcingPersonaRunLessonPersonas,
+    ).mockResolvedValue({
+      lessons: [
+        { personaId: ids.agentPersona, ref: "l1" },
+        { personaId: "00000000-0000-4000-8000-000000000c99", ref: "l2" },
+      ],
+      outcome: "loaded",
+    });
+    const agent = agentReturning(answered(validAnswer));
+
+    const result = await workflow(db, agent).execute({ events: [event()] });
+
+    expect(result.result).toMatchObject({ outcome: "completed" });
+    expect(
+      db.loadAutonomousSourcingPersonaRunLessonPersonas,
+    ).toHaveBeenCalledWith(ids.run);
+    expect(agent.requests[0]!.input.lessons).toEqual([
+      { persona: "p1", ref: "l1", text: "Payments leads are rejected." },
+      { persona: null, ref: "l3", text: "Whole-Role lesson." },
+    ]);
+    expect(logged[0]?.fields).toMatchObject({
+      lessons_for_inactive_personas: 1,
+    });
   });
 
   it("leaves the reject reasons empty for a run no upkeep asked for", async () => {

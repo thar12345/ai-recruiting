@@ -521,6 +521,7 @@ export class FakeAutonomousSourcingLearningAgent implements AutonomousSourcingLe
           lines: [...tagged, ...answer(plain).lines].slice(0, maxLines),
         };
       };
+      const refused = () => ({ lines: null });
       const plain = (outcome: string) =>
         outcome === "rejected"
           ? "Candidates from agencies keep being rejected as the wrong company type."
@@ -531,11 +532,13 @@ export class FakeAutonomousSourcingLearningAgent implements AutonomousSourcingLe
           return succeeded(answer(plain));
         case "persona_success":
           return succeeded(personaAnswer());
+        // An empty list of lines is a valid answer to the persona-aware request, so a refused
+        // one is not a list at all.
         case "invalid":
-          return succeeded({ lines: [] });
+          return succeeded(refused());
         case "invalid_once":
           return succeeded(
-            this.requests.length === 1 ? { lines: [] } : answer(plain),
+            this.requests.length === 1 ? refused() : answer(plain),
           );
         case "weak":
           return succeeded(

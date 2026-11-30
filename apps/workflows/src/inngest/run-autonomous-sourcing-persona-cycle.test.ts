@@ -481,6 +481,8 @@ const fitResult = (
   overrides: Partial<AutonomousSourcingFitJudgeStepResult> = {},
 ): AutonomousSourcingFitJudgeStepResult => ({
   calls: 0,
+  examplesSent: 0,
+  examplesUnavailable: 0,
   hidden: 0,
   invalid: 0,
   judged: 0,
