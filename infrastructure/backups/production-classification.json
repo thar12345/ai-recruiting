@@ -766,6 +766,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.outcome_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outcome_projection_cursors",
+      "disposition": "exported"
+    },
+    {
       "name": "app.outreach_contact_history",
       "disposition": "exported"
     },
