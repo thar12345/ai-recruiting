@@ -21,15 +21,15 @@ import {
 } from "./simulated-assistant-session.ts";
 
 /**
- * The same state as a simulated sync, made without HTTP, for browser tests and the integration check
- * that proves the two agree. Every step goes through a real database door: the invitation and the
- * consent through the web login, and the OAuth client, the sign-in handle, the open asks, the item
+ * The same state as a simulated sync, made without HTTP: the integration check seeds one Company with
+ * it and requires the same state as the Company the simulator synced. Every step goes through a real
+ * database door: the invitation and the consent through the web login, and the OAuth client, the sign-in handle, the open asks, the item
  * parts and the ask results through the worker login. The sync itself is the simulator's own, run
  * over a port that calls the doors where the connector's tools would.
  *
  * It issues no access token, records no tool call and records no reported source list, so those
  * rows are the only ones a seeded Company lacks. It does not check which Supabase stack it talks to:
- * the caller holds that proof, as the browser fixtures do.
+ * the caller holds that proof.
  */
 
 const redirectUri = "http://127.0.0.1:59999/callback";

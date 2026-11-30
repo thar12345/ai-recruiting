@@ -144,7 +144,9 @@ stands in for the assistant of a client of Provena, for local runs, tests and de
    memory.
 2. Pressing Allow is the one step it does another way. `scripts/client-connect/simulated-consent.ts`
    calls the application commands the consent page calls, through the web runtime's
-   database login, after it verifies the local Supabase stack.
+   database login, after it verifies the local Supabase stack. It releases that
+   port, and the local Supabase lock the port holds, as soon as sign-in ends, so a
+   long-lived mode holds no lock.
 3. It syncs `clientContextSyncCorpus` over MCP: it reads the open asks, sends each
    item for each open ask in parts of at most the chosen size, reports a result for
    each ask and reads again until nothing is open. The planning rules are in
@@ -157,8 +159,8 @@ is not `http:` on `127.0.0.1`, `localhost` or `[::1]` with a port, before any re
 or database call. Output is closed counts and reasons only.
 
 `scripts/client-connect/seed-client-context-sync.ts` makes the same state through the
-database doors alone, for browser tests. The integration check runs both for two
-Companies and requires the same projected state. The connector's gate is closed under
+database doors alone. The integration check seeds one Company with it and requires
+the same projected state as the Company the simulator synced. The connector's gate is closed under
 the provider-free policy, so the check starts its own workflows server with
 `MCP_CONNECT_ENABLED` set before the main server starts.
 
