@@ -24,7 +24,8 @@ are in [autonomous-sourcing-brief.md](autonomous-sourcing-brief.md),
    `apps/workflows/src/inngest/run-autonomous-sourcing-persona-cycle.ts` runs the round.
 4. The web reads the newest cycle of a Role through `private.load_autonomous_sourcing_cycle_panel`.
 
-Nothing in production calls the start command. The sweep and the next-round rules are its callers.
+The automatic start calls the start command for the first round of a Role, see
+[autonomous-sourcing-auto-start.md](autonomous-sourcing-auto-start.md). No rule calls it for a later round.
 
 ## Opening a round
 
@@ -156,7 +157,7 @@ differs between SQL, the domain, the contract and the application type.
 
 ## Known gaps
 
-- The start command has no caller. Nothing in production opens a persona round.
+- Only the automatic start calls the start command, for a Role's first round. Nothing opens a later round.
 - Judging is not a stage of the round. A round hands its results to `judging` and closes, and they stay
   `awaiting_judgement`.
 - `private.finalize_autonomous_sourcing_cycle` and `private.dead_letter_autonomous_sourcing_cycle` do not filter

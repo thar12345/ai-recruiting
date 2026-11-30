@@ -6,7 +6,9 @@ cycle. A cycle starts when enough of the last one is decided, and a Member can s
 one sooner after a batch of decisions. Two of the six pauses can be resumed by a
 Member. The switch and the policy row are in
 [autonomous-sourcing.md](autonomous-sourcing.md), the cycle it opens in
-[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
+[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md). The visit does not see a `role_personas` Role:
+a second cron starts new ones and opens their first round, see
+[autonomous-sourcing-auto-start.md](autonomous-sourcing-auto-start.md).
 
 ## Flow
 

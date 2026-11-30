@@ -595,6 +595,13 @@ and to `judging` while settling its planned searches `not_sent` with `not_reache
 `completed` from `queued`. `private.dead_letter_autonomous_sourcing_persona_cycle` ends it `failed`. The job run's
 `job_runs_autonomous_sourcing_persona_cycle_shape_check` ties the job type to the bulk lane, the cycle subject
 and an outbox event. See [autonomous-sourcing-persona-cycle.md](autonomous-sourcing-persona-cycle.md).
+A start of a `role_personas` Role is a row of `app.autonomous_sourcing_role_starts`, `pending` from its insert by
+`private.enrol_autonomous_sourcing_role` or `private.start_autonomous_sourcing_role_personas`. A generated
+`active_role_id` holds a Role to one pending start, and a newer start cancels the pending one as `restarted`.
+`private.record_autonomous_sourcing_role_start_attempt` moves it to `opened` with the first round,
+`superseded` when another round is open, or `cancelled` when sourcing is off, the mode is not `role_personas` or
+the Role is gone, and leaves it `pending` for any answer that can pass. See
+[autonomous-sourcing-auto-start.md](autonomous-sourcing-auto-start.md).
 The full flow is in [autonomous-sourcing.md](autonomous-sourcing.md),
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md),
 [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md),
