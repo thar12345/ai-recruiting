@@ -185,7 +185,7 @@ A Member add takes an advisory lock named for the Member and key, the scope row 
 
 ### The removal event
 
-`provena/context-item.removed.v1` is registered in lane `interactive`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the item's Role or null, and `recordId` the item. It holds no text or title. `build-context-brain-v1` consumes it as an `item_removed` build trigger. See [context-brain-builds.md](context-brain-builds.md).
+`provena/context-item.removed.v1` is registered in lane `interactive`. Its payload is the strict envelope with `candidacyId` and `causationId` null, `companyId` set, `roleId` the item's Role or null, and `recordId` the item. It holds no text or title. `build-context-brain-v1` consumes it as an `item_removed` build trigger for the Brain the event names: the Role's Brain for a Role item, the Company Brain for a Company-wide item. See [context-brain-builds.md](context-brain-builds.md).
 
 ## Context requests
 

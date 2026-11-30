@@ -1,34 +1,34 @@
 # Context Brain builds
 
-A Company Brain build composes a new version of a Company's Context Brain from the checked facts of the client's own items, the web research the current app holds and the version that is live. It publishes the version through the store described in [context-brains.md](context-brains.md). The facts come from [context-extraction.md](context-extraction.md).
+A Context Brain build composes a new version of a Company's Brain, or of one Role's Brain, from the checked facts of the client's own items and the version that is live. A Company build also reads the web research the current app holds. A Role build also reads the Company Brain's selling points as background. It publishes the version through the store described in [context-brains.md](context-brains.md). The facts come from [context-extraction.md](context-extraction.md).
 
 ## Flow
 
 1. A trigger starts `build-context-brain-v1` in `apps/workflows/src/inngest/build-context-brain.ts`. With MCP Connect off it returns `disabled` before any step.
-2. Step `queue-context-brain-build` calls `private.queue_context_brain_build_for_trigger`. It queues a build for the Company Brain or joins the one already queued and counts the trigger in `request_count`. A run that joined returns at once.
+2. Step `queue-context-brain-build` calls `private.queue_context_brain_build_for_trigger`. The `roleId` of the event names the Brain: none for the Company Brain, a Role for that Role's Brain. It queues a build for that Brain or joins the one already queued and counts the trigger in `request_count`. A run that joined returns at once.
 3. The run that queued the build sleeps `contextBrainBuildDebounceSeconds`, so triggers close together share one build.
-4. Steps `claim-context-brain-build-<n>` call `private.claim_context_brain_build`. While a Company-wide item of the Company is still extracting, or another run holds the Brain, the answer is `waiting` or `busy` with a retry time and the run sleeps until then. After `contextBrainBuildClaimAttemptsMaximum` checks the run throws and Inngest retries it.
+4. Steps `claim-context-brain-build-<n>` call `private.claim_context_brain_build`. While a Company-wide item of the Company is still extracting (for a Role build, also an item of its Role), or another run holds the Brain, the answer is `waiting` or `busy` with a retry time and the run sleeps until then. After `contextBrainBuildClaimAttemptsMaximum` checks the run throws and Inngest retries it.
 5. Step `compose-context-brain` runs `composeContextBrain` in `packages/application/src/context-brain-build.ts`. It opens the build with `private.begin_context_brain_composition`, calls the model, builds the draft in code and settles with `private.settle_context_brain_build`.
 6. The settle door publishes through `private.publish_context_brain_version` in the same transaction and ends the build `published`, `unchanged`, `superseded` or `failed`.
 7. After the retries are used, the failure handler calls `private.dead_letter_context_brain_build` under the failed run's id.
 
 ## Components
 
-| Layer                | File                                                                                                        |
-| -------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Domain rules         | `packages/domain/src/context-brain-composition.ts`                                                          |
-| Output contract      | `packages/contracts/src/context-brain-composition.ts`                                                       |
-| Events               | `packages/contracts/src/outbox-events.ts`                                                                   |
-| Application commands | `packages/application/src/context-brain-build.ts`, `packages/application/src/context-brain.ts`              |
-| Store adapter        | `packages/database/src/context-brain-build-repository.ts`                                                   |
-| Model adapter        | `packages/integrations/src/context-brain/openai-context-composition.ts`                                     |
-| Function and sweep   | `apps/workflows/src/inngest/build-context-brain.ts`, `apps/workflows/src/inngest/sweep-context-requests.ts` |
-| Migration            | `supabase/migrations/20261129212703_context_brain_builds.sql`                                               |
-| Database tests       | `supabase/tests/372_context_brain_builds.test.sql`                                                          |
-| SQL and TS parity    | `scripts/database/context-brain-build-catalogue.test.ts`                                                    |
-| Concurrency lane     | `scripts/local/verify-context-brain-build-concurrency.ts`                                                   |
-| Integration check    | `apps/workflows/testkit/verify-context-brain-build-integration.ts`                                          |
-| Fakes and fixtures   | `packages/testkit/src/context-brain-fakes.ts`, `packages/testkit/src/client-context-fixtures.ts`            |
+| Layer                | File                                                                                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Domain rules         | `packages/domain/src/context-brain-composition.ts`, `packages/domain/src/role-context-brain-composition.ts`                       |
+| Output contracts     | `packages/contracts/src/context-brain-composition.ts`, `packages/contracts/src/role-context-brain-composition.ts`                 |
+| Events               | `packages/contracts/src/outbox-events.ts`                                                                                         |
+| Application commands | `packages/application/src/context-brain-build.ts`, `packages/application/src/context-brain.ts`                                    |
+| Store adapter        | `packages/database/src/context-brain-build-repository.ts`                                                                         |
+| Model adapter        | `packages/integrations/src/context-brain/openai-context-composition.ts`                                                           |
+| Function and sweep   | `apps/workflows/src/inngest/build-context-brain.ts`, `apps/workflows/src/inngest/sweep-context-requests.ts`                       |
+| Migrations           | `supabase/migrations/20261129212703_context_brain_builds.sql`, `supabase/migrations/20261130002045_role_context_brain_builds.sql` |
+| Database tests       | `supabase/tests/372_context_brain_builds.test.sql`, `supabase/tests/373_role_context_brain_builds.test.sql`                       |
+| SQL and TS parity    | `scripts/database/context-brain-build-catalogue.test.ts`                                                                          |
+| Concurrency lane     | `scripts/local/verify-context-brain-build-concurrency.ts`                                                                         |
+| Integration check    | `apps/workflows/testkit/verify-context-brain-build-integration.ts`                                                                |
+| Fakes and fixtures   | `packages/testkit/src/context-brain-fakes.ts`, `packages/testkit/src/client-context-fixtures.ts`                                  |
 
 ## Triggers
 
@@ -38,23 +38,26 @@ A Company Brain build composes a new version of a Company's Context Brain from t
 | `provena/context-item.removed.v1`            | `private.remove_member_context_item`             | `item_removed`                                  |
 | `provena/context-brain.compose.requested.v1` | `private.request_context_brain_build`, the sweep | `member_request`, or the reason the sweep found |
 
-`private.request_context_brain_build` is the web door for a Member rebuild request. It writes one audit row. A Role event returns `role_scope_unsupported`, because only the Company Brain is built. The reasons `member_edit` and `research_published` are values of the table check. Research publication writes no event, so the sweep finds it.
+The extraction writes one build request for the Company Brain when it kept a Company fact and one for each Role with a Role fact, with that Role's `roleId`. The removal of a Role item names its Role and queues that Role's Brain. The removal of a Company-wide item queues the Company Brain only; the Role Brains that used the item are queued by the sweep, which finds the removed input. The trigger door queues the Brain the event names and answers `not_found` when the Role asked for is not the Role the event carries.
+
+`private.request_context_brain_build` is the web door for a Member rebuild request, for the Company Brain or for a Role. It writes one audit row naming the Company and the Role. The reasons `member_edit` and `research_published` are values of the table check. Research publication writes no event, so the sweep finds it. Nothing writes `member_edit` yet: the Member edit door that will queue it belongs to the Member edit work.
 
 ## Data
 
-| Table                                          | Holds                                                                                                                            | Status                                                                                                 |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `app.context_brain_builds`                     | One build per row: Brain, reason, request count, lease, pinned prompt version, AI run, path, the versions read and made, counts. | **status** `queued`, `composing`, `published`, `unchanged`, `nothing_to_build`, `superseded`, `failed` |
-| `app.context_brain_build_inputs`               | The client items whose facts a build read, with the fact count of each.                                                          | none                                                                                                   |
-| `app.context_brain_composition_daily_counters` | One row per Company with its UTC day and its composition model calls.                                                            | none                                                                                                   |
+| Table                                          | Holds                                                                                                                                                                                     | Status                                                                                                 |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `app.context_brain_builds`                     | One build per row: Brain, reason, request count, lease, pinned prompt version, AI run, path, the versions read and made, the background version and band outcome of a Role build, counts. | **status** `queued`, `composing`, `published`, `unchanged`, `nothing_to_build`, `superseded`, `failed` |
+| `app.context_brain_build_inputs`               | The client items whose facts a build read, with the fact count of each.                                                                                                                   | none                                                                                                   |
+| `app.context_brain_composition_daily_counters` | One row per Company with its UTC day and its composition model calls.                                                                                                                     | none                                                                                                   |
 
-`context_brain_builds_fence_check` requires a run id and a lease exactly while a build is `composing`. `context_brain_builds_error_pairing_check` requires an error code exactly when it is `failed`. `context_brain_builds_version_pairing_check` requires a version exactly when it is `published` or `unchanged`. No row has a foreign key to a `company_brain_*` table.
+`context_brain_builds_fence_check` requires a run id and a lease exactly while a build is `composing`. `context_brain_builds_error_pairing_check` requires an error code exactly when it is `failed`. `context_brain_builds_version_pairing_check` requires a version exactly when it is `published` or `unchanged`. `context_brain_builds_background_scope_check` allows a background version only on a Role build, and `context_brain_builds_band_outcome_check` allows `proposed` or `unsupported` only there. The error codes include `role_unavailable` beside `company_unavailable`. No row has a foreign key to a `company_brain_*` table.
 
 ## Queue, claim and lease
 
 - Partial unique indexes `context_brain_builds_queued_key` and `context_brain_builds_composing_key` allow one queued and one composing build per Brain.
-- Locks are taken in the order Company, items, Brain, build. The claim locks the Brain first and then its build with `skip locked`.
-- A claim waits while a Company-wide item has an extraction under `contextBrainBuildExtractionWaitMinutes`. After that the build goes on without it.
+- Locks are taken in the order Company, Role, items, Brain, build. The claim locks the Brain first and then its build with `skip locked`.
+- A claim waits while a Company-wide item has an extraction under `contextBrainBuildExtractionWaitMinutes`, and a Role build also while an item of its Role has. An item of another Role never holds a build back. After the wait the build goes on without it.
+- A build of a Role that is archived, or gone, ends `failed` as `role_unavailable` at the claim, the begin, the settle and the sweep. The queue and the Member door answer `role_archived`.
 - The Inngest run id is stored on the build with a lease of `contextBrainBuildLeaseSeconds`. A redelivery by the same run resumes. Another run gets `busy` while the lease lives and takes the build over after it lapses. The old build ends `lease_expired`.
 - A build begins composing at most `contextBrainBuildComposeAttemptsMaximum` times.
 - Every door after the claim is fenced by the run id and answers `stale` under another.
@@ -62,6 +65,8 @@ A Company Brain build composes a new version of a Company's Context Brain from t
 ## What a build reads
 
 `private.begin_context_brain_composition` assembles the input.
+
+Company build:
 
 | Input        | Source                                                                                                                                                                       |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -99,22 +104,51 @@ The Brain store checks every item again, so a payload the code allowed and the s
 
 `private.settle_context_brain_build` runs these steps in one transaction.
 
-1. It prices every open AI run of the build.
+1. It prices every open AI run of the build. A Role build takes up to `contextBrainBuildRunsMaximum` runs and up to `contextBrainBuildItemsMaximum` items.
 2. It checks the run fence and the lock version of the Brain. A Brain that changed since the build read it ends the build `superseded` and queues another.
 3. A queued build supersedes the composing one, unless `contextBrainBuildSupersessionLimit` builds before it were superseded in a row.
-4. It calls `private.publish_context_brain_version`. The version is `published`, or `unchanged` when its checksum matches the live one.
-5. A publication that answers `stale` or `evidence_unresolved` ends the build `superseded` and queues a build with the same reason, unless `contextBrainBuildSupersessionLimit` builds before it were superseded in a row. Then the build ends `failed` as `version_refused` and queues nothing, so the failure cooldown applies.
+4. It calls `private.publish_context_brain_version` for the build's Role, or for the Company, with the band of a Role build. The version is `published`, or `unchanged` when its checksum matches the live one. A Role archived meanwhile ends the build `role_unavailable`.
+5. A publication that answers `stale` or `evidence_unresolved` ends the build `superseded` and queues a build of the same Brain with the same reason, unless `contextBrainBuildSupersessionLimit` builds before it were superseded in a row. Then the build ends `failed` as `version_refused` and queues nothing, so the failure cooldown applies.
+
+The eleven-argument settle door carries the band. The ten-argument door remains as a wrapper that settles with no band, so a worker that predates the Role build still settles a Company build; remove it when no deployed worker calls it.
 
 A retryable provider failure is recorded, the build stays `composing` and the step throws so Inngest retries it. Any other failure ends the build with its code. A failed build leaves the live version. When the settle door refuses the shape of what was composed, it writes nothing, so `composeContextBrain` settles the same calls once more as a failure that is not retried with the reason `context_brain_composition_output_invalid`. A second refusal is reported as `stale` and the build ends through the lapsed lease described below. `private.dead_letter_context_brain_build` ends a live build as `automatic_retries_exhausted` and leaves one that another run holds.
 
+## The Role Brain build
+
+A Role build runs the same function, queue, claim and lease. It differs in what it reads, what the model returns and what code checks.
+
+| Input          | Source                                                                                                                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Role facts     | `private.role_context_brain_build_input_document`: Role facts of the Role from `extracted` attempts of complete items that are Company-wide or about the Role, with their quotes, item kind and date. |
+| Selling points | The `selling_points` items of the Context Company Brain's current version, as text only. They are background, never cited and never evidence. Their version is the build's `background_version_id`.   |
+| Live version   | The Role Brain's current version, as for a Company build. Member and pinned items are carried.                                                                                                        |
+
+The Company facts of an item are not used by a Role build, and the Role facts of a Role item never reach the Company Brain. With no Role fact a build ends `nothing_to_build`, whatever the Role Brain holds and the Company Brain says. The input checksum covers the fact ids, the carried keys, the prompt version and the background version, so a Company Brain that publishes makes the next Role build read again. A Company Brain publishing does not queue a Role build.
+
+The prompt row `role_context_brain_composition` version 1 and `roleContextBrainCompositionOutputSchema` in `packages/contracts/src/role-context-brain-composition.ts` give the answer: items in the nine Role sections that cite facts as `f<n>`, the conflicts the model saw, and a seniority band with the facts that support it, or null. One call covers the input up to the same budget as a Company build; a larger input takes one call for each Role section, up to nine, and the band is read only from the call that saw every section or from the call for `seniority`. The daily ceiling is the Company's, shared by its Company Brain and its Role Brains.
+
+`buildRoleContextBrainCompositionDraft` in `packages/domain/src/role-context-brain-composition.ts` applies these rules after the shared reference and evidence rules.
+
+| Rule              | Behaviour                                                                                                                                                                                                                                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source preference | `settleRoleContextBrainConflict` ranks a transcript, a chat or email thread and a note (`conversation`) above a job description, a document and an org chart (`written`). Within a rank the newer dated source wins. A conversation older than the written side it beats is counted as unsettled, and so are two sources it cannot order. |
+| Must-have         | `roleMustHaveStands` keeps a `must_have` only when it cites a `must_have` fact, cites no `nice_to_have` fact and neither it nor its cited statements and quotes hold a phrase of `roleContextMustHaveHedgePhrases`. Otherwise it becomes a `nice_to_have`.                                                                                |
+| Salary            | `roleSalaryFiguresAreStated` drops a `salary_band` item with a figure or currency its cited facts do not state, or without a currency they state. "£95k" is not "£95,000".                                                                                                                                                                |
+| Seniority band    | `resolveRoleSeniorityBand` keeps the band only when it is valid on the seniority ladder and every fact it cites is a Role fact that still stands. Without a band the composed `seniority` items are dropped, so the section is not covered.                                                                                               |
+| Copied background | An item whose text is a selling point of the Company Brain is dropped.                                                                                                                                                                                                                                                                    |
+| Age and gender    | An item the shared refusal rejects is dropped and counted as refused.                                                                                                                                                                                                                                                                     |
+
+The settle door takes the band with the version and `private.publish_context_brain_version` stores it in the same transaction, so a version never has a band apart from its `seniority` section. A build that published, or found its content live, records `seniority_band_outcome`: `proposed` when the version carries a band and `unsupported` when the sources earned none. That is the gap a follow-up question asks about. A version the store refuses because of its band ends `failed` as `version_refused`.
+
 ## The sweep
 
-`private.queue_due_context_brain_builds` is the fourth step of `sweep-context-requests-v1`. It first ends every composing build whose lease has lapsed as `failed` with `lease_expired`, and cancels its open AI runs. Such a build has lost its run: the function returned `disabled`, the run was cancelled, the failure handler failed, or a settlement was refused. Nothing else would end it, and a Brain with a composing build is never due. It locks the Brain and then the build, as the claim does, and leaves one another session holds for the next pass. The answer counts them as `expiredCount`. Then, for each active Company, it asks `private.context_brain_build_due_reason`, queues a build for the reason and writes the compose event. It also writes another event for a queued build stuck past `contextBrainBuildRedispatchGraceMinutes`.
+`private.queue_due_context_brain_builds` is the fourth step of `sweep-context-requests-v1`. It first ends every composing build, of a Company or of a Role, whose lease has lapsed as `failed` with `lease_expired`, and cancels its open AI runs. Such a build has lost its run: the function returned `disabled`, the run was cancelled, the failure handler failed, or a settlement was refused. Nothing else would end it, and a Brain with a composing build is never due. It locks the Brain and then the build, as the claim does, and leaves one another session holds for the next pass. The answer counts them as `expiredCount`. Then, for each active Company, it asks `private.context_brain_build_due_reason`, queues a build for the reason and writes the compose event. It then does the same for each active Role of an active Company that has a Role fact, in Company and Role id order and within the same limit, asking `private.role_context_brain_build_due_reason`. It also writes another event for a queued build stuck past `contextBrainBuildRedispatchGraceMinutes`, naming its Role when it has one; a stuck build of an archived Role ends `role_unavailable`.
 
 - No build is due while one is queued or composing.
 - No build is due for `contextBrainBuildFailureCooldownMinutes` after a failure, or the rest of the UTC day after `spend_ceiling_reached`.
 - No build is due while the last three builds all failed within 24 hours.
-- The reasons are `research_published` for a current research version the last read did not use, `extraction_finished` for a Company fact extracted after that read, and `item_removed` for an input item that is no longer complete.
+- The reasons are `research_published` for a current research version the last read did not use, `extraction_finished` for a Company fact (for a Role, a fact of the Role) extracted after that read, and `item_removed` for an input item that is no longer complete. A Role has no research reason.
 
 ## Content stays out of plumbing
 
@@ -131,8 +165,9 @@ Facts, quotes, web text and item text are stored only in their own tables. The b
 
 ## Known gaps
 
-- No Role Brain is built. A Role event returns `role_scope_unsupported`.
-- Facts of Role items are not used for the Company Brain.
+- A Role item's Company facts reach no Brain: the Company Brain refuses Role items and a Role build reads Role facts only, so one Role's material never spreads to the Brain every Role reads.
+- A Role rebuild does not carry a band a Member set in an earlier version when the sources earn none; the Member edit work decides whether it should.
+- A must-have that the sources hedge in words the phrase list does not hold, while its cited fact is a `must_have`, is kept. No recorded evaluation measures it yet.
 - Nothing writes `member_edit` builds, so a Member edit does not start one.
 - A published version keeps evidence that cites an item removed later, until a build replaces the item.
 - `app.context_brain_versions.build_id` has no foreign key, so builds point at versions and not the reverse.

@@ -328,6 +328,14 @@ web only. The worker cannot call either door, and no suggestion door writes a
 Role Brain table. See
 [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
 
+A second, separate Role Brain store holds the Context Role Brain. `build-context-brain-v1`
+composes its versions from the checked Role facts of the Role's job description, transcripts
+and other client items, and a version goes live when it is written, with its seniority band,
+without approval. Nothing reads that store yet. The Role Brain above, its approval gate and
+every consumer of an approved Role Brain are unchanged, and a Context Role Brain build
+neither reads nor writes `role_brains`, `role_brain_versions` or their items. See
+[context-brain-builds.md](context-brain-builds.md).
+
 The Role page records a transcript and requests extraction as two Member actions.
 The chat's transcript card is a second caller of the same doors:
 `submitRoleTranscriptForExtraction`
