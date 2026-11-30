@@ -9,7 +9,7 @@
 --
 -- The whole suite is one transaction, so every row it writes is undone with it.
 begin;
-select plan(67);
+select plan(73);
 
 -- ---------------------------------------------------------------------------
 -- Objects, ledger and grants
@@ -442,13 +442,14 @@ select pg_temp.exa(1, date '2024-01-12', 202);
 select pg_temp.exa(1, date '2024-03-01', 300);
 select pg_temp.crust(2, array[date '2023-01-02'], array[7]);
 
--- Funding of company 1: stored on 2024-03-05, then an absent answer, an answer refused for storage and a
--- refused call, which are later and never count.
+-- Funding of company 1: stored on 2024-03-05 and again on 2024-03-20, then an absent answer, an answer refused
+-- for storage and a refused call, which are later and never count.
 select pg_temp.fx(1, date '2026-01-01', 'completed', null, 'stored', timestamptz '2024-03-05 10:00+00');
-select pg_temp.fx(1, date '2026-02-01', 'completed', null, 'absent', timestamptz '2024-04-05 10:00+00');
-select pg_temp.fx(1, date '2026-03-01', 'completed', 'payload_refused', 'stored',
+select pg_temp.fx(1, date '2026-02-01', 'completed', null, 'stored', timestamptz '2024-03-20 10:00+00');
+select pg_temp.fx(1, date '2026-03-01', 'completed', null, 'absent', timestamptz '2024-04-05 10:00+00');
+select pg_temp.fx(1, date '2026-04-01', 'completed', 'payload_refused', 'stored',
   timestamptz '2024-05-05 10:00+00');
-select pg_temp.fx(1, date '2026-04-01', 'refused', 'provider_rate_limited', null,
+select pg_temp.fx(1, date '2026-05-01', 'refused', 'provider_rate_limited', null,
   timestamptz '2024-06-05 10:00+00');
 select pg_temp.fx(4, date '2026-02-01', 'completed', null, 'absent', timestamptz '2024-04-05 10:00+00');
 select pg_temp.fx(4, date '2026-03-01', 'completed', 'payload_refused', 'stored',
@@ -464,10 +465,14 @@ grant execute on function pg_temp.fetch_of(integer, date) to public;
 
 -- Rounds: the seed is observed twice with another amount the second time. Teams: two labels of sales in
 -- January, one label of sales in February seen twice, an engineering label and one no team claims.
+-- A round on an absent fetch is something the table can hold and the writer never writes: the door still
+-- returns it, and funding was never stored.
+select pg_temp.add_round(4, pg_temp.fetch_of(4, date '2026-02-01'), date '2023-04-01', 'seed', 10,
+  timestamptz '2024-04-05 10:00+00');
 select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2026-01-01'), date '2023-05-01', 'seed', 100,
   timestamptz '2024-03-05 10:00+00');
 select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2026-02-01'), date '2023-05-01', 'seed', 200,
-  timestamptz '2024-04-05 10:00+00');
+  timestamptz '2024-03-20 10:00+00');
 select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2026-01-01'), date '2023-09-01', 'grant', null,
   timestamptz '2024-03-05 10:00+00');
 select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2026-01-01'), date '2024-02-01', 'series_a', 5000,
@@ -479,7 +484,7 @@ select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'sales', 'Sales O
 select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'sales', 'Sales', date '2024-02-01',
   date '2024-02-20', 7, timestamptz '2024-03-05 10:00+00');
 select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-02-01'), 'sales', 'Sales', date '2024-02-01',
-  date '2024-02-22', 9, timestamptz '2024-04-05 10:00+00');
+  date '2024-02-22', 9, timestamptz '2024-03-20 10:00+00');
 select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'engineering', 'Engineering',
   date '2024-01-01', date '2024-01-20', 70, timestamptz '2024-03-05 10:00+00');
 select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'other', 'Miscellaneous',
@@ -499,8 +504,8 @@ select is((select pg_temp.q(pg_catalog.format($q$select pg_catalog.concat_ws(','
     (select pg_catalog.count(*) from app.market_company_headcount_points
       where market_company_id = %1$L),
     (select pg_catalog.count(*) from app.market_company_enrichment_fetches where market_company_id = %2$L))$q$,
-    pg_temp.tid(1), pg_temp.tid(4)))), '4,4,6,8,3',
-  'the fixtures are in place: four fetches, four round rows, six team rows and eight points for company 1, three fetches for company 4');
+    pg_temp.tid(1), pg_temp.tid(4)))), '5,4,6,8,3',
+  'the fixtures are in place: five fetches, four round rows, six team rows and eight points for company 1, three fetches for company 4');
 
 create temporary table as_of_counts (stage text primary key, value text not null) on commit drop;
 insert into as_of_counts (stage, value) values ('before', pg_temp.counts());
@@ -620,14 +625,18 @@ select is(pg_temp.co(pg_temp.d1(1, '2024-01-11'), 1) -> 'rounds',
   'rounds are the newest observation of each key, by day, a missing amount kept as null');
 select is(pg_temp.co(pg_temp.d1(1, '2000-01-01'), 1) -> 'rounds',
   pg_temp.co(pg_temp.d1(1, '2024-01-11'), 1) -> 'rounds', 'and they do not depend on the day asked');
-select is(pg_temp.co(pg_temp.d1(1, '2024-01-11'), 1) -> 'fundingStoredOn', '"2024-03-05"'::jsonb,
+select is(pg_temp.co(pg_temp.d1(1, '2024-01-11'), 1) -> 'fundingStoredOn', '"2024-03-20"'::jsonb,
   'funding was stored on the day of the newest completed stored fetch, not the later absent, refused-for-storage or refused ones');
 select is(pg_temp.co(pg_temp.d1(4, '2024-01-11'), 4) -> 'fundingStoredOn', 'null'::jsonb,
   'it is null when no fetch stored funding');
 select is(pg_temp.co(pg_temp.d1(3, '2024-01-11'), 3) -> 'fundingStoredOn', 'null'::jsonb,
   'and when there is no fetch at all');
-select is(pg_temp.co(pg_temp.d1(4, '2024-01-11'), 4) -> 'rounds', '[]'::jsonb,
+select is(pg_temp.co(pg_temp.d1(3, '2024-01-11'), 3) -> 'rounds', '[]'::jsonb,
   'a company that stored no round returns an empty list');
+select is(pg_temp.co(pg_temp.d1(4, '2024-01-11'), 4) -> 'rounds',
+  pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_build_object('announcedOn', '2023-04-01', 'roundType', 'seed', 'amountUsd', 10)),
+  'a round the table holds on an absent fetch is returned, with no funding day');
 select is(pg_temp.co(pg_temp.d1(1, '2024-01-11'), 1) -> 'listedOn', '"2021-06-15"'::jsonb,
   'the listing day is returned');
 select is(pg_temp.co(pg_temp.d1(3, '2024-01-11'), 3) -> 'listedOn', 'null'::jsonb,
@@ -669,6 +678,60 @@ select is((select pg_catalog.count(*)::integer
   from pg_catalog.jsonb_array_elements(pg_temp.co(pg_temp.d1(1, '2024-02-01', 'sales'), 1) -> 'functionMonths')
     as month_json where month_json ->> 'functionKey' = 'other'), 0,
   'the label no team claims is never returned');
+
+-- ---------------------------------------------------------------------------
+-- Volume: several companies and teams, each with two years of months, and the door returns only the
+-- neighbours of the days asked for the teams asked about
+-- ---------------------------------------------------------------------------
+
+create function pg_temp.months(p_n integer, p_function text, p_label text) returns void
+language sql as $function$
+  select pg_temp.x(pg_catalog.format($q$insert into app.market_company_function_headcount_points (
+      market_company_id, fetch_id, provider, function_key, provider_label, period_month, observed_on,
+      headcount, observed_at)
+    select %1$L, %2$L, 'crust', %3$L, %4$L,
+      (date '2022-01-01' + pg_catalog.make_interval(months => month_index))::pg_catalog.date,
+      (date '2022-01-01' + pg_catalog.make_interval(months => month_index))::pg_catalog.date + 10,
+      month_index + 1, timestamptz '2024-03-05 10:00+00'
+    from pg_catalog.generate_series(0, 23) as month_index$q$,
+    pg_temp.tid(p_n), pg_temp.fetch_of(p_n, date '2026-01-01'), p_function, p_label))
+$function$;
+grant execute on function pg_temp.months(integer, text, text) to public;
+select pg_temp.mkco(n) from pg_catalog.generate_series(5, 7) as n;
+select pg_temp.fx(n, date '2026-01-01', 'completed', null, 'stored', timestamptz '2024-03-05 10:00+00')
+from pg_catalog.generate_series(5, 7) as n;
+select pg_temp.months(n, team.function_key, team.label)
+from pg_catalog.generate_series(5, 7) as n
+cross join (values ('sales', 'Sales'), ('engineering', 'Engineering'), ('legal', 'Legal'))
+  as team(function_key, label);
+
+select is(pg_temp.co(pg_temp.dn(array[5, 6, 7], array['2023-06-15', '2023-06-15', '2023-06-15'],
+    array['sales', 'engineering', null]), 5) -> 'functionMonths',
+  pg_catalog.jsonb_build_array(
+    pg_temp.tm('sales', '2023-06-01', '2023-06-11', 18, 1),
+    pg_temp.tm('sales', '2023-07-01', '2023-07-11', 19, 1)),
+  'a company asked about one team on one day gets that team''s two neighbouring months of its twenty-four');
+select is(pg_temp.co(pg_temp.dn(array[5, 6, 7], array['2023-06-15', '2023-06-15', '2023-06-15'],
+    array['sales', 'engineering', null]), 6) -> 'functionMonths',
+  pg_catalog.jsonb_build_array(
+    pg_temp.tm('engineering', '2023-06-01', '2023-06-11', 18, 1),
+    pg_temp.tm('engineering', '2023-07-01', '2023-07-11', 19, 1)),
+  'another company in the batch gets its own team''s months and not the first company''s');
+select is(pg_temp.co(pg_temp.dn(array[5, 6, 7], array['2023-06-15', '2023-06-15', '2023-06-15'],
+    array['sales', 'engineering', null]), 7) -> 'functionMonths', '[]'::jsonb,
+  'a company in the batch that asked for no team gets no month although it holds three teams');
+select is((select pg_catalog.count(*)::integer
+  from pg_catalog.jsonb_array_elements(pg_temp.co(pg_temp.dn(array[5, 5, 5, 5, 5],
+      array['2022-06-15', '2023-06-15', '2023-11-15', '2022-06-15', '2023-06-15'],
+      array['sales', 'sales', 'sales', 'engineering', 'engineering']), 5) -> 'functionMonths')
+    as month_json), 10,
+  'three days of one team and two of another return at most two months each, ten in all');
+select is((select pg_catalog.string_agg(distinct month_json ->> 'functionKey', ',')
+  from pg_catalog.jsonb_array_elements(pg_temp.co(pg_temp.dn(array[5, 5, 5, 5, 5],
+      array['2022-06-15', '2023-06-15', '2023-11-15', '2022-06-15', '2023-06-15'],
+      array['sales', 'sales', 'sales', 'engineering', 'engineering']), 5) -> 'functionMonths')
+    as month_json), 'engineering,sales',
+  'and none of the third team the company holds');
 
 -- ---------------------------------------------------------------------------
 -- Companies: untracked, dormant, and the order of a batch
