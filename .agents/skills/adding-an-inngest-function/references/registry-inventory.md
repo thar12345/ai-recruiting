@@ -37,7 +37,7 @@ N=$(grep -oP 'workflowRuntimeFunctionCount = \K[0-9]+' scripts/local/verify-work
 grep -rnw "$N" apps/workflows/src/app/api/inngest/route.test.ts scripts/local .github/workflows/deploy-staging.yml .github/workflows/deploy-production.yml scripts/infrastructure/staging-deployment-workflow.test.ts scripts/infrastructure/production-deployment-workflow.test.ts | grep -v VERCEL_CLI_VERSION
 ```
 
-Ignore lines that match the number for another reason, such as the Vercel CLI version. Change every line that is a function count, an Inngest `limit=`, or a length check.
+Ignore lines that match the number for another reason, such as the Vercel CLI version. Change every line that is a function count or a length check. The `limit=100` in `scripts/infrastructure/fetch-inngest-functions.sh` and `verify-workflow-runtime.ts` is the page size Inngest allows, not the function count: leave it.
 
 ## File by file
 

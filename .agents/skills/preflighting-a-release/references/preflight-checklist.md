@@ -151,7 +151,7 @@ Then look for changed functions between the two SHAs:
 git diff <last-sha> <sha> -- apps/workflows/src/inngest apps/workflows/src/app/api/inngest/route.ts
 ```
 
-Pass: no diff between manifests, the count equals the literal in every `function_count`, `functionCount`, `limit=` and `length` assertion, and `apps/workflows/src/app/api/inngest/route.test.ts` agrees. If source added or removed a function, the same diff must change both YAMLs, the verify script and the tests. Failure handlers add `-failure` ids, so do not count `id:` lines in source. Hand off to `adding-an-inngest-function` for the registry inventory rules.
+Pass: no diff between manifests, the count equals the literal in every `function_count`, `functionCount` and `length` assertion (the `limit=100` page size in `scripts/infrastructure/fetch-inngest-functions.sh` is not a count), and `apps/workflows/src/app/api/inngest/route.test.ts` agrees. If source added or removed a function, the same diff must change both YAMLs, the verify script and the tests. Failure handlers add `-failure` ids, so do not count `id:` lines in source. Hand off to `adding-an-inngest-function` for the registry inventory rules.
 
 ## 7. Environment names and gates
 
