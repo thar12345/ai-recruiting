@@ -54,6 +54,7 @@ import type {
   ClientContextIntakePort,
   ClientContextManualPort,
   ClientContextRequestPort,
+  ClientContextRetentionPort,
   ContextBrainBuildPort,
   ContextBrainPort,
   ContextItemExtractionPort,
@@ -76,6 +77,7 @@ import { createClientConnectionCallRepository } from "./client-connection-call-r
 import { createClientConnectionRepository } from "./client-connection-repository.ts";
 import { createClientContextItemRepository } from "./client-context-item-repository.ts";
 import { createClientContextManualRepository } from "./client-context-manual-repository.ts";
+import { createClientContextRetentionRepository } from "./client-context-retention-repository.ts";
 import { createClientContextRequestRepository } from "./client-context-request-repository.ts";
 import { createContextBrainBuildRepository } from "./context-brain-build-repository.ts";
 import { createContextBrainRepository } from "./context-brain-repository.ts";
@@ -770,6 +772,7 @@ export interface Database
     ClientContextIntakePort,
     ClientContextManualPort,
     ClientContextRequestPort,
+    ClientContextRetentionPort,
     ContextBrainBuildPort,
     ContextBrainPort,
     ContextItemExtractionPort,
@@ -1736,6 +1739,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientContextManual = createClientContextManualRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextRetention = createClientContextRetentionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3271,6 +3278,39 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return clientContextManual.importRoleInputsAsContext(...args);
+    },
+    requestContextDeletion: async (
+      ...args: Parameters<ClientContextRetentionPort["requestContextDeletion"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextRetention.requestContextDeletion(...args);
+    },
+    processContextDeletionRequests: async (
+      ...args: Parameters<
+        ClientContextRetentionPort["processContextDeletionRequests"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRetention.processContextDeletionRequests(...args);
+    },
+    redactExpiredContextItems: async (
+      ...args: Parameters<
+        ClientContextRetentionPort["redactExpiredContextItems"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRetention.redactExpiredContextItems(...args);
+    },
+    deleteExpiredContextRecords: async (
+      ...args: Parameters<
+        ClientContextRetentionPort["deleteExpiredContextRecords"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRetention.deleteExpiredContextRecords(...args);
     },
     publishContextBrainVersion: async (
       ...args: Parameters<ContextBrainPort["publishContextBrainVersion"]>
