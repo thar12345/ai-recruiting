@@ -416,6 +416,145 @@ test.describe("the Market signals screen under Beta", () => {
     }
   });
 
+  test("shows how open a company is for a team with the reasons, on a desktop and on a phone, and follows a choice made by keyboard", async ({
+    market,
+    page,
+  }, testInfo) => {
+    const target = await company(market, "Openness", { score: 50 });
+    await insertMarketSignal(target.marketCompanyId, {
+      daysAgo: 10,
+      detail: "scale_major",
+      kind: "layoffs",
+      strength: "high",
+    });
+    await insertMarketSignal(target.marketCompanyId, {
+      daysAgo: 20,
+      evidence: {
+        anchorHeadcount: 500,
+        anchorMonths: 6,
+        anchorProvider: "exa",
+        declineBp: 1200,
+        nowHeadcount: 440,
+        nowProvider: "exa",
+        pairCount: 3,
+        scaleBp: null,
+      },
+      kind: "headcount_shrinking",
+      news: false,
+      strength: "medium",
+    });
+    await insertMarketSignal(target.marketCompanyId, {
+      daysAgo: 3,
+      evidence: {
+        anchorMonth: "2026-05-01",
+        companyBase: 400,
+        companyDeclineBp: 100,
+        companyNow: 396,
+        declineBp: 1786,
+        periodMonth: "2026-11-01",
+        teamBase: 84,
+        teamNow: 69,
+      },
+      functionKey: "sales",
+      kind: "function_shrinking",
+      news: false,
+      strength: "high",
+    });
+    for (const width of [1280, 390] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${overviewRoute}/${target.marketCompanyId}?team=sales`);
+      await waitForLandmark(
+        page.getByRole("heading", { level: 1, name: target.name }),
+      );
+
+      const section = page
+        .getByRole("heading", { name: copy.teamOpenness.title })
+        .locator("xpath=ancestor::section[1]");
+      await expect(section.getByText("80 for a role in Sales")).toBeVisible();
+      await expect(section.getByText("Company score 50")).toBeVisible();
+      const reasons = section.getByRole("list", {
+        name: copy.teamOpenness.reasonsLabel,
+      });
+      await expect(reasons.getByRole("listitem")).toHaveCount(3);
+      const teamReason = reasons.getByRole("listitem").filter({
+        hasText: "Sales headcount fell from 84 to 69 in 6 months",
+      });
+      await expect(teamReason).toContainText(copy.teamOpenness.scopeTeam);
+      await expect(teamReason).toContainText(copy.teamOpenness.whileTrue);
+      const wholeCompany = reasons.getByRole("listitem").filter({
+        hasText: "Reported major layoffs",
+      });
+      await expect(wholeCompany).toContainText(copy.teamOpenness.scopeCompany);
+      await expect(wholeCompany).toContainText(/Counts until/u);
+      await expect(
+        section.getByRole("link", { name: copy.functions.sales }),
+      ).toHaveAttribute("aria-current", "true");
+      await expectNoOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `market-signals-team-openness-${width}`,
+        page,
+        testInfo,
+      });
+      await attachScreenshot(
+        page,
+        testInfo,
+        `market-signals-team-openness-${width}`,
+        true,
+      );
+    }
+
+    await page.setViewportSize({ width: 390, height: 900 });
+    const legal = page
+      .getByRole("group", { name: copy.teamOpenness.teamLabel })
+      .getByRole("link", { name: copy.functions.legal });
+    await legal.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\?team=legal$/u);
+    await expect(page.getByText("50 for a role in Legal")).toBeVisible();
+    await expect(
+      page.getByText("Sales headcount fell from 84 to 69 in 6 months"),
+    ).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("list", { name: copy.teamOpenness.reasonsLabel })
+        .getByRole("listitem"),
+    ).toHaveCount(2);
+
+    await page.goto(
+      `${overviewRoute}/${target.marketCompanyId}?team=astronaut`,
+    );
+    await expect(page.getByText(copy.teamOpenness.choose)).toBeVisible();
+    await expect(page.getByText(/for a role in/u)).toHaveCount(0);
+  });
+
+  test("shows no number for a team when the company's score is out of date", async ({
+    market,
+    page,
+  }) => {
+    const target = await company(market, "Stale openness", {
+      score: 50,
+      scoredDaysAgo: 3,
+    });
+    await insertMarketSignal(target.marketCompanyId, {
+      daysAgo: 10,
+      detail: "scale_major",
+      kind: "layoffs",
+      strength: "high",
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${overviewRoute}/${target.marketCompanyId}?team=sales`);
+    await waitForLandmark(
+      page.getByRole("heading", { level: 1, name: target.name }),
+    );
+
+    await expect(
+      page.getByText(
+        `Not worked out since ${dayText(await databaseUtcDay(3))}, so there is no score.`,
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/for a role in/u)).toHaveCount(0);
+  });
+
   test("says an id that is not a company is not found", async ({ page }) => {
     for (const id of ["not-a-uuid", randomUUID()]) {
       await page.goto(`${overviewRoute}/${id}`);

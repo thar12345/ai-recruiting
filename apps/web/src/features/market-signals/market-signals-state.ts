@@ -4,6 +4,7 @@ import type {
   MarketScoreState,
 } from "@provena/application";
 import type {
+  MarketOpennessSentence,
   MarketSignalChangeKind,
   MarketSignalChangeReason,
   MarketSignalFunctionKey,
@@ -140,3 +141,41 @@ export type MarketCompanyState =
   | Readonly<{ status: "ready"; view: MarketCompanyView }>
   | Readonly<{ status: "not_found" }>
   | Readonly<{ status: "unavailable" }>;
+
+/** One live signal that counts for a role on the chosen team, with what it adds and until when. */
+export type MarketTeamOpennessReasonView = Readonly<{
+  signalId: string;
+  kind: MarketSignalKind;
+  strength: MarketSignalStrength;
+  /** What the signal adds to the role's score. */
+  weight: number;
+  occurredOn: MarketDayView;
+  /** The first day the signal stops counting, null for a data signal, which counts while it is true. */
+  fadesOn: MarketDayView | null;
+  scope: "company" | "team";
+  /** The sentence as a template key and values, null when the stored figures give none. */
+  sentence: MarketOpennessSentence | null;
+  /** The page and publisher of a news signal. */
+  source: Readonly<{ publisher: string; url: string }> | null;
+}>;
+
+/**
+ * How open the company is for a role on the chosen team. A number exists only for a current score,
+ * beside the reasons that make it up; a stale or unscored company has none, only the state.
+ */
+export type MarketTeamOpennessView =
+  | Readonly<{
+      state: "current";
+      score: number;
+      companyScore: number;
+      scoredOn: MarketDayView;
+      reasons: readonly MarketTeamOpennessReasonView[];
+    }>
+  | Readonly<{ state: "stale"; scoredOn: MarketDayView }>
+  | Readonly<{ state: "unscored" }>;
+
+/** What the section under the signals shows: no team chosen yet, the read failed, or the answer. */
+export type MarketTeamOpennessState =
+  | Readonly<{ status: "not_chosen" }>
+  | Readonly<{ status: "unavailable" }>
+  | Readonly<{ status: "ready"; view: MarketTeamOpennessView }>;

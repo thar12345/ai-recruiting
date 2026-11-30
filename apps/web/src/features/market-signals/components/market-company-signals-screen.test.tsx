@@ -18,10 +18,17 @@ import {
   companyOf,
   dataSignal,
   newsSignal,
+  opennessOf,
   staleScore,
 } from "../market-signals-test-fixtures";
-import type { MarketCompanyState } from "../market-signals-state";
-import { toMarketCompanyView } from "../market-signals-view-model";
+import type {
+  MarketCompanyState,
+  MarketTeamOpennessState,
+} from "../market-signals-state";
+import {
+  toMarketCompanyView,
+  toMarketTeamOpennessView,
+} from "../market-signals-view-model";
 import { MarketCompanySignalsScreen } from "./market-company-signals-screen";
 
 const copy = englishMessages.Product.MarketSignals;
@@ -149,6 +156,67 @@ describe("MarketCompanySignalsScreen", () => {
     );
     expect(
       screen.getByText("This list is cut short at 1 changes."),
+    ).toBeVisible();
+  });
+
+  it("asks for a team under the signals and above the listing", () => {
+    renderWithIntl(<MarketCompanySignalsScreen state={ready()} />);
+
+    const headings = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(headings.indexOf(copy.detail.signalsTitle)).toBeLessThan(
+      headings.indexOf(copy.teamOpenness.title),
+    );
+    expect(headings.indexOf(copy.teamOpenness.title)).toBeLessThan(
+      headings.indexOf(copy.listing.title),
+    );
+    expect(screen.getByText(copy.teamOpenness.choose)).toBeVisible();
+  });
+
+  it("shows the score for the chosen team with its reasons", () => {
+    const view = toMarketTeamOpennessView(opennessOf("sales"));
+    const teamOpenness: MarketTeamOpennessState = {
+      status: "ready",
+      view: view!,
+    };
+    renderWithIntl(
+      <MarketCompanySignalsScreen
+        state={ready()}
+        team="sales"
+        teamOpenness={teamOpenness}
+      />,
+    );
+
+    expect(screen.getByText("80 for a role in Sales")).toBeVisible();
+    expect(
+      screen.getByText("Sales headcount fell from 84 to 69 in 6 months"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: copy.functions.sales }),
+    ).toHaveAttribute("aria-current", "true");
+  });
+
+  it("leaves the rest of the page whole when the team's openness could not be read", () => {
+    renderWithIntl(
+      <MarketCompanySignalsScreen
+        state={ready()}
+        team="sales"
+        teamOpenness={{ status: "unavailable" }}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      copy.teamOpenness.unavailable,
+    );
+    expect(
+      screen.getByRole("heading", { name: copy.detail.signalsTitle }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: copy.listing.title }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: copy.detail.changesTitle }),
     ).toBeVisible();
   });
 

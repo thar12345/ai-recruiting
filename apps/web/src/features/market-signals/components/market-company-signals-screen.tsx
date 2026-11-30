@@ -8,20 +8,35 @@ import { PageHeader } from "@/components/product/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 
-import type { MarketCompanyState } from "../market-signals-state";
+import type { MarketSignalFunctionKey } from "@provena/domain";
+
+import type {
+  MarketCompanyState,
+  MarketTeamOpennessState,
+} from "../market-signals-state";
 import { MarketCompanyListing } from "./market-company-listing";
+import { MarketCompanyTeamOpenness } from "./market-company-team-openness";
 import { MarketSignalChanges } from "./market-signal-changes";
 import { MarketSignalSummary } from "./market-signal-summary";
 import { MarketSignalsRetry } from "./market-signals-retry";
 
 /**
- * One company: its live signals with the score beside them, the day it was listed with the form
- * that changes it, and the changes of the last 90 days. The listing form is the only form on the
- * page. A failed read is an alert, never an empty page.
+ * One company: its live signals with the score beside them, how open it is for a role on a chosen
+ * team, the day it was listed with the form that changes it, and the changes of the last 90 days.
+ * The team is chosen with links to this page, so the listing form is the only form on the page. A
+ * failed read is an alert, never an empty page, and a failed read of the team's openness leaves
+ * the rest of the page whole.
  */
 export function MarketCompanySignalsScreen({
   state,
-}: Readonly<{ state: Exclude<MarketCompanyState, { status: "not_found" }> }>) {
+  team = null,
+  teamOpenness = { status: "not_chosen" },
+}: Readonly<{
+  state: Exclude<MarketCompanyState, { status: "not_found" }>;
+  /** The team chosen in the address, null when none is. */
+  team?: MarketSignalFunctionKey | null;
+  teamOpenness?: MarketTeamOpennessState;
+}>) {
   const t = useTranslations("Product.MarketSignals");
 
   if (state.status === "unavailable") {
@@ -73,6 +88,11 @@ export function MarketCompanySignalsScreen({
           </h2>
           <MarketSignalSummary summary={view.summary} />
         </section>
+        <MarketCompanyTeamOpenness
+          openness={teamOpenness}
+          path={`/beta/market-signals/${view.marketCompanyId}`}
+          team={team}
+        />
         <MarketCompanyListing
           listing={view.listing}
           marketCompanyId={view.marketCompanyId}

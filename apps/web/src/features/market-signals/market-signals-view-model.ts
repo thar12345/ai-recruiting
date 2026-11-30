@@ -7,6 +7,7 @@ import type {
   MarketSignalsOverview,
   MarketSignalView,
 } from "@provena/application";
+import type { MarketOpennessForFunction } from "@provena/domain";
 
 import type {
   MarketCompanyView,
@@ -15,6 +16,7 @@ import type {
   MarketSignalItemView,
   MarketSignalsOverviewView,
   MarketSignalSummaryView,
+  MarketTeamOpennessView,
   TargetMarketCellView,
 } from "./market-signals-state";
 
@@ -197,4 +199,47 @@ export function toTargetMarketCells(
     ]),
   );
   return (targetCompanyId) => cells.get(targetCompanyId) ?? unavailable;
+}
+
+/**
+ * The answer for one company and team as the section shows it. A company that is not tracked cannot
+ * be on a page that was found by its id, so it is no view: the section reads that as a failed read
+ * and never as a score of zero.
+ */
+export function toMarketTeamOpennessView(
+  openness: MarketOpennessForFunction,
+): MarketTeamOpennessView | null {
+  switch (openness.state) {
+    case "untracked":
+      return null;
+    case "unscored":
+      return Object.freeze({ state: "unscored" as const });
+    case "stale":
+      return Object.freeze({
+        scoredOn: openness.scoredOn,
+        state: "stale" as const,
+      });
+    case "current":
+      return Object.freeze({
+        companyScore: openness.companyScore,
+        reasons: Object.freeze(
+          openness.reasons.map((reason) =>
+            Object.freeze({
+              fadesOn: reason.fadesOn,
+              kind: reason.kind,
+              occurredOn: reason.occurredOn,
+              scope: reason.scope,
+              sentence: reason.sentence,
+              signalId: reason.signalId,
+              source: reason.source,
+              strength: reason.strength,
+              weight: reason.weight,
+            }),
+          ),
+        ),
+        score: openness.score,
+        scoredOn: openness.scoredOn,
+        state: "current" as const,
+      });
+  }
 }

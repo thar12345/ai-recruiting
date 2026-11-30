@@ -7,7 +7,7 @@ import type { MarketSignalItemView } from "../market-signals-state";
 import { MarketSignalSourceLink } from "./market-signal-source-link";
 import { useMarketDay } from "./use-market-day";
 
-const strengthIcon = {
+export const strengthIcon = {
   high: SignalHighIcon,
   low: SignalLowIcon,
   medium: SignalMediumIcon,

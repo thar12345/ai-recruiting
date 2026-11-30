@@ -132,13 +132,18 @@ export async function insertMarketCompanyForTarget(
 }
 
 /**
- * A signal written directly. A news signal has a page, a publisher and an evidence detail the screens
- * never show. A signal about a team names its function, and is a data rule or a function-head arrival.
+ * A signal written directly. A news signal has a page, a publisher and an evidence detail, which a
+ * screen shows only as the sentence of a closed detail. A signal about a team names its function,
+ * and is a data rule or a function-head arrival.
  */
 export async function insertMarketSignal(
   marketCompanyId: string,
   signal: Readonly<{
     daysAgo: number;
+    /** A news signal's closed detail. It defaults to a value no sentence uses, which no screen shows. */
+    detail?: string;
+    /** A data rule's stored figures. They default to one that no sentence reads. */
+    evidence?: Readonly<Record<string, number | string | null>>;
     functionKey?: string;
     kind: string;
     live?: boolean;
@@ -173,10 +178,10 @@ export async function insertMarketSignal(
         news ? `https://news.example.test/e2e-${signalId}` : null,
         news
           ? JSON.stringify({
-              detail: "secret-e2e-detail",
+              detail: signal.detail ?? "secret-e2e-detail",
               publisher: "news.example.test",
             })
-          : '{"figure": 7}',
+          : JSON.stringify(signal.evidence ?? { figure: 7 }),
         ruleVersion,
         policyVersionId,
         `${signal.kind}:${signalId}`,
