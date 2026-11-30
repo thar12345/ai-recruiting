@@ -5624,6 +5624,18 @@ export function createDatabase(
         ...arguments_,
       );
     },
+    loadAutonomousSourcingPersonaRunLessonPersonas: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPersonaWritingWorkerPort["loadAutonomousSourcingPersonaRunLessonPersonas"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingPersonaWriting.loadAutonomousSourcingPersonaRunLessonPersonas(
+        ...arguments_,
+      );
+    },
     recordAutonomousSourcingPersonaWritingAttempt: async (
       ...arguments_: Parameters<
         AutonomousSourcingPersonaWritingWorkerPort["recordAutonomousSourcingPersonaWritingAttempt"]
@@ -5897,6 +5909,18 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingFitJudge.planAutonomousSourcingFitJudgements(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingFitJudgeExamples: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingFitJudgeWorkerPort["loadAutonomousSourcingFitJudgeExamples"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingFitJudge.loadAutonomousSourcingFitJudgeExamples(
         ...arguments_,
       );
     },

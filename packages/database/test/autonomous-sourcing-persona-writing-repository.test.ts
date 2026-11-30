@@ -1074,6 +1074,120 @@ describe("the fail and dead letter doors", () => {
   });
 });
 
+describe("the lesson personas door", () => {
+  const entry = (ref: string, personaId = id(40)) => ({ personaId, ref });
+
+  it("reads the persona each lesson is about and sends a normalized run id", async () => {
+    const execute = executorReturning([
+      {
+        lessonsJson: [entry("l1"), entry("l3", id(41))],
+        outcome: "loaded",
+      },
+    ]);
+    await expect(
+      repository(execute).loadAutonomousSourcingPersonaRunLessonPersonas(
+        ids.run.toUpperCase(),
+      ),
+    ).resolves.toEqual({
+      lessons: [
+        { personaId: id(40), ref: "l1" },
+        { personaId: id(41), ref: "l3" },
+      ],
+      outcome: "loaded",
+    });
+    const call = execute.mock.calls[0] as unknown as [TemplateStringsArray];
+    expect(call[0].join("?")).toContain(
+      "from private.load_autonomous_sourcing_persona_run_lesson_personas(",
+    );
+    expect(valuesOf(execute)).toEqual([ids.run]);
+  });
+
+  it("reads no lessons, and the two refusals as their outcome alone", async () => {
+    await expect(
+      repository(
+        executorReturning([{ lessonsJson: [], outcome: "loaded" }]),
+      ).loadAutonomousSourcingPersonaRunLessonPersonas(ids.run),
+    ).resolves.toEqual({ lessons: [], outcome: "loaded" });
+    for (const outcome of ["not_found", "invalid_request"] as const) {
+      await expect(
+        repository(
+          executorReturning([{ lessonsJson: null, outcome }]),
+        ).loadAutonomousSourcingPersonaRunLessonPersonas(ids.run),
+      ).resolves.toEqual({ outcome });
+    }
+  });
+
+  it("refuses an answer that is not exactly what the door gives", async () => {
+    const loaded = (lessons: unknown) => ({
+      lessonsJson: lessons,
+      outcome: "loaded",
+    });
+    for (const row of [
+      { lessonsJson: [], outcome: "elsewhere" },
+      { lessonsJson: [entry("l1")], outcome: "not_found" },
+      { lessonsJson: [], outcome: "invalid_request" },
+      { lessonsJson: null, outcome: "loaded" },
+      loaded("none"),
+      loaded([entry("l0")]),
+      loaded([entry("l100")]),
+      loaded([entry("lesson1")]),
+      loaded([entry("L1")]),
+      loaded([entry("l1"), entry("l1", id(41))]),
+      loaded([entry("l1", "not-a-uuid")]),
+      loaded([{ personaId: id(40), ref: "l1", text: "A lesson" }]),
+      loaded([{ ref: "l1" }]),
+      loaded(Array.from({ length: 51 }, (_, index) => entry(`l${index + 1}`))),
+      { ...loaded([]), extra: 1 },
+    ]) {
+      await expect(
+        repository(
+          executorReturning([row]),
+        ).loadAutonomousSourcingPersonaRunLessonPersonas(ids.run),
+      ).rejects.toBeInstanceOf(RepositoryError);
+    }
+    await expect(
+      repository(
+        executorReturning([]),
+      ).loadAutonomousSourcingPersonaRunLessonPersonas(ids.run),
+    ).rejects.toBeInstanceOf(RepositoryError);
+  });
+
+  it("refuses a run id that is not a UUID before any query", async () => {
+    const execute = executorReturning([]);
+    await expect(
+      repository(execute).loadAutonomousSourcingPersonaRunLessonPersonas(
+        "nope",
+      ),
+    ).rejects.toBeInstanceOf(RepositoryError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("is served to the worker runtime only", async () => {
+    prisma.query.mockReset();
+    const web = createDatabase("postgresql://web.invalid/db", {
+      runtime: "web",
+    });
+    await expect(
+      web.loadAutonomousSourcingPersonaRunLessonPersonas(ids.run),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prisma.query).not.toHaveBeenCalled();
+    await web.close();
+    const worker = createDatabase("postgresql://worker.invalid/db", {
+      runtime: "worker",
+    });
+    prisma.query.mockResolvedValue([
+      { lessonsJson: null, outcome: "not_found" },
+    ]);
+    await expect(
+      worker.loadAutonomousSourcingPersonaRunLessonPersonas(ids.run),
+    ).resolves.toEqual({ outcome: "not_found" });
+    await worker.close();
+    await expect(
+      worker.loadAutonomousSourcingPersonaRunLessonPersonas(ids.run),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+  });
+});
+
 describe("the persona writing doors in the database client", () => {
   beforeEach(() => {
     prisma.query.mockReset();

@@ -7,6 +7,7 @@ import type {
   CompleteAutonomousSourcingPersonaWritingResult,
   DeadLetterAutonomousSourcingPersonaWritingResult,
   FailAutonomousSourcingPersonaWritingResult,
+  LoadAutonomousSourcingPersonaRunLessonPersonasResult,
   RecordAutonomousSourcingPersonaWritingAttemptCommand,
   RecordAutonomousSourcingPersonaWritingAttemptResult,
   RequestAutonomousSourcingPersonaWritingCommand,
@@ -93,6 +94,16 @@ const failOutcomes = [
   "not_found",
   "invalid_request",
 ] as const;
+const lessonPersonaOutcomes = [
+  "loaded",
+  "not_found",
+  "invalid_request",
+] as const;
+const lessonPersonaKeys = ["outcome", "lessonsJson"] as const;
+const lessonEntryKeys = ["ref", "personaId"] as const;
+// A lessons version holds at most 50 lines, and the writer's input refs them `l1` to `l50`.
+const maximumLessons = 50;
+const lessonRefPattern = /^l[1-9][0-9]?$/u;
 const deadLetterOutcomes = [
   "dead_lettered",
   "replayed",
@@ -537,6 +548,36 @@ function readDeadLetter(
 }
 
 /**
+ * The persona each lesson of a run's lessons version is about, by the ref the writer's own input gives
+ * the lesson. Only the lessons that have a persona are listed, each ref once.
+ */
+function readLessonPersonas(
+  value: unknown,
+): LoadAutonomousSourcingPersonaRunLessonPersonasResult {
+  const row = readSingleRow(value, lessonPersonaKeys);
+  const outcome = readMember(row.outcome, lessonPersonaOutcomes);
+  if (outcome !== "loaded") {
+    if (row.lessonsJson !== null) fail();
+    return Object.freeze({ outcome });
+  }
+  const list = row.lessonsJson;
+  if (!Array.isArray(list) || list.length > maximumLessons) fail();
+  const seen = new Set<string>();
+  return Object.freeze({
+    lessons: Object.freeze(
+      list.map((entry: unknown) => {
+        const lesson = readRecord(entry, lessonEntryKeys);
+        const ref = readNonEmptyString(lesson.ref);
+        if (!lessonRefPattern.test(ref) || seen.has(ref)) fail();
+        seen.add(ref);
+        return Object.freeze({ personaId: readUuid(lesson.personaId), ref });
+      }),
+    ),
+    outcome,
+  });
+}
+
+/**
  * The worker doors of a persona-writing run: request, claim, begin an attempt, record an attempt
  * that gave no usable answer, complete, fail and dead-letter. The doors keep an answer only after
  * the store's own checks, and nothing here sends a brief, a company, a lesson or a persona text
@@ -612,6 +653,16 @@ export function createAutonomousSourcingPersonaWritingRepository(
             ${operands.costStatus}::pg_catalog.text) as completed
         `;
         return readComplete(rows);
+      }),
+    loadAutonomousSourcingPersonaRunLessonPersonas: (runId: string) =>
+      run(async () => {
+        const id = requireUuid(runId);
+        const rows = await execute`
+          select loaded.outcome, loaded.lessons_json as "lessonsJson"
+          from private.load_autonomous_sourcing_persona_run_lesson_personas(
+            ${id}::pg_catalog.uuid) as loaded
+        `;
+        return readLessonPersonas(rows);
       }),
     deadLetterAutonomousSourcingPersonaWriting: (runId: string) =>
       run(async () => {

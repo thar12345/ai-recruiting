@@ -57,20 +57,28 @@ const contextJson = (change: Record<string, unknown> = {}) => ({
   decisions: [
     {
       decision: "approved",
+      inferredMustHaves: 2,
       judgeVerdict: "no",
       kind: "overrule",
       note: "Synthetic note about platform depth",
       number: 1,
+      persona: 1,
+      personaLabel: "Payments leads at Quartz",
       quickPicks: ["great_fit"],
+      source: "company",
       targetCompany: { group: "recommended", name: "Quartz Pay" },
     },
     {
       decision: "rejected",
+      inferredMustHaves: null,
       judgeVerdict: null,
       kind: "reject",
       note: null,
       number: 2,
+      persona: null,
+      personaLabel: null,
       quickPicks: [],
+      source: null,
       targetCompany: null,
     },
   ],
@@ -79,6 +87,10 @@ const contextJson = (change: Record<string, unknown> = {}) => ({
   lines: [
     { number: 1, origin: "human", text: "A Member line" },
     { number: 2, origin: "agent", text: "An agent line" },
+  ],
+  personas: [
+    { active: true, label: "Payments leads at Quartz", number: 1 },
+    { active: false, label: "Retired platform leads", number: 2 },
   ],
   roleBrain: {
     antiPatterns: ["Agency only"],
@@ -100,6 +112,7 @@ const beginRow = (change: Record<string, unknown> = {}) => ({
   outputSchemaJson: { type: "object" },
   promptTemplate: "Synthetic template",
   promptVersionId: ids.prompt,
+  promptVersionNumber: 2,
   reasoningEffort: "medium",
   ...change,
 });
@@ -112,6 +125,7 @@ const emptyBegin = (outcome: string) => ({
   outputSchemaJson: null,
   promptTemplate: null,
   promptVersionId: null,
+  promptVersionNumber: null,
   reasoningEffort: null,
 });
 
@@ -120,18 +134,24 @@ const counts = {
   droppedDuplicate: 2,
   droppedMixedOutcome: 3,
   droppedOverLimit: 4,
-  droppedPersonalData: 5,
-  droppedProtected: 6,
-  droppedUncited: 7,
-  examplesFilled: 8,
+  droppedPersonaMismatch: 5,
+  droppedPersonalData: 6,
+  droppedProtected: 7,
+  droppedUncited: 8,
 };
 const completeCommand = (
   change: Partial<CompleteAutonomousSourcingLearningRunCommand> = {},
 ): CompleteAutonomousSourcingLearningRunCommand => ({
   aiRunId: ids.aiRun,
   answer: {
-    examples: [1, 2],
-    lines: [{ basedOnLine: null, decisions: [1, 2, 3], text: "A new line" }],
+    lines: [
+      {
+        basedOnLine: null,
+        decisions: [1, 2, 3],
+        persona: 1,
+        text: "A new line",
+      },
+    ],
   },
   claimToken: ids.claimToken,
   cost: { costMicroUsd: 1234, status: "calculated" },
@@ -337,10 +357,14 @@ describe("begin", () => {
         reasoningEffort: "medium",
       },
       promptVersionId: ids.prompt,
+      promptVersionNumber: 2,
     });
     const { text, values } = sql(execute);
     expect(text).toContain(
-      "from private.begin_autonomous_sourcing_learning_attempt_v3(",
+      "from private.begin_autonomous_sourcing_learning_attempt_v4(",
+    );
+    expect(text).toContain(
+      'begun.prompt_version_number as "promptVersionNumber"',
     );
     expect(values).toEqual([ids.run, ids.claimToken]);
   });
@@ -538,6 +562,135 @@ describe("begin", () => {
     }
   });
 
+  it("reads the first prompt version and no other than the domain's", async () => {
+    expect(
+      await repository([
+        beginRow({ promptVersionNumber: 1 }),
+      ]).port.beginAutonomousSourcingLearningAttempt({
+        claimToken: ids.claimToken,
+        runId: ids.run,
+      }),
+    ).toMatchObject({ outcome: "admitted", promptVersionNumber: 1 });
+    for (const promptVersionNumber of [0, 3, 1.5, "2", null, undefined]) {
+      await expect(
+        repository([
+          beginRow({ promptVersionNumber }),
+        ]).port.beginAutonomousSourcingLearningAttempt({
+          claimToken: ids.claimToken,
+          runId: ids.run,
+        }),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
+  it("refuses a context with no personas key, an extra key on a persona or a decision, and a persona that does not add up", async () => {
+    const context = contextJson();
+    const [first, second] = context.decisions as unknown as [
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ];
+    const { personas: _personas, ...withoutPersonas } = context;
+    const { persona: _persona, ...withoutPersonaKey } = first;
+    const drifted: readonly unknown[] = [
+      withoutPersonas,
+      { ...context, personas: "none" },
+      {
+        ...context,
+        personas: [{ active: true, label: "x", number: 1, extra: 1 }],
+      },
+      {
+        ...context,
+        personas: [
+          { active: true, label: "x", number: 1 },
+          { active: false, label: "y", number: 1 },
+        ],
+      },
+      { ...context, personas: [{ active: true, label: "x", number: 0 }] },
+      { ...context, personas: [{ active: true, label: "x", number: 100 }] },
+      { ...context, personas: [{ active: "yes", label: "x", number: 1 }] },
+      {
+        ...context,
+        personas: [{ active: true, label: "x".repeat(81), number: 1 }],
+      },
+      { ...context, personas: [{ active: true, label: "  ", number: 1 }] },
+      {
+        ...context,
+        personas: Array.from({ length: 100 }, (_, index) => ({
+          active: true,
+          label: "x",
+          number: index + 1,
+        })),
+      },
+      { ...context, decisions: [{ ...first, extra: 1 }, second] },
+      { ...context, decisions: [withoutPersonaKey, second] },
+      // A decision names a persona the list does not hold.
+      { ...context, decisions: [{ ...first, persona: 3 }, second] },
+      { ...context, decisions: [{ ...first, persona: 0 }, second] },
+      { ...context, decisions: [{ ...first, persona: 1.5 }, second] },
+      { ...context, decisions: [{ ...first, personaLabel: null }, second] },
+      { ...context, decisions: [{ ...first, personaLabel: "" }, second] },
+      {
+        ...context,
+        decisions: [{ ...first, personaLabel: "x".repeat(81) }, second],
+      },
+      { ...context, decisions: [{ ...first, source: "elsewhere" }, second] },
+      { ...context, decisions: [{ ...first, inferredMustHaves: -1 }, second] },
+      {
+        ...context,
+        decisions: [{ ...first, inferredMustHaves: 101 }, second],
+      },
+      { ...context, decisions: [{ ...first, inferredMustHaves: "2" }, second] },
+      // A decision no persona found carries no label and no scope.
+      {
+        ...context,
+        decisions: [first, { ...second, personaLabel: "Orphan label" }],
+      },
+      { ...context, decisions: [first, { ...second, source: "market" }] },
+    ];
+    for (const value of drifted) {
+      await expect(
+        repository([
+          beginRow({ contextJson: value }),
+        ]).port.beginAutonomousSourcingLearningAttempt({
+          claimToken: ids.claimToken,
+          runId: ids.run,
+        }),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
+  it("accepts a retired persona, a decision no persona found and a market search", async () => {
+    const context = contextJson();
+    const [first, second] = context.decisions;
+    const result = await repository([
+      beginRow({
+        contextJson: {
+          ...context,
+          decisions: [
+            { ...first, persona: 2, personaLabel: "Retired", source: "market" },
+            second,
+          ],
+        },
+      }),
+    ]).port.beginAutonomousSourcingLearningAttempt({
+      claimToken: ids.claimToken,
+      runId: ids.run,
+    });
+    expect(result).toMatchObject({
+      context: {
+        decisions: [
+          { persona: 2, personaLabel: "Retired", source: "market" },
+          { persona: null, personaLabel: null, source: null },
+        ],
+        personas: [
+          { active: true, number: 1 },
+          { active: false, number: 2 },
+        ],
+      },
+      outcome: "admitted",
+    });
+  });
+
   it("refuses a drifted prompt, an attempt number outside the limit and a bad identifier", async () => {
     for (const change of [
       { outputSchemaJson: [] },
@@ -697,6 +850,7 @@ describe("complete", () => {
   it("sends the answer and counts as documents and reads what was written", async () => {
     const { execute, port } = repository([
       {
+        droppedNamedPerson: 1,
         examplesWritten: 2,
         humanLinesKept: 1,
         linesWritten: 3,
@@ -707,6 +861,7 @@ describe("complete", () => {
     expect(
       await port.completeAutonomousSourcingLearningRun(completeCommand()),
     ).toEqual({
+      droppedNamedPerson: 1,
       examplesWritten: 2,
       humanLinesKept: 1,
       linesWritten: 3,
@@ -715,16 +870,23 @@ describe("complete", () => {
     });
     const { text, values } = sql(execute);
     expect(text).toContain(
-      "from private.complete_autonomous_sourcing_learning_run(",
+      "from private.complete_autonomous_sourcing_learning_run_v2(",
+    );
+    expect(text).toContain(
+      'completed.dropped_named_person as "droppedNamedPerson"',
     );
     expect(values).toEqual([
       ids.run,
       ids.claimToken,
       ids.aiRun,
       JSON.stringify({
-        examples: [1, 2],
         lines: [
-          { basedOnLine: null, decisions: [1, 2, 3], text: "A new line" },
+          {
+            basedOnLine: null,
+            decisions: [1, 2, 3],
+            persona: 1,
+            text: "A new line",
+          },
         ],
       }),
       JSON.stringify(counts),
@@ -737,6 +899,7 @@ describe("complete", () => {
 
   it("reads superseded, a refused completion and the stale outcomes", async () => {
     const row = (outcome: string, versionId: string | null = null) => ({
+      droppedNamedPerson: null,
       examplesWritten: null,
       humanLinesKept: null,
       linesWritten: null,
@@ -770,6 +933,7 @@ describe("complete", () => {
 
   it("refuses a drifted completion result", async () => {
     const completed = {
+      droppedNamedPerson: 0,
       examplesWritten: 2,
       humanLinesKept: 1,
       linesWritten: 3,
@@ -777,6 +941,10 @@ describe("complete", () => {
       versionId: ids.version,
     };
     for (const row of [
+      { ...completed, droppedNamedPerson: null },
+      { ...completed, droppedNamedPerson: 51 },
+      { ...completed, droppedNamedPerson: -1 },
+      { ...completed, outcome: "stale", versionId: null },
       { ...completed, versionId: null },
       { ...completed, linesWritten: 51 },
       { ...completed, examplesWritten: -1 },
@@ -812,13 +980,43 @@ describe("complete", () => {
       completeCommand({
         answer: {
           ...answer,
-          examples: Array.from({ length: 51 }, (_, index) => index + 1),
+          lines: [
+            { basedOnLine: null, decisions: [0], persona: null, text: "x" },
+          ],
         },
       }),
       completeCommand({
         answer: {
           ...answer,
-          lines: [{ basedOnLine: null, decisions: [0], text: "x" }],
+          lines: [
+            { basedOnLine: null, decisions: [1, 2, 3], persona: 0, text: "x" },
+          ],
+        },
+      }),
+      completeCommand({
+        answer: {
+          ...answer,
+          lines: [
+            {
+              basedOnLine: null,
+              decisions: [1, 2, 3],
+              persona: 100,
+              text: "x",
+            },
+          ],
+        },
+      }),
+      completeCommand({
+        answer: {
+          ...answer,
+          lines: [
+            {
+              basedOnLine: null,
+              decisions: [1, 2, 3],
+              persona: 1.5,
+              text: "x",
+            },
+          ],
         },
       }),
       completeCommand({
@@ -828,6 +1026,7 @@ describe("complete", () => {
             {
               basedOnLine: null,
               decisions: Array.from({ length: 21 }, (_, index) => index + 1),
+              persona: null,
               text: "x",
             },
           ],
@@ -836,10 +1035,15 @@ describe("complete", () => {
       completeCommand({
         answer: {
           ...answer,
-          lines: [{ basedOnLine: 51, decisions: [1, 2, 3], text: "x" }],
+          lines: [
+            { basedOnLine: 51, decisions: [1, 2, 3], persona: null, text: "x" },
+          ],
         },
       }),
       completeCommand({ counts: { ...counts, droppedUncited: -1 } }),
+      completeCommand({
+        counts: { ...counts, droppedPersonaMismatch: 100_001 },
+      }),
     ]) {
       const { execute, port } = repository([]);
       await expect(
@@ -856,6 +1060,7 @@ describe("complete", () => {
     ] as const) {
       const { execute, port } = repository([
         {
+          droppedNamedPerson: null,
           examplesWritten: null,
           humanLinesKept: null,
           linesWritten: null,

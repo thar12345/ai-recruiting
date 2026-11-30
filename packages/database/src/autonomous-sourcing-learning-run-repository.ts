@@ -2,6 +2,7 @@ import type {
   AutonomousSourcingLearningBrainContext,
   AutonomousSourcingLearningContext,
   AutonomousSourcingLearningProviderFailureCode,
+  AutonomousSourcingPersonaLearningContext,
   AutonomousSourcingLearningRunFailureCode,
   AutonomousSourcingLearningRunWorkerPort,
   BeginAutonomousSourcingLearningAttemptPortResult,
@@ -16,6 +17,7 @@ import type {
 } from "@provena/application";
 import {
   autonomousSourcingLearningAttemptsMaximum,
+  autonomousSourcingLearningCountKeys,
   autonomousSourcingLearningDismissedLinesMaximum,
   autonomousSourcingLearningExampleKinds,
   autonomousSourcingLearningExamplesCeiling,
@@ -25,6 +27,7 @@ import {
   autonomousSourcingLearningRunTriggerKinds,
   autonomousSourcingLearningTriggerRanges,
   autonomousSourcingLearningOriginKinds,
+  autonomousSourcingLearningPromptVersions,
   autonomousSourcingReviewDecisions,
   autonomousSourcingReviewNoteMaxLength,
   autonomousSourcingReviewReasonCodes,
@@ -169,6 +172,7 @@ const beginKeys = [
   "outputSchemaJson",
   "reasoningEffort",
   "contextJson",
+  "promptVersionNumber",
 ] as const;
 const contextKeys = [
   "roleBrain",
@@ -177,6 +181,27 @@ const contextKeys = [
   "decisions",
   "limits",
 ] as const;
+// The persona-aware begin door adds the personas that found the decisions' people and, on each
+// decision, the persona, its label, the scope of its search and the inferred must-have count.
+const personaContextKeys = [...contextKeys, "personas"] as const;
+const personaKeys = ["number", "label", "active"] as const;
+const personaDecisionKeys = [
+  "number",
+  "decision",
+  "judgeVerdict",
+  "kind",
+  "quickPicks",
+  "note",
+  "targetCompany",
+  "persona",
+  "personaLabel",
+  "source",
+  "inferredMustHaves",
+] as const;
+const searchScopes = ["company", "market"] as const;
+const maximumPersonas = 99;
+const maximumPersonaLabelLength = 80;
+const maximumInferredMustHaves = 100;
 const roleBrainKeys = [
   "antiPatterns",
   "locationRule",
@@ -204,6 +229,7 @@ const completeKeys = [
   "humanLinesKept",
   "linesWritten",
   "examplesWritten",
+  "droppedNamedPerson",
 ] as const;
 const deadLetterKeys = ["outcome", "retryAt"] as const;
 
@@ -236,6 +262,63 @@ function readLine(text: unknown, maximum: number): string {
   return line;
 }
 
+/** The personas the begin door lists: numbered from 1 and never repeated, each with a label, or none, and a flag. */
+function readPersonas(value: unknown): readonly Readonly<{
+  active: boolean;
+  label: string | null;
+  number: number;
+}>[] {
+  if (!Array.isArray(value) || value.length > maximumPersonas) fail();
+  const seen = new Set<number>();
+  return value.map((entry: unknown) => {
+    const persona = readRecord(entry, personaKeys);
+    const number = readInteger(persona.number, 1, maximumPersonas);
+    if (seen.has(number) || typeof persona.active !== "boolean") fail();
+    seen.add(number);
+    const label = readNullableString(persona.label);
+    if (
+      label !== null &&
+      (label.trim() === "" ||
+        Array.from(label).length > maximumPersonaLabelLength)
+    ) {
+      fail();
+    }
+    return Object.freeze({ active: persona.active, label, number });
+  });
+}
+
+/** What the begin door says about the persona that found one decision's person. */
+function readFacts(
+  decision: Readonly<Record<string, unknown>>,
+  personaNumbers: ReadonlySet<number>,
+) {
+  const found =
+    decision.persona === null
+      ? null
+      : readInteger(decision.persona, 1, maximumPersonas);
+  const label = readNullableString(decision.personaLabel);
+  const source = readNullableMember(decision.source, searchScopes);
+  if (found === null) {
+    if (label !== null || source !== null) fail();
+  } else if (
+    !personaNumbers.has(found) ||
+    label === null ||
+    label.trim() === "" ||
+    Array.from(label).length > maximumPersonaLabelLength
+  ) {
+    fail();
+  }
+  return {
+    inferredMustHaves:
+      decision.inferredMustHaves === null
+        ? null
+        : readInteger(decision.inferredMustHaves, 0, maximumInferredMustHaves),
+    persona: found,
+    personaLabel: label,
+    source,
+  };
+}
+
 /**
  * The context the learning agent is given, read with exact keys and the limits of the learnings tables.
  * The learning replay's begin door builds the same document, so it is read by this function too.
@@ -243,7 +326,34 @@ function readLine(text: unknown, maximum: number): string {
 export function readAutonomousSourcingLearningContext(
   value: unknown,
 ): AutonomousSourcingLearningContext {
-  const record = readRecord(value, contextKeys);
+  return readContext(value, false);
+}
+
+/**
+ * The persona-aware context: the first one's keys and the personas and the four facts of each decision
+ * the persona-aware begin door adds. A decision names a persona that is among the personas listed, and
+ * a decision no persona found has no label and no scope, so a door that drifted is refused.
+ */
+export function readAutonomousSourcingPersonaLearningContext(
+  value: unknown,
+): AutonomousSourcingPersonaLearningContext {
+  return readContext(value, true);
+}
+
+function readContext(
+  value: unknown,
+  persona: false,
+): AutonomousSourcingLearningContext;
+function readContext(
+  value: unknown,
+  persona: true,
+): AutonomousSourcingPersonaLearningContext;
+function readContext(
+  value: unknown,
+  persona: boolean,
+):
+  AutonomousSourcingLearningContext | AutonomousSourcingPersonaLearningContext {
+  const record = readRecord(value, persona ? personaContextKeys : contextKeys);
   if (
     !Array.isArray(record.lines) ||
     record.lines.length > autonomousSourcingLearningLinesCeiling ||
@@ -256,9 +366,14 @@ export function readAutonomousSourcingLearningContext(
     fail();
   }
   const limits = readRecord(record.limits, limitsKeys);
+  const personas = persona ? readPersonas(record.personas) : [];
+  const personaNumbers = new Set(personas.map((entry) => entry.number));
   const numbers = new Set<number>();
   const decisions = record.decisions.map((entry: unknown) => {
-    const decision = readRecord(entry, decisionKeys);
+    const decision = readRecord(
+      entry,
+      persona ? personaDecisionKeys : decisionKeys,
+    );
     const number = readInteger(decision.number, 1, maximumDecisions);
     if (numbers.has(number)) fail();
     numbers.add(number);
@@ -281,7 +396,9 @@ export function readAutonomousSourcingLearningContext(
       decision.targetCompany === null
         ? null
         : readRecord(decision.targetCompany, targetCompanyKeys);
+    const found = persona ? readFacts(decision, personaNumbers) : {};
     return Object.freeze({
+      ...found,
       decision: readMember(
         decision.decision,
         autonomousSourcingReviewDecisions,
@@ -338,6 +455,7 @@ export function readAutonomousSourcingLearningContext(
   );
   if (humanLines > lines.length) fail();
   return Object.freeze({
+    ...(persona ? { personas: Object.freeze(personas) } : {}),
     decisions: Object.freeze(decisions),
     dismissedLines: Object.freeze(
       record.dismissedLines.map((line: unknown) =>
@@ -413,6 +531,13 @@ function readClaim(
   return Object.freeze({ outcome });
 }
 
+function readPromptVersion(value: unknown): 1 | 2 {
+  const version = readInteger(value, 1, 99);
+  const known: readonly number[] = autonomousSourcingLearningPromptVersions;
+  if (!known.includes(version)) fail();
+  return version as 1 | 2;
+}
+
 function readBegin(
   value: unknown,
 ): BeginAutonomousSourcingLearningAttemptPortResult {
@@ -435,7 +560,7 @@ function readBegin(
       1,
       autonomousSourcingLearningAttemptsMaximum,
     ),
-    context: readAutonomousSourcingLearningContext(row.contextJson),
+    context: readAutonomousSourcingPersonaLearningContext(row.contextJson),
     outcome,
     prompt: Object.freeze({
       jsonSchema: schema,
@@ -447,6 +572,8 @@ function readBegin(
       ),
     }),
     promptVersionId: readUuid(row.promptVersionId),
+    // A version the domain does not know is refused here, so the worker never builds an input for it.
+    promptVersionNumber: readPromptVersion(row.promptVersionNumber),
   });
 }
 
@@ -475,6 +602,11 @@ function readComplete(
   const outcome = readMember(row.outcome, completeOutcomes);
   if (outcome === "completed") {
     return Object.freeze({
+      droppedNamedPerson: readInteger(
+        row.droppedNamedPerson,
+        0,
+        maximumAnswerLines,
+      ),
       examplesWritten: readInteger(
         row.examplesWritten,
         0,
@@ -501,7 +633,8 @@ function readComplete(
   if (
     row.humanLinesKept !== null ||
     row.linesWritten !== null ||
-    row.examplesWritten !== null
+    row.examplesWritten !== null ||
+    row.droppedNamedPerson !== null
   ) {
     fail();
   }
@@ -615,25 +748,19 @@ function recordOperands(
   };
 }
 
-const countKeys = [
-  "droppedDismissed",
-  "droppedDuplicate",
-  "droppedMixedOutcome",
-  "droppedOverLimit",
-  "droppedPersonalData",
-  "droppedProtected",
-  "droppedUncited",
-  "examplesFilled",
-] as const;
+/** A persona number as the begin door numbers them: a whole number from 1 to 99. */
+function personaNumber(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximumPersonas) {
+    throw new Error();
+  }
+  return value;
+}
 
 /** The operands of one completion, checked before anything is sent. */
 function completeOperands(
   command: CompleteAutonomousSourcingLearningRunCommand,
 ) {
-  if (
-    command.answer.lines.length > maximumAnswerLines ||
-    command.answer.examples.length > autonomousSourcingLearningExamplesCeiling
-  ) {
+  if (command.answer.lines.length > maximumAnswerLines) {
     throw new Error();
   }
   const number = (value: number) => {
@@ -643,7 +770,6 @@ function completeOperands(
     return value;
   };
   const answer = {
-    examples: command.answer.examples.map(number),
     lines: command.answer.lines.map((line) => {
       if (
         line.decisions.length > maximumLineCitations ||
@@ -660,12 +786,17 @@ function completeOperands(
                 autonomousSourcingLearningLinesCeiling,
               ),
         decisions: line.decisions.map(number),
+        persona: line.persona === null ? null : personaNumber(line.persona),
         text: line.text,
       };
     }),
   };
+  // The keys are the domain's, in code-point order, so the door reads exactly what the application counted.
   const counts = Object.fromEntries(
-    countKeys.map((key) => [key, requireCount(command.counts[key], 100_000)]),
+    autonomousSourcingLearningCountKeys.map((key) => [
+      key,
+      requireCount(command.counts[key], 100_000),
+    ]),
   );
   return {
     aiRunId: requireUuid(command.aiRunId),
@@ -712,8 +843,9 @@ export function createAutonomousSourcingLearningRunWorkerRepository(
             begun.prompt_template as "promptTemplate",
             begun.output_schema_json as "outputSchemaJson",
             begun.reasoning_effort as "reasoningEffort",
-            begun.context_json as "contextJson"
-          from private.begin_autonomous_sourcing_learning_attempt_v3(
+            begun.context_json as "contextJson",
+            begun.prompt_version_number as "promptVersionNumber"
+          from private.begin_autonomous_sourcing_learning_attempt_v4(
             ${runId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid) as begun
         `;
         return readBegin(rows);
@@ -739,8 +871,9 @@ export function createAutonomousSourcingLearningRunWorkerRepository(
           select completed.outcome, completed.version_id as "versionId",
             completed.human_lines_kept as "humanLinesKept",
             completed.lines_written as "linesWritten",
-            completed.examples_written as "examplesWritten"
-          from private.complete_autonomous_sourcing_learning_run(
+            completed.examples_written as "examplesWritten",
+            completed.dropped_named_person as "droppedNamedPerson"
+          from private.complete_autonomous_sourcing_learning_run_v2(
             ${operands.runId}::pg_catalog.uuid,
             ${operands.claimToken}::pg_catalog.uuid,
             ${operands.aiRunId}::pg_catalog.uuid,

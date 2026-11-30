@@ -863,6 +863,149 @@ describe("fit judge repository", () => {
   });
 });
 
+describe("the examples door", () => {
+  const command = {
+    aiRunId: ids.run.toUpperCase(),
+    batchClaimToken: ids.batchClaim.toUpperCase(),
+    batchId: ids.batch.toUpperCase(),
+  };
+  const example = (change: Record<string, unknown> = {}) => ({
+    outcome: "rejected",
+    profileJson: { headline: "Payments lead", profileText: "Led a team." },
+    rejectReasons: ["wrong_level", "location"],
+    ...change,
+  });
+
+  it("reads the decisions the judge may learn from, as outcome, reasons and profile, and sends normalized ids", async () => {
+    const execute = executorReturning([
+      {
+        examplesJson: [
+          example(),
+          example({ outcome: "approved", rejectReasons: [] }),
+        ],
+        outcome: "loaded",
+      },
+    ]);
+    await expect(
+      doors(execute).loadAutonomousSourcingFitJudgeExamples(command),
+    ).resolves.toEqual({
+      examples: [
+        {
+          outcome: "rejected",
+          profileJson: {
+            headline: "Payments lead",
+            profileText: "Led a team.",
+          },
+          rejectReasons: ["wrong_level", "location"],
+        },
+        {
+          outcome: "approved",
+          profileJson: {
+            headline: "Payments lead",
+            profileText: "Led a team.",
+          },
+          rejectReasons: [],
+        },
+      ],
+      outcome: "loaded",
+    });
+    expect(textOf(execute)).toContain(
+      "from private.load_autonomous_sourcing_fit_judge_examples(",
+    );
+    expect(valuesOf(execute)).toEqual([ids.batch, ids.batchClaim, ids.run]);
+  });
+
+  it("reads none, and every refusal as its outcome alone", async () => {
+    await expect(
+      doors(
+        executorReturning([{ examplesJson: [], outcome: "loaded" }]),
+      ).loadAutonomousSourcingFitJudgeExamples(command),
+    ).resolves.toEqual({ examples: [], outcome: "loaded" });
+    for (const outcome of ["stale", "not_found", "invalid_request"] as const) {
+      await expect(
+        doors(
+          executorReturning([{ examplesJson: null, outcome }]),
+        ).loadAutonomousSourcingFitJudgeExamples(command),
+      ).resolves.toEqual({ outcome });
+    }
+  });
+
+  it("refuses an answer that is not exactly what the door gives", async () => {
+    const loaded = (examples: unknown) => ({
+      examplesJson: examples,
+      outcome: "loaded",
+    });
+    for (const row of [
+      { examplesJson: [], outcome: "elsewhere" },
+      { examplesJson: [example()], outcome: "stale" },
+      { examplesJson: [], outcome: "not_found" },
+      { examplesJson: null, outcome: "loaded" },
+      loaded("none"),
+      loaded([example({ note: "A Member's note" })]),
+      loaded([example({ outcome: "maybe" })]),
+      loaded([
+        example({ outcome: "approved", rejectReasons: ["wrong_level"] }),
+      ]),
+      loaded([example({ rejectReasons: ["made_up"] })]),
+      loaded([example({ rejectReasons: ["wrong_level", "wrong_level"] })]),
+      loaded([example({ rejectReasons: "wrong_level" })]),
+      loaded([example({ profileJson: "text" })]),
+      loaded([example({ profileJson: null })]),
+      loaded([example({ profileJson: [] })]),
+      loaded(Array.from({ length: 51 }, () => example())),
+      { ...loaded([]), extra: 1 },
+    ]) {
+      await expect(
+        doors(executorReturning([row])).loadAutonomousSourcingFitJudgeExamples(
+          command,
+        ),
+      ).rejects.toBeInstanceOf(RepositoryError);
+    }
+    await expect(
+      doors(executorReturning([])).loadAutonomousSourcingFitJudgeExamples(
+        command,
+      ),
+    ).rejects.toBeInstanceOf(RepositoryError);
+  });
+
+  it("refuses an identifier that is not a UUID before any query", async () => {
+    for (const bad of [
+      { ...command, batchId: "nope" },
+      { ...command, batchClaimToken: "nope" },
+      { ...command, aiRunId: "nope" },
+    ]) {
+      const execute = executorReturning([]);
+      await expect(
+        doors(execute).loadAutonomousSourcingFitJudgeExamples(bad),
+      ).rejects.toBeInstanceOf(RepositoryError);
+      expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
+  it("is served to the worker runtime only", async () => {
+    prisma.query.mockReset();
+    const web = createDatabase("postgresql://web.invalid/db", {
+      runtime: "web",
+    });
+    await expect(
+      web.loadAutonomousSourcingFitJudgeExamples(command),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prisma.query).not.toHaveBeenCalled();
+    await web.close();
+    const worker = createDatabase("postgresql://worker.invalid/db", {
+      runtime: "worker",
+    });
+    prisma.query.mockResolvedValue([{ examplesJson: null, outcome: "stale" }]);
+    await expect(
+      worker.loadAutonomousSourcingFitJudgeExamples(command),
+    ).resolves.toEqual({ outcome: "stale" });
+    await worker.close();
+    await expect(
+      worker.loadAutonomousSourcingFitJudgeExamples(command),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+  });
+});
+
 describe("the client's fit judge doors", () => {
   beforeEach(() => {
     prisma.query.mockReset();

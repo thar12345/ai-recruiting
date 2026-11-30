@@ -7,6 +7,7 @@ import type {
   BeginAutonomousSourcingFitJudgementCommand,
   BeginAutonomousSourcingFitJudgementPortResult,
   CloseAutonomousSourcingFitJudgeStagePortResult,
+  LoadAutonomousSourcingFitJudgeExamplesPortResult,
   LoadAutonomousSourcingFitJudgeStagePortResult,
   PinAutonomousSourcingFitJudgePromptPortResult,
   PlanAutonomousSourcingFitJudgementsPortResult,
@@ -26,8 +27,11 @@ import {
   autonomousSourcingFitJudgeStageOutcomes,
   autonomousSourcingFitRejectionCodes,
   autonomousSourcingFitRejectionSections,
+  autonomousSourcingLearningExamplesCeiling,
   autonomousSourcingPersonaEmployments,
   autonomousSourcingReadings,
+  autonomousSourcingReviewDecisions,
+  autonomousSourcingReviewReasonCodes,
   autonomousSourcingRolePersonaEducationLevels,
   autonomousSourcingSeniorityFits,
   autonomousSourcingVerdicts,
@@ -153,6 +157,14 @@ const settleKeys = [
   "batchStatus",
 ] as const;
 const closeKeys = ["outcome", "notReachedCount"] as const;
+const exampleOutcomes = [
+  "loaded",
+  "stale",
+  "not_found",
+  "invalid_request",
+] as const;
+const exampleKeys = ["outcome", "examplesJson"] as const;
+const exampleRowKeys = ["outcome", "rejectReasons", "profileJson"] as const;
 
 const beginRefusals = autonomousSourcingFitJudgeBeginOutcomes.filter(
   (outcome) => outcome !== "admitted",
@@ -399,6 +411,58 @@ export function readBegin(
     }),
     seniorityBand: readBand(row.seniorityBandJson),
     turn: readInteger(row.turn, 1, 2) as 1 | 2,
+  });
+}
+
+/**
+ * What the examples door answers: the decisions the fit judge may learn from, each as the outcome, the
+ * reasons the Member picked for a rejection and the profile as stored, which the application projects to
+ * the judge's blind form. An approval carries no reason, and nothing else is accepted.
+ */
+function readExamples(
+  row: Readonly<Record<string, unknown>>,
+): LoadAutonomousSourcingFitJudgeExamplesPortResult {
+  const outcome = readMember(row.outcome, exampleOutcomes);
+  if (outcome !== "loaded") {
+    if (row.examplesJson !== null) fail();
+    return Object.freeze({ outcome });
+  }
+  const list = row.examplesJson;
+  if (
+    !Array.isArray(list) ||
+    list.length > autonomousSourcingLearningExamplesCeiling
+  ) {
+    fail();
+  }
+  return Object.freeze({
+    examples: Object.freeze(
+      list.map((entry: unknown) => {
+        const example = readRecord(entry, exampleRowKeys);
+        const decision = readMember(
+          example.outcome,
+          autonomousSourcingReviewDecisions,
+        );
+        const reasons = example.rejectReasons;
+        if (
+          !Array.isArray(reasons) ||
+          reasons.length > autonomousSourcingReviewReasonCodes.length ||
+          (decision === "approved" && reasons.length > 0) ||
+          !isRecord(example.profileJson)
+        ) {
+          fail();
+        }
+        const codes = reasons.map((code: unknown) =>
+          readMember(code, autonomousSourcingReviewReasonCodes),
+        );
+        if (new Set(codes).size !== codes.length) fail();
+        return Object.freeze({
+          outcome: decision,
+          profileJson: example.profileJson,
+          rejectReasons: Object.freeze(codes),
+        });
+      }),
+    ),
+    outcome,
   });
 }
 
@@ -686,6 +750,25 @@ export function createAutonomousSourcingFitJudgeRepository(
             ${cycleId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid) as closed
         `;
         return readClose(readSingleRow(rows, closeKeys));
+      }),
+    loadAutonomousSourcingFitJudgeExamples: (
+      command: Readonly<{
+        batchId: string;
+        batchClaimToken: string;
+        aiRunId: string;
+      }>,
+    ) =>
+      run(async () => {
+        const batchId = requireUuid(command.batchId);
+        const batchClaimToken = requireUuid(command.batchClaimToken);
+        const aiRunId = requireUuid(command.aiRunId);
+        const rows = await execute`
+          select loaded.outcome, loaded.examples_json as "examplesJson"
+          from private.load_autonomous_sourcing_fit_judge_examples(
+            ${batchId}::pg_catalog.uuid, ${batchClaimToken}::pg_catalog.uuid,
+            ${aiRunId}::pg_catalog.uuid) as loaded
+        `;
+        return readExamples(readSingleRow(rows, exampleKeys));
       }),
     loadAutonomousSourcingFitJudgeStage: (
       command: Readonly<{ cycleId: string; claimToken: string }>,
