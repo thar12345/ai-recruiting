@@ -264,7 +264,7 @@ select is((select pg_catalog.array_agg(index_row.indexname::text order by index_
   from pg_catalog.pg_indexes as index_row where index_row.schemaname = 'app'
     and index_row.indexname in ('context_requests_brain_build_key', 'context_requests_open_follow_up_key')),
   array['context_requests_brain_build_key', 'context_requests_open_follow_up_key'], 'both unique indexes exist');
-select ok((select pg_catalog.pg_get_indexdef(index_row.indexrelid) like '%UNIQUE%(brain_build_id)%brain_build_id IS NOT NULL%'
+select ok((select pg_catalog.pg_get_indexdef(index_row.indexrelid) like '%UNIQUE%(brain_build_id, company_id)%brain_build_id IS NOT NULL%'
   from pg_catalog.pg_index as index_row where index_row.indexrelid = 'app.context_requests_brain_build_key'::regclass),
   'a build has at most one follow-up');
 select ok((select pg_catalog.pg_get_indexdef(index_row.indexrelid) like '%UNIQUE%(company_id, role_id, queued_by)%NULLS NOT DISTINCT%'

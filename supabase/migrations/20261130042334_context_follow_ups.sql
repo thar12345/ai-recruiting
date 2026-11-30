@@ -50,7 +50,7 @@ alter table app.context_requests
     and (kind <> 'follow_up' or queued_by in ('brain_build', 'member')));
 
 create unique index context_requests_brain_build_key
-  on app.context_requests (brain_build_id) where brain_build_id is not null;
+  on app.context_requests (brain_build_id, company_id) where brain_build_id is not null;
 create unique index context_requests_open_follow_up_key
   on app.context_requests (company_id, role_id, queued_by) nulls not distinct
   where kind = 'follow_up' and status in ('queued', 'in_progress');
