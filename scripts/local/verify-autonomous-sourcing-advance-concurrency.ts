@@ -32,6 +32,13 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * round. The sweep takes the Role without waiting and answers busy for a Role another session
  * holds; a Member waits for it. Either way a Role ends with one settings row, one build and one
  * start, and a start is settled once.
+ * PRO-800 adds the next round rules: a Member's pause against the persona round's next-round door
+ * and against the per-company visit, a Member's extra round and a target change against the persona
+ * visit, each in both orders, and two Resumes of one key. A Member's door takes the Company and the
+ * Role and waits for them; the visit skips them and answers busy. A pause committed before a door
+ * opens a round is seen by it (held, or paused by the cycle gate); a pause that waits for an open
+ * lets the round run on, so a round in flight is never stopped. A Resume of one key lifts a pause
+ * once and replays the second time, with one audit row and one event.
  */
 
 export function parseAutonomousSourcingAdvanceConcurrencyArguments(
@@ -2189,6 +2196,527 @@ async function twoStartRecords(
   }
 }
 
+// ---------------------------------------------------------------------------
+// PRO-800: the next round rules
+// ---------------------------------------------------------------------------
+
+const memberPauseSql = `select outcome, lock_version::text as "lockVersion", was_replayed as "wasReplayed"
+  from private.pause_autonomous_sourcing_by_member($1::uuid, $2::uuid, $3::uuid, $4::int8, $5::uuid, $6::uuid)`;
+const resumeV2Sql = `select outcome, lifted, lock_version::text as "lockVersion", was_replayed as "wasReplayed"
+  from private.resume_autonomous_sourcing_v2($1::uuid, $2::uuid, $3::uuid, $4::int8, $5::uuid, $6::uuid)`;
+const extraRoundSql = `select outcome, lock_version::text as "lockVersion", was_replayed as "wasReplayed"
+  from private.request_autonomous_sourcing_extra_round($1::uuid, $2::uuid, $3::uuid, $4::int8, $5::uuid, $6::uuid)`;
+const weeklyTargetSql = `select outcome
+  from private.update_role_weekly_approval_target($1::uuid, $2::uuid, $3::uuid, $4::int2, $5::int2, $6::uuid)`;
+const personaVisitSql = `select outcome, state, hold, start_trigger as "startTrigger"
+  from private.advance_autonomous_sourcing_persona_role($1::uuid, $2::uuid)`;
+const nextRoundSql = `select outcome, cycle_id::text as "cycleId"
+  from private.open_autonomous_sourcing_next_persona_cycle($1::uuid, $2::uuid, 'threshold', $3::uuid, $4::uuid)`;
+const approveSql = `select outcome
+  from private.approve_autonomous_sourcing_result($1::uuid, $2::uuid, $3::uuid, $4::uuid, null, '{}'::text[], null, 4200, $5::uuid, $6::uuid)`;
+
+type MemberDoor = Readonly<{
+  outcome: string;
+  lockVersion: string;
+  wasReplayed: boolean;
+}>;
+type PersonaVisit = Readonly<{
+  outcome: string;
+  state: string | null;
+  hold: string | null;
+  startTrigger: string | null;
+}>;
+type NextRound = Readonly<{ outcome: string; cycleId: string | null }>;
+
+function memberValues(
+  world: World,
+  roleId: string,
+  lock: string,
+  key: string = randomUUID(),
+): readonly unknown[] {
+  return [world.member.id, world.member.auth, roleId, lock, key, randomUUID()];
+}
+
+async function settingsLock(owner: Client, roleId: string): Promise<string> {
+  const result = await as<{ lock: string }>(
+    owner,
+    "provena_migrator",
+    "select lock_version::text as lock from app.autonomous_sourcing_settings where role_id=$1::uuid",
+    [roleId],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0].lock;
+}
+
+/** A persona Role whose newest round has ended and was decided enough, so it is ready for the next. */
+async function createReadyPersonaRole(owner: Client, world: World) {
+  const role = await createPersonaRole(owner, world);
+  const opened = await as<PersonaOpen>(
+    owner,
+    "provena_worker",
+    openPersonaSql,
+    openPersonaValues(role),
+  );
+  assert.equal(opened.rows[0]?.outcome, "opened");
+  await script(
+    owner,
+    "provena_migrator",
+    `update app.autonomous_sourcing_cycles set status='completed', completed_at=pg_catalog.now(),
+       reject_sample_drawn_at=pg_catalog.now()
+     where role_id='${role.roleId}';`,
+  );
+  return role;
+}
+
+/** A per-company Role whose newest cycle has ended and was decided enough. */
+async function createReadyPerCompanyRole(owner: Client, world: World) {
+  const roleId = await createRole(owner, world);
+  const job = randomUUID();
+  const cycle = randomUUID();
+  await script(
+    owner,
+    "provena_migrator",
+    `insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,idempotency_key,input_json,correlation_id,completed_at)
+       values('${job}','fixture-cycle-job','bulk','autonomous_sourcing_cycle','${cycle}','succeeded',1,'${job}','{}'::jsonb,'${randomUUID()}',pg_catalog.now());
+     insert into app.autonomous_sourcing_cycles(id,role_id,cycle_number,status,trigger,policy_version_id,role_brain_version_id,job_run_id,completed_at,reject_sample_drawn_at)
+       select '${cycle}','${roleId}',1,'completed','manual',
+         (select id from app.autonomous_sourcing_policy_versions order by version_number desc limit 1),
+         latest_approved_version_id,'${job}',pg_catalog.now(),pg_catalog.now()
+       from app.role_brains where role_id='${roleId}';`,
+  );
+  return roleId;
+}
+
+/**
+ * A Member's approval of one result of the Role's newest round, by the review door, so the Role
+ * has one approval this week: a result of a company, a persona and a search, judged and queued.
+ */
+async function approveOneResult(owner: Client, world: World, roleId: string) {
+  const ids = Array.from({ length: 8 }, () => randomUUID());
+  const [target, version, search, person, snapshot, result, batch, judgement] =
+    ids as [string, string, string, string, string, string, string, string];
+  await script(
+    owner,
+    "provena_migrator",
+    `insert into app.autonomous_sourcing_target_companies(id,role_id,provider_company_id,name,domain,source_group,rank,status)
+       values('${target}','${roleId}','exa-ap-${target}','Approval Pay','ap-${target}.example.test','recommended',90,'queued');
+     insert into app.autonomous_sourcing_persona_versions(id,role_id,target_company_id,version_number,origin,schema_version,persona_json,rationale,created_by_member_id,role_brain_version_id)
+       select '${version}','${roleId}','${target}',1,'human_edit',1,
+         pg_catalog.jsonb_build_object('schemaVersion',1,
+           'company',pg_catalog.jsonb_build_object('targetCompanyId','${target}'::uuid,'providerCompanyId','exa-ap-${target}'),
+           'employment','current','titles',pg_catalog.jsonb_build_array('Staff Engineer'),
+           'locations',pg_catalog.jsonb_build_array('London'),
+           'experienceYears',pg_catalog.jsonb_build_object('min',5,'max',12),
+           'minTenureMonths',12,'education',null,'sourceGroup','recommended',
+           'rationale','Senior engineers who run payment systems at scale.'),
+         'Senior engineers who run payment systems at scale.','${world.member.id}',latest_approved_version_id
+       from app.role_brains where role_id='${roleId}';
+     insert into app.autonomous_sourcing_searches(id,role_id,cycle_id,target_company_id,persona_version_id)
+       select '${search}','${roleId}',(select id from app.autonomous_sourcing_cycles where role_id='${roleId}' order by cycle_number desc limit 1),'${target}','${version}';
+     insert into app.people(id,full_name) values('${person}','Lane Quillfeather');
+     insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,profile_json,content_checksum,observed_at)
+       values('${snapshot}','${person}',5,'Lane Quillfeather',
+         pg_catalog.jsonb_build_object('schemaVersion',5,'profileText','Led card payment systems.'),'lane-${snapshot}',pg_catalog.now());
+     insert into app.autonomous_sourcing_results(id,role_id,person_id,profile_snapshot_id,first_cycle_id,search_id,target_company_id,status)
+       select '${result}','${roleId}','${person}','${snapshot}',cycle_id,'${search}','${target}','awaiting_judgement'
+       from app.autonomous_sourcing_searches where id='${search}';
+     insert into app.autonomous_sourcing_judgement_batches(id,role_id,cycle_id,batch_index,status,result_ids,attempt_count,settled_at)
+       select '${batch}','${roleId}',cycle_id,0,'persisted',array['${result}'::uuid],1,pg_catalog.now()
+       from app.autonomous_sourcing_searches where id='${search}';
+     insert into app.autonomous_sourcing_judgements(id,role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version,seniority_level,seniority_fit)
+       select '${judgement}','${roleId}','${result}',search.cycle_id,'${batch}',1,'judged','maybe','maybe',
+         pg_catalog.jsonb_build_array(
+           pg_catalog.jsonb_build_object('stableKey','must_have:1','modelReading','met','reading','met','evidence','Led card payment systems.'),
+           pg_catalog.jsonb_build_object('stableKey','must_have:2','modelReading','cant_tell','reading','cant_tell','evidence',null)),
+         '[]'::jsonb,'The profile fits the role as the Role Brain describes it.',
+         (select id from app.ai_prompt_versions where capability='autonomous_sourcing_judgement'),
+         brain.latest_approved_version_id,'${snapshot}',1,'senior','within'
+       from app.autonomous_sourcing_searches as search
+       cross join app.role_brains as brain
+       where search.id='${search}' and brain.role_id='${roleId}';
+     update app.autonomous_sourcing_results set status='queued' where id='${result}';`,
+  );
+  const approved = await as<{ outcome: string }>(
+    owner,
+    "provena_web",
+    approveSql,
+    [
+      world.member.id,
+      world.member.auth,
+      roleId,
+      result,
+      randomUUID(),
+      randomUUID(),
+    ],
+  );
+  assert.equal(approved.rows[0]?.outcome, "approved");
+}
+
+/** A persona Role the weekly target holds: one approval this week against a target of one. */
+async function createHeldPersonaRole(owner: Client, world: World) {
+  const role = await createReadyPersonaRole(owner, world);
+  await script(
+    owner,
+    "provena_migrator",
+    `update app.roles set weekly_approval_target=1 where id='${role.roleId}';`,
+  );
+  await approveOneResult(owner, world, role.roleId);
+  return role;
+}
+
+async function personaVisitOf(
+  connection: Client,
+  roleId: string,
+): Promise<PersonaVisit> {
+  const result = await as<PersonaVisit>(
+    connection,
+    "provena_worker",
+    personaVisitSql,
+    [roleId, randomUUID()],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0];
+}
+
+const visitText = (visited: PersonaVisit) =>
+  `${visited.outcome}:${visited.state ?? "-"}:${visited.hold ?? "-"}:${visited.startTrigger ?? "-"}`;
+
+/** What a Role holds of the next round rules, as one string: the pause, its cycles and the events. */
+async function nextRoundState(owner: Client, roleId: string) {
+  const result = await as<{ held: string }>(
+    owner,
+    "provena_migrator",
+    `select
+       (select (member_paused_at is not null)::text||':'||(extra_round_week_start is not null)::text
+         from app.autonomous_sourcing_settings where role_id=$1::uuid)
+       ||'/'||(select pg_catalog.count(*) from app.autonomous_sourcing_cycles where role_id=$1::uuid)::text
+       ||'/'||coalesce((select status from app.autonomous_sourcing_cycles where role_id=$1::uuid order by cycle_number desc limit 1), '-')
+       ||'/'||(select pg_catalog.count(*) from app.outbox_events
+         where event_type='provena/autonomous-sourcing-persona-advance.requested.v1' and aggregate_id=$1::uuid)::text
+       ||'/'||(select pg_catalog.count(*) from app.audit_events
+         where action in ('autonomous_sourcing.member_paused','autonomous_sourcing.member_resumed','autonomous_sourcing.extra_round_requested')
+           and resource_id=$1::uuid)::text as held`,
+    [roleId],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0].held;
+}
+
+/**
+ * A Member's pause and the persona round's next-round door, in both orders. A pause that commits
+ * first is seen by the door, which answers held and opens nothing. A door that holds the Role first
+ * opens its round and the pause waits for it, then pauses: the round keeps running.
+ */
+async function pauseAgainstNextPersonaCycle(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // The pause holds the Role first.
+  {
+    const role = await createReadyPersonaRole(owner, world);
+    const lock = await settingsLock(owner, role.roleId);
+    const paused = await holdAs<MemberDoor>(
+      first,
+      "provena_web",
+      memberPauseSql,
+      memberValues(world, role.roleId, lock),
+    );
+    assert.equal(paused.outcome, "paused");
+    const waiting = await startBlockedAs<NextRound>(
+      owner,
+      second,
+      "provena_worker",
+      nextRoundSql,
+      [role.roleId, role.brief, randomUUID(), randomUUID()],
+    );
+    await first.query("commit");
+    const late = await waiting.pending;
+    await second.query("commit");
+    assert.equal(late.rows[0]?.outcome, "held");
+    assert.equal(late.rows[0]?.cycleId, null);
+    assert.equal(
+      await nextRoundState(owner, role.roleId),
+      "true:false/1/completed/0/1",
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+  // The door holds the Role first.
+  {
+    const role = await createReadyPersonaRole(owner, world);
+    const lock = await settingsLock(owner, role.roleId);
+    const opened = await holdAs<NextRound>(
+      first,
+      "provena_worker",
+      nextRoundSql,
+      [role.roleId, role.brief, randomUUID(), randomUUID()],
+    );
+    assert.equal(opened.outcome, "opened");
+    assert.ok(opened.cycleId);
+    const waiting = await startBlockedAs<MemberDoor>(
+      owner,
+      second,
+      "provena_web",
+      memberPauseSql,
+      memberValues(world, role.roleId, lock),
+    );
+    await first.query("commit");
+    const late = await waiting.pending;
+    await second.query("commit");
+    // The settings row was locked by the door, so the lock version the Member read still holds.
+    assert.equal(late.rows[0]?.outcome, "paused");
+    assert.equal(
+      await nextRoundState(owner, role.roleId),
+      "true:false/2/queued/0/1",
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+}
+
+/**
+ * A Member's pause and the per-company visit, in both orders. The visit skips a Role the pause
+ * holds and answers busy. After the pause commits the visit finds the cycle gate refusing and opens
+ * nothing. A visit that opened a cycle first makes the pause wait, and the cycle runs on.
+ */
+async function pauseAgainstPerCompanyVisit(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // The pause holds the Role first.
+  {
+    const roleId = await createReadyPerCompanyRole(owner, world);
+    const lock = await settingsLock(owner, roleId);
+    const paused = await holdAs<MemberDoor>(
+      first,
+      "provena_web",
+      memberPauseSql,
+      memberValues(world, roleId, lock),
+    );
+    assert.equal(paused.outcome, "paused");
+    assert.equal((await visit(second, roleId)).outcome, "busy");
+    await first.query("commit");
+    assert.equal((await visit(second, roleId)).outcome, "waiting");
+    assert.equal(await cycleCount(owner, roleId), "1");
+    await disableRole(owner, roleId, world.member);
+  }
+  // The visit holds the Role first.
+  {
+    const roleId = await createReadyPerCompanyRole(owner, world);
+    const lock = await settingsLock(owner, roleId);
+    const started = await holdAs<Visit>(
+      first,
+      "provena_worker",
+      visitSql,
+      visitValues(roleId),
+    );
+    assert.equal(started.outcome, "started");
+    const waiting = await startBlockedAs<MemberDoor>(
+      owner,
+      second,
+      "provena_web",
+      memberPauseSql,
+      memberValues(world, roleId, lock),
+    );
+    await first.query("commit");
+    const late = await waiting.pending;
+    await second.query("commit");
+    assert.equal(late.rows[0]?.outcome, "paused");
+    assert.equal(await cycleCount(owner, roleId), "2");
+    await disableRole(owner, roleId, world.member);
+  }
+}
+
+/**
+ * A Member's extra round and the persona visit, in both orders. A grant that holds the Role makes
+ * the visit answer busy, and the visit after it finds the Role ready. A visit that holds the Role
+ * first answers held, then the grant waits, lands, and the next visit finds the Role ready.
+ */
+async function extraRoundAgainstPersonaVisit(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // The grant holds the Role first.
+  {
+    const role = await createHeldPersonaRole(owner, world);
+    assert.equal(
+      visitText(await personaVisitOf(second, role.roleId)),
+      "held:starting:weekly_target_met:threshold",
+    );
+    const lock = await settingsLock(owner, role.roleId);
+    const granted = await holdAs<MemberDoor>(
+      first,
+      "provena_web",
+      extraRoundSql,
+      memberValues(world, role.roleId, lock),
+    );
+    assert.equal(granted.outcome, "requested");
+    assert.equal((await personaVisitOf(second, role.roleId)).outcome, "busy");
+    await first.query("commit");
+    assert.equal(
+      visitText(await personaVisitOf(second, role.roleId)),
+      "ready:starting:-:threshold",
+    );
+    assert.equal(
+      await nextRoundState(owner, role.roleId),
+      "false:true/1/completed/1/1",
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+  // The visit holds the Role first.
+  {
+    const role = await createHeldPersonaRole(owner, world);
+    const lock = await settingsLock(owner, role.roleId);
+    const visited = await holdAs<PersonaVisit>(
+      first,
+      "provena_worker",
+      personaVisitSql,
+      [role.roleId, randomUUID()],
+    );
+    assert.equal(
+      visitText(visited),
+      "held:starting:weekly_target_met:threshold",
+    );
+    const waiting = await startBlockedAs<MemberDoor>(
+      owner,
+      second,
+      "provena_web",
+      extraRoundSql,
+      memberValues(world, role.roleId, lock),
+    );
+    await first.query("commit");
+    const late = await waiting.pending;
+    await second.query("commit");
+    assert.equal(late.rows[0]?.outcome, "requested");
+    assert.equal(
+      visitText(await personaVisitOf(second, role.roleId)),
+      "ready:starting:-:threshold",
+    );
+    assert.equal(
+      await nextRoundState(owner, role.roleId),
+      "false:true/1/completed/1/1",
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+}
+
+/**
+ * A change of the weekly target and the persona visit, in both orders. The change takes the Role
+ * and the visit that meets it answers busy; a visit that holds the Role makes the change wait. Either
+ * way the next visit reads the new target: raised past the approvals it finds the Role ready.
+ */
+async function targetAgainstPersonaVisit(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // The change holds the Role first.
+  {
+    const role = await createHeldPersonaRole(owner, world);
+    const changed = await holdAs<{ outcome: string }>(
+      first,
+      "provena_web",
+      weeklyTargetSql,
+      [world.member.id, world.member.auth, role.roleId, 1, 2, randomUUID()],
+    );
+    assert.equal(changed.outcome, "updated");
+    assert.equal((await personaVisitOf(second, role.roleId)).outcome, "busy");
+    await first.query("commit");
+    assert.equal(
+      visitText(await personaVisitOf(second, role.roleId)),
+      "ready:starting:-:threshold",
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+  // The visit holds the Role first.
+  {
+    const role = await createHeldPersonaRole(owner, world);
+    const visited = await holdAs<PersonaVisit>(
+      first,
+      "provena_worker",
+      personaVisitSql,
+      [role.roleId, randomUUID()],
+    );
+    assert.equal(
+      visitText(visited),
+      "held:starting:weekly_target_met:threshold",
+    );
+    const waiting = await startBlockedAs<{ outcome: string }>(
+      owner,
+      second,
+      "provena_web",
+      weeklyTargetSql,
+      [world.member.id, world.member.auth, role.roleId, 1, 2, randomUUID()],
+    );
+    await first.query("commit");
+    const late = await waiting.pending;
+    await second.query("commit");
+    assert.equal(late.rows[0]?.outcome, "updated");
+    assert.equal(
+      visitText(await personaVisitOf(second, role.roleId)),
+      "ready:starting:-:threshold",
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+}
+
+/**
+ * Two Resumes of one key for a Member's pause, in both orders: the one that holds the Role lifts the
+ * pause, the other waits and replays what it lifted. There is one audit row of the lift, one event
+ * for the persona Role, and no pause left.
+ */
+async function twoResumesOfOneKey(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const [holder, contender] of [
+    [first, second],
+    [second, first],
+  ] as const) {
+    const role = await createReadyPersonaRole(owner, world);
+    await script(
+      owner,
+      "provena_migrator",
+      `update app.autonomous_sourcing_settings set member_paused_at=pg_catalog.now(),
+         member_paused_by_member_id='${world.member.id}', lock_version=lock_version+1
+       where role_id='${role.roleId}';`,
+    );
+    const lock = await settingsLock(owner, role.roleId);
+    const values = memberValues(world, role.roleId, lock);
+    const lifted = await holdAs<{ outcome: string; lifted: string | null }>(
+      holder,
+      "provena_web",
+      resumeV2Sql,
+      values,
+    );
+    assert.equal(lifted.outcome, "resumed");
+    assert.equal(lifted.lifted, "member_paused");
+    const waiting = await startBlockedAs<{
+      outcome: string;
+      lifted: string | null;
+      wasReplayed: boolean;
+    }>(owner, contender, "provena_web", resumeV2Sql, values);
+    await holder.query("commit");
+    const late = await waiting.pending;
+    await contender.query("commit");
+    assert.equal(late.rows[0]?.outcome, "replayed");
+    assert.equal(late.rows[0]?.lifted, "member_paused");
+    assert.equal(late.rows[0]?.wasReplayed, true);
+    assert.equal(
+      await nextRoundState(owner, role.roleId),
+      "false:false/1/completed/1/1",
+    );
+    await disableRole(owner, role.roleId, world.member);
+  }
+}
+
 /** Every race the lane runs, in order. The test pins the names so none is dropped silently. */
 const races = [
   ["twoVisits", twoVisits],
@@ -2208,6 +2736,11 @@ const races = [
   ["enrolAgainstMemberStart", enrolAgainstMemberStart],
   ["enrolAgainstMove", enrolAgainstMove],
   ["twoStartRecords", twoStartRecords],
+  ["pauseAgainstNextPersonaCycle", pauseAgainstNextPersonaCycle],
+  ["pauseAgainstPerCompanyVisit", pauseAgainstPerCompanyVisit],
+  ["extraRoundAgainstPersonaVisit", extraRoundAgainstPersonaVisit],
+  ["targetAgainstPersonaVisit", targetAgainstPersonaVisit],
+  ["twoResumesOfOneKey", twoResumesOfOneKey],
 ] as const;
 
 export const autonomousSourcingAdvanceConcurrencyRaces = Object.freeze(
