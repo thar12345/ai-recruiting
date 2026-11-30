@@ -55,7 +55,7 @@ create function pg_temp.mid(p_n integer) returns uuid language sql immutable as 
   select ('00000000-0000-4000-8000-00000377' || pg_catalog.lpad((5000 + p_n)::text, 4, '0'))::uuid
 $function$;
 create function pg_temp.fp(p_n integer) returns text language sql immutable as $function$
-  select pg_catalog.repeat(pg_catalog.to_hex(p_n), 64)
+  select pg_catalog.lpad(pg_catalog.to_hex(p_n), 64, '0')
 $function$;
 create function pg_temp.today() returns date language sql as $function$
   select pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp()))
