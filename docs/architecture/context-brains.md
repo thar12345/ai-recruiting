@@ -11,7 +11,7 @@ The Company Brain build and the Role Brain build described in [context-brain-bui
 3. With no item left the answer is `nothing_to_publish` and no door is called. Otherwise the worker calls `private.publish_context_brain_version`, which calls `private.store_context_brain_version`.
 4. The writer checks the payload again, locks the Brain, and compares the content checksum and the lock version. It writes the version, its sections, items and evidence and moves the Brain's pointer in one transaction.
 5. A Member reads the current version with `private.load_context_brain` and pages the versions with `private.list_context_brain_versions`.
-6. `private.withdraw_context_brain_versions` marks versions withdrawn and moves a pointer off them. It has no grant and no caller.
+6. `private.withdraw_context_brain_versions` marks versions withdrawn and moves a pointer off them. It has no grant. `private.process_context_deletion_requests` calls it when a client asks for everything of a Company to be deleted. See [client-context-retention.md](client-context-retention.md).
 
 ## Components
 
@@ -42,7 +42,8 @@ Every row carries `company_id`, bound to its parent by a composite foreign key. 
 ## Versions and the pointer
 
 - A version is never changed. `private.guard_context_brain_version` allows one change, `withdrawn_at` from null to a time, and refuses it for the version its Brain points at.
-- Sections, items and evidence use `private.reject_immutable_product_row`.
+- Sections and items use `private.reject_immutable_product_row`.
+- Evidence uses `private.guard_context_brain_item_evidence`. It refuses a delete and any change, except that the quote of a context segment row may become null once, with `quote_removed_at` set, when its version is withdrawn.
 - `private.guard_context_brain` refuses a delete, a change of identity, and a pointer to a withdrawn version.
 - Publishing moves `current_version_id` and raises `lock_version` in the transaction that writes the version. There is no approval state.
 - A version records how it was made. `composed` names a build and may name an AI run. `member_edit` and `rollback` name the Member. A `rollback` names the version it copies, which is never withdrawn.
@@ -92,7 +93,7 @@ A Role Brain version may carry a band in the shape of the current Role Brain: tw
 | `private.load_context_brain`              | web     | Reads the current version for an active Member, with the new stable keys.                                                                                                      |
 | `private.list_context_brain_versions`     | web     | Lists versions newest first, withdrawn ones flagged, one page at a time.                                                                                                       |
 | `private.store_context_brain_version`     | none    | The one writer. It accepts the `member_edit` and `rollback` sources for Member doors.                                                                                          |
-| `private.withdraw_context_brain_versions` | none    | Withdraws versions and moves a pointer back to the newest version that is not withdrawn.                                                                                       |
+| `private.withdraw_context_brain_versions` | none    | Withdraws versions and moves a pointer back to the newest version that is not withdrawn. Called by the Company deletion.                                                       |
 
 A refusal is an outcome and never an exception. An `invalid_version` answer names a reason, in order: `sections_incomplete`, `coverage_mismatch`, `item_invalid`, `refused_content`, `evidence_missing`, `evidence_unresolved`, `band_invalid`, `restored_from_invalid`. It names the item index when one item caused it. A refusal writes nothing, not even the Brain. `packages/database/src/context-brain-repository.ts` parses each answer by its exact keys.
 
@@ -119,16 +120,16 @@ Item text, quotes and web titles are client or public text and count as personal
 ## Invariants
 
 - A Company has one Company Brain and a Role has one Brain, and a Brain's Company, Role and scope never change.
-- A version, its sections, items and evidence never change. Only `withdrawn_at` goes from null to a time, once.
+- A version, its sections, items and evidence never change. Only `withdrawn_at` goes from null to a time, once, and the quote of a context segment row of a withdrawn version goes from text to null, once.
 - The current version of a Brain is never withdrawn.
 - A composed item has valid evidence and a Member item has one Member statement. The writer enforces both rules. Table checks enforce only the shape of each evidence row, so a database role that bypasses the writer could store an item with no evidence.
 - A composed publish writes a Member item only when the current version holds it unchanged: the same section, stable key, text, pinned flag and Member. Only a `member_edit` or `rollback` version can add or change one.
-- A quote was found in its segment's text when it was written.
+- A quote was found in its segment's text when it was written. It stays through a timed redaction of the item and is emptied only by a Company deletion, on a withdrawn version.
 - Every row belongs to one Company through composite foreign keys.
 
 ## Known gaps
 
 - `app.context_brain_versions.build_id` has no foreign key. `app.context_brain_builds` points at its versions, and the version column is checked against it only by the settle door.
-- Nothing removes quotes from a version when a context item is deleted. `private.withdraw_context_brain_versions` has no caller.
+- A Company deletion empties the quotes of the versions it withdraws, but the item text of those versions stays. It is never shown or used. The document of a withdrawn version carries a null quote for such a row, and no door returns a withdrawn version's evidence.
 - Member edit, pin and rollback have no door. `private.store_context_brain_version` accepts their sources.
 - No web page calls a Brain door. No workflow function calls `loadContextBrainForBuild` or `publishComposedContextBrainVersion`. Only the Company Brain and Role Brain builds publish, through their settle door. A Role Brain built this way goes live without approval and nothing reads it yet.

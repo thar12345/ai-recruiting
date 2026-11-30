@@ -105,7 +105,7 @@ The server offers one prompt, `sync_context_with_provena`, titled "Sync context 
 | `app.client_connection_calls`         | One row per admitted `tools/call` of a registered tool: connection, Company, tool, outcome, duration, correlation id and time. No content. |
 | `app.client_connection_call_counters` | One row per connection with its UTC minute and UTC day counts.                                                                             |
 
-The migration is `supabase/migrations/20261129094335_client_connection_calls.sql`. Both tables are `exported`, hold no personal data, have no runtime table privilege and are read by `provena_backup` through `backup_select`. The call table's composite foreign key to `app.client_connections (id, company_id)` means a row can never pair one Company with another Company's connection. The outcome is one of `ok`, `invalid_input`, `rate_limited`, `not_found`, `output_invalid` and `tool_failed`. The endpoint never writes `rate_limited`, because a refused call leaves no row. The call table keeps rows for 90 days by intent.
+The migration is `supabase/migrations/20261129094335_client_connection_calls.sql`. Both tables are `exported`, hold no personal data, have no runtime table privilege and are read by `provena_backup` through `backup_select`. The call table's composite foreign key to `app.client_connections (id, company_id)` means a row can never pair one Company with another Company's connection. The outcome is one of `ok`, `invalid_input`, `rate_limited`, `not_found`, `output_invalid` and `tool_failed`. The endpoint never writes `rate_limited`, because a refused call leaves no row. `private.delete_expired_context_records` deletes call-table rows 90 days after `occurred_at`, through the index `client_connection_calls_occurred_idx`. See [client-context-retention.md](client-context-retention.md).
 
 | Door                                      | Caller | Outcomes                                                                                   |
 | ----------------------------------------- | ------ | ------------------------------------------------------------------------------------------ |
@@ -155,6 +155,5 @@ No argument, token, header, name or identifier of a Company or connection reache
 
 ## Known gaps
 
-- Nothing deletes call-log rows after 90 days.
 - The route defines no `OPTIONS` handler, so Next answers a preflight itself, whatever the gate says.
 - The per-minute and per-day limits are constants in the admission door, not settings.

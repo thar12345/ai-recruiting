@@ -1,6 +1,6 @@
 # Client context items
 
-A context item is one document, job description, meeting transcript, chat thread, email thread, org chart or note that a client's assistant hands Provena for a Company and optionally a Role. One worker door accepts it, one part at a time, and stores it once with its provenance, the ask it answers, numbered segments and an ids-only event. A Member can add the same kind of item by pasting text or uploading a file, and Provena mirrors each Role's job descriptions and intake transcripts as items, both described in [Member items and the import](#member-items-and-the-import). Nothing reads the text yet. What Provena asks for is in [Context requests](#context-requests). Connection, sign-in and the `/mcp` endpoint are in [client-connect.md](client-connect.md) and [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
+A context item is one document, job description, meeting transcript, chat thread, email thread, org chart or note that a client's assistant hands Provena for a Company and optionally a Role. One worker door accepts it, one part at a time, and stores it once with its provenance, the ask it answers, numbered segments and an ids-only event. A Member can add the same kind of item by pasting text or uploading a file, and Provena mirrors each Role's job descriptions and intake transcripts as items, both described in [Member items and the import](#member-items-and-the-import). Extraction reads each complete item, described in [context-extraction.md](context-extraction.md). The text is redacted after a retention period or on a client's request, described in [client-context-retention.md](client-context-retention.md). What Provena asks for is in [Context requests](#context-requests). Connection, sign-in and the `/mcp` endpoint are in [client-connect.md](client-connect.md) and [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
 
 ## Components
 
@@ -41,16 +41,16 @@ A context item is one document, job description, meeting transcript, chat thread
 | `app.context_item_daily_counters` | One row per connection with its UTC day, new items and stored bytes.                                                                      | none                                                      |
 | `app.context_item_imports`        | One row per job description version or intake transcript the import handled: source table and id, Company, Role, item, outcome. No text.  | none                                                      |
 
-All six are `exported`, have no runtime table privilege and are read by `provena_backup` through `backup_select`. `context_items.content`, `title`, `origin_label` and `source_url`, `context_item_parts.content` and `context_item_segments.text` are personal data, because they hold other people's names and messages. Refusals, counters and import rows hold none. Composite foreign keys tie an item to its Company's Roles and connections: `(company_id, role_id)` references `app.roles` and `(connection_id, company_id)` references `app.client_connections`, so a row can never pair a Company with another Company's Role or connection. A duplicate row references the item it repeated through `(duplicate_of_item_id, company_id)`. An import row references its Role through `(company_id, role_id)` and its item through `(item_id, company_id)`, and has no foreign key to the source tables, which the import never changes. `context_items.ask_id` and `ask_linked` hold the ask an item answered, described in [The ask link](#the-ask-link).
+All six are `exported`, have no runtime table privilege and are read by `provena_backup` through `backup_select`. `context_items.content`, `title`, `origin_label` and `source_url`, `context_item_parts.content` and `context_item_segments.text` are personal data, because they hold other people's names and messages. Refusals, counters and import rows hold none. Composite foreign keys tie an item to its Company's Roles and connections: `(company_id, role_id)` references `app.roles` and `(connection_id, company_id)` references `app.client_connections`, so a row can never pair a Company with another Company's Role or connection. A duplicate row references the item it repeated through `(duplicate_of_item_id, company_id)`. An import row references its Role through `(company_id, role_id)` and its item through `(item_id, company_id)`, and has no foreign key to the source tables, which the import never changes. `context_items.ask_id` and `ask_linked` hold the ask an item answered, described in [The ask link](#the-ask-link). `retention_expires_at`, `redaction_reason` and the record table `app.context_redactions` are described in [client-context-retention.md](client-context-retention.md).
 
 ### States
 
-| State       | Meaning                                                                           | Text kept |
-| ----------- | --------------------------------------------------------------------------------- | --------- |
-| `receiving` | Parts are still missing. `receiving_expires_at` is 24 hours after the first part. | In parts  |
-| `complete`  | Every part arrived. The text, digest, byte length and segments are stored.        | Yes       |
-| `refused`   | `too_large` (total bytes or segments) or `duplicate` of a complete item.          | No        |
-| `redacted`  | A Member removed the item. `content` and every segment text are null.             | No        |
+| State       | Meaning                                                                                                                                                   | Text kept |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `receiving` | Parts are still missing. `receiving_expires_at` is 24 hours after the first part.                                                                         | In parts  |
+| `complete`  | Every part arrived. The text, digest, byte length and segments are stored.                                                                                | Yes       |
+| `refused`   | `too_large` (total bytes or segments) or `duplicate` of a complete item.                                                                                  | No        |
+| `redacted`  | The text was removed by the retention clock, a client's request or a Member. `content` and every segment text are null and `redaction_reason` says which. | No        |
 
 ## Provenance
 
@@ -93,7 +93,7 @@ Outcomes: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`
 
 ## Multipart assembly and expiry
 
-A multipart item arrives under one item key with a part index and a part count. Parts arrive in any order and may be retried. The item completes only when every index from 1 to the count has arrived. A CRLF split across two parts becomes one LF, because normalization runs on the joined text. An item still `receiving` after 24 hours is never extracted. The next part sent under its key deletes it and starts a new item. The partial index `context_items_receiving_idx` covers `receiving` rows by expiry.
+A multipart item arrives under one item key with a part index and a part count. Parts arrive in any order and may be retried. The item completes only when every index from 1 to the count has arrived. A CRLF split across two parts becomes one LF, because normalization runs on the joined text. An item still `receiving` after 24 hours is never extracted. The next part sent under its key deletes it and starts a new item, and the retention sweep deletes it with its parts if no part comes. The partial index `context_items_receiving_idx` covers `receiving` rows by expiry.
 
 ## Segments
 
@@ -107,7 +107,7 @@ The digest is the SHA-256 of the assembled text after only the byte-order mark a
 
 The record scope is `context_item.submit` and the key is the connection id with the SHA-256 of the caller's key. The request hash covers every argument except the correlation id, including the ask id and the Role reference, with the text replaced by its digest. Raw keys are never stored.
 
-- Recorded and replayed while the record lives: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`, `part_conflict`, and `not_found` for an ask or a Role reference.
+- Recorded and replayed for 30 days, until the retention sweep deletes the record and frees the key: `accepted`, `received`, `duplicate`, `source_not_allowed`, `too_large`, `part_conflict`, and `not_found` for an ask or a Role reference.
 - Not recorded: `limit_reached`, so the same key can succeed once the day rolls over. `invalid_request`, `idempotency_conflict` and a connection `not_found` write nothing.
 - A record that names an item that is gone, or that expired while receiving, is not replayed. The record is replaced and the part is processed against the restarted item.
 - An item key is a second, item-level replay: a complete key answers `accepted` and a refused key repeats its reason, only when the part's metadata and digest match what the item stored.
@@ -161,7 +161,7 @@ Outcomes: `added`, `duplicate`, `empty_content`, `invalid_text`, `too_large`.
 
 Outcomes: `added`, `duplicate`, `not_found`, `company_archived`, `role_archived`, `empty_content`, `invalid_text`, `too_large`, `idempotency_conflict`, `invalid_request`, `actor_forbidden`.
 
-`private.remove_member_context_item` is web-only. Any active Member may remove any Member or imported item, including one of an archived Company or Role. It locks the item `for update`. An unknown item, or one still receiving or refused, is `not_found`. A connector item is `connector_item` and nothing changes. A removed item is `already_removed`. Otherwise the item becomes `redacted`: `content` and every segment text are cleared, and the title, origin, kind, group, dates, digest and segment positions stay. The item's facts and quotes are deleted and a queued or running extraction of it is cancelled as `item_unavailable`, as described in [context-extraction.md](context-extraction.md). One `provena/context-item.removed.v1` event and one `context_item.removed` audit row holding the Company, Role, kind and source group are written in the same transaction. Outcomes: `removed`, `already_removed`, `connector_item`, `not_found`, `invalid_request`, `actor_forbidden`.
+`private.remove_member_context_item` is web-only. Any active Member may remove any Member or imported item, including one of an archived Company or Role. It locks the item `for update`. An unknown item, or one still receiving or refused, is `not_found`. A connector item is `connector_item` and nothing changes, because a client's deletion request removes it. A removed item is `already_removed`. Otherwise the item becomes `redacted` with the reason `member_removal`: `content` and every segment text are cleared, and the title, origin, kind, group, dates, digest and segment positions stay. The item's facts and quotes are deleted and a queued or running extraction of it is cancelled as `item_unavailable`, as described in [context-extraction.md](context-extraction.md). One `provena/context-item.removed.v1` event, one `context_item.removed` audit row holding the Company, Role, kind and source group, and one completed `app.context_redactions` record are written in the same transaction. Outcomes: `removed`, `already_removed`, `connector_item`, `not_found`, `invalid_request`, `actor_forbidden`.
 
 ### File and size rules
 
@@ -286,18 +286,15 @@ Every writer of requests takes the scope's advisory lock before any request row 
 - One `complete` item exists per Company, scope and digest, whether a connector, a Member or the import wrote it.
 - A Member or imported item is written only by `private.store_member_context_item`.
 - The import handles each source once and never writes the job description, transcript or transcript line rows.
-- A redacted item holds no text in its row or its segments.
+- A redacted item holds no text in its row or its segments, and has a `redaction_reason`.
 - An item completes once, with one event, whatever order its parts arrive in and however often they are retried.
 - Segment positions run from 1 with no gaps and no segment of a complete item is empty.
 
 ## Known gaps
 
-- No screen calls `private.add_member_context_item` or `private.remove_member_context_item`. The `provena_submit_context` tool calls the accept door and the sweep calls the import.
-- No function consumes the removal event. The outbox dispatcher publishes it and nothing listens, so a removal does not delete the facts and quotes already extracted from the item.
-- No sweep deletes expired `receiving` items, refusal rows or expired idempotency records.
-- No door redacts a connector item, and nothing redacts on a timer. `private.remove_member_context_item` answers `connector_item`.
-- Member and imported items keep their text until a Member removes it, because no retention sweep exists. Once MCP Connect is on, the import copies the current job description and every intake transcript of each unarchived Role of every active Company into `app.context_items`, and no retention exists yet to bound those copies.
-- Removal keeps the Member's free-text title, the digest and the byte and segment counts. The title may hold personal data, and no retention flow covers it.
+- No screen calls `private.add_member_context_item`, `private.remove_member_context_item` or `private.request_context_deletion`. The `provena_submit_context` tool calls the accept door and the sweep calls the import.
+- Once MCP Connect is on, the import copies the current job description and every intake transcript of each unarchived Role of every active Company into `app.context_items`. The retention clock redacts those copies like any other item, once every Role of the Company is archived.
+- Redaction keeps the free-text title, the origin label, the digest and the byte and segment counts, by design. The title and label may hold personal data and no flow clears them.
 - A source recorded as `duplicate` of an item that is later removed is not imported again, so its text has no item.
 - An uploaded transcript is mirrored as its `speaker: text` lines without cue timings, so a quote matches that text, not the file. Only a Role's current job description version is mirrored, so a version replaced before the import runs never is.
 - No screen calls the Role or refresh door, no page calls `private.load_company_client_connections` so nothing shows `reportedSourceGroups`, and nothing consumes the request event.
@@ -305,5 +302,5 @@ Every writer of requests takes the scope's advisory lock before any request row 
 - The ask wording has not been approved by Product.
 - A refresh queued before the sweep has queued a Role's `role_initial` leaves two open requests for that Role, because the initial kind ignores an open refresh.
 - Nothing deletes old requests, asks or results.
-- `retention_expires_at` has no writer.
+- A timed redaction keeps the facts and quotes of finished extractions. They are never composed again and a Company deletion deletes them. See [client-context-retention.md](client-context-retention.md).
 - An unsolicited item can name only a Role whose reference the assistant learned from an open ask.

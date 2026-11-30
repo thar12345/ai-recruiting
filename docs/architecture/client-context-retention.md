@@ -35,7 +35,7 @@ The function runs in every environment and whether or not MCP Connect is on, bec
 | `app.context_items.redaction_reason`               | `retention`, `deletion_request` or `member_removal`, set exactly when the item is `redacted`.                                          |
 | `app.context_brain_item_evidence.quote_removed_at` | When a Company deletion emptied the quote. Set exactly when a context segment row has no quote.                                        |
 
-`app.context_redactions` is `exported`, has no runtime table privilege and is read by `provena_backup` through `backup_select`. A pending request is unique per Company, scope and target through `context_redactions_pending_key`. Check constraints pair the scope with its ids, the cause with its scope and Member, and allow quote and version counts only on a Company deletion. There is no title or text column, so no content can enter.
+`app.context_redactions` is `exported`, has no runtime table privilege and is read by `provena_backup` through `backup_select`. A pending request is unique per Company, scope and target through `context_redactions_pending_key`. Check constraints pair the scope with its ids and the cause with its scope and Member. A retention row counts no quotes, and only a Company deletion counts withdrawn versions. There is no title or text column, so no content can enter.
 
 ## The clock
 
@@ -53,7 +53,7 @@ The stored date is a projection of the clock. Each tick the timed door recompute
 
 A redacted item has `status` `redacted`, `redaction_reason` `retention`, no `content` and no segment text. One completed record with the item count is written per call and Company. No event or audit row is written.
 
-Facts, fact quotes and Brain evidence quotes are kept. The live Brain version stays current. `private.context_brain_build_due_reason` and `private.role_context_brain_build_due_reason` do not treat an input redacted by `retention` as a removed item, so a timed redaction does not queue a build. A later build still skips redacted items, as [context-brain-builds.md](context-brain-builds.md) describes.
+Facts, fact quotes and Brain evidence quotes of finished extractions are kept. An extraction still queued or running for a redacted item is cancelled as `item_unavailable`, with the facts that attempt wrote. The live Brain version stays current. `private.context_brain_build_due_reason` and `private.role_context_brain_build_due_reason` do not treat an input redacted by `retention` as a removed item, so a timed redaction does not queue a build. A later build still skips redacted items, as [context-brain-builds.md](context-brain-builds.md) describes.
 
 ## Deletion requests
 
@@ -65,11 +65,11 @@ Facts, fact quotes and Brain evidence quotes are kept. The live Brain version st
 
 `private.request_context_deletion` is a Member door for the web runtime. Any active Member may record a request, for an archived Company too. It answers `recorded`, `already_pending`, `already_redacted`, `not_found`, `idempotency_conflict`, `invalid_request` or `actor_forbidden`. An item that is receiving or refused answers `not_found`. A recorded request is replayed for 30 days and writes one member audit row of ids.
 
-`private.process_context_deletion_requests` handles pending requests oldest first, up to 100 items in all. It covers items received at or before the request, so a later item is untouched. It takes the Company `for share` and each item `for no key update`, waiting, because a deletion must finish. A complete item is redacted with the reason `deletion_request`. An item still receiving is deleted with its parts.
+`private.process_context_deletion_requests` handles pending requests oldest first, up to 100 items in all. It covers items received at or before the request, so a later item is untouched. It takes the Company `for share` and each item `for no key update`, waiting, because a deletion must finish. A complete item is redacted with the reason `deletion_request`. Its facts and fact quotes are deleted and a queued or running extraction of it is cancelled as `item_unavailable`, as `private.remove_member_context_item` does. An item still receiving is deleted with its parts.
 
 When a Company-wide request has no item left it also runs a final step in one transaction. The order is the Company, the Company's open Roles `for share`, the Brains, then the builds.
 
-1. Delete the facts and fact quotes of the Company's items.
+1. Delete the facts and fact quotes that remain of the Company's items, which are those of items a timed redaction kept.
 2. Withdraw every Brain version whose evidence cites those items through `private.withdraw_context_brain_versions`. A Brain that pointed at a withdrawn version points at its newest live version or at none.
 3. Set the quote of that evidence to null with `quote_removed_at`.
 4. Queue a rebuild with reason `item_removed` for each Brain that lost a version, through `private.queue_context_brain_build`. An archived Company or Role is not rebuilt.
@@ -82,7 +82,7 @@ The request becomes `completed` with its item, quote and version counts.
 
 ## Member removal
 
-`private.remove_member_context_item` sets the reason `member_removal` and writes one completed record. A connector item still answers `connector_item`. A client's request deletes it.
+`private.remove_member_context_item` sets the reason `member_removal`, deletes the item's facts and quotes, cancels its open extraction and writes one completed record with the number of quotes deleted. A connector item still answers `connector_item`. A client's request deletes it.
 
 ## Sweeps
 

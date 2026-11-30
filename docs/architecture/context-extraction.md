@@ -100,6 +100,6 @@ Facts, quotes and item text are client text and count as personal data. They are
 
 ## Known gaps
 
-- A Member's removal deletes the facts and quotes of an item, but no door redacts a connector item, so a connector item's facts stay until the retention flow (MC-11) removes the item.
+- A Member's removal and a client's deletion request delete the facts and quotes of an item and cancel its open extraction. A timed redaction cancels the open extraction but keeps the facts and quotes of finished ones, which the build input never reads again because it reads facts of complete items only. A Company deletion deletes the rest. See [client-context-retention.md](client-context-retention.md).
 - No page or action calls the retry door, and no read door returns facts.
 - No recorded evaluation measures how often a real model paraphrases a quote or follows text planted in an item.
