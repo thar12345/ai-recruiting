@@ -953,7 +953,11 @@ export {
   autonomousSourcingLearningAgentOutputSchema,
   autonomousSourcingLearningDecisionRefPattern,
   autonomousSourcingLearningLineRefPattern,
+  autonomousSourcingLearningPersonaRefPattern,
+  autonomousSourcingPersonaLearningAgentJsonSchema,
+  autonomousSourcingPersonaLearningAgentOutputSchema,
   type AutonomousSourcingLearningAgentOutput,
+  type AutonomousSourcingPersonaLearningAgentOutput,
 } from "./autonomous-sourcing-learning-agent.ts";
 export {
   autonomousSourcingProtectedAttributeCategory,
