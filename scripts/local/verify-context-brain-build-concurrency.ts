@@ -16,7 +16,7 @@ export function parseContextBrainBuildConcurrencyArguments(
 }
 
 type Outcome = Readonly<Record<string, unknown>> & { outcome: string };
-type Runtime = "provena_web" | "provena_worker";
+type Runtime = "provena_web" | "provena_worker" | "provena_migrator";
 type Call = Readonly<{
   runtime: Runtime;
   sql: string;
@@ -49,6 +49,10 @@ const settleSql =
   "select private.settle_context_brain_build($1::uuid,$2::text,$3::jsonb,'composed',null,null,$4::jsonb,$5::jsonb,$6::jsonb,$7::uuid)::jsonb as value";
 const sweepSql =
   "select private.queue_due_context_brain_builds($1::integer,$2::uuid)::jsonb as value";
+const publishSql =
+  "select private.publish_context_brain_version($1::uuid,null,$2::bigint,null,$3::uuid,null,$4::jsonb,$5::jsonb,$6::uuid)::jsonb as value";
+const withdrawSql =
+  "select private.withdraw_context_brain_versions($1::uuid[])::jsonb as value";
 
 async function blocked(owner: Client, pid: number) {
   const deadline = Date.now() + 5_000;
@@ -386,13 +390,105 @@ async function composingBuild(
 }
 
 /**
+ * A publication through the Brain store's own door, as a build's settlement would make it, with a
+ * line of its own text so two publications never share a checksum.
+ */
+function publish(
+  fixture: ContextBrainBuildFixture,
+  expectedLockVersion: number,
+  text: string,
+): Call {
+  return {
+    runtime: "provena_worker",
+    sql: publishSql,
+    args: [
+      fixture.companyId,
+      expectedLockVersion,
+      randomUUID(),
+      JSON.stringify(
+        sections.map((sectionKey) => ({
+          sectionKey,
+          coverage: sectionKey === "what_they_do" ? "covered" : "not_covered",
+        })),
+      ),
+      JSON.stringify([
+        {
+          sectionKey: "what_they_do",
+          position: 1,
+          text,
+          origin: "composed",
+          stableKey: randomUUID().replaceAll("-", ""),
+          pinned: false,
+          evidence: [
+            {
+              position: 1,
+              kind: "web_source",
+              contextItemId: null,
+              segmentPosition: null,
+              quote: null,
+              webUrl: researchUrl(fixture.companyId),
+              webTitle: "Synthetic research",
+              webPublisher: "example.com",
+              memberId: null,
+            },
+          ],
+        },
+      ]),
+      randomUUID(),
+    ],
+  };
+}
+
+/** The Context Brain of the Company, which the trigger door creates with no version, and its live state. */
+async function brainOf(
+  owner: Client,
+  connection: Client,
+  fixture: ContextBrainBuildFixture,
+): Promise<void> {
+  const queued = await asRuntime(
+    connection,
+    trigger(fixture, await buildEvent(owner, fixture)),
+  );
+  assert.equal(queued.outcome, "queued");
+}
+
+type BrainState = Readonly<{
+  versions: number;
+  withdrawn: number;
+  current: number | null;
+  lockVersion: number;
+}>;
+
+async function brainState(
+  owner: Client,
+  fixture: ContextBrainBuildFixture,
+): Promise<BrainState> {
+  const rows = await asOwner(
+    owner,
+    `select (select count(*)::integer from app.context_brain_versions where company_id = $1) as versions,
+       (select count(*)::integer from app.context_brain_versions where company_id = $1 and withdrawn_at is not null) as withdrawn,
+       (select version_row.version_number from app.context_brains as brain_row
+          join app.context_brain_versions as version_row on version_row.id = brain_row.current_version_id
+          where brain_row.company_id = $1 and brain_row.role_id is null) as current,
+       (select lock_version::integer from app.context_brains where company_id = $1 and role_id is null) as "lockVersion"`,
+    [fixture.companyId],
+  );
+  assert.equal(rows.length, 1);
+  return rows[0] as BrainState;
+}
+
+/**
  * Case 1: eight triggers for one Company arrive together; the Brain lock lets
  * one build be queued and the other seven join it. Case 2: two runs claim one
  * queued build; one claims and the other is told to wait. Case 3: a trigger and
  * the settlement of the composing build race for the Brain, in each order; a
  * deadlock fails the lane, there are never two queued builds, and the version
  * is published once. Case 4: two sweeps reach a Company that is due together;
- * one build is queued for it.
+ * one build is queued for it. Case 5: two first publications of one Brain race for
+ * its lock; one publishes and the other is told the Brain moved. Case 6: a
+ * publication and the withdrawal of the live version race, in each order; the
+ * withdrawal moves the pointer only when it comes first, and a publication that
+ * read the Brain before it is stale.
  */
 export async function verifyContextBrainBuildRaces(
   newClient: NewClient,
@@ -538,6 +634,90 @@ export async function verifyContextBrainBuildRaces(
       const state = await buildState(owner, fixture);
       assert.equal(state.total, 1);
       assert.equal(state.queued, 1);
+    }
+
+    // Two first publications of one Brain.
+    {
+      const fixture = await createFixture(owner);
+      await brainOf(owner, first, fixture);
+      const result = await race(
+        owner,
+        first,
+        second,
+        publish(fixture, 0, "First of two first publications."),
+        publish(fixture, 0, "Second of two first publications."),
+      );
+      assert.equal(result.winner.outcome, "published");
+      assert.equal(result.loser.outcome, "stale");
+      assert.deepEqual(await brainState(owner, fixture), {
+        versions: 1,
+        withdrawn: 0,
+        current: 1,
+        lockVersion: 1,
+      });
+    }
+
+    // A publication against the withdrawal of the live version, the publication first.
+    {
+      const fixture = await createFixture(owner);
+      await brainOf(owner, first, fixture);
+      const live = await asRuntime(
+        first,
+        publish(fixture, 0, "The live version."),
+      );
+      assert.equal(live.outcome, "published");
+      const liveId = String(live.versionId);
+      const result = await race(
+        owner,
+        first,
+        second,
+        publish(fixture, 1, "Published before the withdrawal."),
+        {
+          runtime: "provena_migrator",
+          sql: withdrawSql,
+          args: [[liveId]],
+        },
+      );
+      assert.equal(result.winner.outcome, "published");
+      assert.equal(result.loser.pointerMovedCount, 0);
+      assert.equal(result.loser.withdrawnCount, 1);
+      assert.deepEqual(await brainState(owner, fixture), {
+        versions: 2,
+        withdrawn: 1,
+        current: 2,
+        lockVersion: 2,
+      });
+    }
+
+    // The same pair, the withdrawal first.
+    {
+      const fixture = await createFixture(owner);
+      await brainOf(owner, first, fixture);
+      const live = await asRuntime(
+        first,
+        publish(fixture, 0, "The live version."),
+      );
+      assert.equal(live.outcome, "published");
+      const liveId = String(live.versionId);
+      const result = await race(
+        owner,
+        first,
+        second,
+        {
+          runtime: "provena_migrator",
+          sql: withdrawSql,
+          args: [[liveId]],
+        },
+        publish(fixture, 1, "Published after the withdrawal."),
+      );
+      assert.equal(result.winner.pointerMovedCount, 1);
+      assert.equal(result.loser.outcome, "stale");
+      assert.deepEqual(await brainState(owner, fixture), {
+        versions: 1,
+        withdrawn: 1,
+        current: null,
+        lockVersion: 2,
+      });
     }
   } finally {
     for (const connection of [first, second, ...contenders, owner]) {

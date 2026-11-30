@@ -106,6 +106,8 @@ A refusal is an outcome and never an exception. An `invalid_version` answer name
 
 Any code that removes context items locks them before it locks Brains, the order the writer follows.
 
+`scripts/local/verify-context-brain-build-concurrency.ts` races two first publishes of one Brain, and a publish against a withdrawal of the live version in each order. It proves the second session is blocked on the Brain lock, that no deadlock occurs, and that a publish that read the Brain before a withdrawal is `stale`.
+
 ## Withdrawal
 
 `private.withdraw_context_brain_versions` locks the affected Brains in id order. A Brain whose current version is in the set first points at its newest version that is not in the set and not withdrawn, or at none, and its lock version rises. Then each version in the set gets `withdrawn_at`. After withdrawal of every version `private.load_context_brain` answers `not_built`, and the next publish names the Brain's lock version and replaces nothing.
@@ -130,4 +132,3 @@ Item text, quotes and web titles are client or public text and count as personal
 - Nothing removes quotes from a version when a context item is deleted. `private.withdraw_context_brain_versions` has no caller.
 - Member edit, pin and rollback have no door. `private.store_context_brain_version` accepts their sources.
 - No web page calls a Brain door. No workflow function calls `loadContextBrainForBuild` or `publishComposedContextBrainVersion`. Only the Company Brain build publishes, through its settle door.
-- No concurrency test covers a publish against a withdrawal. `scripts/local/verify-context-brain-build-concurrency.ts` races builds, but nothing calls `private.withdraw_context_brain_versions`. The lock order above is the design.
