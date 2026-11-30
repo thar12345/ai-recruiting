@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 105 and
+      .data.functionCount == 106 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -72,7 +72,7 @@ functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}" && \
     jq --exit-status '
-      (.data | length) == 105 and
+      (.data | length) == 106 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -81,6 +81,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "accept-reply-v1",
     "accept-reply-v1-failure",
     "admit-linkedin-candidates-v1",
+    "advance-autonomous-sourcing-personas-v1",
     "advance-autonomous-sourcing-v1",
     "backfill-market-headcount-v1",
     "backfill-market-headcount-v1-failure",
@@ -188,6 +189,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
     ["admit-linkedin-candidates-v1", 2],
+    ["advance-autonomous-sourcing-personas-v1", 2],
     ["advance-autonomous-sourcing-v1", 1],
     ["backfill-market-headcount-v1", 2],
     ["backfill-market-headcount-v1-failure", 1],

@@ -176,6 +176,9 @@ vi.mock("@provena/database", () => ({
     loadAutonomousSourcingPersonaCycleWriter: vi.fn(),
     loadAutonomousSourcingCyclePanel: vi.fn(),
     listAutonomousSourcingRolesToEnrol: vi.fn(),
+    listAutonomousSourcingPersonaRolesToAdvance: vi.fn(),
+    advanceAutonomousSourcingPersonaRole: vi.fn(),
+    openNextAutonomousSourcingPersonaCycle: vi.fn(),
     enrolAutonomousSourcingRole: vi.fn(),
     listAutonomousSourcingRoleStartsToOpen: vi.fn(),
     recordAutonomousSourcingRoleStartAttempt: vi.fn(),
@@ -549,6 +552,22 @@ vi.mock(
 );
 
 vi.mock(
+  "../../../inngest/advance-autonomous-sourcing-personas",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/advance-autonomous-sourcing-personas")
+      >();
+    return {
+      ...actual,
+      createAdvanceAutonomousSourcingPersonas: vi.fn(
+        actual.createAdvanceAutonomousSourcingPersonas,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/run-autonomous-sourcing-persona-cycle",
   async (importOriginal) => {
     const actual =
@@ -632,6 +651,7 @@ import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createEnrolAutonomousSourcingRoles } from "../../../inngest/enrol-autonomous-sourcing-roles";
+import { createAdvanceAutonomousSourcingPersonas } from "../../../inngest/advance-autonomous-sourcing-personas";
 import { createRunAutonomousSourcingPersonaCycle } from "../../../inngest/run-autonomous-sourcing-persona-cycle";
 import { createWriteAutonomousSourcingPersonas } from "../../../inngest/write-autonomous-sourcing-personas";
 import { noAutonomousSourcingPersonaSearchHints } from "@provena/application";
@@ -661,7 +681,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 105,
+      function_count: 106,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1640,6 +1660,46 @@ describe("Inngest serve route", () => {
     ).toBe(true);
   });
 
+  it("gives the persona sweep the gate as configured and the doors it calls", async () => {
+    const off = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(off.status).toBe(200);
+    const [, offDatabase, offGate] = vi.mocked(
+      createAdvanceAutonomousSourcingPersonas,
+    ).mock.lastCall!;
+    expect(offGate).toBe(false);
+    expect(offDatabase).toEqual(
+      expect.objectContaining({
+        advanceAutonomousSourcingPersonaRole: expect.anything(),
+        listAutonomousSourcingPersonaRolesToAdvance: expect.anything(),
+        loadAutonomousSourcingBriefInputs: expect.anything(),
+        openNextAutonomousSourcingPersonaCycle: expect.anything(),
+        saveAutonomousSourcingBriefSnapshot: expect.anything(),
+      }),
+    );
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        autonomousSourcingRolePersonasEnabled: true,
+      }),
+    );
+    const on = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(on.status).toBe(200);
+    expect(
+      vi.mocked(createAdvanceAutonomousSourcingPersonas).mock.lastCall![2],
+    ).toBe(true);
+  });
+
   it("gives the judge replay the learning agent only with the shared key, and the learning doors it calls", async () => {
     const keyless = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
@@ -1789,6 +1849,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
         ["provena-workflows-admit-linkedin-candidates-v1", 2],
+        ["provena-workflows-advance-autonomous-sourcing-personas-v1", 2],
         ["provena-workflows-advance-autonomous-sourcing-v1", 1],
         ["provena-workflows-backfill-market-headcount-v1", 2],
         ["provena-workflows-backfill-market-headcount-v1-failure", 1],
