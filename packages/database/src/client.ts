@@ -198,6 +198,7 @@ import type {
   AutonomousSourcingPersonaSearchWorkerPort,
   AutonomousSourcingPersonaWritingWorkerPort,
   AutonomousSourcingReviewDecisionPort,
+  AutonomousSourcingRoleReviewQueuePort,
   AutonomousSourcingRolePersonaStatsReadPort,
   AutonomousSourcingRolePersonaUpkeepPort,
   AutonomousSourcingNextRoundPort,
@@ -393,6 +394,7 @@ import {
   createAutonomousSourcingPersonaSearchRunRepository,
   createAutonomousSourcingPersonaWritingRepository,
   createAutonomousSourcingReviewDecisionRepository,
+  createAutonomousSourcingRoleReviewQueueRepository,
   createAutonomousSourcingRolePersonaEditRepository,
   createAutonomousSourcingRolePersonaRepository,
   createAutonomousSourcingRolePersonaStatsRepository,
@@ -656,6 +658,7 @@ export interface Database
     AutonomousSourcingPort,
     AutonomousSourcingPersonaModePort,
     AutonomousSourcingReviewDecisionPort,
+    AutonomousSourcingRoleReviewQueuePort,
     AutonomousSourcingRolePersonaReadPort,
     AutonomousSourcingRolePersonaEditPort,
     AutonomousSourcingPersonaCycleWorkerPort,
@@ -1306,6 +1309,11 @@ export function createDatabase(
     );
   const autonomousSourcingReviewDecisions =
     createAutonomousSourcingReviewDecisionRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRoleReviewQueue =
+    createAutonomousSourcingRoleReviewQueueRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -5461,6 +5469,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingReviewDecisions.undoAutonomousSourcingReviewDecision(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingRoleReviewQueue: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRoleReviewQueuePort["loadAutonomousSourcingRoleReviewQueue"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRoleReviewQueue.loadAutonomousSourcingRoleReviewQueue(
         ...arguments_,
       );
     },

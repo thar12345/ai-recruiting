@@ -635,7 +635,8 @@ export function createAutonomousSourcingMoveReadRepository(
 // The Member's read
 // ---------------------------------------------------------------------------
 
-function readRead(
+/** One entry of the Member's read, checked against the ids asked about. */
+export function readRead(
   entry: unknown,
   asked: ReadonlySet<string>,
 ): AutonomousSourcingMoveReadView {

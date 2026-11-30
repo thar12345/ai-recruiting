@@ -921,6 +921,7 @@ function databaseHandle(
     moveAutonomousSourcingToRolePersonas: vi.fn(),
     decideAutonomousSourcingResult: vi.fn(),
     undoAutonomousSourcingReviewDecision: vi.fn(),
+    loadAutonomousSourcingRoleReviewQueue: vi.fn(),
     loadAutonomousSourcingRolePersonas: vi.fn(),
     loadAutonomousSourcingRolePersonaEditContext: vi.fn(),
     editAutonomousSourcingRolePersona: vi.fn(),

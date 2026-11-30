@@ -63,6 +63,10 @@ export {
   type AutonomousSourcingReviewDecisionQueryExecutor,
 } from "./review-decision-repository.ts";
 export {
+  createAutonomousSourcingRoleReviewQueueRepository,
+  type AutonomousSourcingRoleReviewQueueQueryExecutor,
+} from "./role-review-queue-repository.ts";
+export {
   createAutonomousSourcingStartWebRepository,
   createAutonomousSourcingStartWorkerRepository,
   type AutonomousSourcingStartQueryExecutor,
