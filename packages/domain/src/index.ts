@@ -1106,6 +1106,26 @@ export {
   type AutonomousSourcingPersonaCycleWriterState,
 } from "./autonomous-sourcing/persona-cycle.ts";
 export {
+  autonomousSourcingEnrolOutcomes,
+  autonomousSourcingMemberStartOutcomes,
+  autonomousSourcingStartAttemptOutcomes,
+  autonomousSourcingStartEndReasons,
+  autonomousSourcingStartKinds,
+  autonomousSourcingStartRecordOutcomes,
+  autonomousSourcingStartStateOutcomes,
+  autonomousSourcingStartStatuses,
+  autonomousSourcingStartWaits,
+  type AutonomousSourcingEnrolOutcome,
+  type AutonomousSourcingMemberStartOutcome,
+  type AutonomousSourcingStartAttemptOutcome,
+  type AutonomousSourcingStartEndReason,
+  type AutonomousSourcingStartKind,
+  type AutonomousSourcingStartRecordOutcome,
+  type AutonomousSourcingStartStateOutcome,
+  type AutonomousSourcingStartStatus,
+  type AutonomousSourcingStartWait,
+} from "./autonomous-sourcing/start.ts";
+export {
   autonomousSourcingSearchTextMaximumLength,
   composeAutonomousSourcingSearchText,
   type AutonomousSourcingSearchTextEmployment,
