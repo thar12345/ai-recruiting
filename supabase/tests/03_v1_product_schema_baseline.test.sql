@@ -317,6 +317,7 @@ values
   ('talent_intelligence_spend_days'),
   ('talent_intelligence_spend_reservations'),
   ('talent_role_function_assignments'),
+  ('talent_role_kinds'),
   ('tenure_baselines'),
   ('training_dataset_releases'),
   ('transcript_lines'),

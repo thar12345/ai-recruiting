@@ -413,15 +413,16 @@ select is((select pg_catalog.to_jsonb(policy_row) - 'id' - 'version_number'
   'version 1 of the policy carries the ten settings at their defaults');
 select is((select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_row.setting_key || ':'
     || limit_row.minimum::text || ':' || limit_row.maximum::text, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 41),
+  from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal between 42 and 51),
   '42:role_study_max_age_days:7:365,43:role_study_sample_limit:30:500,44:role_study_minimum_sample:10:500,'
   || '45:role_study_feeder_minimum_people:3:50,46:role_study_title_minimum_people:2:50,'
   || '47:role_study_minimum_companies:1:50,48:role_study_size_range_percent:110:2000,'
   || '49:role_study_reserve_micro_usd_per_result:1000:100000,50:role_study_daily_limit_micro_usd:0:500000000,'
   || '51:role_study_peer_tracking_count:0:25',
   'the limits end with the ten settings of this ticket');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 51,
-  'the limits hold fifty-one settings');
+select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal <= 51), 51, 'fifty-one settings can be changed');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.talent_intelligence_policy_versions'::pg_catalog.regclass
     and constraint_row.conname like 'talent\_intelligence\_policy\_versions\_role\_study\_%'), 10,

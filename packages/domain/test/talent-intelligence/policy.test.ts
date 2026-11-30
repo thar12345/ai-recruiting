@@ -70,6 +70,8 @@ describe("talent intelligence policy catalogue", () => {
       "role_study_reserve_micro_usd_per_result",
       "role_study_daily_limit_micro_usd",
       "role_study_peer_tracking_count",
+      "outcome_stats_window_months",
+      "outcome_stats_minimum_sample",
     ]);
   });
 
@@ -136,6 +138,8 @@ describe("talent intelligence policy catalogue", () => {
       role_study_reserve_micro_usd_per_result: 9_000,
       role_study_daily_limit_micro_usd: 15_000_000,
       role_study_peer_tracking_count: 5,
+      outcome_stats_window_months: 18,
+      outcome_stats_minimum_sample: 10,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -289,6 +293,8 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "role_study_reserve_micro_usd_per_result",
         "role_study_daily_limit_micro_usd",
         "role_study_peer_tracking_count",
+        "outcome_stats_window_months",
+        "outcome_stats_minimum_sample",
       ].map((setting) => ({
         setting,
         code: "missing_setting",

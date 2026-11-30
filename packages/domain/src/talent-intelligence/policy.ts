@@ -536,6 +536,24 @@ export const talentIntelligencePolicySettings: readonly TalentIntelligencePolicy
       "next_run",
       "PRO-760",
     ),
+    integer(
+      "outcome_stats_window_months",
+      "months",
+      18,
+      3,
+      60,
+      "next_read",
+      "PRO-768",
+    ),
+    integer(
+      "outcome_stats_minimum_sample",
+      "people",
+      10,
+      10,
+      1_000,
+      "next_read",
+      "PRO-768",
+    ),
   ]);
 
 export const talentIntelligencePolicySettingKeys: readonly string[] =
