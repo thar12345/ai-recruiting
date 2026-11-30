@@ -923,7 +923,7 @@
     },
     {
       "name": "app.role_talent_study_cursors",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.role_talent_study_feeders",
