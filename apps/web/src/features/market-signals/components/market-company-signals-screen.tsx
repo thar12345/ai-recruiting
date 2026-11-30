@@ -89,6 +89,7 @@ export function MarketCompanySignalsScreen({
           <MarketSignalSummary summary={view.summary} />
         </section>
         <MarketCompanyTeamOpenness
+          dormant={view.trackingStatus === "dormant"}
           openness={teamOpenness}
           path={`/beta/market-signals/${view.marketCompanyId}`}
           team={team}

@@ -794,6 +794,10 @@ async function main(): Promise<void> {
           [personId, refreshEventType],
         );
         await owner.query(
+          "delete from app.person_moves where person_id = $1::uuid",
+          [personId],
+        );
+        await owner.query(
           "delete from app.person_profile_refreshes where person_id = $1::uuid",
           [personId],
         );

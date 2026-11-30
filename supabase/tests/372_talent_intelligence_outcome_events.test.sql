@@ -13,7 +13,7 @@
 -- The whole suite is one transaction, so every row it writes is undone with it. The doors walk whole tables,
 -- so each assertion about events names the fixture Roles or the fixture rows.
 begin;
-select plan(167);
+select plan(173);
 
 create temporary table ot_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -49,6 +49,7 @@ grant select on ot_objects to public;
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
+grant provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.tid(p_n integer) returns uuid language sql immutable as $function$
   select ('00000000-0000-4000-8000-00000372' || pg_catalog.lpad(p_n::text, 4, '0'))::uuid
@@ -205,7 +206,7 @@ $function$;
 
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261130041821'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129184629'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor');
 select is((select pg_catalog.count(*)::integer from ot_objects as object_row
@@ -388,10 +389,10 @@ insert into app.autonomous_sourcing_searches (id, role_id, cycle_id, target_comp
    array['layoffs', 'rto_mandate']),
   (pg_temp.tid(42), pg_temp.tid(11), pg_temp.tid(9500), pg_temp.tid(32), pg_temp.tid(9502), null);
 insert into app.autonomous_sourcing_results (id, role_id, person_id, first_cycle_id, search_id,
-  target_company_id, reject_sample) values
-  (pg_temp.tid(51), pg_temp.tid(11), pg_temp.tid(21), pg_temp.tid(9500), pg_temp.tid(41), pg_temp.tid(31), false),
-  (pg_temp.tid(52), pg_temp.tid(11), pg_temp.tid(22), pg_temp.tid(9500), pg_temp.tid(42), pg_temp.tid(32), true),
-  (pg_temp.tid(53), pg_temp.tid(11), pg_temp.tid(23), pg_temp.tid(9500), pg_temp.tid(42), pg_temp.tid(32), false);
+  target_company_id, reject_sample, status) values
+  (pg_temp.tid(51), pg_temp.tid(11), pg_temp.tid(21), pg_temp.tid(9500), pg_temp.tid(41), pg_temp.tid(31), false, 'approved'),
+  (pg_temp.tid(52), pg_temp.tid(11), pg_temp.tid(22), pg_temp.tid(9500), pg_temp.tid(42), pg_temp.tid(32), true, 'rejected'),
+  (pg_temp.tid(53), pg_temp.tid(11), pg_temp.tid(23), pg_temp.tid(9500), pg_temp.tid(42), pg_temp.tid(32), false, 'approved');
 insert into app.autonomous_sourcing_judgements (id, role_id, result_id, cycle_id, batch_id, attempt, status,
   verdict, model_verdict, must_have_readings_json, anti_patterns_json, reason, invalid_reason,
   prompt_version_id, role_brain_version_id, profile_snapshot_id, projection_version, created_at) values
@@ -472,19 +473,19 @@ insert into app.candidate_state_events (id, candidacy_id, sequence_number, role_
 -- Chat path, Role 2 (and one result of Role 3): a provider run, an import run, a run still running.
 insert into app.sourcing_runs (id, role_id, run_number, source, source_import_id, strategy_version_id,
   strategy_id, role_brain_version_id, requested_by_member_id, status, started_at, completed_at, job_run_id,
-  correlation_id) values
+  correlation_id, cost_cap_micro_usd, query_variant_cap) values
   (pg_temp.tid(101), pg_temp.tid(12), 1, 'exa_search', null, pg_temp.tid(9100), pg_temp.tid(9101),
    pg_temp.tid(9102), pg_temp.tid(9200), 'completed', '2026-03-20T09:00:00Z', '2026-03-20T10:00:00Z',
-   pg_temp.tid(9103), pg_temp.tid(9104)),
+   pg_temp.tid(9103), pg_temp.tid(9104), 1000000, 5),
   (pg_temp.tid(102), pg_temp.tid(12), 2, 'candidate_csv', pg_temp.tid(9105), pg_temp.tid(9100),
    pg_temp.tid(9101), pg_temp.tid(9102), pg_temp.tid(9200), 'completed', '2026-03-21T09:00:00Z',
-   '2026-03-21T10:00:00Z', pg_temp.tid(9106), pg_temp.tid(9107)),
+   '2026-03-21T10:00:00Z', pg_temp.tid(9106), pg_temp.tid(9107), null, null),
   (pg_temp.tid(103), pg_temp.tid(12), 3, 'crust_search', null, pg_temp.tid(9100), pg_temp.tid(9101),
    pg_temp.tid(9102), pg_temp.tid(9200), 'running', '2026-03-22T09:00:00Z', null, pg_temp.tid(9108),
-   pg_temp.tid(9109)),
+   pg_temp.tid(9109), null, null),
   (pg_temp.tid(104), pg_temp.tid(13), 1, 'exa_search', null, pg_temp.tid(9110), pg_temp.tid(9111),
    pg_temp.tid(9112), pg_temp.tid(9200), 'completed', '2026-03-22T09:00:00Z', '2026-03-22T10:00:00Z',
-   pg_temp.tid(9113), pg_temp.tid(9114));
+   pg_temp.tid(9113), pg_temp.tid(9114), 1000000, 5);
 insert into app.sourcing_run_results (id, sourcing_run_id, role_id, strategy_version_id, person_id,
   candidacy_id, profile_snapshot_id, provider_rank, is_net_new, eligibility, exclusion_reason,
   review_disposition, match_rank, signal_scores_json, band, code_checklist_evidence_json) values
@@ -577,7 +578,7 @@ insert into app.messages (id, conversation_id, company_id, role_id, candidacy_id
   (pg_temp.tid(131), pg_temp.tid(9400), pg_temp.tid(2), pg_temp.tid(12), pg_temp.tid(85), pg_temp.tid(24),
    'email', 'inbound', 'person', pg_temp.tid(24), 'PRIVATE_SUBJECT', 'PRIVATE_BODY', pg_temp.tid(9401),
    'received', '2026-03-27T09:00:00Z'),
-  (pg_temp.tid(132), pg_temp.tid(9402), pg_temp.tid(2), pg_temp.tid(12), null, pg_temp.tid(25),
+  (pg_temp.tid(132), pg_temp.tid(9402), null, null, null, null,
    'email', 'inbound', 'person', pg_temp.tid(25), 'PRIVATE_SUBJECT', 'PRIVATE_BODY', pg_temp.tid(9401),
    'received', '2026-03-27T09:00:00Z');
 insert into app.reply_label_events (id, reply_message_id, from_label, to_label, source, ai_run_id, member_id,
@@ -703,17 +704,37 @@ select is(pg_temp.ev('{"superseded_at": "2026-03-23T10:00:00Z"}'), 'outcome_even
 select is(pg_temp.ev('{"superseded_by_event_id": "00000000-0000-4000-8000-000003729000",
   "superseded_at": "2026-03-23T10:00:00Z"}'), 'outcome_events_superseded_self_check',
   'an event cannot be superseded by itself');
-select is(pg_temp.ev('{"role_id": "00000000-0000-4000-8000-000003729999"}'), 'outcome_events_role_fkey',
-  'a Role must exist');
-select is(pg_temp.ev('{"company_id": "00000000-0000-4000-8000-000003729999"}'), 'outcome_events_company_fkey',
-  'a Company must exist');
-select is(pg_temp.ev('{"person_id": "00000000-0000-4000-8000-000003729999"}'), 'outcome_events_person_fkey',
-  'a person must exist');
+select is(pg_temp.ev('{"role_id": "00000000-0000-4000-8000-000003729999"}'), 'ok',
+  'a Role whose row is gone is still a valid event, because no foreign key locks it');
+select is(pg_temp.ev('{"company_id": "00000000-0000-4000-8000-000003729999"}'), 'ok',
+  'and so is a Company whose row is gone');
+select is(pg_temp.ev('{"person_id": "00000000-0000-4000-8000-000003729999"}'), 'ok',
+  'and a person whose row is gone');
 select is(pg_temp.ev('{"superseded_by_event_id": "00000000-0000-4000-8000-000003729999",
   "superseded_at": "2026-03-23T10:00:00Z"}'), 'outcome_events_superseded_by_fkey',
   'a successor must exist');
 select is(pg_temp.q($q$select pg_catalog.count(*) from app.outcome_events$q$), '0',
   'every refused or undone insert left nothing behind');
+select is(pg_temp.q($q$select private.outcome_event_rejection_codes(
+  '{"schemaVersion": 2, "sourceKind": "custom", "reasons": []}', null)::text$q$), '{custom}',
+  'a version 2 custom rejection is the one code custom');
+select is(pg_temp.q($q$select private.outcome_event_rejection_codes(
+  '{"schemaVersion": 1, "sourceKind": "custom", "sourceText": "PRIVATE_TEXT"}', null)::text$q$), '{custom}',
+  'a version 1 custom rejection is the same code');
+select is(pg_temp.q($q$select private.outcome_event_rejection_codes(
+  '{"schemaVersion": 1, "sourceText": "PRIVATE_TEXT"}', 'custom')::text$q$), '{custom}',
+  'and so is a version 1 snapshot whose reason code says custom');
+select is(pg_temp.q($q$select private.outcome_event_rejection_codes(
+  '{"schemaVersion": 1, "sourceKind": "standard"}', 'too_junior')::text$q$), '{too_junior}',
+  'a version 1 standard rejection is still its code');
+select is(pg_temp.q($q$select pg_catalog.count(*) from pg_catalog.pg_proc as proc_row
+  where proc_row.proname = 'detach_person_from_outcome_events'
+    and proc_row.prosrc ~ 'outcome_projection_cursors[^;]*for update'$q$), '1',
+  'the erasure door takes the source cursor rows before it detaches');
+select is(pg_temp.q($q$select pg_catalog.count(*) from pg_catalog.pg_proc as proc_row
+  where proc_row.proname = 'project_outcome_events'
+    and proc_row.prosrc like '%pg_advisory_xact_lock%'$q$), '1',
+  'the projection door serializes the insert and the links of every walk');
 select is(pg_temp.trap($q$insert into app.outcome_projection_cursors (source_kind) values ('nope')$q$),
   'outcome_projection_cursors_kind_check', 'an unknown walk has no cursor');
 select is(pg_temp.trap($q$update app.outcome_projection_cursors set laps_completed = 1
@@ -827,8 +848,8 @@ select is(pg_temp.q($q$select pg_catalog.string_agg(event_row.source_kind || ':'
     || pg_catalog.array_to_string(event_row.reason_codes, '|'), ' ' order by event_row.source_kind, event_row.occurred_at)
   from app.outcome_events as event_row
   where event_row.source_kind in ('autonomous_review_decision', 'chat_review_action')$q$),
-  'autonomous_review_decision:cpl_reviewed/rejected:autonomous_review_quick_picks:wrong_level|other autonomous_review_decision:cpl_reviewed/approved:autonomous_review_quick_picks:great_fit autonomous_review_decision:cpl_reviewed/approved:autonomous_review_quick_picks: autonomous_review_decision:cpl_reviewed/rejected:autonomous_review_quick_picks:job_hopper chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:too_senior|role_brain_anti_pattern chat_review_action:cpl_reviewed/approved:candidate_review_approval:strong_trajectory|great_company chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:too_junior chat_review_action:cpl_reviewed/rejected:candidate_review_rejection: chat_review_action:cpl_reviewed/approved:-:',
-  'both review paths land as cpl_reviewed approved or rejected, each with its own list and its codes in order: a standard pick and a Brain pick, tags, a version 1 code, a custom reason with none, an approval with no feedback with no list');
+  'autonomous_review_decision:cpl_reviewed/rejected:autonomous_review_quick_picks:wrong_level|other autonomous_review_decision:cpl_reviewed/approved:autonomous_review_quick_picks:great_fit autonomous_review_decision:cpl_reviewed/approved:autonomous_review_quick_picks: autonomous_review_decision:cpl_reviewed/rejected:autonomous_review_quick_picks:job_hopper chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:too_senior|role_brain_anti_pattern chat_review_action:cpl_reviewed/approved:candidate_review_approval:strong_trajectory|great_company chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:too_junior chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:custom chat_review_action:cpl_reviewed/approved:-:',
+  'both review paths land as cpl_reviewed approved or rejected, each with its own list and its codes in order: a standard pick and a Brain pick, tags, a version 1 code, a custom reason as the one code custom, an approval with no feedback with no list');
 select is(pg_temp.q($q$select pg_catalog.string_agg(event_row.source_kind || ':' || event_row.stage || '/'
     || event_row.outcome || ':' || coalesce(event_row.reason_list, '-') || ':'
     || pg_catalog.array_to_string(event_row.reason_codes, '|'), ' ' order by event_row.source_kind, event_row.occurred_at)
@@ -1004,7 +1025,8 @@ select is(pg_temp.q($q$select after_id::text from app.outcome_projection_cursors
 reset role;
 set local session_replication_role = replica;
 set local role provena_migrator;
-update app.messages set candidacy_id = pg_temp.tid(86) where id = pg_temp.tid(132);
+update app.messages set company_id = pg_temp.tid(2), role_id = pg_temp.tid(12),
+  candidacy_id = pg_temp.tid(86), person_id = pg_temp.tid(25) where id = pg_temp.tid(132);
 reset role;
 set local session_replication_role = origin;
 set local role postgres;

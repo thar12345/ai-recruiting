@@ -1630,7 +1630,7 @@ select ok((select (answer.stats_json -> 'groups') <> '[]'::pg_catalog.jsonb from
 
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261130111654'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129184629'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor');
 

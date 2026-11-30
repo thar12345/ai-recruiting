@@ -314,6 +314,37 @@ test("the bounds, windows and keys of the doors are the domain's", async () => {
   );
 });
 
+test("the claim reads each origin in the domain's priority order, each through its own index scan", async () => {
+  const claim = functionBody(
+    await refreshMigration(),
+    "claim_person_profile_refreshes",
+  );
+  assert.deepEqual(
+    [
+      ...claim.matchAll(
+        /refresh_row\.status = 'pending' and refresh_row\.requested_for = '([a-z_]+)'/gu,
+      ),
+    ].map((match) => match[1]),
+    [...personProfileRefreshRequestedFor],
+  );
+  assert.ok(
+    !/order by case/iu.test(claim),
+    "no sort over a CASE expression that no index serves",
+  );
+});
+
+test("the queue's walk is bounded by a window of candidacies by id and keeps its place", async () => {
+  const sql = await refreshMigration();
+  const queue = functionBody(sql, "queue_ready_pool_profile_refreshes");
+  assert.match(queue, /candidacy_row\.id > window_start/u);
+  assert.match(queue, /limit cursor_record\.window_size/u);
+  assert.match(queue, /update app\.person_profile_refresh_queue_cursor/u);
+  assert.ok(
+    !/limit 2000/u.test(queue),
+    "the window is the cursor row's, not a literal ahead of the filters",
+  );
+});
+
 /** A block of statements with its whitespace collapsed, so indentation never decides parity. */
 function normalised(text: string): string {
   return text.replace(/\s+/gu, " ").trim();

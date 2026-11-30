@@ -7323,6 +7323,7 @@
         "companyScore": "Company score {score, number}",
         "stale": "Not worked out since {date}, so there is no score.",
         "unscored": "Not scored yet, so there is no score.",
+        "dormant": "This company is dormant and has no live signals, so there is no score for a team.",
         "noReasons": "No live signal counts for this team.",
         "unavailable": "Openness for this team could not be loaded.",
         "scopeCompany": "Whole company",

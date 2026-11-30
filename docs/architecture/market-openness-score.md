@@ -159,7 +159,7 @@ threshold is inclusive.
   needed. A function with no point in the newest month is `unknown`. The comparison is `market_function_shrinking_months`
   months before the newest stored month, from a base of at least `market_function_shrinking_min_team_headcount` people. A
   high threshold set below the minimum makes every team signal high.
-- The settings are `market_recent_raise_months` and `market_recent_raise_strength_level`, the six `market_function_shrinking_*`
+- The settings are `market_recent_raise_months` and `market_recent_raise_strength_level`, the five `market_function_shrinking_*`
   settings, the four `market_hiring_slowdown_*` settings and `market_enrichment_fresh_days`. A strength is a level, 1 low, 2
   medium or 3 high.
 
