@@ -24,13 +24,14 @@ export const contextItemExtractionRequeueBatchSize =
  * each source is recorded so it is handled once. One run happens at a time, and a failed run
  * retries: each door re-reads its own rows, so the next tick covers whatever a run left, and the
  * import is a second step so a failure there never repeats the sweep. A third step catches context
- * items whose extraction never ran or stalled: it queues the first attempt of an item that has none,
- * asks again for an attempt stuck past its grace, and queues the next attempt of one that hit the
- * daily ceiling on an earlier day, up to 100 items a pass, in a step of its own so a failure there
- * repeats neither of the others. The step outputs hold counts and a flag, never an identifier. It
- * runs only while MCP Connect is on. The copied text is personal data, so the import starts only when
- * an owner turns MCP Connect on, and the extraction and Brain builds of later tickets are what
- * consume it. The sweep needs the switch too, because no connection can be served otherwise.
+ * items whose extraction never ran or stalled: it queues the first attempt of an item that has
+ * none, asks again for an attempt stuck past its grace, and queues the next attempt of one that hit
+ * the daily ceiling on an earlier day, up to 100 items a pass, in a step of its own so a failure
+ * there repeats neither of the others. The step outputs hold counts and a flag, never an
+ * identifier. It runs only while MCP Connect is on. The copied text is personal data, so the import
+ * starts only when an owner turns MCP Connect on, and the extraction and Brain builds of later
+ * tickets are what consume it. The sweep needs the switch too, because no connection can be served
+ * otherwise.
  */
 export function createSweepContextRequests(
   inngest: Inngest,
