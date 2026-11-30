@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 104 and
+      .data.functionCount == 105 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=104" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=105" && \
     jq --exit-status '
-      (.data | length) == 104 and
+      (.data | length) == 105 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -114,6 +114,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "enrich-campaign-member-v1",
     "enrich-campaign-member-v1-failure",
     "enrich-publication-v1",
+    "enrol-autonomous-sourcing-roles-v1",
     "evaluate-sourcing-run-v1",
     "evaluate-sourcing-run-v1-failure",
     "execute-provider-command-v1",
@@ -220,6 +221,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
+    ["enrol-autonomous-sourcing-roles-v1", 1],
     ["evaluate-sourcing-run-v1", 1],
     ["evaluate-sourcing-run-v1-failure", 1],
     ["execute-provider-command-v1", 1],

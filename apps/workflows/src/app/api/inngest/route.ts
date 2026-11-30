@@ -113,6 +113,7 @@ import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createRunAutonomousSourcingPersonaCycle } from "../../../inngest/run-autonomous-sourcing-persona-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
+import { createEnrolAutonomousSourcingRoles } from "../../../inngest/enrol-autonomous-sourcing-roles";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createWriteAutonomousSourcingPersonas } from "../../../inngest/write-autonomous-sourcing-personas";
@@ -732,6 +733,11 @@ function createHandlers(config: WorkflowsConfig) {
           marketNewsAvailable,
         ),
         createAdvanceAutonomousSourcing(client, database),
+        createEnrolAutonomousSourcingRoles(
+          client,
+          database,
+          config.autonomousSourcingRolePersonasEnabled,
+        ),
         createUpdateAutonomousSourcingLearnings(
           client,
           database,

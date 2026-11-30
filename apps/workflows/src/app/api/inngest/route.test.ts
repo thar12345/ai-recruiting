@@ -171,6 +171,13 @@ vi.mock("@provena/database", () => ({
     deadLetterAutonomousSourcingPersonaCycle: vi.fn(),
     loadAutonomousSourcingPersonaCycleWriter: vi.fn(),
     loadAutonomousSourcingCyclePanel: vi.fn(),
+    listAutonomousSourcingRolesToEnrol: vi.fn(),
+    enrolAutonomousSourcingRole: vi.fn(),
+    listAutonomousSourcingRoleStartsToOpen: vi.fn(),
+    recordAutonomousSourcingRoleStartAttempt: vi.fn(),
+    loadAutonomousSourcingBriefInputs: vi.fn(),
+    saveAutonomousSourcingBriefSnapshot: vi.fn(),
+    readAutonomousSourcingBriefSnapshot: vi.fn(),
     checkAutonomousSourcingPersonaPrompt: vi.fn(),
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),
@@ -517,6 +524,22 @@ vi.mock(
 );
 
 vi.mock(
+  "../../../inngest/enrol-autonomous-sourcing-roles",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/enrol-autonomous-sourcing-roles")
+      >();
+    return {
+      ...actual,
+      createEnrolAutonomousSourcingRoles: vi.fn(
+        actual.createEnrolAutonomousSourcingRoles,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/run-autonomous-sourcing-persona-cycle",
   async (importOriginal) => {
     const actual =
@@ -599,6 +622,7 @@ import { createResearchMarketNews } from "../../../inngest/research-market-news"
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
+import { createEnrolAutonomousSourcingRoles } from "../../../inngest/enrol-autonomous-sourcing-roles";
 import { createRunAutonomousSourcingPersonaCycle } from "../../../inngest/run-autonomous-sourcing-persona-cycle";
 import { createWriteAutonomousSourcingPersonas } from "../../../inngest/write-autonomous-sourcing-personas";
 import { noAutonomousSourcingPersonaSearchHints } from "@provena/application";
@@ -628,7 +652,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 104,
+      function_count: 105,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1533,6 +1557,48 @@ describe("Inngest serve route", () => {
     ).toBe(true);
   });
 
+  it("gives the automatic start the gate as configured and the doors it calls", async () => {
+    const off = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(off.status).toBe(200);
+    const [, offDatabase, offGate] = vi.mocked(
+      createEnrolAutonomousSourcingRoles,
+    ).mock.lastCall!;
+    expect(offGate).toBe(false);
+    expect(offDatabase).toEqual(
+      expect.objectContaining({
+        enrolAutonomousSourcingRole: expect.anything(),
+        listAutonomousSourcingRoleStartsToOpen: expect.anything(),
+        listAutonomousSourcingRolesToEnrol: expect.anything(),
+        loadAutonomousSourcingBriefInputs: expect.anything(),
+        openAutonomousSourcingPersonaCycle: expect.anything(),
+        recordAutonomousSourcingRoleStartAttempt: expect.anything(),
+        saveAutonomousSourcingBriefSnapshot: expect.anything(),
+      }),
+    );
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        autonomousSourcingRolePersonasEnabled: true,
+      }),
+    );
+    const on = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(on.status).toBe(200);
+    expect(
+      vi.mocked(createEnrolAutonomousSourcingRoles).mock.lastCall![2],
+    ).toBe(true);
+  });
+
   it("gives the judge replay the learning agent only with the shared key, and the learning doors it calls", async () => {
     const keyless = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
@@ -1712,6 +1778,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
+        ["provena-workflows-enrol-autonomous-sourcing-roles-v1", 1],
         ["provena-workflows-evaluate-sourcing-run-v1", 1],
         ["provena-workflows-evaluate-sourcing-run-v1-failure", 1],
         ["provena-workflows-execute-provider-command-v1", 1],
