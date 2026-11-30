@@ -355,6 +355,12 @@ test.describe("reviewing the autonomous sourcing queue", () => {
     const [person] = fixture.approveRole.people;
     if (person === undefined) throw new Error("The fixture holds one person");
     await expectHydrated(button(region, decision.approve));
+    const before = await readAutonomousSourcingReviewEvidence(
+      fixture.approveRole.roleId,
+    );
+    expect(before.outboxEvents).toBe(1);
+    expect(before.compensationResultIds).toEqual([person.resultId]);
+    expect(before.unexpectedOutboxEvents).toBe(0);
 
     await button(region, decision.approve).click();
     await button(region, decision.confirmApprove).click();
@@ -400,7 +406,11 @@ test.describe("reviewing the autonomous sourcing queue", () => {
       "autonomous_sourcing.result_approved",
     ]);
     // Approving sends nothing and makes no campaign, membership or outreach row.
-    expect(evidence.outboxEvents).toBe(0);
+    expect(evidence.outboxEvents).toBe(before.outboxEvents);
+    expect(evidence.compensationResultIds).toEqual(
+      before.compensationResultIds,
+    );
+    expect(evidence.unexpectedOutboxEvents).toBe(0);
     expect(evidence.campaigns).toBe(0);
     expect(evidence.campaignMemberships).toBe(0);
     expect(evidence.feedbackEvents).toBe(0);
@@ -495,6 +505,12 @@ test.describe("reviewing the autonomous sourcing queue", () => {
     const [person] = fixture.changeRole.people;
     if (person === undefined) throw new Error("The fixture holds one person");
     await expectHydrated(button(region, decision.reject));
+    const before = await readAutonomousSourcingReviewEvidence(
+      fixture.changeRole.roleId,
+    );
+    expect(before.outboxEvents).toBe(1);
+    expect(before.compensationResultIds).toEqual([person.resultId]);
+    expect(before.unexpectedOutboxEvents).toBe(0);
 
     await button(region, decision.reject).click();
     await region.getByRole("textbox").fill("Not this quarter");
@@ -552,7 +568,11 @@ test.describe("reviewing the autonomous sourcing queue", () => {
       "autonomous_sourcing.result_rejected",
       "autonomous_sourcing.result_approved",
     ]);
-    expect(evidence.outboxEvents).toBe(0);
+    expect(evidence.outboxEvents).toBe(before.outboxEvents);
+    expect(evidence.compensationResultIds).toEqual(
+      before.compensationResultIds,
+    );
+    expect(evidence.unexpectedOutboxEvents).toBe(0);
   });
 
   test("lists an AI-rejected person after the strong and maybe ones and approves them into the Ready pool", async ({
@@ -570,6 +590,14 @@ test.describe("reviewing the autonomous sourcing queue", () => {
     ) {
       throw new Error("The fixture holds four people");
     }
+    const before = await readAutonomousSourcingReviewEvidence(
+      fixture.sampleRole.roleId,
+    );
+    expect(before.outboxEvents).toBe(3);
+    expect(before.compensationResultIds).toEqual(
+      [strong.resultId, maybe.resultId, sample.resultId].sort(),
+    );
+    expect(before.unexpectedOutboxEvents).toBe(0);
 
     // Three wait: the strong and the maybe person and the one the judge turned
     // away and the draw picked. The judged-no person it did not pick is never listed.
@@ -675,7 +703,11 @@ test.describe("reviewing the autonomous sourcing queue", () => {
     expect(
       evidence.decisions.map((entry) => [entry.fullName, entry.kind]),
     ).not.toContainEqual([hidden.fullName, expect.anything()]);
-    expect(evidence.outboxEvents).toBe(0);
+    expect(evidence.outboxEvents).toBe(before.outboxEvents);
+    expect(evidence.compensationResultIds).toEqual(
+      before.compensationResultIds,
+    );
+    expect(evidence.unexpectedOutboxEvents).toBe(0);
     expect(evidence.campaigns).toBe(0);
     expect(evidence.campaignMemberships).toBe(0);
     expect(evidence.reviewActions).toBe(0);

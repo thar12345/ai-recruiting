@@ -122,7 +122,9 @@ export type AutonomousSourcingReviewEvidence = Readonly<{
     supersedesAnother: boolean;
   }>[];
   feedbackEvents: number;
+  compensationResultIds: readonly string[];
   outboxEvents: number;
+  unexpectedOutboxEvents: number;
   resultsShown: number;
   resultStatuses: readonly Readonly<{ fullName: string; status: string }>[];
   reviewActions: number;
@@ -634,7 +636,6 @@ export async function readAutonomousSourcingReviewEvidence(
       campaignMemberships: string;
       campaigns: string;
       feedbackEvents: string;
-      outboxEvents: string;
       resultsShown: string;
       reviewActions: string;
     }>(
@@ -645,14 +646,42 @@ export async function readAutonomousSourcingReviewEvidence(
            as "campaignMemberships",
          (select count(*) from app.feedback_events where role_id = $1::uuid)::text
            as "feedbackEvents",
-         (select count(*) from app.outbox_events
-           where payload_json ->> 'roleId' = $1::text)::text as "outboxEvents",
          (select count(*) from app.autonomous_sourcing_results
            where role_id = $1::uuid and shown_at is not null)::text as "resultsShown",
          (select count(*) from app.review_actions as action_row
            join app.candidacies as candidacy_row
              on candidacy_row.id = action_row.candidacy_id
            where candidacy_row.role_id = $1::uuid)::text as "reviewActions"`,
+      [roleId],
+    );
+    const outbox = await owner.query<{ compensationResultId: string | null }>(
+      `select authorized.result_id as "compensationResultId"
+       from app.outbox_events as event_row
+       left join lateral (
+         select result_row.id as result_id
+         from app.candidate_compensation_estimates as estimate_row
+         join app.autonomous_sourcing_results as result_row
+           on result_row.role_id = estimate_row.role_id
+          and result_row.person_id = estimate_row.person_id
+          and result_row.profile_snapshot_id = estimate_row.profile_snapshot_id
+          and result_row.first_cycle_id = estimate_row.autonomous_cycle_id
+         join app.roles as role_row on role_row.id = result_row.role_id
+         where estimate_row.id = event_row.aggregate_id
+           and estimate_row.sourcing_run_id is null
+           and result_row.role_id = $1::uuid
+           and event_row.aggregate_type = 'candidate_compensation_estimate'
+           and event_row.event_type = 'provena/candidate-compensation.estimate.requested.v1'
+           and event_row.payload_schema_version = 1
+           and event_row.causation_id is null
+           and event_row.idempotency_key = 'candidate-compensation:' || estimate_row.id::text
+           and event_row.payload_json = pg_catalog.jsonb_build_object(
+             'schemaVersion', 1, 'correlationId', event_row.correlation_id,
+             'causationId', null, 'outboxEventId', event_row.id,
+             'companyId', role_row.company_id, 'roleId', role_row.id,
+             'candidacyId', null, 'recordId', estimate_row.id)
+       ) as authorized on true
+       where event_row.payload_json ->> 'roleId' = $1::text
+       order by authorized.result_id, event_row.id`,
       [roleId],
     );
     const drawnResults = await owner.query<{
@@ -708,7 +737,15 @@ export async function readAutonomousSourcingReviewEvidence(
         ),
       }),
       feedbackEvents: Number(count?.feedbackEvents ?? "0"),
-      outboxEvents: Number(count?.outboxEvents ?? "0"),
+      compensationResultIds: Object.freeze(
+        outbox.rows.flatMap((row) =>
+          row.compensationResultId === null ? [] : [row.compensationResultId],
+        ),
+      ),
+      outboxEvents: outbox.rows.length,
+      unexpectedOutboxEvents: outbox.rows.filter(
+        (row) => row.compensationResultId === null,
+      ).length,
       resultStatuses: Object.freeze(
         results.rows.map((row) => Object.freeze(row)),
       ),
