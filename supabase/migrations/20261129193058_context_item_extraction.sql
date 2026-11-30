@@ -994,6 +994,9 @@ declare
   fence_holds boolean;
   item_is_complete boolean;
   facts_hold boolean := true;
+  kept_facts jsonb := p_facts;
+  settled_counts jsonb := p_counts;
+  archived_role_total integer := 0;
   run_was_open boolean;
   count_keys constant text[] :=
     array['duplicate', 'privateIndividual', 'refused', 'returned', 'scope', 'unquoted'];
@@ -1096,8 +1099,31 @@ begin
     and job_row.inngest_run_id is not distinct from p_workflow_run_id;
   item_is_complete := item_row.status = 'complete';
   if p_outcome = 'succeeded' and fence_holds and item_is_complete then
+    -- A Role archived while the call ran is a scope drop, not a broken fact: its facts are left out and
+    -- counted, and the attempt goes on. Only a Role of this Company counts, so a Role of another Company
+    -- stays an invalid fact below.
+    select coalesce(pg_catalog.jsonb_agg(fact_entry.value order by fact_entry.ordinality)
+        filter (where not role_is_archived.archived), '[]'::pg_catalog.jsonb),
+      (pg_catalog.count(*) filter (where role_is_archived.archived))::integer
+    into kept_facts, archived_role_total
+    from pg_catalog.jsonb_array_elements(p_facts) with ordinality as fact_entry(value, ordinality)
+    cross join lateral (
+      select case
+        when (fact_entry.value ->> 'scope') = 'role'
+          and pg_catalog.jsonb_typeof(fact_entry.value -> 'roleId') = 'string'
+          and (fact_entry.value ->> 'roleId') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then exists (
+          select 1 from app.roles as role_row
+          where role_row.id = (fact_entry.value ->> 'roleId')::uuid
+            and role_row.company_id = extraction_row.company_id
+            and role_row.status = 'archived'::app.role_status)
+        else false end as archived) as role_is_archived;
+    if archived_role_total > 0 then
+      dropped_scope := dropped_scope + archived_role_total;
+      settled_counts := pg_catalog.jsonb_set(p_counts, '{scope}', pg_catalog.to_jsonb(dropped_scope));
+    end if;
     facts_hold := not exists (
-      select 1 from pg_catalog.jsonb_array_elements(p_facts) as fact_entry
+      select 1 from pg_catalog.jsonb_array_elements(kept_facts) as fact_entry
       where not private.context_extraction_fact_is_valid(
         fact_entry.value, extraction_row.company_id, extraction_row.item_id, extraction_row.role_id,
         window_row.first_position, window_row.last_position));
@@ -1114,7 +1140,7 @@ begin
       error_code = case when p_outcome = 'failed' then p_error_code
         when facts_hold then null else 'context_extraction_facts_invalid' end,
       output_schema_version = case when p_outcome = 'succeeded' and facts_hold then 1 else null end,
-      output_json = case when p_outcome = 'succeeded' then p_counts else null end,
+      output_json = case when p_outcome = 'succeeded' then settled_counts else null end,
       input_token_count = p_input_token_count, output_token_count = p_output_token_count,
       total_token_count = p_input_token_count + p_output_token_count,
       usage_measurement_status = p_usage_measurement_status,
@@ -1152,7 +1178,7 @@ begin
     return pg_catalog.jsonb_build_object('outcome', 'failed');
   end if;
 
-  for fact_element in select element.value from pg_catalog.jsonb_array_elements(p_facts) as element loop
+  for fact_element in select element.value from pg_catalog.jsonb_array_elements(kept_facts) as element loop
     fact_role_id := case when pg_catalog.jsonb_typeof(fact_element -> 'roleId') = 'string'
       then (fact_element ->> 'roleId')::uuid end;
     fact_statement := fact_element ->> 'statement';
@@ -1206,7 +1232,7 @@ begin
 end
 $function$;
 comment on function private.record_context_extraction_window(uuid, text, integer, uuid, text, text, boolean, jsonb, jsonb, integer, integer, text, text, bigint, text) is
-  'Worker door that settles one model call and keeps what held up. Checks the shape (invalid_request, nothing written): a failed call carries a window error code and whether it can be retried, a succeeded call carries at most 60 facts and exactly the counts duplicate, privateIndividual, refused, returned, scope and unquoted, whose sum with the facts equals returned. It locks the item for share, the attempt, its job run, the window and the AI run, and answers not_found for a window or run that do not belong together. The call is settled first and priced by private.record_ai_run_cost whenever it was the window''s open run, so a provider charge is recorded even when the attempt has moved on; the run''s output holds the counts only. Then a different Inngest run answers stale; an item that is no longer complete cancels the attempt as item_unavailable; a recorded window answers already_recorded; a call that is not the window''s latest answers stale. A failed call that can be retried puts the window back to pending (retry); any other failure ends the attempt (failed). A succeeded call is checked fact by fact with private.context_extraction_fact_is_valid: one fact that does not hold ends the attempt as context_extraction_facts_invalid with nothing kept. Otherwise each fact is stored (an identical fact of the attempt is merged and counted, its quotes added up to five), the window is recorded and the counts are added to the attempt. Returns counts and outcome names only. Outcomes: recorded, already_recorded, retry, failed, stale, item_unavailable, not_found, invalid_request. Worker only.';
+  'Worker door that settles one model call and keeps what held up. Checks the shape (invalid_request, nothing written): a failed call carries a window error code and whether it can be retried, a succeeded call carries at most 60 facts and exactly the counts duplicate, privateIndividual, refused, returned, scope and unquoted, whose sum with the facts equals returned. It locks the item for share, the attempt, its job run, the window and the AI run, and answers not_found for a window or run that do not belong together. The call is settled first and priced by private.record_ai_run_cost whenever it was the window''s open run, so a provider charge is recorded even when the attempt has moved on; the run''s output holds the counts only. Then a different Inngest run answers stale; an item that is no longer complete cancels the attempt as item_unavailable; a recorded window answers already_recorded; a call that is not the window''s latest answers stale. A failed call that can be retried puts the window back to pending (retry); any other failure ends the attempt (failed). A succeeded call first leaves out the facts of a Role of the Company that was archived while the call ran, counted as scope drops in the attempt and in the run''s output, and the attempt goes on. The rest is checked fact by fact with private.context_extraction_fact_is_valid: one fact that does not hold, a Role of another Company included, ends the attempt as context_extraction_facts_invalid with nothing kept. Otherwise each fact is stored (an identical fact of the attempt is merged and counted, its quotes added up to five), the window is recorded and the counts are added to the attempt. Returns counts and outcome names only. Outcomes: recorded, already_recorded, retry, failed, stale, item_unavailable, not_found, invalid_request. Worker only.';
 
 create function private.complete_context_item_extraction(
   p_extraction_id uuid, p_workflow_run_id text, p_correlation_id uuid)
@@ -1605,7 +1631,6 @@ end
 $function$;
 comment on function private.retry_context_item_extraction(uuid, uuid, uuid, uuid) is
   'Active-Member door that asks for the facts of one context item to be extracted again. Any active Member may retry any item. Checks in order: the Member pair (actor_forbidden), shape (invalid_request), the item, locked for no key update (not_found for an unknown item or one still receiving or refused; not_extractable for a redacted item or an archived Company), then the latest attempt: a live one answers already_queued and an extracted one already_extracted. Otherwise it queues the next attempt with the Member as requester, one ids-only extraction event and one member audit row holding the Company, Role, kind, source group and attempt number. A refusal writes nothing. Never raises for a refusal and never returns text. Outcomes: queued, already_queued, already_extracted, not_found, not_extractable, invalid_request, actor_forbidden. Web only.';
-
 do $grants$
 declare f text;
 begin

@@ -66,7 +66,7 @@ Each call is an `ai_runs` row written by the begin door and settled by the recor
 | Refused content | A statement that mentions age or gender or holds contact details is dropped, and so is a quote with contact details, by `contextBrainItemTextRefusal`. Counted as `refused`. |
 | Merge           | One fact per scope, Role, section and lower-cased statement. Quotes are united up to five, across windows too, and each repeat is counted.                                   |
 
-One fact that fails the door's check ends the attempt as `context_extraction_facts_invalid` with nothing kept.
+A Role archived while the call ran is the one exception: the door leaves out the facts of that Role, counts them as `scope` drops in the attempt and in the run's output, and the attempt goes on. Any other fact that fails the door's check, a Role of another Company included, ends the attempt as `context_extraction_facts_invalid` with nothing kept.
 
 ## Fence, lease and locks
 
@@ -92,7 +92,7 @@ Facts, quotes and item text are client text and count as personal data. They are
 ## Invariants
 
 - Every stored quote was found by position in the normalized text of its segment, inside the window, when it was written.
-- A Role fact of a Role item names that item's Role, and a Role fact of a Company item names a Role of the Company that is not archived.
+- A Role fact of a Role item names that item's Role, and a Role fact of a Company item names a Role of the Company that is not archived when it is stored.
 - Every model call has one AI run, settled once with its cost.
 - A door call is fenced by the run id on the job run.
 - Facts belong to the attempt that wrote them and go with it when it fails.

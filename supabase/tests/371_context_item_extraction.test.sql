@@ -476,6 +476,9 @@ select pg_temp.mkitem(49, pg_temp.c(21), null,
   (select pg_catalog.array_agg('S' || s::text || ' ' || pg_catalog.repeat('a', 10000 - pg_catalog.length('S' || s::text || ' ')) order by s)
     from pg_catalog.generate_series(1, 9) as s));
 select pg_temp.mkitem(50, pg_temp.c(21), null, array['Item 50: a single short segment of text.']);
+-- 51 sees a Role archived mid-call.
+select pg_temp.mkitem(n, pg_temp.c(21), null, pg_temp.texts(n)) from pg_catalog.generate_series(51, 51) as n;
+select pg_temp.mkevent(n) from pg_catalog.generate_series(51, 51) as n;
 select pg_temp.mkevent(n) from pg_catalog.generate_series(1, 45) as n
   where n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 42, 43, 45) or n between 11 and 41;
 reset role;
@@ -767,10 +770,18 @@ select is(pg_temp.broken(23, pg_temp.f('role', pg_temp.c(54), 'must_have', 'orga
     pg_catalog.jsonb_build_array(pg_temp.q(1, 'freight software to mid-size logistics firms')))),
   'failed|1:extraction_failed:context_extraction_facts_invalid|0|failed:context_extraction_facts_invalid:calculated:1234:100',
   'a Role of another Company fails the attempt');
-select is(pg_temp.broken(24, pg_temp.f('role', pg_temp.c(53), 'must_have', 'organisation', 'Wants freight software.',
-    pg_catalog.jsonb_build_array(pg_temp.q(1, 'freight software to mid-size logistics firms')))),
-  'failed|1:extraction_failed:context_extraction_facts_invalid|0|failed:context_extraction_facts_invalid:calculated:1234:100',
-  'an archived Role fails the attempt');
+select pg_temp.go(24);
+select pg_temp.keep('r24', pg_temp.try_rec(24, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(53), 'must_have', 'organisation', 'Wants freight software.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'freight software to mid-size logistics firms'))))));
+select is((pg_temp.res('r24') ->> 'outcome') || '|' || pg_temp.state(24) || '|' || pg_temp.fact_count(24)::text,
+  'recorded|1:extracting:-|0', 'a Role archived while the call ran drops its fact and the attempt goes on');
+select is(pg_temp.extraction_counts(24) || '|' || pg_temp.window_state(24, 1), '1/0/0/1/0/0/0|recorded:1:1:0',
+  'the dropped fact is counted as a scope drop, in the attempt and in the window');
+select is(pg_temp.run_output((pg_temp.res('b24') ->> 'aiRunId')::uuid) ->> 'scope', '1',
+  'and in the output of the call');
+select is(pg_temp.run_state((pg_temp.res('b24') ->> 'aiRunId')::uuid), 'succeeded:-:calculated:1234:100',
+  'the call itself succeeded and was priced');
 select is(pg_temp.broken(25, pg_temp.f('role', pg_temp.c(52), 'must_have', 'organisation', 'Wants freight software.',
     pg_catalog.jsonb_build_array(pg_temp.q(1, 'freight software to mid-size logistics firms')))),
   'failed|1:extraction_failed:context_extraction_facts_invalid|0|failed:context_extraction_facts_invalid:calculated:1234:100',
@@ -1245,6 +1256,20 @@ select is((select pg_catalog.count(*)::integer from app.job_runs as job_row
   'no processing extraction job is without its token');
 
 reset role;
+
+-- A Role archived while the call ran costs only its own fact.
+set local role provena_worker;
+select pg_temp.go(51);
+select pg_temp.keep('r51', pg_temp.try_rec(51, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(53), 'must_have', 'organisation', 'Wants freight software.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'freight software to mid-size logistics firms'))),
+  pg_temp.good()), pg_temp.k(2)));
+select is((pg_temp.res('r51') ->> 'outcome') || '|' || pg_temp.state(51) || '|' || pg_temp.fact_count(51)::text,
+  'recorded|1:extracting:-|1', 'the other fact of the window is kept and the attempt goes on');
+select is(pg_temp.extraction_counts(51) || '|' || pg_temp.window_state(51, 1), '2/0/0/1/0/0/0|recorded:1:2:1',
+  'with the archived Role''s fact counted as a scope drop');
+reset role;
+
 
 -- With no active prompt the claim fails closed and says so.
 set local role provena_migrator;
