@@ -102,8 +102,9 @@ begin
         where attribute_row.attrelid = 'app.outcome_events'::pg_catalog.regclass
           and not attribute_row.attisdropped
           and attribute_row.attname in (
-            'id', 'person_id', 'role_id', 'company_id', 'occurred_at', 'stage', 'outcome', 'reason_list',
-            'reason_codes', 'found_path', 'training_use', 'superseded_by_event_id')) <> 12
+            'id', 'person_id', 'person_detached_at', 'role_id', 'company_id', 'occurred_at', 'stage',
+            'outcome', 'reason_list', 'reason_codes', 'found_path', 'training_use',
+            'superseded_by_event_id')) <> 13
     or (select pg_catalog.count(*) from pg_catalog.pg_attribute as attribute_row
         where attribute_row.attrelid = 'app.talent_intelligence_policy_versions'::pg_catalog.regclass
           and not attribute_row.attisdropped
@@ -819,8 +820,8 @@ as $function$
     exists (
         select 1 from app.outcome_events as hire_row
         where hire_row.role_id = unit.role_id and hire_row.stage = 'hired'
-          and hire_row.superseded_by_event_id is null and hire_row.person_id is not null
-          and hire_row.person_id <> p_person_id)
+          and hire_row.superseded_by_event_id is null
+          and hire_row.person_id is distinct from p_person_id)
       or exists (
         select 1 from app.candidacies as hired_row
         where hired_row.role_id = unit.role_id and hired_row.person_id <> p_person_id
@@ -1990,7 +1991,7 @@ $check$;
 -- policy gains three keys, so a deployed web build whose exact-key reader does not know them refuses it
 -- until the web build of this release is deployed, the window the earlier policy migrations accepted.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261130130428', '20261127081500', null);
+values ('20261130130428', '20261129184629', null);
 
 reset search_path;
 reset role;

@@ -18,7 +18,7 @@
 -- there; the doors under test run with them on. The whole suite is one transaction, so every row it writes is
 -- undone with it.
 begin;
-select plan(196);
+select plan(199);
 
 create temporary table tp_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -388,7 +388,7 @@ select is((select pg_catalog.count(*)::integer from private.talent_intelligence_
 
 -- the revision
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261130130428' and revision.minimum_runtime_revision = '20261127081500'
+  where revision.revision = '20261130130428' and revision.minimum_runtime_revision = '20261129184629'
     and revision.release_sha is null),
   'the revision row records the previous head''s floor, because the change is additive');
 
@@ -2323,6 +2323,45 @@ select is((select pg_temp.m(answer -> 'r12', 33) is null and pg_temp.m(answer ->
       = pg_catalog.array_remove(pg_catalog.string_to_array(pg_temp.ids((select answer -> 'r13' from tp_probes where label = 'base')), ','), '33')
   from tp_probes where label = 'merged'), true,
   'a merged person is dropped from the scan of both Roles before the pass has closed their entries');
+
+-- ---------------------------------------------------------------------------
+-- A hire whose person was erased from the record still fills the Role
+-- ---------------------------------------------------------------------------
+
+-- Whether the unit person 1 has for Role 21 says the Role was filled, after a statement run as the owner. The
+-- statement is undone with the subtransaction; the answer leaves it in the message of the exception.
+create function pg_temp.filled_after(p_setup text) returns text language plpgsql as $function$
+declare caller text := current_user; seen text;
+begin
+  begin
+    reset role;
+    set local session_replication_role = replica;
+    set local role provena_migrator;
+    execute p_setup;
+    select facts_row.origin_role_filled::text into seen
+    from private.talent_pool_unit_facts(pg_temp.tid(1)) as facts_row
+    where facts_row.origin_role_id = pg_temp.tid(21);
+    reset role;
+    set local session_replication_role = origin;
+    execute pg_catalog.format('set local role %I', caller);
+    raise exception using errcode = 'PT998', message = coalesce(seen, 'none');
+  exception when sqlstate 'PT998' then
+    seen := sqlerrm;
+  end;
+  return seen;
+end
+$function$;
+select is(pg_temp.filled_after('select 1'), 'true', 'a Role someone was hired for is filled');
+select is(pg_temp.filled_after(pg_catalog.format($q$update app.outcome_events set person_id = null,
+    person_detached_at = pg_catalog.transaction_timestamp() where person_id = %L;
+  delete from app.candidacies where person_id = %L and role_id = %L$q$,
+  pg_temp.tid(6), pg_temp.tid(6), pg_temp.tid(21))), 'true',
+  'and stays filled when the person hired was erased, because the record keeps the hire without the person');
+select is(pg_temp.filled_after(pg_catalog.format($q$delete from app.outcome_events where role_id = %L
+    and stage = 'hired';
+  delete from app.candidacies where role_id = %L and current_pipeline_state::text = 'hired'$q$,
+  pg_temp.tid(21), pg_temp.tid(21))), 'false',
+  'and is not filled when there is no hire in the record at all');
 
 select * from finish();
 rollback;
