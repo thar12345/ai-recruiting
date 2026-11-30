@@ -279,7 +279,28 @@ describe("run market refresh request", () => {
       ]);
     });
 
-    it("stops queueing after eight calls", async () => {
+    it("keeps queueing past eight calls, because a retried step can use a call without a batch of its own", async () => {
+      const store = database();
+      const more = {
+        capDeferredCount: 0,
+        hasMore: true,
+        outcome: "queued" as const,
+        queuedCount: 250,
+      };
+      const queue = vi.mocked(store.queueMarketRefreshSnapshots);
+      for (let call = 0; call < 10; call += 1)
+        queue.mockResolvedValueOnce(more);
+      queue.mockResolvedValue({ ...more, hasMore: false, queuedCount: 40 });
+      const result = await workflow(store).execute({
+        events: [requestedEvent()],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(queue).toHaveBeenCalledTimes(11);
+      expect(store.settleMarketRefreshRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails the run now, instead of waiting for its deadline, when the queue never finishes in 24 calls", async () => {
       const store = database();
       vi.mocked(store.queueMarketRefreshSnapshots).mockResolvedValue({
         capDeferredCount: 0,
@@ -287,8 +308,16 @@ describe("run market refresh request", () => {
         outcome: "queued",
         queuedCount: 250,
       });
-      await workflow(store).execute({ events: [requestedEvent()] });
-      expect(store.queueMarketRefreshSnapshots).toHaveBeenCalledTimes(8);
+      const result = await workflow(store).execute({
+        events: [requestedEvent()],
+      });
+
+      expect(store.queueMarketRefreshSnapshots).toHaveBeenCalledTimes(24);
+      expect(JSON.stringify(result.error)).toContain(
+        "market_refresh_snapshot_queue_unfinished",
+      );
+      expect(store.readMarketRefreshRequestProgress).not.toHaveBeenCalled();
+      expect(store.settleMarketRefreshRequest).not.toHaveBeenCalled();
     });
 
     it("goes on when the queue was already finished by an earlier attempt", async () => {

@@ -195,21 +195,30 @@ describe("refresh stale and requested person profiles", () => {
     expect(personProfileRefreshSchedule).toBe("CRON_TZ=UTC 11 * * * *");
   });
 
-  it("calls no door without the gate and the Crustdata key", async () => {
-    const store = doors([claim([1])]);
+  it("only ends abandoned work without the gate and the Crustdata key", async () => {
+    const store = doors([claim([], 2)]);
     const provider = new FakePersonProfileRefresh();
     const result = await workflow(store, provider, false).execute({
       events: [cronEvent],
     });
     expect(result.error).toBeUndefined();
     expect(result.result).toMatchObject({
+      counts: { admitted: 0, claimed: 0, interrupted: 2 },
       outcome: "configuration_unavailable",
       queued: 0,
       rounds: 0,
       stopReason: "configuration_unavailable",
     });
-    for (const door of Object.values(store))
-      expect(door).not.toHaveBeenCalled();
+    expect(store.claimPersonProfileRefreshes).toHaveBeenCalledTimes(1);
+    expect(store.claimPersonProfileRefreshes).toHaveBeenCalledWith({
+      excludedRefreshIds: [],
+      limit: 1,
+    });
+    for (const [name, door] of Object.entries(store)) {
+      if (name !== "claimPersonProfileRefreshes") {
+        expect(door).not.toHaveBeenCalled();
+      }
+    }
     expect(provider.calls).toEqual([]);
     expect(Object.keys(result.state)).toHaveLength(1);
   });

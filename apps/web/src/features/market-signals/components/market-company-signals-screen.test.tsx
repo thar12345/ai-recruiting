@@ -197,6 +197,19 @@ describe("MarketCompanySignalsScreen", () => {
     ).toHaveAttribute("aria-current", "true");
   });
 
+  it("says a dormant company is dormant under the team it was asked for", () => {
+    renderWithIntl(
+      <MarketCompanySignalsScreen
+        state={ready({ trackingStatus: "dormant" })}
+        team="sales"
+        teamOpenness={{ status: "ready", view: { state: "unscored" } }}
+      />,
+    );
+
+    expect(screen.getByText(copy.teamOpenness.dormant)).toBeVisible();
+    expect(screen.queryByText(copy.teamOpenness.unscored)).toBeNull();
+  });
+
   it("leaves the rest of the page whole when the team's openness could not be read", () => {
     renderWithIntl(
       <MarketCompanySignalsScreen

@@ -268,14 +268,18 @@ test("a preview calls nothing and spends nothing, in the command and in the plan
   assert.equal(await runMarketNewsCheckCli(["set.json"], dependencies), 0);
   assert.equal(calls, 0);
   assert.match(lines[0]!, /^Preview\. No call is made and nothing is spent/u);
-  assert.ok(lines.some((line) => line.includes("at most 2 calls")));
+  assert.ok(
+    lines.some((line) =>
+      line.includes("The limit gates each call and does not cap one"),
+    ),
+  );
   assert.deepEqual(
     formatMarketNewsCheckPreview(
       parseMarketNewsCheckSubjects(file(subject())),
       0.5,
-    ).filter((line) => line.includes("Each call reserves")),
+    ).filter((line) => line.includes("A call starts only while")),
     [
-      "Each call reserves $0.50; with a limit of $0.50 the run makes at most 1 call.",
+      "A call starts only while what is spent plus $0.50 stays within the limit of $0.50. The limit gates each call and does not cap one: a call dearer than $0.50 can take the total past it by the excess, and then no further call starts.",
     ],
   );
 });
@@ -373,6 +377,37 @@ test("the run stops before a call that could pass the limit, and does not send i
     formatMarketNewsCheckReport(report, subjects).some((line) =>
       line.includes("not run: the spend limit would have been passed"),
     ),
+  );
+});
+
+test("the limit gates a call and does not cap it: one call dearer than its reserve passes the limit, and nothing starts after it", async () => {
+  let sent = 0;
+  const subjects = parseMarketNewsCheckSubjects(
+    file(subject(), subject(), subject()),
+  );
+  // The gate admits the first call ($0.00 spent + $0.50 reserve is within $0.60), the call prices at
+  // $0.64, and the total is $0.04 past the limit. That is the whole overshoot: the second call is gated.
+  const report = await runMarketNewsCheck({
+    maximumUsd: 0.6,
+    now: () => new Date("2026-11-29T00:00:00Z"),
+    prompt,
+    send: async () => {
+      sent += 1;
+      return {
+        outcome: "succeeded",
+        output: answer([]),
+        returnedSourceUrls: [page],
+        usage: usage(200_000),
+      };
+    },
+    subjects,
+  });
+  assert.equal(sent, 1);
+  assert.equal(report.spentMicroUsd, 640_000);
+  assert.ok(report.spentMicroUsd > report.maximumMicroUsd);
+  assert.deepEqual(
+    report.results.map((result) => result.outcome),
+    ["checked", "not_run", "not_run"],
   );
 });
 

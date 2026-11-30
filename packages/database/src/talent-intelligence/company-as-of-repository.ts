@@ -37,7 +37,7 @@ export type MarketCompanyAsOfQueryExecutor = (
 /*
  * The door returns stored figures for the companies asked about, and every reader here refuses what it could
  * not have produced: an extra or missing key, a company that was not asked about or is missing, a team that
- * was not asked for, an untracked company that carries anything, rounds without a funding day, more
+ * was not asked for, an untracked company that carries anything, more
  * observations than the days asked about can have. The limits are what the tables can hold, so a row the
  * database wrote is never refused for being larger than the adapter expected. Nothing here logs or echoes a
  * row.
@@ -224,7 +224,6 @@ function readCompany(
       fail();
     }
   }
-  if (rounds.length > 0 && fundingStoredOn === null) fail();
   if (
     new Set(rounds.map((round) => `${round.announcedOn}:${round.roundType}`))
       .size !== rounds.length ||

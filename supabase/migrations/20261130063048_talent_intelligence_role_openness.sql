@@ -457,7 +457,7 @@ $check$;
 -- calls the worker doors yet, so the worker minimum stays where the previous head left it; the ledger floor
 -- stays, because an older build never calls a door that exists only here.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261130063048', '20261127081500', null);
+values ('20261130063048', '20261129184629', null);
 
 reset search_path;
 reset role;

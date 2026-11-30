@@ -7,6 +7,7 @@ import {
 } from "@provena/domain";
 
 import {
+  endAbandonedPersonProfileRefreshes,
   loadPersonProfileRefreshesForMember,
   personProfileRefreshStepBatchSize,
   queueReadyPoolProfileRefreshes,
@@ -366,6 +367,53 @@ describe("a step that refreshes a profile", () => {
       toName: "Globex",
       toProviderCompanyId: "2",
     });
+  });
+
+  it("stores a paid, valid profile and records the move with no month when the profile dates the new job outside the door's range", async () => {
+    for (const value of ["2031-01", "1850-05"]) {
+      const { doors, run } = setup(
+        {
+          begins: [admitted()],
+          claims: [claimOf(id(1))],
+          histories: [
+            readHistory(
+              history([
+                job({
+                  employerDomain: "globex.example.test",
+                  employerName: "Globex",
+                  providerCompanyId: "2",
+                  startDate: { precision: "month", value },
+                }),
+                job({
+                  endDate: { precision: "month", value: "2026-07" },
+                  source: "past",
+                  sourceIndex: 0,
+                }),
+              ]),
+            ),
+          ],
+          records: [recorded("moved")],
+        },
+        providerOf({
+          creditsUsedMilli: 1000,
+          outcome: "matched",
+          personData: personData(globex),
+        }),
+      );
+      const result = await run();
+      expect(result.counts).toMatchObject({
+        failed: 0,
+        moveNotStored: 0,
+        moved: 1,
+      });
+      expect(doors.recordPersonProfileRefresh).toHaveBeenCalledTimes(1);
+      const command = doors.recordPersonProfileRefresh.mock.calls[0]![0];
+      if (command.answer !== "matched") throw new Error("expected matched");
+      expect(command.move).toMatchObject({
+        movedMonth: null,
+        toName: "Globex",
+      });
+    }
   });
 
   it("counts a move the database did not store", async () => {
@@ -1120,3 +1168,34 @@ function queueReadyPoolProfileRefreshes_(
 ) {
   return queueReadyPoolProfileRefreshes({ doors }, { correlationId });
 }
+
+describe("endAbandonedPersonProfileRefreshes", () => {
+  it("asks the claim door for one request it never works and reports what was interrupted", async () => {
+    const claimPersonProfileRefreshes = vi.fn(async () => ({
+      interruptedCount: 3,
+      outcome: "empty" as const,
+      refreshes: [] as const,
+    }));
+    const result = await endAbandonedPersonProfileRefreshes({
+      doors: { claimPersonProfileRefreshes },
+    });
+    expect(result).toEqual({ interruptedCount: 3 });
+    expect(claimPersonProfileRefreshes).toHaveBeenCalledTimes(1);
+    expect(claimPersonProfileRefreshes).toHaveBeenCalledWith({
+      excludedRefreshIds: [],
+      limit: 1,
+    });
+  });
+
+  it("throws when the door refuses, so the run retries", async () => {
+    await expect(
+      endAbandonedPersonProfileRefreshes({
+        doors: {
+          claimPersonProfileRefreshes: async () => ({
+            outcome: "invalid_request" as const,
+          }),
+        },
+      }),
+    ).rejects.toThrow("person_profile_refresh_claim_refused");
+  });
+});

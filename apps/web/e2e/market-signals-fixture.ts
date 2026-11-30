@@ -45,6 +45,8 @@ export async function databaseUtcDay(daysAgo = 0): Promise<string> {
  * given number of days before the database's UTC day, or never when the score is null.
  */
 export async function insertMarketCompany(options: {
+  /** A dormant company has been quiet for a while and is scored zero. */
+  readonly dormant?: boolean;
   readonly listedOn?: Readonly<{ day: string; memberId: string }>;
   readonly name: string;
   readonly score: number | null;
@@ -56,9 +58,10 @@ export async function insertMarketCompany(options: {
     await owner.query(
       `insert into app.market_companies (
          id, exa_company_id, name, domain, entry_reason, tracking_status,
-         openness_score, openness_scored_on, openness_policy_version_id, openness_rule_version
+         quiet_since, openness_score, openness_scored_on, openness_policy_version_id, openness_rule_version
        ) values (
-         $1::uuid, $2::text, $3::text, $4::text, 'role_target', 'tracked',
+         $1::uuid, $2::text, $3::text, $4::text, 'role_target', $9::text,
+         case when $9::text = 'dormant' then ${utcToday} - 50 end,
          $5::integer,
          case when $5::integer is not null then ${utcToday} - $6::integer end,
          case when $5::integer is not null then $7::uuid end,
@@ -73,6 +76,7 @@ export async function insertMarketCompany(options: {
         options.scoredDaysAgo ?? 0,
         policyVersionId,
         ruleVersion,
+        options.dormant === true ? "dormant" : "tracked",
       ],
     );
   });

@@ -28,11 +28,19 @@ const productionDependencies: RefreshMarketCompanyEnrichmentDependencies =
 export const marketCompanyEnrichmentSchedule = "CRON_TZ=UTC 47 1 * * *";
 
 /**
- * Each round is one step of at most five companies. Forty rounds are two hundred companies, which is more
- * than the daily share pays for, so a run that has not stopped by then ends with `round_limit` and tomorrow
- * picks up the rest, instead of running on with nothing to bound it.
+ * A round is one step of at most five companies that ends without a pacing wait. Forty rounds are at most
+ * two hundred companies, which is more than the daily share pays for, so a run that has not stopped by then
+ * ends with `round_limit` and tomorrow picks up the rest.
  */
 const maximumRounds = 40;
+
+/**
+ * Crustdata's pacing admits a paid call every four seconds, so most steps end in a wait for the next slot
+ * after one call. A wait is not a round, or a run would make forty calls and no more. Waits have their own
+ * bound, two for each of the two hundred companies (the free identify and the paid call), so a run is at
+ * most 440 steps whatever the gate answers.
+ */
+const maximumWaits = 400;
 
 const emptyCounts: MarketCompanyEnrichmentStepCounts = Object.freeze({
   ambiguous: 0,
@@ -118,6 +126,7 @@ export function createRefreshMarketCompanyEnrichment(
           outcome: "configuration_unavailable" as const,
           rounds: 0,
           stopReason: "configuration_unavailable" as const,
+          waits: 0,
         };
       }
 
@@ -128,10 +137,13 @@ export function createRefreshMarketCompanyEnrichment(
       let excluded: readonly string[] = [];
       let counts = emptyCounts;
 
-      for (let round = 0; round < maximumRounds; round += 1) {
+      let rounds = 0;
+      let waits = 0;
+      while (rounds < maximumRounds && waits < maximumWaits) {
+        const stepIndex = rounds + waits;
         const excludedNow = excluded;
         const batch = await step.run(
-          `market-company-enrichment-batch-${round}`,
+          `market-company-enrichment-batch-${stepIndex}`,
           async () => {
             const result = await runMarketCompanyEnrichmentStep(
               { doors: database, now: dependencies.now, provider },
@@ -148,7 +160,7 @@ export function createRefreshMarketCompanyEnrichment(
                 not_found: result.counts.notFound,
                 outcome: result.outcome,
                 refused: result.counts.refused,
-                round,
+                round: stepIndex,
                 rows_added: result.counts.rowsAdded,
                 stop_reason: result.stopReason,
                 unresolved: result.counts.unresolved,
@@ -161,29 +173,33 @@ export function createRefreshMarketCompanyEnrichment(
         excluded = batch.excluded;
         counts = add(counts, batch.counts);
 
-        if (batch.outcome === "continue") continue;
         if (batch.outcome === "sleep") {
+          waits += 1;
           if (batch.sleepUntil !== null) {
             await step.sleepUntil(
-              `wait-for-crustdata-pacing-${round}`,
+              `wait-for-crustdata-pacing-${stepIndex}`,
               new Date(batch.sleepUntil),
             );
           }
           continue;
         }
+        rounds += 1;
+        if (batch.outcome === "continue") continue;
         return {
           counts,
           outcome: batch.outcome,
-          rounds: round + 1,
+          rounds,
           stopReason: batch.stopReason,
+          waits,
         };
       }
       return {
         counts,
         outcome: "stopped" as const,
-        rounds: maximumRounds,
+        rounds,
         stopReason:
           "round_limit" as const satisfies MarketCompanyEnrichmentStopReason,
+        waits,
       };
     },
   );

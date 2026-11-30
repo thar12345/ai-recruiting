@@ -215,6 +215,7 @@ describe("refresh the monthly market company enrichment", () => {
       outcome: "done",
       rounds: 3,
       stopReason: "nothing_left",
+      waits: 0,
     });
     expect(provider.fetchCalls).toEqual(["1001", "1002", "1003"]);
     // Each round leaves out the companies the run has finished with.
@@ -309,7 +310,11 @@ describe("refresh the monthly market company enrichment", () => {
     ]).execute({ events: [cronEvent] });
     expect(result.error).toBeUndefined();
     expect(provider.fetchCalls).toEqual(["1001"]);
-    expect(result.result).toMatchObject({ outcome: "done", rounds: 3 });
+    expect(result.result).toMatchObject({
+      outcome: "done",
+      rounds: 2,
+      waits: 1,
+    });
     expect(store.claimMarketCompanyEnrichments.mock.calls[1]).toEqual([
       { excludedMarketCompanyIds: [], limit: 5 },
     ]);
@@ -382,6 +387,67 @@ describe("refresh the monthly market company enrichment", () => {
     });
     expect(store.claimMarketCompanyEnrichments).toHaveBeenCalledTimes(40);
   });
+
+  it("does not spend a round on a pacing wait, so forty rounds still make forty calls with a wait before each", async () => {
+    const claims = Array.from({ length: 90 }, (_unused, index) =>
+      claim([known(Math.floor(index / 2) + 1)]),
+    );
+    const store = doors(claims);
+    let begins = 0;
+    store.beginMarketCompanyEnrichment.mockImplementation(async (command) => {
+      begins += 1;
+      return begins % 2 === 1
+        ? refused("waiting", "2026-11-29T01:47:04.000Z")
+        : admitted(Number(command.marketCompanyId.slice(-12)));
+    });
+    const provider = new FakeMarketCompanyEnrichment();
+    const result = await workflow(
+      store,
+      provider,
+      true,
+      Array.from(
+        { length: 45 },
+        (_unused, index) => `wait-for-crustdata-pacing-${index * 2}`,
+      ),
+    ).execute({ events: [cronEvent] });
+    expect(result.error).toBeUndefined();
+    expect(provider.fetchCalls).toHaveLength(40);
+    expect(result.result).toMatchObject({
+      counts: { fetched: 40 },
+      outcome: "stopped",
+      rounds: 40,
+      stopReason: "round_limit",
+      waits: 40,
+    });
+    expect(store.claimMarketCompanyEnrichments).toHaveBeenCalledTimes(80);
+  });
+
+  it("ends with round_limit after four hundred waits when the pacing never lets a call through", async () => {
+    const store = doors([]);
+    store.claimMarketCompanyEnrichments.mockResolvedValue(claim([known(1)]));
+    store.beginMarketCompanyEnrichment.mockResolvedValue(
+      refused("waiting", "2026-11-29T01:47:04.000Z"),
+    );
+    const provider = new FakeMarketCompanyEnrichment();
+    const result = await workflow(
+      store,
+      provider,
+      true,
+      Array.from(
+        { length: 400 },
+        (_unused, index) => `wait-for-crustdata-pacing-${index}`,
+      ),
+    ).execute({ events: [cronEvent] });
+    expect(result.error).toBeUndefined();
+    expect(provider.fetchCalls).toEqual([]);
+    expect(result.result).toMatchObject({
+      outcome: "stopped",
+      rounds: 0,
+      stopReason: "round_limit",
+      waits: 400,
+    });
+    expect(store.claimMarketCompanyEnrichments).toHaveBeenCalledTimes(400);
+  }, 60_000);
 
   it("returns no name, domain, investor or figure of a company", async () => {
     const store = doors([

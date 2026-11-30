@@ -3,22 +3,17 @@ import { describe, expect, it } from "vitest";
 import {
   bucketMonthlyPoints,
   fundingRoundKey,
-  isMarketCompanyEnrichmentBlocked,
   marketCompanyEnrichmentResultCodes,
   marketCompanyEnrichmentStatuses,
   marketHeadcountProviderErrorCodes,
-  orderMarketCompanyEnrichmentWork,
   selectStorableEnrichment,
   talentFunctionCrustdataLabels,
   talentFunctionKeyForCrustdataLabel,
   talentFunctionKeys,
   type MarketCompanyEnrichmentAnswer,
-  type MarketCompanyEnrichmentCandidate,
-  type MarketCompanyEnrichmentStatus,
 } from "../../src/index.js";
 
 const today = new Date("2026-11-29T10:00:00.000Z");
-const policy = { notFoundRetryDays: 90 };
 
 describe("the function of a Crustdata team name", () => {
   it("maps every label the account returned, whatever its case or spacing", () => {
@@ -417,191 +412,6 @@ describe("what an answer may store", () => {
       fundingStatus: "absent",
       openJobs: [],
       openJobsStatus: "unrecognized",
-    });
-  });
-});
-
-const day = (value: string) => new Date(`${value}T12:00:00.000Z`);
-
-function candidate(
-  id: string,
-  fields: Partial<MarketCompanyEnrichmentCandidate> = {},
-): MarketCompanyEnrichmentCandidate {
-  return {
-    fetches: [],
-    marketCompanyId: id,
-    onRoleTargetList: false,
-    trackingStatus: "tracked",
-    ...fields,
-  };
-}
-
-function fetched(
-  status: MarketCompanyEnrichmentStatus,
-  periodMonth: string,
-  settledAt: string | null,
-) {
-  return {
-    periodMonth,
-    settledAt: settledAt === null ? null : day(settledAt),
-    status,
-  };
-}
-
-describe("the work order", () => {
-  it("works a Role's target, then a company never enriched, then the oldest first", () => {
-    const order = orderMarketCompanyEnrichmentWork(
-      [
-        candidate("e", {
-          fetches: [fetched("completed", "2026-08-01", "2026-08-03")],
-        }),
-        candidate("d", {
-          fetches: [fetched("completed", "2026-06-01", "2026-06-03")],
-        }),
-        candidate("c"),
-        candidate("b", {
-          fetches: [fetched("completed", "2026-05-01", "2026-05-03")],
-          onRoleTargetList: true,
-        }),
-        candidate("a", { onRoleTargetList: true }),
-      ],
-      today,
-      policy,
-    );
-    expect(order.map((item) => [item.marketCompanyId, item.band])).toEqual([
-      ["a", "role_target"],
-      ["b", "role_target"],
-      ["c", "never_enriched"],
-      ["d", "oldest"],
-      ["e", "oldest"],
-    ]);
-    expect(order[1]?.lastAttemptAt).toEqual(day("2026-05-03"));
-  });
-
-  it("sorts a company never attempted before one attempted, and ties by id", () => {
-    const order = orderMarketCompanyEnrichmentWork(
-      [
-        candidate("z", {
-          fetches: [fetched("failed", "2026-09-01", "2026-09-02")],
-        }),
-        candidate("y"),
-        candidate("x"),
-      ],
-      today,
-      policy,
-    );
-    expect(order.map((item) => item.marketCompanyId)).toEqual(["x", "y", "z"]);
-    expect(order.map((item) => item.band)).toEqual([
-      "never_enriched",
-      "never_enriched",
-      "never_enriched",
-    ]);
-  });
-
-  it("skips a dormant company", () => {
-    expect(
-      orderMarketCompanyEnrichmentWork(
-        [candidate("a", { trackingStatus: "dormant" }), candidate("b")],
-        today,
-        policy,
-      ).map((item) => item.marketCompanyId),
-    ).toEqual(["b"]);
-  });
-
-  it("skips a company with a fetch this month, unless it was refused or never sent", () => {
-    for (const status of [
-      "dispatching",
-      "completed",
-      "unresolved",
-      "failed",
-      "ambiguous",
-      "interrupted",
-    ] as const) {
-      expect(
-        isMarketCompanyEnrichmentBlocked(
-          candidate("a", {
-            fetches: [fetched(status, "2026-11-01", null)],
-          }),
-          today,
-          policy,
-        ),
-        status,
-      ).toBe(true);
-    }
-    for (const status of ["refused", "not_sent"] as const) {
-      expect(
-        isMarketCompanyEnrichmentBlocked(
-          candidate("a", {
-            fetches: [fetched(status, "2026-11-01", "2026-11-02")],
-          }),
-          today,
-          policy,
-        ),
-        status,
-      ).toBe(false);
-    }
-  });
-
-  it("works again in the month after an uncertain answer", () => {
-    for (const status of [
-      "completed",
-      "unresolved",
-      "failed",
-      "ambiguous",
-      "interrupted",
-    ] as const) {
-      expect(
-        isMarketCompanyEnrichmentBlocked(
-          candidate("a", {
-            fetches: [fetched(status, "2026-10-01", "2026-10-30")],
-          }),
-          today,
-          policy,
-        ),
-        status,
-      ).toBe(false);
-    }
-  });
-
-  it("waits the retry days after a company was not found, counted from the settle", () => {
-    const settledOn = (daysAgo: number) =>
-      new Date(today.valueOf() - daysAgo * 86_400_000 - 1000);
-    const notFound = (daysAgo: number) =>
-      candidate("a", {
-        fetches: [
-          {
-            periodMonth: "2026-05-01",
-            settledAt: settledOn(daysAgo),
-            status: "not_found",
-          },
-        ],
-      });
-    expect(isMarketCompanyEnrichmentBlocked(notFound(89), today, policy)).toBe(
-      true,
-    );
-    expect(isMarketCompanyEnrichmentBlocked(notFound(91), today, policy)).toBe(
-      false,
-    );
-    expect(
-      isMarketCompanyEnrichmentBlocked(notFound(40), today, {
-        notFoundRetryDays: 30,
-      }),
-    ).toBe(false);
-  });
-
-  it("counts a refused or unsent fetch as no attempt", () => {
-    const order = orderMarketCompanyEnrichmentWork(
-      [
-        candidate("a", {
-          fetches: [fetched("refused", "2026-10-01", "2026-10-30")],
-        }),
-      ],
-      today,
-      policy,
-    );
-    expect(order[0]).toMatchObject({
-      band: "never_enriched",
-      lastAttemptAt: null,
     });
   });
 });

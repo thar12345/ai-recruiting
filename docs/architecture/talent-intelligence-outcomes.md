@@ -9,7 +9,7 @@ This is the first store in the product that holds decisions across Roles and Com
 ### A walk
 
 1. `project-outcome-events-v1` calls `private.project_outcome_events` for one source at a time. The use case is `projectOutcomeSourceWindow` in `packages/application/src/talent-intelligence/outcome-events.ts`.
-2. The door takes the walk's row in `app.outcome_projection_cursors` with skip locked. A walk another run holds answers `busy` and does nothing.
+2. The door takes the walk's row in `app.outcome_projection_cursors` with skip locked. A walk another run holds answers `busy` and does nothing. It then takes one transaction advisory lock shared by every walk, so two windows of different sources never insert and link at the same time.
 3. The window is the next rows of the source table after the cursor, by primary key, taken before anything else is read. A call looks at that many rows however many are already projected.
 4. A source helper turns the window's rows into event rows and leaves out the rows that are not eligible and the rows that already have an event. Eligibility is fully decided by the helper, so an eligible row always yields one event.
 5. The door adds the employer, how the person was found and the training-use flag to each row and inserts it. A conflict on `(source_kind, source_id)` is skipped, so a row is never projected twice.
@@ -33,7 +33,11 @@ A source row that replaces another names it, and the event names the same row in
 
 ### Erasure
 
-`private.detach_person_from_outcome_events` sets `person_id` to null and `person_detached_at` on every event of a person, and the counts stay. It has no grant. The erasure of a person from talent intelligence calls it in its own transaction. That door must also keep the projection from linking the person again to a source row it has not projected yet.
+`private.detach_person_from_outcome_events` sets `person_id` to null and `person_detached_at` on every event of a person, and the counts stay. It has no grant. The erasure of a person from talent intelligence calls it in its own transaction.
+
+The door first takes the cursor rows of the nine sources for update, in key order. A window that is projecting the person finishes and commits before the detach reads their events, so the detach sees what the window wrote. A window that starts after answers `busy` until the erasure transaction ends. The lane `scripts/local/verify-talent-intelligence-outcome-events-concurrency.ts` proves both orders.
+
+The caller must also keep the projection from linking the person again to a source row it has not projected yet, for example with a marker the source helpers check. Until it does, a later window projects that row with the person's id.
 
 ## What each source gives
 
@@ -49,7 +53,7 @@ A source row that replaces another names it, and the event names the same row in
 | `submission_decision`            | Client approvals and passes.                                               | `client_decided`: `approved`, `passed`.                                                       | The pass reasons, in `slack_client_pass_reasons`.                                  | None.                                       |
 | `submission_decision_correction` | Every correction.                                                          | `client_decided`: `approved`, `passed`.                                                       | None.                                                                              | The previous correction, else the decision. |
 
-The six pipeline states with a better source are `surfaced`, `cpl_approved`, `cpl_rejected`, `replied`, `client_approved` and `client_passed`. A rejection's picks are the standard code, or `role_brain_anti_pattern` for a Role Brain pick, and a custom reason has none. A code is kept only when it matches the pattern `^[A-Za-z0-9_:.-]{1,100}$`, at most 50, and a value that is not a code is dropped and counted. No note, reply body, label, model reason, correction note or state-event reason is read.
+The six pipeline states with a better source are `surfaced`, `cpl_approved`, `cpl_rejected`, `replied`, `client_approved` and `client_passed`. A rejection's picks are the standard code, or `role_brain_anti_pattern` for a Role Brain pick, and a custom reason is the one code `custom` in both snapshot versions. A code is kept only when it matches the pattern `^[A-Za-z0-9_:.-]{1,100}$`, at most 50, and a value that is not a code is dropped and counted. No note, reply body, label, model reason, correction note or state-event reason is read.
 
 ## Components
 
@@ -62,15 +66,16 @@ The six pipeline states with a better source are `surfaced`, `cpl_approved`, `cp
 | Migration        | `supabase/migrations/20261130041821_talent_intelligence_outcome_events.sql` |
 | Database tests   | `supabase/tests/372_talent_intelligence_outcome_events.test.sql`            |
 | Catalogue tests  | `scripts/database/talent-intelligence-outcome-events-catalogue.test.ts`     |
+| Concurrency lane | `scripts/local/verify-talent-intelligence-outcome-events-concurrency.ts`    |
 
 ## Data
 
-| Table                            | Purpose                                                                                                                                  |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.outcome_events`             | One event per source row, unique on `(source_kind, source_id)`. `person_id`, `role_id` and `company_id` are foreign keys. Personal data. |
-| `app.outcome_projection_cursors` | One row per walk: the nine sources, `employer_restamp` and `training_use_restamp`, with the last key read and the laps completed.        |
+| Table                            | Purpose                                                                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `app.outcome_events`             | One event per source row, unique on `(source_kind, source_id)`. Only `superseded_by_event_id` is a foreign key. Personal data.    |
+| `app.outcome_projection_cursors` | One row per walk: the nine sources, `employer_restamp` and `training_use_restamp`, with the last key read and the laps completed. |
 
-The other ids of an event, the source row, the candidacy, the market company and the search, are plain uuids, so the projection never blocks or orders against a write or a restore of a source. The guard `private.protect_outcome_event` refuses a delete and any change after insert except the supersede link once, the person detach once, the employer stamp from `no_career_facts` and the flag. Row level security is on, no runtime role holds a table privilege, and the backup role can read both tables. The backup classification marks both `exported`, and neither is in the training dataset.
+The ids of an event, the person, Role, Company, source row, candidacy, market company and search, are plain uuids, so the projection takes no lock on those rows and never blocks or orders against a write or a restore of one. A reader must tolerate an id whose row is gone, and `private.detach_person_from_outcome_events` is the erasure path. The guard `private.protect_outcome_event` refuses a delete and any change after insert except the supersede link once, the person detach once, the employer stamp from `no_career_facts` and the flag. Row level security is on, no runtime role holds a table privilege, and the backup role can read both tables. The backup classification marks `app.outcome_events` `exported` and `app.outcome_projection_cursors` `migration-recreated`, because the migration seeds the cursor rows and a restore would collide with them. After a restore the cursors start at the beginning of their tables and the walks project again. A source row that already has an event is skipped, so a re-walk repeats work and writes nothing. Neither table is in the training dataset.
 
 ## Doors
 
@@ -95,11 +100,12 @@ The function runs without `TALENT_INTELLIGENCE_ENABLED` because it calls no prov
 ## Invariants
 
 - One event per eligible source row, whatever order the rows are projected in and however often.
-- A correction supersedes its predecessor once, and exactly one event of a chain is current.
+- A correction supersedes its predecessor once. Because a walk's insert and links run under one advisory lock, a correction and the row it corrects never miss each other, whichever walk projects first.
+- Exactly one event of a chain of reply labels or triage closes is current, except when an event with an earlier time commits after a later one was projected. Labels and closes are stamped with `transaction_timestamp()`, so a long transaction can commit late. The later event then names the earlier row it saw, and the late one stays current beside it. Nothing repairs it.
 - After insert only the supersede link, the person detach, the employer stamp and the flag change.
 - `person_id` is null exactly when `person_detached_at` is set.
 - Nothing the projection copies is free text.
-- No source table is locked or written by the projection.
+- No source table, person, Role or Company row is locked or written by the projection. A door of this record waits only on another door of this record.
 
 ## Known gaps
 
@@ -107,6 +113,7 @@ The function runs without `TALENT_INTELLIGENCE_ENABLED` because it calls no prov
 - A person reached only through LinkedIn has the `published` event and no `in_sequence` one, because no state records a LinkedIn send.
 - The employer and how the person was found are as known when the event was projected. A `known` employer is not rewritten when career facts are rebuilt.
 - A result a continuation carries from its parent run is a result of the new run and has its own event.
-- A change of the training-use flag by a policy with an earlier effective date reaches an event when the restamp lap reaches it.
+- A change of the training-use flag by a policy with an earlier effective date reaches an event when the restamp lap reaches it. A reader must re-apply `private.company_training_use_allowed_at` for the event's Company and time and not trust the `training_use` stamp, which can lag by one restamp lap.
+- The previous close of a triage close is found through the feedback table's Role index, which holds every kind of feedback of the Role, so the cost is the triage rows times the Role's feedback size. It is paid mostly during the backfill, and no index is added to a source table.
 - The Sourcing Loop columns that name a persona and a market search are not on the base and are not recorded.
 - No door reads the record yet. The erasure door of talent intelligence does not exist yet, so nothing calls the detach door or keeps a detached person from being linked again to a source row the projection has not reached.

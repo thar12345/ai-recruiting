@@ -3,12 +3,7 @@ import type {
   BeginMarketCompanyEnrichmentPortResult,
   ClaimedMarketCompanyEnrichment,
   ClaimMarketCompanyEnrichmentsPortResult,
-  MarketCompanyEnrichmentFunctionHeadcountView,
-  MarketCompanyEnrichmentFundingRoundView,
-  MarketCompanyEnrichmentOpenJobsView,
-  MarketCompanyEnrichmentView,
   MarketCompanyEnrichmentWorkerPort,
-  ReadMarketCompanyEnrichmentPortResult,
   RecordMarketCompanyEnrichmentCommand,
   RecordMarketCompanyEnrichmentIdentityCommand,
   RecordMarketCompanyEnrichmentPortResult,
@@ -20,14 +15,10 @@ import {
   marketCompanyEnrichmentExcludedMaximum,
   marketCompanyEnrichmentIdentityOutcomes,
   marketCompanyEnrichmentIdentityStates,
-  marketCompanyEnrichmentReadOutcomes,
   marketCompanyEnrichmentRecordOutcomes,
-  marketCompanyEnrichmentResultCodes,
   marketCompanyEnrichmentStages,
-  marketCompanyEnrichmentStatuses,
   marketCompanyEnrichmentWorkBands,
   marketHeadcountProviderErrorCodes,
-  talentFunctionKeys,
   isCrustCompanyId,
   type MarketCompanyEnrichmentIdentityOutcome,
   type MarketCompanyEnrichmentRecordPayload,
@@ -39,13 +30,10 @@ import {
   readDate,
   readInteger,
   readMember,
-  readNullableMember,
   readNullableString,
-  readNullableTimestampText,
   readRecord,
   readSingleRow,
   readString,
-  readTimestampText,
   readUuid,
 } from "../triage-repository-values.ts";
 
@@ -73,16 +61,23 @@ const maximumCreditsMilli = 1_000_000;
 const maximumRetryAfterMs = 86_400_250;
 const maximumRowsAdded = 1_000_000;
 const maximumDropped = 1_000_000_000;
-const maximumCount = 10_000_000;
-const maximumAmountUsd = 10_000_000_000_000;
 const maximumFundingRounds = 100;
 const maximumFunctionPoints = 4_800;
 const maximumOpenJobsPoints = 120;
 const maximumDomainLength = 253;
 const maximumNameLength = 300;
-const dayPattern = /^\d{4}-\d{2}-\d{2}$/u;
-const roundTypePattern = /^[a-z0-9_]{1,80}$/u;
-const roundKeyPattern = /^\d{4}-\d{2}-\d{2}:[a-z0-9_]{1,80}$/u;
+
+/**
+ * The table's own measures: `char_length` counts code points, and `btrim` removes spaces only. A reader that
+ * counted UTF-16 units or trimmed every kind of whitespace would refuse a row the table holds, and the
+ * claim would hand the same company to every run.
+ */
+function codePoints(value: string): number {
+  return [...value].length;
+}
+function btrimmed(value: string): string {
+  return value.replace(/^ +| +$/gu, "");
+}
 
 const claimKeys = ["outcome", "interruptedCount", "companies"] as const;
 const claimedCompanyKeys = [
@@ -101,43 +96,6 @@ const beginKeys = [
 ] as const;
 const identityKeys = ["outcome"] as const;
 const recordKeys = ["outcome", "rowsAdded"] as const;
-const readKeys = ["outcome", "enrichmentJson"] as const;
-const enrichmentJsonKeys = [
-  "lastFetch",
-  "lastCompletedAt",
-  "fundingRounds",
-  "functionHeadcount",
-  "openJobs",
-] as const;
-const lastFetchKeys = [
-  "periodMonth",
-  "stage",
-  "status",
-  "resultCode",
-  "settledAt",
-] as const;
-const roundJsonKeys = [
-  "roundKey",
-  "announcedOn",
-  "roundType",
-  "amountUsd",
-  "leadInvestors",
-  "observedAt",
-] as const;
-const functionJsonKeys = [
-  "functionKey",
-  "providerLabel",
-  "periodMonth",
-  "observedOn",
-  "headcount",
-  "observedAt",
-] as const;
-const openJobsJsonKeys = [
-  "periodMonth",
-  "observedOn",
-  "openJobs",
-  "observedAt",
-] as const;
 
 function requireUuid(value: unknown): string {
   const normalized = normalizeUuidInput(value);
@@ -184,18 +142,6 @@ function requireNullableInteger(
 
 function readNull(value: unknown): void {
   if (value !== null) fail();
-}
-
-function readDay(value: unknown): string {
-  if (typeof value !== "string" || !dayPattern.test(value)) fail();
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== value
-  ) {
-    fail();
-  }
-  return value;
 }
 
 function readCrustId(value: unknown): string {
@@ -276,11 +222,13 @@ function readBegin(
     if (stage === "identify") {
       const companyName = readString(row.companyName);
       const companyDomain = readNullableString(row.companyDomain);
+      const trimmedName = btrimmed(companyName);
       if (
-        companyName === "" ||
-        companyName.length > maximumNameLength ||
+        trimmedName === "" ||
+        codePoints(trimmedName) > maximumNameLength ||
         (companyDomain !== null &&
-          (companyDomain === "" || companyDomain.length > maximumDomainLength))
+          (btrimmed(companyDomain) === "" ||
+            codePoints(companyDomain) > maximumDomainLength))
       ) {
         fail();
       }
@@ -343,132 +291,6 @@ function readRecorded(
   }
   readNull(row.rowsAdded);
   return Object.freeze({ outcome, rowsAdded: null });
-}
-
-function readInvestors(value: unknown): readonly string[] | null {
-  if (value === null) return null;
-  if (!Array.isArray(value) || value.length > 10) fail();
-  return Object.freeze(
-    value.map((name) => {
-      if (
-        typeof name !== "string" ||
-        name !== name.trim() ||
-        name.length < 1 ||
-        name.length > 200
-      ) {
-        fail();
-      }
-      return name;
-    }),
-  );
-}
-
-function readRound(value: unknown): MarketCompanyEnrichmentFundingRoundView {
-  const record = readRecord(value, roundJsonKeys);
-  const roundKey = readString(record.roundKey);
-  const announcedOn = readDay(record.announcedOn);
-  const roundType = readString(record.roundType);
-  if (
-    !roundKeyPattern.test(roundKey) ||
-    !roundTypePattern.test(roundType) ||
-    roundKey !== `${announcedOn}:${roundType}`
-  ) {
-    fail();
-  }
-  return Object.freeze({
-    amountUsd:
-      record.amountUsd === null
-        ? null
-        : readInteger(record.amountUsd, 0, maximumAmountUsd),
-    announcedOn,
-    leadInvestors: readInvestors(record.leadInvestors),
-    observedAt: new Date(readTimestampText(record.observedAt)),
-    roundKey,
-    roundType,
-  });
-}
-
-function readFunctionPoint(
-  value: unknown,
-): MarketCompanyEnrichmentFunctionHeadcountView {
-  const record = readRecord(value, functionJsonKeys);
-  const label = readString(record.providerLabel);
-  if (label !== label.trim() || label.length < 1 || label.length > 100) fail();
-  return Object.freeze({
-    functionKey: readMember(record.functionKey, talentFunctionKeys),
-    headcount: readInteger(record.headcount, 0, maximumCount),
-    observedAt: new Date(readTimestampText(record.observedAt)),
-    observedOn: readDay(record.observedOn),
-    periodMonth: readDay(record.periodMonth),
-    providerLabel: label,
-  });
-}
-
-function readOpenJobsPoint(
-  value: unknown,
-): MarketCompanyEnrichmentOpenJobsView {
-  const record = readRecord(value, openJobsJsonKeys);
-  return Object.freeze({
-    observedAt: new Date(readTimestampText(record.observedAt)),
-    observedOn: readDay(record.observedOn),
-    openJobs: readInteger(record.openJobs, 0, maximumCount),
-    periodMonth: readDay(record.periodMonth),
-  });
-}
-
-function readLastFetch(
-  value: unknown,
-): MarketCompanyEnrichmentView["lastFetch"] {
-  if (value === null) return null;
-  const record = readRecord(value, lastFetchKeys);
-  const settledAt = readNullableTimestampText(record.settledAt);
-  const status = readMember(record.status, marketCompanyEnrichmentStatuses);
-  if ((status === "dispatching") !== (settledAt === null)) fail();
-  return Object.freeze({
-    periodMonth: readDay(record.periodMonth),
-    resultCode: readNullableMember(
-      record.resultCode,
-      marketCompanyEnrichmentResultCodes,
-    ),
-    settledAt: settledAt === null ? null : new Date(settledAt),
-    stage: readMember(record.stage, marketCompanyEnrichmentStages),
-    status,
-  });
-}
-
-function readEnrichment(value: unknown): MarketCompanyEnrichmentView {
-  const record = readRecord(value, enrichmentJsonKeys);
-  if (
-    !Array.isArray(record.fundingRounds) ||
-    !Array.isArray(record.functionHeadcount) ||
-    !Array.isArray(record.openJobs)
-  ) {
-    fail();
-  }
-  const lastCompletedAt = readNullableTimestampText(record.lastCompletedAt);
-  return Object.freeze({
-    functionHeadcount: Object.freeze(
-      record.functionHeadcount.map(readFunctionPoint),
-    ),
-    fundingRounds: Object.freeze(record.fundingRounds.map(readRound)),
-    lastCompletedAt:
-      lastCompletedAt === null ? null : new Date(lastCompletedAt),
-    lastFetch: readLastFetch(record.lastFetch),
-    openJobs: Object.freeze(record.openJobs.map(readOpenJobsPoint)),
-  });
-}
-
-function readLoaded(value: unknown): ReadMarketCompanyEnrichmentPortResult {
-  const row = readSingleRow(value, readKeys);
-  const outcome = readMember(row.outcome, marketCompanyEnrichmentReadOutcomes);
-  if (outcome === "not_found") {
-    readNull(row.enrichmentJson);
-    return Object.freeze({ outcome });
-  }
-  return Object.freeze({
-    enrichment: readEnrichment(row.enrichmentJson),
-    outcome,
-  });
 }
 
 function identityOperands(
@@ -763,16 +585,6 @@ export function createMarketCompanyEnrichmentRepository(
             ${operands.observations}::pg_catalog.jsonb) as recorded
         `;
         return readRecorded(rows, operands.outcome === "completed");
-      }),
-
-    readMarketCompanyEnrichment: (marketCompanyId: string) =>
-      run(async () => {
-        const rows = await execute`
-          select loaded.outcome, loaded.enrichment_json as "enrichmentJson"
-          from private.read_market_company_enrichment(
-            ${requireUuid(marketCompanyId)}::pg_catalog.uuid) as loaded
-        `;
-        return readLoaded(rows);
       }),
   });
 }

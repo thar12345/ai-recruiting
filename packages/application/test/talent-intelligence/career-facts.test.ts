@@ -7,6 +7,7 @@ import {
   findUnsafeEventValues,
   personCareerFactsRuleVersion,
   readCareerHistory,
+  unreadablePersonCareerFacts,
   type CareerFactsWriteOutcome,
   type PersonCareerFactsDraft,
 } from "@provena/domain";
@@ -17,7 +18,10 @@ import {
   wasPromotedIntoCurrentRole,
 } from "../../src/sourcing-profile-facts.ts";
 import {
+  advanceCareerFactsWalkCursor,
   personCareerFactsBatchSize,
+  personCareerFactsScanLimit,
+  readCareerFactsWalkCursor,
   runPersonCareerFactsBatch,
   runPersonEmploymentStintRelink,
   summarizeUnlinkedEmployers,
@@ -351,6 +355,10 @@ function buildPerson(
   };
 }
 
+/**
+ * The database as the claim sees it: people in id order, a cursor, a window of at most `scanLimit` people
+ * and the ones in it who are due. A person stays due until a write or a delete lands, as in the database.
+ */
 function doors(
   people: readonly ClaimedCareerFactsPerson[],
   answers: {
@@ -361,15 +369,36 @@ function doors(
   } = {},
 ) {
   const settled = new Set<string>();
+  const ordered = [...people].sort((a, b) =>
+    a.personId < b.personId ? -1 : 1,
+  );
   const claim = vi.fn<Doors["claimPeopleForCareerFacts"]>(async (command) => {
-    const left = people.filter(
-      (person) =>
-        !command.excludedPersonIds.includes(person.personId) &&
-        !settled.has(person.personId),
-    );
-    return left.length === 0
-      ? { outcome: "empty", people: [] }
-      : { outcome: "claimed", people: left.slice(0, command.limit) };
+    const window = ordered
+      .filter(
+        (person) => command.after === null || person.personId > command.after,
+      )
+      .slice(0, command.scanLimit);
+    if (window.length === 0) {
+      return { lastId: null, outcome: "done", people: [], scannedCount: 0 };
+    }
+    const due = window
+      .filter((person) => !settled.has(person.personId))
+      .slice(0, command.limit);
+    const lastScanned = window.at(-1)!.personId;
+    if (due.length === 0) {
+      return {
+        lastId: lastScanned,
+        outcome: "none_due",
+        people: [],
+        scannedCount: window.length,
+      };
+    }
+    return {
+      lastId: due.length === command.limit ? due.at(-1)!.personId : lastScanned,
+      outcome: "claimed",
+      people: due,
+      scannedCount: window.length,
+    };
   });
   const write = vi.fn<Doors["writePersonCareerFacts"]>(async (command) => {
     const outcome = answers.written?.(command) ?? "written";
@@ -398,17 +427,18 @@ function doors(
 }
 
 describe("runPersonCareerFactsBatch", () => {
-  it("claims with the rule version and this month, then builds and writes each person", async () => {
+  it("claims with the rule version, this month and the cursor, then builds and writes each person", async () => {
     const fake = doors([buildPerson(1), buildPerson(2, fixtures.exaV5)]);
     const result = await runPersonCareerFactsBatch(
       { doors: fake.doors, now: () => now },
-      { excludedPersonIds: [] },
+      { after: id(0) },
     );
     expect(fake.claim).toHaveBeenCalledWith({
-      excludedPersonIds: [],
+      after: id(0),
       figuresAsOf: asOf,
       limit: personCareerFactsBatchSize,
       ruleVersion: personCareerFactsRuleVersion,
+      scanLimit: personCareerFactsScanLimit,
     });
     expect(fake.write).toHaveBeenCalledTimes(2);
     const first = fake.write.mock.calls[0]![0];
@@ -421,27 +451,90 @@ describe("runPersonCareerFactsBatch", () => {
     expect(first.facts.stints).toHaveLength(4);
     expect(first.facts.buildStatus).toBe("built");
     expect(result.outcome).toBe("continue");
-    expect(result.counts).toMatchObject({ claimed: 2, written: 2 });
-    expect(result.excludedPersonIds).toEqual([]);
+    expect(result.counts).toMatchObject({ claimed: 2, scanned: 2, written: 2 });
+    expect(result.nextAfter).toBe(id(2));
   });
 
-  it("claims at most the batch size it is given", async () => {
-    const fake = doors([buildPerson(1)]);
-    await runPersonCareerFactsBatch(
-      { doors: fake.doors, now: () => now },
-      { batchSize: 7, excludedPersonIds: [] },
+  it("claims at most the batch size and looks at most at the scan limit it is given", async () => {
+    const fake = doors(
+      Array.from({ length: 30 }, (_, index) => buildPerson(index + 1)),
     );
-    expect(fake.claim.mock.calls[0]![0].limit).toBe(7);
-  });
-
-  it("is done when the claim names nobody", async () => {
-    const fake = doors([]);
     const result = await runPersonCareerFactsBatch(
       { doors: fake.doors, now: () => now },
-      { excludedPersonIds: [id(5)] },
+      { after: null, batchSize: 7, scanLimit: 12 },
+    );
+    expect(fake.claim.mock.calls[0]![0]).toMatchObject({
+      limit: 7,
+      scanLimit: 12,
+    });
+    expect(result.counts).toMatchObject({
+      claimed: 7,
+      scanned: 12,
+      written: 7,
+    });
+    expect(result.nextAfter).toBe(id(7));
+  });
+
+  it("resumes from the cursor it answered and reads the whole table in bounded steps", async () => {
+    const fake = doors(
+      Array.from({ length: 25 }, (_, index) => buildPerson(index + 1)),
+    );
+    let after: string | null = null;
+    let scanned = 0;
+    let rounds = 0;
+    for (; rounds < 20; rounds += 1) {
+      const result = await runPersonCareerFactsBatch(
+        { doors: fake.doors, now: () => now },
+        { after, batchSize: 4, scanLimit: 10 },
+      );
+      if (result.outcome === "done") break;
+      scanned += result.counts.scanned;
+      expect(result.counts.scanned).toBeLessThanOrEqual(10);
+      after = result.nextAfter;
+    }
+    expect(fake.write).toHaveBeenCalledTimes(25);
+    expect(new Set(fake.write.mock.calls.map(([c]) => c.personId)).size).toBe(
+      25,
+    );
+    expect(rounds).toBeGreaterThan(3);
+    expect(scanned).toBeGreaterThanOrEqual(25);
+  });
+
+  it("is done when the claim finds nobody after the cursor", async () => {
+    const fake = doors([buildPerson(1)]);
+    const result = await runPersonCareerFactsBatch(
+      { doors: fake.doors, now: () => now },
+      { after: id(5) },
     );
     expect(result.outcome).toBe("done");
-    expect(result.excludedPersonIds).toEqual([id(5)]);
+    expect(result.nextAfter).toBe(id(5));
+    expect(fake.write).not.toHaveBeenCalled();
+  });
+
+  it("moves the cursor past people who are not due", async () => {
+    const fake = doors([buildPerson(1), buildPerson(2)]);
+    await fake.doors.writePersonCareerFacts({
+      facts: unreadablePersonCareerFacts(),
+      figuresAsOf: asOf,
+      personId: id(1),
+      profileSnapshotId: id(1001),
+      ruleVersion: 1,
+    });
+    await fake.doors.writePersonCareerFacts({
+      facts: unreadablePersonCareerFacts(),
+      figuresAsOf: asOf,
+      personId: id(2),
+      profileSnapshotId: id(1002),
+      ruleVersion: 1,
+    });
+    fake.write.mockClear();
+    const result = await runPersonCareerFactsBatch(
+      { doors: fake.doors, now: () => now },
+      { after: null },
+    );
+    expect(result.outcome).toBe("continue");
+    expect(result.counts).toMatchObject({ claimed: 0, scanned: 2, written: 0 });
+    expect(result.nextAfter).toBe(id(2));
     expect(fake.write).not.toHaveBeenCalled();
   });
 
@@ -456,7 +549,7 @@ describe("runPersonCareerFactsBatch", () => {
     const fake = doors([unreadable]);
     const result = await runPersonCareerFactsBatch(
       { doors: fake.doors, now: () => now },
-      { excludedPersonIds: [] },
+      { after: null },
     );
     const draft: PersonCareerFactsDraft = fake.write.mock.calls[0]![0].facts;
     expect(draft.buildStatus).toBe("unreadable");
@@ -471,7 +564,7 @@ describe("runPersonCareerFactsBatch", () => {
     ]);
     const result = await runPersonCareerFactsBatch(
       { doors: fake.doors, now: () => now },
-      { excludedPersonIds: [] },
+      { after: null },
     );
     expect(fake.remove.mock.calls.map(([personId]) => personId)).toEqual([
       id(1),
@@ -479,27 +572,24 @@ describe("runPersonCareerFactsBatch", () => {
     ]);
     expect(fake.write).not.toHaveBeenCalled();
     expect(result.counts).toMatchObject({ claimed: 2, deleted: 2 });
-    expect(result.excludedPersonIds).toEqual([]);
   });
 
   it.each([
     ["kept", "kept"],
     ["not_found", "notFound"],
   ] as const)(
-    "counts a delete answered %s and leaves the person out of the next claim",
+    "counts a delete answered %s and goes on past the person",
     async (answer, key) => {
       const fake = doors(
         [{ action: "delete", personId: id(1), reason: "merged" }],
-        {
-          deleted: answer,
-        },
+        { deleted: answer },
       );
       const result = await runPersonCareerFactsBatch(
         { doors: fake.doors, now: () => now },
-        { excludedPersonIds: [] },
+        { after: null },
       );
       expect(result.counts[key]).toBe(1);
-      expect(result.excludedPersonIds).toEqual([id(1)]);
+      expect(result.nextAfter).toBe(id(1));
     },
   );
 
@@ -512,16 +602,16 @@ describe("runPersonCareerFactsBatch", () => {
     ["not_found", "notFound"],
     ["invalid_request", "invalidRequest"],
   ] as const)(
-    "counts a write answered %s and leaves the person out of the next claim",
+    "counts a write answered %s and goes on past the person",
     async (outcome, key) => {
       const fake = doors([buildPerson(1)], { written: () => outcome });
       const result = await runPersonCareerFactsBatch(
         { doors: fake.doors, now: () => now },
-        { excludedPersonIds: [id(9)] },
+        { after: id(0) },
       );
       expect(result.counts[key]).toBe(1);
       expect(result.counts.written).toBe(0);
-      expect(result.excludedPersonIds).toEqual([id(9), id(1)]);
+      expect(result.nextAfter).toBe(id(1));
     },
   );
 
@@ -530,15 +620,15 @@ describe("runPersonCareerFactsBatch", () => {
       written: (command) =>
         command.personId === id(1) ? "stale_snapshot" : "written",
     });
-    let excluded: readonly string[] = [];
+    let after: string | null = null;
     const outcomes: string[] = [];
     for (let round = 0; round < 5; round += 1) {
       const result = await runPersonCareerFactsBatch(
         { doors: fake.doors, now: () => now },
-        { excludedPersonIds: excluded },
+        { after },
       );
       outcomes.push(result.outcome);
-      excluded = result.excludedPersonIds;
+      after = result.nextAfter;
       if (result.outcome === "done") break;
     }
     expect(outcomes).toEqual(["continue", "done"]);
@@ -553,7 +643,7 @@ describe("runPersonCareerFactsBatch", () => {
     await expect(
       runPersonCareerFactsBatch(
         { doors: fake.doors, now: () => now },
-        { excludedPersonIds: [] },
+        { after: null },
       ),
     ).rejects.toThrow("The career facts claim was refused.");
   });
@@ -564,7 +654,7 @@ describe("runPersonCareerFactsBatch", () => {
     await expect(
       runPersonCareerFactsBatch(
         { doors: fake.doors, now: () => now },
-        { excludedPersonIds: [] },
+        { after: null },
       ),
     ).rejects.toThrow("database unavailable");
   });
@@ -582,46 +672,87 @@ describe("runPersonCareerFactsBatch", () => {
     });
     const result = await runPersonCareerFactsBatch(
       { doors: fake.doors, now: () => now },
-      { excludedPersonIds: [] },
+      { after: null },
     );
     noPersonalData(result);
     expect(Object.keys(result).sort()).toEqual([
       "counts",
-      "excludedPersonIds",
+      "nextAfter",
       "outcome",
     ]);
   });
 });
 
 describe("runPersonEmploymentStintRelink", () => {
-  it("answers how many stints were relinked", async () => {
+  it("answers how many stints were looked at and relinked, and where to go on", async () => {
     const relink = vi.fn(async () => ({
+      lastId: id(77),
       outcome: "relinked" as const,
       relinkedCount: 12,
+      scannedCount: 500,
+      skippedCount: 3,
     }));
     await expect(
       runPersonEmploymentStintRelink(
         { doors: { relinkPersonEmploymentStints: relink } },
-        { limit: 500 },
+        { after: id(5), limit: 500 },
       ),
-    ).resolves.toEqual({ outcome: "relinked", relinkedCount: 12 });
-    expect(relink).toHaveBeenCalledWith({ limit: 500 });
+    ).resolves.toEqual({
+      lastId: id(77),
+      outcome: "relinked",
+      relinkedCount: 12,
+      scannedCount: 500,
+      skippedCount: 3,
+    });
+    expect(relink).toHaveBeenCalledWith({ after: id(5), limit: 500 });
   });
 
-  it("answers empty when nothing changed", async () => {
+  it("answers unchanged, and how many were held, when none of the stints looked at was updated", async () => {
     await expect(
       runPersonEmploymentStintRelink(
         {
           doors: {
             relinkPersonEmploymentStints: async () => ({
-              outcome: "empty",
+              lastId: id(9),
+              outcome: "unchanged",
               relinkedCount: 0,
+              scannedCount: 40,
+              skippedCount: 2,
             }),
           },
         },
-        { limit: 500 },
+        { after: null, limit: 500 },
       ),
-    ).resolves.toEqual({ outcome: "empty", relinkedCount: 0 });
+    ).resolves.toMatchObject({
+      lastId: id(9),
+      outcome: "unchanged",
+      skippedCount: 2,
+    });
+  });
+
+  it("answers empty when no stint is left after the cursor", async () => {
+    await expect(
+      runPersonEmploymentStintRelink(
+        {
+          doors: {
+            relinkPersonEmploymentStints: async () => ({
+              lastId: null,
+              outcome: "empty",
+              relinkedCount: 0,
+              scannedCount: 0,
+              skippedCount: 0,
+            }),
+          },
+        },
+        { after: id(9), limit: 500 },
+      ),
+    ).resolves.toEqual({
+      lastId: null,
+      outcome: "empty",
+      relinkedCount: 0,
+      scannedCount: 0,
+      skippedCount: 0,
+    });
   });
 
   it("refuses a relink the database refused", async () => {
@@ -634,9 +765,123 @@ describe("runPersonEmploymentStintRelink", () => {
             }),
           },
         },
-        { limit: 0 },
+        { after: null, limit: 0 },
       ),
     ).rejects.toThrow("The employment stint relink was refused.");
+  });
+});
+
+describe("the walk cursors", () => {
+  it("reads where a walk stopped", async () => {
+    const readCareerFactsWalk = vi.fn(async () => ({
+      after: id(8),
+      outcome: "read" as const,
+    }));
+    await expect(
+      readCareerFactsWalkCursor(
+        { doors: { readCareerFactsWalk } },
+        { walk: "stint_relink" },
+      ),
+    ).resolves.toBe(id(8));
+    expect(readCareerFactsWalk).toHaveBeenCalledWith({ walk: "stint_relink" });
+  });
+
+  it("reads the start of a walk as null", async () => {
+    await expect(
+      readCareerFactsWalkCursor(
+        {
+          doors: {
+            readCareerFactsWalk: async () => ({
+              after: null,
+              outcome: "read" as const,
+            }),
+          },
+        },
+        { walk: "career_facts_derive" },
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses a cursor read the database refused", async () => {
+    await expect(
+      readCareerFactsWalkCursor(
+        {
+          doors: {
+            readCareerFactsWalk: async () => ({
+              outcome: "invalid_request" as const,
+            }),
+          },
+        },
+        { walk: "career_facts_derive" },
+      ),
+    ).rejects.toThrow("The career facts walk cursor was refused.");
+  });
+
+  it("advances from the cursor a round started at to the id its door answered", async () => {
+    const advanceCareerFactsWalk = vi.fn(async () => ({
+      after: id(9),
+      outcome: "advanced" as const,
+    }));
+    await expect(
+      advanceCareerFactsWalkCursor(
+        { doors: { advanceCareerFactsWalk } },
+        { from: id(3), to: id(9), walk: "career_facts_derive" },
+      ),
+    ).resolves.toEqual({ after: id(9), outcome: "advanced" });
+    expect(advanceCareerFactsWalk).toHaveBeenCalledWith({
+      from: id(3),
+      to: id(9),
+      walk: "career_facts_derive",
+    });
+  });
+
+  it("resets a walk that found nothing left", async () => {
+    const advanceCareerFactsWalk = vi.fn(async () => ({
+      after: null,
+      outcome: "finished" as const,
+    }));
+    await expect(
+      advanceCareerFactsWalkCursor(
+        { doors: { advanceCareerFactsWalk } },
+        { from: id(9), to: null, walk: "stint_relink" },
+      ),
+    ).resolves.toEqual({ after: null, outcome: "finished" });
+    expect(advanceCareerFactsWalk).toHaveBeenCalledWith({
+      from: id(9),
+      to: null,
+      walk: "stint_relink",
+    });
+  });
+
+  it("answers the cursor the database holds when a retried round finds it moved", async () => {
+    await expect(
+      advanceCareerFactsWalkCursor(
+        {
+          doors: {
+            advanceCareerFactsWalk: async () => ({
+              after: id(9),
+              outcome: "stale" as const,
+            }),
+          },
+        },
+        { from: id(3), to: id(7), walk: "career_facts_derive" },
+      ),
+    ).resolves.toEqual({ after: id(9), outcome: "stale" });
+  });
+
+  it("refuses an advance the database refused", async () => {
+    await expect(
+      advanceCareerFactsWalkCursor(
+        {
+          doors: {
+            advanceCareerFactsWalk: async () => ({
+              outcome: "invalid_request" as const,
+            }),
+          },
+        },
+        { from: id(7), to: id(3), walk: "career_facts_derive" },
+      ),
+    ).rejects.toThrow("The career facts walk advance was refused.");
   });
 });
 

@@ -70,7 +70,7 @@ export type CareerFactsBuildStatus = (typeof careerFactsBuildStatuses)[number];
 export const careerFactsClaimActions = ["build", "delete"] as const;
 export type CareerFactsClaimAction = (typeof careerFactsClaimActions)[number];
 
-/** Why a person is due, in the order the claim serves them (`delete` first). */
+/** Why a person is due. A claim names the people who are, in id order. */
 export const careerFactsClaimReasons = [
   "missing",
   "snapshot_changed",
@@ -81,9 +81,11 @@ export const careerFactsClaimReasons = [
 ] as const;
 export type CareerFactsClaimReason = (typeof careerFactsClaimReasons)[number];
 
+/** `none_due`: people were looked at and none is due. `done`: nobody is left after the cursor. */
 export const careerFactsClaimOutcomes = [
   "claimed",
-  "empty",
+  "none_due",
+  "done",
   "invalid_request",
 ] as const;
 export type CareerFactsClaimOutcome = (typeof careerFactsClaimOutcomes)[number];
@@ -108,18 +110,53 @@ export const careerFactsDeleteOutcomes = [
 export type CareerFactsDeleteOutcome =
   (typeof careerFactsDeleteOutcomes)[number];
 
+/**
+ * `unchanged`: none of the stints looked at was updated (a stint another transaction held is counted as
+ * skipped, not as unchanged). `empty`: no stint is left after the cursor.
+ */
 export const careerFactsRelinkOutcomes = [
   "relinked",
+  "unchanged",
   "empty",
   "invalid_request",
 ] as const;
 export type CareerFactsRelinkOutcome =
   (typeof careerFactsRelinkOutcomes)[number];
 
-/** A claim never returns more people than this, nor accepts more excluded ids than the second. */
+/**
+ * A claim names at most the first number of people and looks at most at the second after its cursor, and a
+ * relink takes a window of at most the third number of stints by key, so the rows one call reads do not grow
+ * with the table. A cron walks the table in such windows over several runs, from a cursor the database keeps.
+ */
+/**
+ * The two walks whose cursors the database keeps: the people the derive cron claims from, and the stints the
+ * sweep relinks. A walk's cursor moves forward only, and returns to the start when a window finds no row.
+ */
+export const careerFactsWalks = [
+  "career_facts_derive",
+  "stint_relink",
+] as const;
+export type CareerFactsWalk = (typeof careerFactsWalks)[number];
+
+/** `read`: the cursor, which is null at the start of a walk. */
+export const careerFactsWalkReadOutcomes = ["read", "invalid_request"] as const;
+
+/**
+ * `advanced`: the cursor moved forward. `finished`: the walk ended and the cursor is back at the start.
+ * `stale`: the stored cursor was not the one the step started from, so nothing changed.
+ */
+export const careerFactsWalkAdvanceOutcomes = [
+  "advanced",
+  "finished",
+  "stale",
+  "invalid_request",
+] as const;
+export type CareerFactsWalkAdvanceOutcome =
+  (typeof careerFactsWalkAdvanceOutcomes)[number];
+
 export const careerFactsClaimLimitMaximum = 200;
-export const careerFactsClaimExcludedMaximum = 2000;
-export const careerFactsRelinkLimitMaximum = 2000;
+export const careerFactsClaimScanLimitMaximum = 10_000;
+export const careerFactsRelinkLimitMaximum = 10_000;
 export const careerFactsUnlinkedGroupLimitMaximum = 200;
 export const careerFactsUnlinkedMinimumPeopleMaximum = 1000;
 /** Profiles keep at most 20 jobs per array, so a history holds at most 40. */

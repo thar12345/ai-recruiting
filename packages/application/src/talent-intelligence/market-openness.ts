@@ -8,6 +8,7 @@
  */
 
 import {
+  isTalentFunctionKey,
   marketOpennessBatchMaximum,
   marketOpennessForFunction,
   marketOpennessForPerson,
@@ -97,13 +98,24 @@ export type LoadMarketOpennessForPeopleResult =
     }>
   | Readonly<{ outcome: "invalid_request" }>;
 
-/** One to the batch maximum, each once. The database refuses the same, so no call is made for one it would refuse. */
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/**
+ * One to the batch maximum, each an id and each once. The database refuses the same, and the adapter
+ * refuses an id that is not one, so no call is made for a batch either would refuse.
+ */
 function isBatchOfDistinctIds(ids: readonly string[]): boolean {
   return (
     ids.length >= 1 &&
     ids.length <= marketOpennessBatchMaximum &&
+    ids.every((id) => typeof id === "string" && uuidPattern.test(id)) &&
     new Set(ids.map((id) => id.toLowerCase())).size === ids.length
   );
+}
+
+function isFunctionOrNone(functionKey: unknown): boolean {
+  return functionKey === null || isTalentFunctionKey(functionKey);
 }
 
 function rulesOf(
@@ -150,7 +162,10 @@ export async function loadMarketOpennessForFunction(
   port: MarketOpennessWorkerPort,
   command: LoadMarketOpennessForFunctionCommand,
 ): Promise<LoadMarketOpennessForFunctionResult> {
-  if (!isBatchOfDistinctIds(command.marketCompanyIds)) {
+  if (
+    !isBatchOfDistinctIds(command.marketCompanyIds) ||
+    !isFunctionOrNone(command.functionKey)
+  ) {
     return { outcome: "invalid_request" };
   }
   const result = await port.readMarketOpennessForFunction(
@@ -167,7 +182,10 @@ export async function loadMarketOpennessForFunctionForMember(
   actor: TalentIntelligenceActor,
   command: LoadMarketOpennessForFunctionCommand,
 ): Promise<LoadMarketOpennessForFunctionForMemberResult> {
-  if (!isBatchOfDistinctIds(command.marketCompanyIds)) {
+  if (
+    !isBatchOfDistinctIds(command.marketCompanyIds) ||
+    !isFunctionOrNone(command.functionKey)
+  ) {
     return { outcome: "invalid_request" };
   }
   const result = await port.readMarketOpennessForFunctionForMember(
