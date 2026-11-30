@@ -92,12 +92,14 @@ function processResult(
     "outcome",
     "completedCount",
     "itemCount",
+    "purgedCount",
     "hasMore",
   ]);
   return {
     outcome: "processed",
     completedCount: readInteger(row.completedCount, 0),
     itemCount: readInteger(row.itemCount, 0, limit),
+    purgedCount: readInteger(row.purgedCount, 0, limit),
     hasMore: readBoolean(row.hasMore),
   };
 }

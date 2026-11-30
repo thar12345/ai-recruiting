@@ -46,6 +46,8 @@ export type ProcessContextDeletionRequestsResult =
       completedCount: number;
       /** Items redacted, or deleted while still receiving. */
       itemCount: number;
+      /** Items a timed redaction emptied that lost the facts and quotes it kept. */
+      purgedCount: number;
       /** More work waits, and the next call finds it. */
       hasMore: boolean;
     }>

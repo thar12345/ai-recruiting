@@ -122,6 +122,7 @@ describe("the worker passes", () => {
       outcome: "processed",
       completedCount: 1,
       itemCount: 7,
+      purgedCount: 2,
       hasMore: false,
     } as const;
     deps.processContextDeletionRequests.mockResolvedValue(answer);

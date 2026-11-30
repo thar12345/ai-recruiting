@@ -85,6 +85,7 @@ export function createRedactContextItems(
         async () => {
           let completedCount = 0;
           let itemCount = 0;
+          let purgedCount = 0;
           const drained = await drain(monotonicNow, async () => {
             const result = await processClientContextDeletionRequests(
               database,
@@ -96,12 +97,20 @@ export function createRedactContextItems(
             if (result.outcome !== "processed") return null;
             completedCount += result.completedCount;
             itemCount += result.itemCount;
+            purgedCount += result.purgedCount;
             return {
-              progressed: result.completedCount + result.itemCount > 0,
+              progressed:
+                result.completedCount + result.itemCount + result.purgedCount >
+                0,
               hasMore: result.hasMore,
             };
           });
-          return { completedCount, itemCount, hasMore: drained.hasMore };
+          return {
+            completedCount,
+            itemCount,
+            purgedCount,
+            hasMore: drained.hasMore,
+          };
         },
       );
       const retention = await step.run(

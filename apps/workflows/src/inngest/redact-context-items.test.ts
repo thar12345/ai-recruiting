@@ -17,6 +17,7 @@ const idle = {
     outcome: "processed",
     completedCount: 0,
     itemCount: 0,
+    purgedCount: 0,
     hasMore: false,
   },
   redacted: {
@@ -67,7 +68,12 @@ function setup(clock: () => number = () => 0) {
 }
 
 const quiet = {
-  deletionRequests: { completedCount: 0, itemCount: 0, hasMore: false },
+  deletionRequests: {
+    completedCount: 0,
+    itemCount: 0,
+    purgedCount: 0,
+    hasMore: false,
+  },
   retention: {
     datedCount: 0,
     clearedCount: 0,
@@ -135,12 +141,14 @@ describe("redact context items", () => {
         outcome: "processed",
         completedCount: 0,
         itemCount: 10,
+        purgedCount: 0,
         hasMore: true,
       })
       .mockResolvedValueOnce({
         outcome: "processed",
         completedCount: 1,
         itemCount: 4,
+        purgedCount: 0,
         hasMore: false,
       });
     const { result } = await test.run();
@@ -226,12 +234,45 @@ describe("redact context items", () => {
     expect(result).toMatchObject({ retention: { hasMore: true } });
   });
 
+  it("counts purged items as progress, so a request of timer-redacted items drains in one tick", async () => {
+    const test = setup();
+    const purged = {
+      outcome: "processed",
+      completedCount: 0,
+      itemCount: 0,
+      purgedCount: 10,
+      hasMore: true,
+    } as const;
+    test.processContextDeletionRequests
+      .mockResolvedValueOnce(purged)
+      .mockResolvedValueOnce(purged)
+      .mockResolvedValueOnce(purged)
+      .mockResolvedValueOnce({
+        outcome: "processed",
+        completedCount: 1,
+        itemCount: 0,
+        purgedCount: 4,
+        hasMore: false,
+      });
+    const { result } = await test.run();
+    expect(test.processContextDeletionRequests).toHaveBeenCalledTimes(4);
+    expect(result).toMatchObject({
+      deletionRequests: {
+        completedCount: 1,
+        itemCount: 0,
+        purgedCount: 34,
+        hasMore: false,
+      },
+    });
+  });
+
   it("stops at the call ceiling and reports the backlog", async () => {
     const test = setup();
     test.processContextDeletionRequests.mockResolvedValue({
       outcome: "processed",
       completedCount: 0,
       itemCount: 10,
+      purgedCount: 0,
       hasMore: true,
     });
     const { result } = await test.run();

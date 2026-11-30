@@ -199,6 +199,7 @@ describe("process_context_deletion_requests", () => {
     outcome: "processed",
     completedCount: 2,
     itemCount: 7,
+    purgedCount: 3,
     hasMore: true,
   };
 
@@ -235,8 +236,14 @@ describe("process_context_deletion_requests", () => {
     ["more items than the limit", { ...answer, itemCount: 26 }],
     ["a negative count", { ...answer, completedCount: -1 }],
     ["a fractional count", { ...answer, itemCount: 1.5 }],
+    ["more purged items than the limit", { ...answer, purgedCount: 26 }],
+    ["a negative purged count", { ...answer, purgedCount: -1 }],
     ["a flag that is not a boolean", { ...answer, hasMore: "yes" }],
     ["a missing key", { outcome: "processed", itemCount: 1, hasMore: false }],
+    [
+      "a missing purged count",
+      { outcome: "processed", completedCount: 1, itemCount: 1, hasMore: false },
+    ],
     ["an extra key", { ...answer, requestId }],
   ])("fails on %s", async (_name, value) => {
     await expect(
