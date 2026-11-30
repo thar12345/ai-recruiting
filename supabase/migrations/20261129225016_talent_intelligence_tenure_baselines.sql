@@ -418,6 +418,8 @@ begin
     - pg_catalog.make_interval(years => policy_record.tenure_baseline_max_age_years))::date;
 
   with last_jobs as (
+    -- The span columns are equal on every job of a span, so the cheap necessary conditions of the span rule
+    -- cut the rows before they are sorted and before the helper, which is the rule's one authority, runs.
     select distinct on (stint_row.person_id, stint_row.employer_span_ordinal)
       stint_row.market_company_id, stint_row.function_key, stint_row.link_status,
       stint_row.span_start_month, stint_row.span_start_precision, stint_row.span_end_month,
@@ -427,6 +429,9 @@ begin
       on facts_row.person_id = stint_row.person_id and facts_row.build_status = 'built'
     join app.people as person_row
       on person_row.id = stint_row.person_id and person_row.merged_into_person_id is null
+    where not stint_row.span_is_current
+      and stint_row.span_start_month is not null and stint_row.span_end_month >= cutoff
+      and stint_row.span_start_precision = 'month' and stint_row.span_end_precision = 'month'
     order by stint_row.person_id, stint_row.employer_span_ordinal, stint_row.title_ordinal desc),
   spans as (
     select job_row.market_company_id, job_row.function_key,
@@ -435,23 +440,28 @@ begin
         job_row.span_end_precision, job_row.span_is_current, cutoff) as months
     from last_jobs as job_row
     where job_row.link_status = 'linked' and job_row.function_key <> 'other'),
-  eligible as (
+  company_months as (
     select span_row.market_company_id, span_row.function_key, span_row.months,
-      private.talent_company_size_band(company_row.latest_headcount) as size_band
+      pg_catalog.count(*)::bigint as stays
     from spans as span_row
-    join app.market_companies as company_row on company_row.id = span_row.market_company_id
-    where span_row.months is not null),
+    where span_row.months is not null
+    group by span_row.market_company_id, span_row.function_key, span_row.months),
+  company_bands as (
+    select company_row.id as market_company_id,
+      private.talent_company_size_band(company_row.latest_headcount) as size_band
+    from app.market_companies as company_row
+    where company_row.id in (select month_row.market_company_id from company_months as month_row)),
   histogram_rows as (
-    select 'company'::text as level, eligible_row.market_company_id, null::text as size_band,
-      eligible_row.function_key, eligible_row.months, pg_catalog.count(*) as stays
-    from eligible as eligible_row
-    group by eligible_row.market_company_id, eligible_row.function_key, eligible_row.months
+    select 'company'::text as level, month_row.market_company_id, null::text as size_band,
+      month_row.function_key, month_row.months, month_row.stays
+    from company_months as month_row
     union all
-    select 'size_band'::text, null::uuid, eligible_row.size_band, eligible_row.function_key,
-      eligible_row.months, pg_catalog.count(*)
-    from eligible as eligible_row
-    where eligible_row.size_band is not null
-    group by eligible_row.size_band, eligible_row.function_key, eligible_row.months),
+    select 'size_band'::text, null::uuid, band_row.size_band, month_row.function_key,
+      month_row.months, pg_catalog.sum(month_row.stays)::bigint
+    from company_months as month_row
+    join company_bands as band_row on band_row.market_company_id = month_row.market_company_id
+    where band_row.size_band is not null
+    group by band_row.size_band, month_row.function_key, month_row.months),
   computed as (
     select histogram_row.level, histogram_row.market_company_id, histogram_row.size_band,
       histogram_row.function_key,
