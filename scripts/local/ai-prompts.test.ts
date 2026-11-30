@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { modelPriceAt } from "@provena/domain";
+import { autonomousSourcingFitJudgeJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-fit-judge.js";
 import { autonomousSourcingJudgeJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-judgement.js";
 import { autonomousSourcingLearningAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-learning-agent.js";
 import { autonomousSourcingPersonaAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-persona.js";
@@ -68,7 +69,7 @@ test("every reviewed pin runs on a model the shared price table prices", () => {
 });
 
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
-  assert.equal(reviewedLocalPrompts.length, 10);
+  assert.equal(reviewedLocalPrompts.length, 11);
   assert.equal(expected.capability, "triage_reply_draft");
   assert.equal(expected.version, 1);
   assert.equal(expected.provider, "openai");
@@ -525,6 +526,77 @@ test("the role persona writer prompt is pinned to the reviewed inactive seed", (
 test("the role persona writer pin plans as an inactive row to activate and touches no other capability", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "autonomous_sourcing_role_personas",
+  )!;
+  const stored = {
+    ...reviewed,
+    lifecycle: "inactive" as const,
+    schemaJsonHash: reviewed.schemaHash,
+    template: "Reviewed template stays inside the repository boundary",
+  };
+  assert.deepEqual(planReviewedPromptLifecycle([stored], [reviewed]), [
+    {
+      action: "activate",
+      capability: reviewed.capability,
+      promptId: reviewed.id,
+      retirePromptIds: [],
+    },
+  ]);
+});
+
+const fitJudgeSeedFile = "20261130022912_autonomous_sourcing_fit_judge.sql";
+const fitJudgeSeedTag = "$autonomous_sourcing_fit_judge_prompt_v1$";
+
+test("the fit judge prompt is pinned to the reviewed inactive seed", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "autonomous_sourcing_fit_judge",
+  )!;
+  assert.equal(reviewed.id, "ad000000-0000-4000-8000-000000000001");
+  assert.equal(reviewed.version, 1);
+  assert.equal(reviewed.provider, "openai");
+  assert.equal(reviewed.model, "gpt-6-sol");
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${fitJudgeSeedFile}`, import.meta.url),
+    "utf8",
+  );
+  const block = migration
+    .split(`do ${fitJudgeSeedTag}`)[1]
+    ?.split(`${fitJudgeSeedTag};`)[0];
+  assert.ok(block);
+  const template = block.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = block.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(hash(template), reviewed.templateHash);
+  // The stored schema is the contracts schema the adapter sends and the code
+  // resolves against, and the lifecycle command compares its jsonb text hash.
+  assert.deepEqual(
+    JSON.parse(schema),
+    JSON.parse(JSON.stringify(autonomousSourcingFitJudgeJsonSchema)),
+  );
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(
+    block,
+    /'openai', 'gpt-6-sol', new_prompt, new_schema, new_schema_hash, 'high'/u,
+  );
+  // Seeded inactive: the insert names no activation column, nothing activates or
+  // retires a prompt, and a seed already there must equal this one.
+  assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
+  assert.match(block, /prompt_row\.activated_at is null/u);
+  assert.doesNotMatch(
+    block.slice(block.indexOf("insert into app.ai_prompt_versions")),
+    /activated_at\s*\)/u,
+  );
+  // The ledger floor stays: the prompt row is inactive, an older build neither
+  // calls nor reads anything new, and the worker minimum moves instead.
+  assert.match(
+    migration,
+    new RegExp(`values \\('20261130022912', '20261127081500', null\\);`, "u"),
+  );
+  assert.ok(fitJudgeSeedFile.slice(0, 14) <= MAX_SCHEMA_REVISION);
+});
+
+test("the fit judge pin plans as an inactive row to activate and touches no other capability", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "autonomous_sourcing_fit_judge",
   )!;
   const stored = {
     ...reviewed,
