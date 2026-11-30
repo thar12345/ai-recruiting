@@ -126,6 +126,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_move_reads",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_persona_run_uncovered_companies",
       "disposition": "exported"
     },

@@ -1231,7 +1231,14 @@ describe("schema compatibility", () => {
     // database has, so both minimums move with the head. An older build calls nothing that exists
     // only here and reads nothing it cannot read, so the ledger floor stays where the previous
     // head left it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130041901");
+    // The willingness read adds a table, two nullable cycle columns, two triggers, fourteen helpers,
+    // five worker doors, a redaction door that wraps the fit judge's and one web read, and replaces
+    // the cycle spend and the in-flight reserve whole with the same signatures and shapes. The
+    // worker calls the doors and the new redaction door, which an older database lacks, so its
+    // minimum moves with the head. No web code calls the read yet, so the web minimum stays, and an
+    // older build calls nothing that exists only here and reads nothing it cannot read, so the
+    // ledger floor stays where the previous head left it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130055611");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1405,7 +1412,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130041901");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130041901");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130055611");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

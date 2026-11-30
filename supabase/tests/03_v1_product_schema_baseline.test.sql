@@ -39,6 +39,7 @@ values
   ('autonomous_sourcing_learning_runs'),
   ('autonomous_sourcing_learning_versions'),
   ('autonomous_sourcing_learnings'),
+  ('autonomous_sourcing_move_reads'),
   ('autonomous_sourcing_persona_run_uncovered_companies'),
   ('autonomous_sourcing_persona_runs'),
   ('autonomous_sourcing_persona_searches'),
