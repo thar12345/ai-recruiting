@@ -4,6 +4,9 @@ import {
   loadAutonomousSourcingCyclePanel,
   snapshotAutonomousSourcingBrief,
   startAutonomousSourcingPersonaCycle,
+  type AutonomousSourcingFitJudgeOutcome,
+  type AutonomousSourcingFitJudgePort,
+  type AutonomousSourcingFitJudgeRequest,
   type ExaSourcingRunSearchRow,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
@@ -35,6 +38,9 @@ const failureMessage =
   "The local autonomous sourcing persona round integration check failed.";
 const seededPolicyId = "a5000000-0000-4000-8000-000000000001";
 const seededPersonaWriterPromptId = "ac000000-0000-4000-8000-000000000001";
+const seededFitJudgePromptId = "ad000000-0000-4000-8000-000000000001";
+/** The people the scripted fit judge answers for, one scenario each. */
+const personCount = 5;
 
 interface RoundFixture {
   readonly aiRunId: string;
@@ -114,7 +120,7 @@ function person(n: number, providerCompanyId: string): ExaSourcingRunSearchRow {
           company: { id: "exa-past", name: "Past Company" },
           dates: { from: "2016-07-01", to: "2020-02-01" },
           location: "Leeds, United Kingdom",
-          title: "Software Engineer",
+          title: `Software Engineer ${String(n)}`,
         },
       ],
     },
@@ -195,6 +201,19 @@ async function insertFixture(
         `persona-round-role-${suffix}`,
         input.memberId,
       ],
+    );
+    // One item of each kind the fit judge answers for, so a strong, a maybe and a no are all possible.
+    await owner.query(
+      `insert into app.role_brain_items (role_brain_version_id, stable_key, section, display_text,
+         ordinal, origin_kind, created_by_member_id, evidence_exemption_reason)
+       values
+         ($1::uuid, 'must_have:payments', 'must_have', 'Payments engineering experience', 0,
+           'human_authored', $2::uuid, 'Synthetic local integration evidence.'),
+         ($1::uuid, 'nice_to_have:fintech', 'nice_to_have', 'Experience at a fintech company', 0,
+           'human_authored', $2::uuid, 'Synthetic local integration evidence.'),
+         ($1::uuid, 'anti_pattern:agency', 'anti_pattern', 'Only agency or consultancy work', 0,
+           'human_authored', $2::uuid, 'Synthetic local integration evidence.')`,
+      [input.roleBrainVersionId, input.memberId],
     );
     await owner.query(
       `update app.role_brains set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
@@ -313,11 +332,179 @@ async function insertPersona(
   }
 }
 
+/**
+ * Activates the fit judge's prompt for the run (it is seeded inactive) and tells whether this call
+ * did, so the cleanup puts back only what the run changed.
+ */
+async function activateFitJudgePrompt(owner: Client): Promise<boolean> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    const activated = await owner.query(
+      `update app.ai_prompt_versions set activated_at = pg_catalog.transaction_timestamp()
+       where id = $1::uuid and activated_at is null and retired_at is null`,
+      [seededFitJudgePromptId],
+    );
+    await owner.query("commit");
+    return activated.rowCount === 1;
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Puts the seeded fit prompt back to inactive. Activation is one-way, so the triggers are off. */
+async function deactivateFitJudgePrompt(owner: Client): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "update app.ai_prompt_versions set activated_at = null where id = $1::uuid",
+      [seededFitJudgePromptId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+interface FitScenario {
+  readonly antiPatternQuote?: string;
+  readonly mustHave: "met" | "not_met" | "cant_tell";
+  readonly quote: string | null;
+  readonly reason: string;
+  readonly verdict: "strong" | "maybe" | "no";
+}
+
+/** One valid answer for the brief the request carries, with the quotes the scenario names. */
+function fitAnswer(
+  request: AutonomousSourcingFitJudgeRequest,
+  scenario: FitScenario,
+): AutonomousSourcingFitJudgeOutcome {
+  const { brief } = request.input;
+  const quotes = scenario.quote === null ? [] : [scenario.quote];
+  return {
+    inputTokenCount: 4_000,
+    outcome: "succeeded",
+    output: {
+      antiPatterns:
+        scenario.antiPatternQuote === undefined
+          ? []
+          : brief.antiPatterns.map((item) => ({
+              id: item.id,
+              quotes: [scenario.antiPatternQuote],
+            })),
+      confidence: "high",
+      mustHaves: brief.mustHaves.map((item) => ({
+        basis: "stated",
+        id: item.id,
+        inference: null,
+        quotes,
+        reading: scenario.mustHave,
+      })),
+      niceToHaves: brief.niceToHaves.map((item) => ({
+        id: item.id,
+        quotes: [],
+        reading: "cant_tell",
+      })),
+      reason: scenario.reason,
+      stillToCheck: "Confirm the notice period.",
+      verdict: scenario.verdict,
+    },
+    outputTokenCount: 600,
+    usage: {
+      cachedInputTokens: 0,
+      inputTokens: 4_000,
+      outputTokens: 600,
+      reasoningTokens: 0,
+      webSearchCalls: 0,
+    },
+  };
+}
+
+/**
+ * A fit judge that answers from the person's number, which is the one thing that tells the profiles
+ * apart (each carries its number in its last job title). Person 1 is strong, 2 a maybe, 3 a no, 4 is
+ * answered with a quote that is not on the profile and repaired on the second turn, and 5 is
+ * answered with a protected attribute in the reason and then, on a fresh attempt, validly. Nothing
+ * here calls a provider.
+ */
+function scriptedFitJudge(): {
+  readonly calls: Map<number, number>;
+  readonly judge: AutonomousSourcingFitJudgePort;
+  readonly repairs: Map<number, number>;
+} {
+  const calls = new Map<number, number>();
+  const repairs = new Map<number, number>();
+  const judge: AutonomousSourcingFitJudgePort = {
+    judge: async (request) => {
+      const text = JSON.stringify(request.input.profile);
+      const n = Number(/Software Engineer (\d)/u.exec(text)?.[1] ?? "0");
+      calls.set(n, (calls.get(n) ?? 0) + 1);
+      if (request.repair !== null) repairs.set(n, (repairs.get(n) ?? 0) + 1);
+      const title = "Senior Payments Engineer";
+      switch (n) {
+        case 1:
+          return fitAnswer(request, {
+            mustHave: "met",
+            quote: title,
+            reason: "Holds the payments engineering title the brief asks for.",
+            verdict: "strong",
+          });
+        case 2:
+          return fitAnswer(request, {
+            mustHave: "cant_tell",
+            quote: null,
+            reason: "The title is close but the work is not described.",
+            verdict: "maybe",
+          });
+        case 3:
+          return fitAnswer(request, {
+            mustHave: "not_met",
+            quote: `Software Engineer ${String(n)}`,
+            reason: "The work shown is general software engineering.",
+            verdict: "no",
+          });
+        case 4:
+          return fitAnswer(request, {
+            mustHave: "met",
+            quote:
+              request.repair === null
+                ? "An excerpt that is not on the profile"
+                : title,
+            reason: "Holds the payments engineering title the brief asks for.",
+            verdict: "strong",
+          });
+        case 5:
+          return fitAnswer(request, {
+            mustHave: "met",
+            quote: title,
+            reason:
+              (calls.get(n) ?? 0) === 1
+                ? "A married person with the right title."
+                : "Holds the payments engineering title the brief asks for.",
+            verdict: "strong",
+          });
+        default:
+          return {
+            errorCode: "provider_refused",
+            outcome: "failed",
+            retryable: false,
+          };
+      }
+    },
+  };
+  return { calls, judge, repairs };
+}
+
 async function exercise(
   owner: Client,
   web: Database,
   worker: Database,
   input: RoundFixture,
+  fitPrompt: { activated: boolean },
 ): Promise<void> {
   const snapshot = await snapshotAutonomousSourcingBrief(
     { source: worker, store: worker },
@@ -413,14 +600,18 @@ async function exercise(
     fail();
   }
 
+  // The fit judge's prompt is seeded inactive and a round without an active one ends before it
+  // spends, so the run activates it and the cleanup puts it back.
+  fitPrompt.activated = await activateFitJudgePrompt(owner);
+
   const lookup = new FakeExaCompanySearch();
   const people = new FakeExaPeopleSearch({
     kind: "ok",
-    rows: [
-      person(1, input.providerCompanyId),
-      person(2, input.providerCompanyId),
-    ],
+    rows: Array.from({ length: personCount }, (_, index) =>
+      person(index + 1, input.providerCompanyId),
+    ),
   });
+  const fit = scriptedFitJudge();
   const round = createRunAutonomousSourcingPersonaCycle(
     new Inngest({ id: "local-persona-round-worker", isDev: true }),
     worker,
@@ -428,6 +619,7 @@ async function exercise(
     people,
     new FakeCompanyGrowth(),
     true,
+    fit.judge,
   );
   const event = {
     data: publication.envelope,
@@ -446,46 +638,158 @@ async function exercise(
   if (lookup.requests.length !== 0 || people.requests.length < 1) fail();
 
   const state = await owner.query<{
+    readonly batch_cost: string;
     readonly cost: string;
+    readonly drawn: boolean;
+    readonly hidden: number;
     readonly job_status: string;
+    readonly judged_count: number;
+    readonly queued: number;
+    readonly queued_count: number;
     readonly results: number;
+    readonly sampled: number;
     readonly searches_cost: string;
     readonly status: string;
     readonly stop_reason: string | null;
     readonly summary: Record<string, unknown>;
     readonly unlinked: number;
+    readonly waiting: number;
   }>(
     `select cycle_row.status, cycle_row.stop_reason, cycle_row.cost_micro_usd::text as cost,
+       cycle_row.judged_count, cycle_row.queued_count,
+       cycle_row.reject_sample_drawn_at is not null as drawn,
        job_row.status::text as job_status, job_row.output_summary_json as summary,
        (select coalesce(pg_catalog.sum(search_row.cost_micro_usd), 0)::text
          from app.autonomous_sourcing_persona_searches as search_row
          where search_row.cycle_id = cycle_row.id) as searches_cost,
+       (select coalesce(pg_catalog.sum(batch_row.cost_micro_usd), 0)::text
+         from app.autonomous_sourcing_judgement_batches as batch_row
+         where batch_row.cycle_id = cycle_row.id) as batch_cost,
        (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
-         where result_row.role_id = cycle_row.role_id and result_row.status = 'awaiting_judgement'
+         where result_row.role_id = cycle_row.role_id
            and result_row.persona_search_id is not null
            and result_row.role_persona_version_id = $2::uuid) as results,
        (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
-         where result_row.role_id = cycle_row.role_id
-           and (result_row.persona_search_id is null or result_row.status <> 'awaiting_judgement')) as unlinked
+         where result_row.role_id = cycle_row.role_id and result_row.status = 'queued') as queued,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
+         where result_row.role_id = cycle_row.role_id and result_row.status = 'hidden') as hidden,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
+         where result_row.role_id = cycle_row.role_id and result_row.status = 'awaiting_judgement') as waiting,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
+         where result_row.role_id = cycle_row.role_id and result_row.reject_sample) as sampled,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_results as result_row
+         where result_row.role_id = cycle_row.role_id and result_row.persona_search_id is null) as unlinked
      from app.autonomous_sourcing_cycles as cycle_row
      join app.job_runs as job_row on job_row.id = cycle_row.job_run_id
      where cycle_row.id = $1::uuid`,
     [started.cycleId, input.personaVersionId],
   );
   const row = state.rows[0];
+  // Five people were found; the fit judge judged each one: person 1 strong, 2 a maybe, 3 a no, and 4
+  // and 5 strong after a repair turn and a second attempt. Strong and maybe are queued for review,
+  // the no is hidden and is the one result the reject sample draws.
   if (
     row?.status !== "completed" ||
     row.stop_reason !== null ||
     row.job_status !== "succeeded" ||
-    row.results < 1 ||
+    row.results !== personCount ||
     row.unlinked !== 0 ||
-    row.cost !== row.searches_cost ||
+    row.waiting !== 0 ||
+    row.queued !== 4 ||
+    row.hidden !== 1 ||
+    row.judged_count !== personCount ||
+    row.queued_count !== 4 ||
+    !row.drawn ||
+    row.sampled !== 1 ||
+    BigInt(row.cost) !== BigInt(row.searches_cost) + BigInt(row.batch_cost) ||
     typeof row.summary.searchesSent !== "number" ||
     row.summary.searchesSent < 1 ||
     row.summary.stored !== row.results ||
     row.summary.stopReason !== null ||
     typeof row.summary.pins !== "object"
   ) {
+    fail();
+  }
+
+  // One call a profile, except the repaired one (two turns) and the protected one (two attempts).
+  const fitCalls = [...fit.calls.entries()].sort(([a], [b]) => a - b);
+  if (
+    fitCalls.length !== personCount ||
+    JSON.stringify(fitCalls) !==
+      JSON.stringify([
+        [1, 1],
+        [2, 1],
+        [3, 1],
+        [4, 2],
+        [5, 2],
+      ]) ||
+    fit.repairs.get(4) !== 1 ||
+    fit.repairs.size !== 1
+  ) {
+    fail();
+  }
+
+  // Every judgement is a fit row of projection version 2 under the pinned brief and persona, holds
+  // no profile text of its own beyond the quotes, and the protected attempt left an invalid row.
+  const judgements = await owner.query<{
+    readonly fit_rows: number;
+    readonly invalid_rows: number;
+    readonly pinned_brief: number;
+    readonly pinned_persona: number;
+    readonly projection_two: number;
+    readonly protected_rows: number;
+    readonly repaired: number;
+  }>(
+    `select
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_judgements as judgement_row
+         where judgement_row.cycle_id = $1::uuid and judgement_row.fit_schema_version = 1
+           and judgement_row.status = 'judged') as fit_rows,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_judgements as judgement_row
+         where judgement_row.cycle_id = $1::uuid and judgement_row.status = 'invalid') as invalid_rows,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_judgements as judgement_row
+         where judgement_row.cycle_id = $1::uuid and judgement_row.status = 'judged'
+           and judgement_row.brief_id = $2::uuid) as pinned_brief,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_judgements as judgement_row
+         where judgement_row.cycle_id = $1::uuid and judgement_row.status = 'judged'
+           and judgement_row.role_persona_version_id = $3::uuid) as pinned_persona,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_judgements as judgement_row
+         where judgement_row.cycle_id = $1::uuid and judgement_row.status = 'judged'
+           and judgement_row.projection_version = 2) as projection_two,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_judgements as judgement_row
+         where judgement_row.cycle_id = $1::uuid and judgement_row.status = 'invalid'
+           and judgement_row.invalid_reason = 'protected_attribute') as protected_rows,
+       (select pg_catalog.count(*)::integer from app.autonomous_sourcing_judgements as judgement_row
+         where judgement_row.cycle_id = $1::uuid and judgement_row.status = 'judged'
+           and judgement_row.fit_turns = 2) as repaired`,
+    [started.cycleId, snapshot.briefId, input.personaVersionId],
+  );
+  const fitState = judgements.rows[0];
+  if (
+    fitState?.fit_rows !== personCount ||
+    fitState.invalid_rows !== 1 ||
+    fitState.protected_rows !== 1 ||
+    fitState.pinned_brief !== personCount ||
+    fitState.pinned_persona !== personCount ||
+    fitState.projection_two !== personCount ||
+    fitState.repaired !== 1
+  ) {
+    fail();
+  }
+
+  // The persona's verdict counters belong to a later ticket's attribution, so judging leaves them at
+  // zero while the search the persona ran has counted what it found.
+  const counters = await owner.query<{
+    readonly decided: number;
+    readonly found: number;
+  }>(
+    `select (persona_row.strong_count + persona_row.maybe_count + persona_row.no_count
+         + persona_row.approved_count + persona_row.rejected_count)::integer as decided,
+       persona_row.found_count as found
+     from app.autonomous_sourcing_role_personas as persona_row
+     where persona_row.id = $1::uuid`,
+    [input.personaId],
+  );
+  if (counters.rows[0]?.decided !== 0 || (counters.rows[0].found ?? 0) < 1) {
     fail();
   }
 
@@ -674,6 +978,7 @@ export async function verifyAutonomousSourcingPersonaCycleIntegration(): Promise
   let connected = false;
   let inserted = false;
   let failed = false;
+  const fitPrompt = { activated: false };
   let stage: WorkflowRuntimeChildStage = "topology";
   const cleanupFailed = (caught?: unknown): void => {
     reportWorkflowRuntimeChildFailure("cleanup", caught);
@@ -692,7 +997,7 @@ export async function verifyAutonomousSourcingPersonaCycleIntegration(): Promise
     inserted = true;
     await insertFixture(owner, input);
     stage = "exercise";
-    await exercise(owner, web, worker, input);
+    await exercise(owner, web, worker, input, fitPrompt);
   } catch (caught) {
     reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;
@@ -701,6 +1006,9 @@ export async function verifyAutonomousSourcingPersonaCycleIntegration(): Promise
     if (web !== undefined) await web.close().catch(cleanupFailed);
     if (connected && inserted) {
       await removeFixture(owner, input).catch(cleanupFailed);
+    }
+    if (connected && fitPrompt.activated) {
+      await deactivateFitJudgePrompt(owner).catch(cleanupFailed);
     }
     if (connected) await owner.end().catch(cleanupFailed);
     if (!prepared.session.dispose()) cleanupFailed();
