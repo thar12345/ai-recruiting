@@ -84,9 +84,10 @@ function containsRefusal(response: Response): boolean {
 
 /**
  * Build the OpenAI-independent port around a narrow Responses sender. The model, the effort, the
- * template and the schema are the prompt row's, never constants here. The facts, web text and
- * earlier items go in `input` under keys that start with `untrusted`, and the template says what
- * they are; nothing about them reaches `instructions`. Storage is off and nothing is retried inside
+ * template and the schema are the prompt row's, never constants here, and the schema is named for
+ * the scope of the input (company or role). The facts, web text, selling points and earlier items
+ * go in `input` under keys that start with `untrusted`, and the template says what they are;
+ * nothing about them reaches `instructions`. Storage is off and nothing is retried inside
  * the SDK: the build decides whether a failed call is made again.
  */
 export function createOpenAIContextBrainComposerFromSender(
@@ -114,7 +115,7 @@ export function createOpenAIContextBrainComposerFromSender(
             stream: false,
             text: {
               format: {
-                name: `company_context_brain_composition_v${request.schemaVersion}`,
+                name: `${request.input.scope}_context_brain_composition_v${request.schemaVersion}`,
                 schema: providerSchema,
                 strict: true,
                 type: "json_schema",

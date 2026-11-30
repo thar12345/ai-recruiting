@@ -1,6 +1,8 @@
 import {
   contextBrainCompositionJsonSchema,
   contextBrainCompositionOutputSchema,
+  roleContextBrainCompositionJsonSchema,
+  roleContextBrainCompositionOutputSchema,
 } from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 
@@ -136,6 +138,70 @@ describe("the OpenAI context brain composition adapter", () => {
     expect(options).toMatchObject({ maxRetries: 0, timeout: 180_000 });
     expect(options.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(body.input as string)).toEqual(input);
+  });
+
+  it("names the strict schema for the scope of the input and sends a Role input as it is", async () => {
+    const roleInput = Object.freeze({
+      scope: "role" as const,
+      sections: Object.freeze(["must_have", "seniority"] as const),
+      untrustedRoleFacts: Object.freeze([
+        {
+          ref: "f1",
+          section: "must_have" as const,
+          statement: "Four or more years of experience.",
+          source: {
+            kind: "meeting_transcript",
+            group: "role_intake",
+            datedOn: "2026-10-05",
+          },
+        },
+      ]),
+      untrustedPreviousItems: Object.freeze([]),
+      untrustedKeptItems: Object.freeze([]),
+      untrustedCompanySellingPoints: Object.freeze([
+        { text: "Remote-first with a four-day week." },
+      ]),
+    });
+    const roleOutput = {
+      sections: [
+        {
+          section: "must_have",
+          coverage: "covered",
+          items: [
+            {
+              text: "Four or more years of experience.",
+              factRefs: ["f1"],
+              previousRef: null,
+              contradictsPrevious: false,
+            },
+          ],
+        },
+      ],
+      conflicts: [],
+      seniorityBand: null,
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(response(JSON.stringify(roleOutput))),
+    };
+    const result = await createOpenAIContextBrainComposerFromSender(
+      sender,
+    ).compose(
+      request({
+        input: roleInput,
+        outputSchema: roleContextBrainCompositionJsonSchema as unknown,
+      }),
+    );
+    expect(result).toMatchObject({ outcome: "succeeded", output: roleOutput });
+    expect(
+      roleContextBrainCompositionOutputSchema.safeParse(roleOutput).success,
+    ).toBe(true);
+    const [body] = sender.create.mock.calls[0]!;
+    expect(body.text.format.name).toBe("role_context_brain_composition_v1");
+    expect(body.text.format.strict).toBe(true);
+    expect(JSON.parse(body.input as string)).toEqual(roleInput);
+    expect(body.text.format.schema.properties.seniorityBand.anyOf).toHaveLength(
+      2,
+    );
   });
 
   it.each(["low", "medium", "high"] as const)(
