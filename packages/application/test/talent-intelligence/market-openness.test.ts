@@ -233,15 +233,17 @@ describe("loadMarketOpennessForFunction", () => {
         `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
     );
     const port = workerPort({
-      readMarketOpennessForFunction: vi.fn(async (asked) => ({
-        asOf: "2026-11-30",
-        companies: asked.map((id) => ({
-          marketCompanyId: id,
-          state: "untracked" as const,
-        })),
-        outcome: "loaded" as const,
-        rulesByPolicyVersion: new Map<string, MarketSignalRules>(),
-      })),
+      readMarketOpennessForFunction: vi.fn(
+        async (asked: readonly string[]) => ({
+          asOf: "2026-11-30",
+          companies: asked.map((id) => ({
+            marketCompanyId: id,
+            state: "untracked" as const,
+          })),
+          outcome: "loaded" as const,
+          rulesByPolicyVersion: new Map<string, MarketSignalRules>(),
+        }),
+      ),
     });
     const result = await loadMarketOpennessForFunction(port, {
       functionKey: null,
