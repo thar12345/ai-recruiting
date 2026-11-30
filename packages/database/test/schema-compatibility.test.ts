@@ -1216,7 +1216,11 @@ describe("schema compatibility", () => {
     // Outcome events: the cron projects through two worker doors that exist only from this migration, so the
     // worker minimum moves with the head. The two tables, the guard trigger and the helpers are additive and no
     // web build calls or reads them, so the ledger floor and the web minimum stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130041821");
+    // Role openness: the Beta company page reads a web door that exists only from this migration, so the web
+    // minimum moves with the head and an older database fails readiness instead of the page. No worker code
+    // calls the two worker doors yet, so the worker minimum stays, and the ledger floor stays because an older
+    // build never calls a door that exists only here.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130063048");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1389,7 +1393,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130063048");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130041821");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
