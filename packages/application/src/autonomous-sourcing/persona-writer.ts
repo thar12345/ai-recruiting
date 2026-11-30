@@ -144,7 +144,15 @@ export type AutonomousSourcingRolePersonaWriterInput = Readonly<{
     groups: readonly string[];
     reasons: readonly string[];
   }>[];
-  lessons: readonly Readonly<{ ref: string; text: string }>[];
+  /**
+   * `l1`, `l2` in the order of the lessons version. A lesson about one persona carries that persona's
+   * ref, and one about the Role as a whole carries null.
+   */
+  lessons: readonly Readonly<{
+    ref: string;
+    text: string;
+    persona: string | null;
+  }>[];
   /** `p1`, `p2` in the order the store listed them. A `held` persona is fixed context. */
   personas: readonly Readonly<{
     ref: string;
@@ -288,6 +296,8 @@ export type AutonomousSourcingRolePersonaWriterInputCounts = Readonly<{
   textsDropped: number;
   hintsDropped: number;
   companiesNoLongerOffered: number;
+  /** Lessons about a persona that is not among the personas sent, which no persona can act on. */
+  lessonsForInactivePersonas: number;
 }>;
 
 export type BuiltAutonomousSourcingRolePersonaWriterInput = Readonly<{
@@ -428,8 +438,10 @@ export function buildAutonomousSourcingRolePersonaWriterInput(
   hints: AutonomousSourcingPersonaSearchHints,
   repair: AutonomousSourcingRolePersonaWriterRepair | null,
   feedback: AutonomousSourcingPersonaRunFeedback | null,
+  lessonPersonas: readonly AutonomousSourcingPersonaRunLessonPersona[],
 ): BuiltAutonomousSourcingRolePersonaWriterInput {
   let textsDropped = 0;
+  let lessonsForInactivePersonas = 0;
   const screened = (text: string, maximum: number): string | null => {
     const trimmed = cut(text.trim(), maximum);
     if (sendable(trimmed)) return trimmed;
@@ -465,11 +477,6 @@ export function buildAutonomousSourcingRolePersonaWriterInput(
       ),
       ref,
     });
-  });
-
-  const lessons = inputs.lessons.flatMap((lesson) => {
-    const text = screened(lesson.text, autonomousSourcingLearningLineMaxLength);
-    return text === null ? [] : [Object.freeze({ ref: lesson.ref, text })];
   });
 
   const personaByRef = new Map<
@@ -526,6 +533,29 @@ export function buildAutonomousSourcingRolePersonaWriterInput(
     });
   });
 
+  // A lesson about a persona goes to the writer against that persona's ref. A lesson about a persona
+  // that is not among those sent (a retired one) is not sent at all: no persona can act on it, and
+  // the Role as a whole has not learned it.
+  const refByPersonaId = new Map(
+    [...personaByRef].map(([ref, persona]) => [persona.personaId, ref]),
+  );
+  const personaOfLesson = new Map(
+    lessonPersonas.map((entry) => [entry.ref, entry.personaId]),
+  );
+  const lessons = inputs.lessons.flatMap((lesson) => {
+    const personaId = personaOfLesson.get(lesson.ref);
+    const persona =
+      personaId === undefined ? null : (refByPersonaId.get(personaId) ?? null);
+    if (personaId !== undefined && persona === null) {
+      lessonsForInactivePersonas += 1;
+      return [];
+    }
+    const text = screened(lesson.text, autonomousSourcingLearningLineMaxLength);
+    return text === null
+      ? []
+      : [Object.freeze({ persona, ref: lesson.ref, text })];
+  });
+
   const cleaned = cleanHints(hints);
   const { brief } = inputs;
   const request: AutonomousSourcingRolePersonaWriterInput = Object.freeze({
@@ -570,6 +600,7 @@ export function buildAutonomousSourcingRolePersonaWriterInput(
     counts: Object.freeze({
       companiesNoLongerOffered,
       hintsDropped: cleaned.dropped,
+      lessonsForInactivePersonas,
       textsDropped,
     }),
     mapping: Object.freeze({
@@ -1136,6 +1167,20 @@ export type DeadLetterAutonomousSourcingPersonaWritingResult =
   | Readonly<{ outcome: "dead_lettered" | "replayed" | "not_found" }>
   | Readonly<{ outcome: "busy"; retryAt: string }>;
 
+/** The persona a lesson of the run's lessons version is about, by the lesson's ref. */
+export type AutonomousSourcingPersonaRunLessonPersona = Readonly<{
+  ref: string;
+  personaId: string;
+}>;
+
+export type LoadAutonomousSourcingPersonaRunLessonPersonasResult =
+  | Readonly<{
+      outcome: "loaded";
+      /** Only the lessons that are about a persona; empty when none is. */
+      lessons: readonly AutonomousSourcingPersonaRunLessonPersona[];
+    }>
+  | Readonly<{ outcome: "not_found" | "invalid_request" }>;
+
 export interface AutonomousSourcingPersonaWritingWorkerPort {
   /**
    * Records the intent to write a Role's personas for a round: the store's run, a pending job run
@@ -1173,6 +1218,13 @@ export interface AutonomousSourcingPersonaWritingWorkerPort {
    * Read before the AI run is written, so a port that throws costs nothing.
    */
   loadAutonomousSourcingPersonaRunFeedback: AutonomousSourcingRolePersonaUpkeepPort["loadAutonomousSourcingPersonaRunFeedback"];
+  /**
+   * The persona each lesson of the run's lessons version is about. Read before the AI run is written,
+   * so a port that throws costs nothing.
+   */
+  loadAutonomousSourcingPersonaRunLessonPersonas: (
+    runId: string,
+  ) => Promise<LoadAutonomousSourcingPersonaRunLessonPersonasResult>;
 }
 
 /**
@@ -1238,6 +1290,7 @@ export type AutonomousSourcingPersonaWritingAttemptStepDependencies = Readonly<{
     | "completeAutonomousSourcingPersonaWriting"
     | "failAutonomousSourcingPersonaWriting"
     | "loadAutonomousSourcingPersonaRunFeedback"
+    | "loadAutonomousSourcingPersonaRunLessonPersonas"
     | "recordAutonomousSourcingPersonaWritingAttempt"
   >;
   agent: AutonomousSourcingRolePersonaWriterAgentPort;
@@ -1261,6 +1314,8 @@ export type AutonomousSourcingPersonaWritingAttemptStepResult = Readonly<{
   hintsUnavailable: boolean;
   /** Whether the run had upkeep feedback, so its personas' numbers and reject reasons are the frozen ones. */
   feedbackLoaded: boolean;
+  /** Lessons about a persona that was not sent, which the call therefore did not carry. */
+  lessonsForInactivePersonas: number;
   /** What was written, kept, retired, dropped and left uncovered: counts only. */
   counts: Readonly<Partial<AutonomousSourcingRolePersonaWriterCounts>> | null;
   /** When a busy lease ends. */
@@ -1279,6 +1334,7 @@ function attemptResult(
     errorCode: null,
     feedbackLoaded: false,
     hintsUnavailable: false,
+    lessonsForInactivePersonas: 0,
     retryAt: null,
     ...fields,
     outcome,
@@ -1449,6 +1505,14 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
     feedbackResult.outcome === "loaded" ? feedbackResult.feedback : null;
   const feedbackLoaded = feedback !== null;
 
+  // The persona each lesson is about is read before the AI run is written too, and a run that cannot
+  // read it throws here: the call would otherwise send a lesson about one persona as a lesson about all.
+  const lessonPersonasResult =
+    await doors.loadAutonomousSourcingPersonaRunLessonPersonas(command.runId);
+  if (lessonPersonasResult.outcome !== "loaded") {
+    throw new Error("autonomous_sourcing_persona_writing_lessons_unavailable");
+  }
+
   const begun = await doors.beginAutonomousSourcingPersonaWritingAttempt({
     claimToken: claim.claimToken,
     runId: command.runId,
@@ -1473,12 +1537,19 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
     }
   }
 
-  const { mapping, request } = buildAutonomousSourcingRolePersonaWriterInput(
-    begun.inputs,
-    hints,
-    begun.repair,
-    feedback,
-  );
+  const { counts, mapping, request } =
+    buildAutonomousSourcingRolePersonaWriterInput(
+      begun.inputs,
+      hints,
+      begun.repair,
+      feedback,
+      lessonPersonasResult.lessons,
+    );
+  const carried = {
+    feedbackLoaded,
+    hintsUnavailable,
+    lessonsForInactivePersonas: counts.lessonsForInactivePersonas,
+  } as const;
   let agentOutcome: AutonomousSourcingRolePersonaWriterAgentOutcome;
   try {
     agentOutcome = await dependencies.agent.writeRolePersonas({
@@ -1516,28 +1587,24 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
       case "retry":
         return attemptResult("retry", {
           agentCalled: true,
-          feedbackLoaded,
-          hintsUnavailable,
+          ...carried,
         });
       case "failed":
         return attemptResult("failed", {
           agentCalled: true,
           errorCode: recorded.errorCode,
-          feedbackLoaded,
-          hintsUnavailable,
+          ...carried,
         });
       case "replayed":
       case "stale":
         return attemptResult("stale", {
           agentCalled: true,
-          feedbackLoaded,
-          hintsUnavailable,
+          ...carried,
         });
       case "not_found":
         return attemptResult("not_found", {
           agentCalled: true,
-          feedbackLoaded,
-          hintsUnavailable,
+          ...carried,
         });
       case "invalid_request":
         // The call was paid and cannot be recorded, so retrying the step must not call the agent
@@ -1563,28 +1630,24 @@ export async function runAutonomousSourcingPersonaWritingAttemptStep(
           personasRetired: completed.personasRetired,
           personasWritten: completed.personasWritten,
         },
-        feedbackLoaded,
-        hintsUnavailable,
+        ...carried,
       });
     case "completion_refused":
       return attemptResult("failed", {
         agentCalled: true,
         counts: settled.counts,
         errorCode: "completion_refused",
-        feedbackLoaded,
-        hintsUnavailable,
+        ...carried,
       });
     case "stale":
       return attemptResult("stale", {
         agentCalled: true,
-        feedbackLoaded,
-        hintsUnavailable,
+        ...carried,
       });
     case "not_found":
       return attemptResult("not_found", {
         agentCalled: true,
-        feedbackLoaded,
-        hintsUnavailable,
+        ...carried,
       });
     case "invalid_request":
       throw new Error("autonomous_sourcing_persona_writing_complete_refused");

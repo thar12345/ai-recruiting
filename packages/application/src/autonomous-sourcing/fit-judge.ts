@@ -29,6 +29,7 @@ import {
   autonomousSourcingFitJudgeMaximumAttempts,
   autonomousSourcingFitRepairRequest,
   autonomousSourcingLearningLinesCeiling,
+  findPersonalDataMatches,
   readAutonomousSourcingSeniority,
   redactPersonalData,
   type AiRunCost,
@@ -40,6 +41,7 @@ import {
   type AutonomousSourcingFitStoredMustHave,
   type AutonomousSourcingFitStoredNiceToHave,
   type AutonomousSourcingFitConfidence,
+  type AutonomousSourcingReviewReasonCode,
   type AutonomousSourcingSeniorityReading,
   type AutonomousSourcingVerdict,
   type ModelUsage,
@@ -92,12 +94,24 @@ export type AutonomousSourcingFitJudgePersona = Readonly<{
 }>;
 
 /**
- * A decided profile the judge may learn from, in the same blind form as the profile it judges. The
- * list is always empty until a later ticket fills it.
+ * A decided profile the judge may learn from, in the same blind form as the profile it judges, with
+ * what the Member decided and, for a rejection, the reasons the Member picked. Never a note, a name,
+ * a link or a photo.
  */
 export type AutonomousSourcingFitJudgeExample = Readonly<{
   outcome: "approved" | "rejected";
+  rejectReasons: readonly AutonomousSourcingReviewReasonCode[];
   profile: unknown;
+}>;
+
+/**
+ * One example as the examples door stores it: the decision and the profile of the snapshot the judge
+ * of that decision read, not yet projected to the blind form.
+ */
+export type AutonomousSourcingFitJudgeExampleRow = Readonly<{
+  outcome: "approved" | "rejected";
+  rejectReasons: readonly AutonomousSourcingReviewReasonCode[];
+  profileJson: Readonly<Record<string, unknown>>;
 }>;
 
 /**
@@ -325,7 +339,11 @@ export type BeginAutonomousSourcingFitJudgementPortResult =
       learningsVersionId: string | null;
       /** The lines of the lessons version the round pinned, as stored. */
       learnings: readonly string[];
-      examples: readonly AutonomousSourcingFitJudgeExample[];
+      /**
+       * Empty from the begin door: the examples are read by their own door after the call is
+       * admitted, and a caller that judges without examples builds from `[]`.
+       */
+      examples: readonly AutonomousSourcingFitJudgeExampleRow[];
       /**
        * The seniority band of the Role Brain version the round pinned, or null when it has none. It is
        * read here for the code's verdict rules and is not part of what the model is given.
@@ -408,6 +426,13 @@ export type CloseAutonomousSourcingFitJudgeStagePortResult =
   | Readonly<{ outcome: "closed" | "replayed"; notReachedCount: number }>
   | Readonly<{ outcome: "invalid_state" | "stale" | "not_found" }>;
 
+export type LoadAutonomousSourcingFitJudgeExamplesPortResult =
+  | Readonly<{
+      outcome: "loaded";
+      examples: readonly AutonomousSourcingFitJudgeExampleRow[];
+    }>
+  | Readonly<{ outcome: "stale" | "not_found" | "invalid_request" }>;
+
 /** The worker's doors of the fit judge stage. */
 export interface AutonomousSourcingFitJudgeWorkerPort {
   /** Spends nothing: a round with no active fit prompt ends before anything is paid. */
@@ -427,6 +452,17 @@ export interface AutonomousSourcingFitJudgeWorkerPort {
   beginAutonomousSourcingFitJudgement: (
     command: BeginAutonomousSourcingFitJudgementCommand,
   ) => Promise<BeginAutonomousSourcingFitJudgementPortResult>;
+  /**
+   * The examples one admitted call reads, from the lessons version the round pinned. Fenced by the
+   * batch's own claim and the call's open AI run; the decisions shown are written into the run.
+   */
+  loadAutonomousSourcingFitJudgeExamples: (
+    command: Readonly<{
+      batchId: string;
+      batchClaimToken: string;
+      aiRunId: string;
+    }>,
+  ) => Promise<LoadAutonomousSourcingFitJudgeExamplesPortResult>;
   /** Not fenced by the round's claim: the provider was paid either way. */
   settleAutonomousSourcingFitJudgement: (
     command: SettleAutonomousSourcingFitJudgementCommand,
@@ -510,6 +546,44 @@ export function rankAutonomousSourcingFitCandidates(
 // ---------------------------------------------------------------------------
 // What the judge is given, built
 // ---------------------------------------------------------------------------
+
+/** The kinds of personal data an example's profile may not hold: a phone shape also matches a date range. */
+const exampleBlockedKinds: ReadonlySet<string> = new Set([
+  "credential",
+  "email_address",
+  "url",
+]);
+
+/**
+ * The examples as the judge reads them: each profile in the same blind projection as the profile it
+ * judges, with the outcome and the reject reasons. An example whose projection holds an email
+ * address, a link or a credential is dropped whole rather than masked, so the judge never reads a
+ * half-masked profile. The database has already left out a redacted profile, a suppressed person and
+ * a profile that holds the person's name; this is the second screen, in code.
+ */
+export function toAutonomousSourcingFitJudgeExamples(
+  rows: readonly AutonomousSourcingFitJudgeExampleRow[],
+): readonly AutonomousSourcingFitJudgeExample[] {
+  return Object.freeze(
+    rows.flatMap((row) => {
+      const profile = toAutonomousSourcingFitProfile(
+        row.profileJson as Record<string, unknown>,
+      );
+      const blocked = findPersonalDataMatches(JSON.stringify(profile)).some(
+        (match) => exampleBlockedKinds.has(match.kind),
+      );
+      return blocked
+        ? []
+        : [
+            Object.freeze({
+              outcome: row.outcome,
+              profile,
+              rejectReasons: Object.freeze([...row.rejectReasons]),
+            }),
+          ];
+    }),
+  );
+}
 
 /** What a request is built from: the stored prompt and the pinned inputs of one call. */
 export type AutonomousSourcingFitJudgeRequestSource = Pick<
@@ -671,14 +745,7 @@ export function buildAutonomousSourcingFitJudgeRequest(
           seniority: texts(brief.seniority.texts),
           targetBackgrounds: texts(brief.targetBackgrounds),
         }),
-        examples: Object.freeze(
-          begun.examples.map((example) =>
-            Object.freeze({
-              outcome: example.outcome,
-              profile: example.profile,
-            }),
-          ),
-        ),
+        examples: toAutonomousSourcingFitJudgeExamples(begun.examples),
         learnings: Object.freeze(learnings),
         persona,
         profile,
@@ -836,6 +903,10 @@ export type AutonomousSourcingFitJudgeStepResult = Readonly<{
   calls: number;
   /** Of those, the second turns that repaired an answer. */
   repairTurns: number;
+  /** Examples the calls of this step carried, counted per call, after the code screen. */
+  examplesSent: number;
+  /** Calls the examples door could not answer for, so the judge was asked with none. */
+  examplesUnavailable: number;
   /** Profiles this step left for a later step or round. */
   pending: number;
   /** When a busy lease ends, or when a rate-limited judge may be asked again. */
@@ -857,6 +928,8 @@ function stepResult(
 ): AutonomousSourcingFitJudgeStepResult {
   return Object.freeze({
     calls: 0,
+    examplesSent: 0,
+    examplesUnavailable: 0,
     hidden: 0,
     invalid: 0,
     judged: 0,
@@ -908,6 +981,8 @@ type Measured = Readonly<{
 }>;
 
 type ProfileRun = Readonly<{
+  examplesSent: number;
+  examplesUnavailable: number;
   judged: number;
   queued: number;
   hidden: number;
@@ -959,9 +1034,13 @@ async function runProfile(
   let notJudged = 0;
   let calls = 0;
   let repairTurns = 0;
+  let examplesSent = 0;
+  let examplesUnavailable = 0;
   const run = (fields: Partial<ProfileRun>): ProfileRun =>
     Object.freeze({
       calls,
+      examplesSent,
+      examplesUnavailable,
       finished: false,
       hidden,
       invalid,
@@ -987,6 +1066,26 @@ async function runProfile(
         retryable: false,
       };
     }
+  };
+  /**
+   * The examples of an admitted call, read before the call is made. A door that cannot answer for
+   * the call (the claim moved, the run closed) leaves the judge to be asked with none, and says so
+   * in the step's counts; a door that throws propagates, like every door between begin and settle,
+   * so the batch stays claimed and the next claim settles it as interrupted.
+   */
+  const loadExamples = async (
+    begun: Begun,
+  ): Promise<readonly AutonomousSourcingFitJudgeExampleRow[]> => {
+    const loaded = await doors.loadAutonomousSourcingFitJudgeExamples({
+      aiRunId: begun.aiRunId,
+      batchClaimToken: begun.batchClaimToken,
+      batchId: pending.batchId,
+    });
+    if (loaded.outcome !== "loaded") {
+      examplesUnavailable += 1;
+      return [];
+    }
+    return loaded.examples;
   };
   const measure = (
     begun: Begun,
@@ -1101,13 +1200,17 @@ async function runProfile(
     if (begun.outcome !== "admitted") return run({ stale: true });
     attemptsMade = begun.attemptNumber;
 
-    const built = buildAutonomousSourcingFitJudgeRequest(begun, now());
+    const built = buildAutonomousSourcingFitJudgeRequest(
+      { ...begun, examples: await loadExamples(begun) },
+      now(),
+    );
     const readingOf = (output: unknown) =>
       resolveAutonomousSourcingFitJudgeOutput(output, {
         brief: built.context.brief,
         profileTexts: built.context.profileTexts,
         seniorityFit: built.context.seniority.fit,
       });
+    examplesSent += built.request.input.examples.length;
     const first = await callJudge(built.request);
     calls += 1;
     const firstMeasured = measure(begun, first);
@@ -1158,9 +1261,19 @@ async function runProfile(
     if (second.outcome === "repair_unavailable") return "retry";
     if (second.outcome !== "admitted") return run({ stale: true });
 
+    // The second turn's call has its own AI run, so its door read is its own: the same examples,
+    // less any that may no longer be shown.
+    const repairExamples = toAutonomousSourcingFitJudgeExamples(
+      await loadExamples(second),
+    );
+    examplesSent += repairExamples.length;
     const repaired = await callJudge(
       Object.freeze({
         ...built.request,
+        input: Object.freeze({
+          ...built.request.input,
+          examples: repairExamples,
+        }),
         repair: Object.freeze({ previousOutput: first.output, rejections }),
       }),
     );
@@ -1312,6 +1425,8 @@ export async function runAutonomousSourcingFitJudgeStep(
   let notJudged = 0;
   let calls = 0;
   let repairTurns = 0;
+  let examplesSent = 0;
+  let examplesUnavailable = 0;
   let unfinished = 0;
   let stopReason: AutonomousSourcingStopReason | null = null;
   let backoffAttempt: number | null = null;
@@ -1342,6 +1457,8 @@ export async function runAutonomousSourcingFitJudgeStep(
       notJudged += result.notJudged;
       calls += result.calls;
       repairTurns += result.repairTurns;
+      examplesSent += result.examplesSent;
+      examplesUnavailable += result.examplesUnavailable;
       if (!result.finished) unfinished += 1;
       if (result.stopReason !== null) {
         if (
@@ -1364,6 +1481,8 @@ export async function runAutonomousSourcingFitJudgeStep(
   const remaining = queue.length + unfinished;
   const totals = {
     calls,
+    examplesSent,
+    examplesUnavailable,
     hidden,
     invalid,
     judged,

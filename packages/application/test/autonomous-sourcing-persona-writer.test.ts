@@ -163,12 +163,14 @@ function built(
   overrides: Partial<AutonomousSourcingPersonaRunInputs> = {},
   hints: AutonomousSourcingPersonaSearchHints = emptyAutonomousSourcingPersonaSearchHints,
   feedback: AutonomousSourcingPersonaRunFeedback | null = null,
+  lessonPersonas: readonly { personaId: string; ref: string }[] = [],
 ) {
   return buildAutonomousSourcingRolePersonaWriterInput(
     inputsOf(overrides),
     hints,
     null,
     feedback,
+    lessonPersonas,
   );
 }
 
@@ -260,6 +262,7 @@ describe("buildAutonomousSourcingRolePersonaWriterInput", () => {
       emptyAutonomousSourcingPersonaSearchHints,
       { previousAnswer: { keep: [], personas: [] }, refusals: [] },
       null,
+      [],
     );
     expect(second.request.targetCompanies).toEqual(
       first.request.targetCompanies,
@@ -313,11 +316,48 @@ describe("buildAutonomousSourcingRolePersonaWriterInput", () => {
         },
       ],
     });
-    expect(request.lessons).toEqual([{ ref: "l2", text: "Skip agencies." }]);
+    expect(request.lessons).toEqual([
+      { persona: null, ref: "l2", text: "Skip agencies." },
+    ]);
     expect(request.targetCompanies[0]?.reasons).toEqual([
       "Hires platform engineers",
     ]);
     expect(counts.textsDropped).toBe(2);
+  });
+
+  it("sends a lesson against the persona it is about, and one about the Role as a whole with none", () => {
+    const { request, counts } = built({}, undefined, null, [
+      { personaId: personaId(2), ref: "l1" },
+    ]);
+    expect(request.lessons).toEqual([
+      { persona: "p2", ref: "l1", text: "Payments people stay long." },
+      { persona: null, ref: "l2", text: "Skip agencies." },
+    ]);
+    expect(counts.lessonsForInactivePersonas).toBe(0);
+  });
+
+  it("does not send a lesson about a persona that is not among those sent, and counts it", () => {
+    const { request, counts } = built({}, undefined, null, [
+      { personaId: personaId(9), ref: "l1" },
+    ]);
+    expect(request.lessons).toEqual([
+      { persona: null, ref: "l2", text: "Skip agencies." },
+    ]);
+    expect(counts.lessonsForInactivePersonas).toBe(1);
+  });
+
+  it("gives a lesson the same persona on the repair turn, which builds from the same stored inputs", () => {
+    const lessonPersonas = [{ personaId: personaId(1), ref: "l2" }];
+    const first = built({}, undefined, null, lessonPersonas);
+    const second = buildAutonomousSourcingRolePersonaWriterInput(
+      inputsOf(),
+      emptyAutonomousSourcingPersonaSearchHints,
+      { previousAnswer: { keep: [], personas: [] }, refusals: [] },
+      null,
+      lessonPersonas,
+    );
+    expect(second.request.lessons).toEqual(first.request.lessons);
+    expect(second.request.lessons[1]?.persona).toBe("p1");
   });
 
   it("cuts and screens hints, and passes empty hints through as empty", () => {
@@ -837,6 +877,9 @@ function harness(
     loadAutonomousSourcingPersonaRunFeedback: vi
       .fn()
       .mockResolvedValue({ outcome: "none" }),
+    loadAutonomousSourcingPersonaRunLessonPersonas: vi
+      .fn()
+      .mockResolvedValue({ lessons: [], outcome: "loaded" }),
     recordAutonomousSourcingPersonaWritingAttempt: vi
       .fn()
       .mockResolvedValue({ outcome: "retry" }),
@@ -866,6 +909,115 @@ function harness(
   } satisfies AutonomousSourcingPersonaWritingAttemptStepDependencies;
   return { agent, dependencies, doors };
 }
+
+describe("runAutonomousSourcingPersonaWritingAttemptStep lessons", () => {
+  it("reads the lesson personas after the claim and before the AI run is written, and sends a tagged lesson with its persona", async () => {
+    const { agent, dependencies, doors } = harness();
+    doors.loadAutonomousSourcingPersonaRunLessonPersonas.mockResolvedValue({
+      lessons: [{ personaId: personaId(2), ref: "l1" }],
+      outcome: "loaded",
+    });
+    const result = await runAutonomousSourcingPersonaWritingAttemptStep(
+      dependencies,
+      { runId: id(20) },
+    );
+    expect(result.lessonsForInactivePersonas).toBe(0);
+    const order = (mock: { mock: { invocationCallOrder: number[] } }) =>
+      mock.mock.invocationCallOrder[0]!;
+    expect(order(doors.claimAutonomousSourcingPersonaWriting)).toBeLessThan(
+      order(doors.loadAutonomousSourcingPersonaRunLessonPersonas),
+    );
+    expect(
+      order(doors.loadAutonomousSourcingPersonaRunLessonPersonas),
+    ).toBeLessThan(order(doors.beginAutonomousSourcingPersonaWritingAttempt));
+    const sent = agent.writeRolePersonas.mock.calls[0]![0].input;
+    expect(
+      sent.lessons.map((lesson: { persona: string | null; ref: string }) => [
+        lesson.ref,
+        lesson.persona,
+      ]),
+    ).toEqual([
+      ["l1", "p2"],
+      ["l2", null],
+    ]);
+  });
+
+  it("counts a lesson about a persona that was not sent, without sending it", async () => {
+    const { agent, dependencies, doors } = harness();
+    doors.loadAutonomousSourcingPersonaRunLessonPersonas.mockResolvedValue({
+      lessons: [{ personaId: personaId(9), ref: "l1" }],
+      outcome: "loaded",
+    });
+    const result = await runAutonomousSourcingPersonaWritingAttemptStep(
+      dependencies,
+      { runId: id(20) },
+    );
+    expect(result.lessonsForInactivePersonas).toBe(1);
+    expect(
+      agent.writeRolePersonas.mock.calls[0]![0].input.lessons.map(
+        (lesson: { ref: string }) => lesson.ref,
+      ),
+    ).toEqual(["l2"]);
+  });
+
+  it.each(["not_found", "invalid_request"] as const)(
+    "throws before any AI run is written when the lesson door answers %s",
+    async (outcome) => {
+      const { agent, dependencies, doors } = harness();
+      doors.loadAutonomousSourcingPersonaRunLessonPersonas.mockResolvedValue({
+        outcome,
+      });
+      await expect(
+        runAutonomousSourcingPersonaWritingAttemptStep(dependencies, {
+          runId: id(20),
+        }),
+      ).rejects.toThrow(
+        "autonomous_sourcing_persona_writing_lessons_unavailable",
+      );
+      expect(
+        doors.beginAutonomousSourcingPersonaWritingAttempt,
+      ).not.toHaveBeenCalled();
+      expect(agent.writeRolePersonas).not.toHaveBeenCalled();
+    },
+  );
+
+  it("throws before any AI run is written when the lesson door itself throws", async () => {
+    const { agent, dependencies, doors } = harness();
+    doors.loadAutonomousSourcingPersonaRunLessonPersonas.mockRejectedValue(
+      new Error("database"),
+    );
+    await expect(
+      runAutonomousSourcingPersonaWritingAttemptStep(dependencies, {
+        runId: id(20),
+      }),
+    ).rejects.toThrow("database");
+    expect(
+      doors.beginAutonomousSourcingPersonaWritingAttempt,
+    ).not.toHaveBeenCalled();
+    expect(agent.writeRolePersonas).not.toHaveBeenCalled();
+  });
+
+  it("does not read the lesson personas when the claim is not taken or the gate is off", async () => {
+    const off = harness({ rolePersonasEnabled: false });
+    await runAutonomousSourcingPersonaWritingAttemptStep(off.dependencies, {
+      runId: id(20),
+    });
+    expect(
+      off.doors.loadAutonomousSourcingPersonaRunLessonPersonas,
+    ).not.toHaveBeenCalled();
+    const busy = harness();
+    busy.doors.claimAutonomousSourcingPersonaWriting.mockResolvedValue({
+      outcome: "busy",
+      retryAt: "2026-11-29T12:10:00.000Z",
+    });
+    await runAutonomousSourcingPersonaWritingAttemptStep(busy.dependencies, {
+      runId: id(20),
+    });
+    expect(
+      busy.doors.loadAutonomousSourcingPersonaRunLessonPersonas,
+    ).not.toHaveBeenCalled();
+  });
+});
 
 describe("runAutonomousSourcingPersonaWritingAttemptStep", () => {
   it("claims, begins, calls once and completes a valid answer", async () => {

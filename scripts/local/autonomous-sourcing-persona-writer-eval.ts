@@ -269,6 +269,7 @@ export function previewLines(fixture: PersonaWriterEvalFixture): string[] {
       role.hints ?? emptyAutonomousSourcingPersonaSearchHints,
       null,
       null,
+      [],
     );
     const held = role.personas.filter((persona) => persona.held).length;
     lines.push(
@@ -462,6 +463,7 @@ export async function recordPersonaWriterEval(
         hints,
         repair,
         null,
+        [],
       );
       dependencies.log(`Recording ${role.id}, attempt ${String(attempt)}...`);
       let outcome: AutonomousSourcingRolePersonaWriterAgentOutcome;

@@ -3784,6 +3784,7 @@ export {
   type AutonomousSourcingLearningAgentOutcome,
   type AutonomousSourcingLearningAgentPort,
   type AutonomousSourcingLearningAgentRequest,
+  type AutonomousSourcingLearningAgentRequestV1,
   type AutonomousSourcingLearningAnswer,
   type AutonomousSourcingLearningAnswerCounts,
   type AutonomousSourcingLearningAttemptStepDependencies,

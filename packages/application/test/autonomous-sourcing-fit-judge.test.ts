@@ -18,6 +18,7 @@ import {
   type AutonomousSourcingFitJudgeStepDependencies,
   type BeginAutonomousSourcingFitJudgementCommand,
   type BeginAutonomousSourcingFitJudgementPortResult,
+  type LoadAutonomousSourcingFitJudgeExamplesPortResult,
   type SettleAutonomousSourcingFitJudgementCommand,
 } from "../src/index.ts";
 
@@ -196,6 +197,8 @@ type World = {
   deps: AutonomousSourcingFitJudgeStepDependencies;
   settled: SettleAutonomousSourcingFitJudgementCommand[];
   begun: BeginAutonomousSourcingFitJudgementCommand[];
+  /** The examples door's calls: the batch, its claim token and the AI run of the call. */
+  exampleLoads: { aiRunId: string; batchClaimToken: string; batchId: string }[];
   requests: AutonomousSourcingFitJudgeRequest[];
   planned: string[][];
   released: number;
@@ -231,6 +234,10 @@ function world(
     claim?: "busy" | "stale" | "not_found";
     loadOutcome?: "prompt_unavailable";
     repairUnavailable?: boolean;
+    /** What the examples door answers, by call number from 0. */
+    examples?: (
+      call: number,
+    ) => LoadAutonomousSourcingFitJudgeExamplesPortResult;
   } = {},
 ): World {
   const candidates = options.candidates ?? [];
@@ -265,6 +272,7 @@ function world(
     begun: [],
     clockMs: { value: now.getTime() },
     deps: undefined as never,
+    exampleLoads: [],
     planned: [],
     released: 0,
     requests: [],
@@ -355,6 +363,17 @@ function world(
             } as const),
     ),
     closeAutonomousSourcingFitJudgeStage: vi.fn(),
+    loadAutonomousSourcingFitJudgeExamples: vi.fn(
+      async (command: {
+        aiRunId: string;
+        batchClaimToken: string;
+        batchId: string;
+      }): Promise<LoadAutonomousSourcingFitJudgeExamplesPortResult> => {
+        const call = state.exampleLoads.length;
+        state.exampleLoads.push(command);
+        return options.examples?.(call) ?? { examples: [], outcome: "loaded" };
+      },
+    ),
     loadAutonomousSourcingFitJudgeStage: vi.fn(async () => {
       if (options.loadOutcome === "prompt_unavailable")
         return { outcome: "prompt_unavailable" } as const;
@@ -1159,6 +1178,8 @@ describe("the step", () => {
     }
     expect(Object.keys(result).sort()).toEqual([
       "calls",
+      "examplesSent",
+      "examplesUnavailable",
       "hidden",
       "invalid",
       "judged",
@@ -1211,6 +1232,222 @@ describe("the step", () => {
       notJudged: 1,
       queued: 1,
     });
+  });
+});
+
+// A decided profile as the examples door stores it, carrying everything an example must not show.
+const exampleRow = (
+  outcome: "approved" | "rejected",
+  overrides: Record<string, unknown> = {},
+  rejectReasons: readonly string[] = [],
+) => ({
+  outcome,
+  profileJson: {
+    ...profileJson,
+    firstName: "Zed",
+    fullName: "Zed Quill",
+    lastName: "Quill",
+    profileText: "Led a payments team of eight for four years.",
+    schools: [{ endYear: 1999, name: "Example College", startYear: 1995 }],
+    ...overrides,
+  },
+  rejectReasons,
+});
+
+describe("the examples", () => {
+  const one = [candidate(1, "Payments Engineer")];
+
+  it("builds the examples in the blind form of the profile, with the outcome and the reject reasons", () => {
+    const { request } = buildAutonomousSourcingFitJudgeRequest(
+      {
+        brief,
+        examples: [
+          exampleRow("approved"),
+          exampleRow("rejected", {}, ["wrong_level", "wrong_company_type"]),
+        ] as never,
+        jsonSchema: { type: "object" },
+        learnings: [],
+        model: "gpt-6-sol",
+        persona,
+        promptTemplate: "Judge one profile.",
+        reasoningEffort: "high",
+        row: { profileJson, profileSnapshotId: id(63), resultId: id(200) },
+        seniorityBand: band,
+      },
+      now,
+    );
+    expect(request.input.examples).toHaveLength(2);
+    expect(
+      request.input.examples.map((example) => [
+        example.outcome,
+        example.rejectReasons,
+      ]),
+    ).toEqual([
+      ["approved", []],
+      ["rejected", ["wrong_level", "wrong_company_type"]],
+    ]);
+    expect(request.input.examples[0]!.profile).toEqual(
+      toAutonomousSourcingFitProfile(
+        exampleRow("approved").profileJson as never,
+      ),
+    );
+    expect(Object.keys(request.input.examples[0]!).sort()).toEqual([
+      "outcome",
+      "profile",
+      "rejectReasons",
+    ]);
+  });
+
+  it("builds no examples from none, which is what an evaluation or a replay passes", () => {
+    const { request } = buildAutonomousSourcingFitJudgeRequest(
+      {
+        brief,
+        examples: [],
+        jsonSchema: { type: "object" },
+        learnings: [],
+        model: "gpt-6-sol",
+        persona,
+        promptTemplate: "Judge one profile.",
+        reasoningEffort: "high",
+        row: { profileJson, profileSnapshotId: id(63), resultId: id(200) },
+        seniorityBand: band,
+      },
+      now,
+    );
+    expect(request.input.examples).toEqual([]);
+  });
+
+  it("carries no name, link, photo, school date or email into the judge's input, and drops an example whose text holds an email, a link or a credential", async () => {
+    const w = world([succeeded(badQuoteAnswer), succeeded(goodAnswer)], {
+      candidates: one,
+      examples: () => ({
+        examples: [
+          exampleRow("approved"),
+          exampleRow("rejected", {}, ["wrong_level"]),
+          exampleRow("approved", {
+            profileText: "Write to canary.person@example.test about payments.",
+          }),
+          exampleRow("rejected", {
+            profileText: "Portfolio at https://canary.example.test/work.",
+          }),
+          exampleRow("approved", {
+            profileText: "Used token sk-canary0123456789abcdef in a demo.",
+          }),
+        ] as never,
+        outcome: "loaded",
+      }),
+    });
+    const result = await runAutonomousSourcingFitJudgeStep(w.deps, { cycleId });
+    expect(w.requests).toHaveLength(2);
+    for (const request of w.requests) {
+      const sent = JSON.stringify(request.input.examples);
+      expect(request.input.examples).toHaveLength(2);
+      for (const canary of [
+        "Zed",
+        "Quill",
+        "zed-quill",
+        "photo.example.test",
+        "zed@example.test",
+        "canary.person",
+        "canary.example",
+        "sk-canary",
+        "1995",
+        "1999",
+        "Employer Description Text",
+      ]) {
+        expect(sent).not.toContain(canary);
+      }
+      expect(sent).toContain("Led a payments team of eight");
+    }
+    // Two calls (the answer and its repair), two examples each.
+    expect(result).toMatchObject({
+      calls: 2,
+      examplesSent: 4,
+      examplesUnavailable: 0,
+    });
+    expect(JSON.stringify(result)).not.toContain("Led a payments team");
+  });
+
+  it("asks the examples door once for each admitted call, with that call's claim and AI run, and sends the second turn the examples of its own read", async () => {
+    const w = world([succeeded(badQuoteAnswer), succeeded(goodAnswer)], {
+      candidates: one,
+      examples: (call) => ({
+        examples:
+          call === 0
+            ? ([
+                exampleRow("approved"),
+                exampleRow("rejected", {}, ["wrong_level"]),
+              ] as never)
+            : ([exampleRow("approved")] as never),
+        outcome: "loaded",
+      }),
+    });
+    await runAutonomousSourcingFitJudgeStep(w.deps, { cycleId });
+    expect(w.exampleLoads).toEqual([
+      { aiRunId: id(5001), batchClaimToken: id(4001), batchId: id(1000) },
+      { aiRunId: id(5002), batchClaimToken: id(4002), batchId: id(1000) },
+    ]);
+    expect(w.requests.map((request) => request.input.examples.length)).toEqual([
+      2, 1,
+    ]);
+  });
+
+  it("asks the judge with no examples when the door cannot answer for the call, and counts it", async () => {
+    for (const outcome of ["stale", "not_found", "invalid_request"] as const) {
+      const w = world([succeeded(goodAnswer)], {
+        candidates: one,
+        examples: () => ({ outcome }),
+      });
+      const result = await runAutonomousSourcingFitJudgeStep(w.deps, {
+        cycleId,
+      });
+      expect(w.requests).toHaveLength(1);
+      expect(w.requests[0]!.input.examples).toEqual([]);
+      expect(result).toMatchObject({
+        examplesSent: 0,
+        examplesUnavailable: 1,
+        judged: 1,
+      });
+    }
+  });
+
+  it("leaves the batch claimed when the examples door throws, and never calls the judge", async () => {
+    const w = world([succeeded(goodAnswer)], { candidates: one });
+    vi.mocked(
+      (
+        w.deps.doors as unknown as {
+          loadAutonomousSourcingFitJudgeExamples: ReturnType<typeof vi.fn>;
+        }
+      ).loadAutonomousSourcingFitJudgeExamples,
+    ).mockRejectedValueOnce(new Error("database"));
+    await expect(
+      runAutonomousSourcingFitJudgeStep(w.deps, { cycleId }),
+    ).rejects.toThrow("database");
+    expect(w.requests).toEqual([]);
+    expect(w.settled).toEqual([]);
+  });
+
+  it("keeps the isolation of the request with examples present: no move, openness, growth or identity field", async () => {
+    const w = world([succeeded(goodAnswer)], {
+      candidates: one,
+      examples: () => ({
+        examples: [exampleRow("approved")] as never,
+        outcome: "loaded",
+      }),
+    });
+    await runAutonomousSourcingFitJudgeStep(w.deps, { cycleId });
+    const sent = JSON.stringify(w.requests[0]!.input);
+    expect(sent).not.toMatch(
+      /willing|openness|move_?read|growthBasisPoints|headcount|fundingTotal|email|linkedin|photo/iu,
+    );
+    expect(Object.keys(w.requests[0]!.input).sort()).toEqual([
+      "brief",
+      "examples",
+      "learnings",
+      "persona",
+      "profile",
+      "role",
+    ]);
   });
 });
 
