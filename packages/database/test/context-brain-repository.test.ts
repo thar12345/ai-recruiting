@@ -13,10 +13,8 @@ vi.mock("../src/generated/prisma/client.ts", () => ({
   },
 }));
 
-import type {
-  ContextBrainPublishPortCommand,
-  GroundedContextBrainItem,
-} from "@provena/application";
+import type { ContextBrainPublishPortCommand } from "@provena/application";
+import type { GroundedContextBrainItem } from "@provena/domain";
 
 import { createDatabase, RuntimeDatabaseError } from "../src/client.ts";
 import { createContextBrainRepository } from "../src/context-brain-repository.ts";
@@ -265,7 +263,7 @@ describe("publish_context_brain_version", () => {
       items: [{ ...groundedItem, extra: "x" } as GroundedContextBrainItem],
       sections: [
         { sectionKey: "what_they_do", coverage: "covered", extra: 1 },
-      ] as ContextBrainPublishPortCommand["sections"],
+      ] as unknown as ContextBrainPublishPortCommand["sections"],
     });
 
     const values = callValues(execute);

@@ -84,6 +84,20 @@ export const contextBrainEvidenceKinds = Object.freeze([
 export type ContextBrainEvidenceKind =
   (typeof contextBrainEvidenceKinds)[number];
 
+/** Why the store refused a payload, in the order it looks for them. */
+export const contextBrainInvalidVersionReasons = Object.freeze([
+  "sections_incomplete",
+  "coverage_mismatch",
+  "item_invalid",
+  "refused_content",
+  "evidence_missing",
+  "evidence_unresolved",
+  "band_invalid",
+  "restored_from_invalid",
+] as const);
+export type ContextBrainInvalidVersionReason =
+  (typeof contextBrainInvalidVersionReasons)[number];
+
 export const contextBrainItemTextMaximumCharacters = 1_500;
 export const contextBrainItemsPerSectionMaximum = 25;
 export const contextBrainEvidencePerItemMaximum = 10;

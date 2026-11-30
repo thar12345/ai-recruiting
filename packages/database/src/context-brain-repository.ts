@@ -1,5 +1,4 @@
 import type {
-  ContextBrainInvalidVersionReason,
   ContextBrainItemDocument,
   ContextBrainPort,
   ContextBrainPublishPortResult,
@@ -16,6 +15,7 @@ import {
   contextBrainCoverages,
   contextBrainEvidenceKinds,
   contextBrainEvidencePerItemMaximum,
+  contextBrainInvalidVersionReasons,
   contextBrainItemOrigins,
   contextBrainItemsPerSectionMaximum,
   contextBrainRoleSections,
@@ -106,16 +106,6 @@ const entryKeys = [
   "itemCount",
   "coveredSectionCount",
 ] as const;
-const invalidReasons = [
-  "sections_incomplete",
-  "coverage_mismatch",
-  "item_invalid",
-  "refused_content",
-  "evidence_missing",
-  "evidence_unresolved",
-  "band_invalid",
-  "restored_from_invalid",
-] as const satisfies readonly ContextBrainInvalidVersionReason[];
 const publishBareOutcomes = [
   "not_found",
   "company_archived",
@@ -352,7 +342,7 @@ function publishResult(value: unknown): ContextBrainPublishPortResult {
     );
     return {
       outcome,
-      reason: readMember(row.reason, invalidReasons),
+      reason: readMember(row.reason, contextBrainInvalidVersionReasons),
       itemIndex: withItem
         ? readInteger(row.itemIndex, 0, itemsMaximum - 1)
         : null,

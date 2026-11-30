@@ -9,6 +9,7 @@ import {
   type ContextBrainDraftItem,
   type ContextBrainDropCounts,
   type ContextBrainEvidenceRow,
+  type ContextBrainInvalidVersionReason,
   type ContextBrainItemOrigin,
   type ContextBrainScope,
   type ContextBrainSection,
@@ -20,22 +21,13 @@ import {
 
 import type { OutreachActor } from "./outreach-sending.ts";
 
+export type { ContextBrainInvalidVersionReason };
+
 /** A section of a version and whether it holds an item. */
 export type ContextBrainSectionState = Readonly<{
   sectionKey: ContextBrainSection;
   coverage: ContextBrainCoverage;
 }>;
-
-/** Why a payload was not written. The store names the first item at fault, counted from 0. */
-export type ContextBrainInvalidVersionReason =
-  | "sections_incomplete"
-  | "coverage_mismatch"
-  | "item_invalid"
-  | "refused_content"
-  | "evidence_missing"
-  | "evidence_unresolved"
-  | "band_invalid"
-  | "restored_from_invalid";
 
 /** One item of a stored version, with the id it was given. */
 export type ContextBrainItemDocument = Readonly<{
