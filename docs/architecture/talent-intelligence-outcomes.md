@@ -192,7 +192,7 @@ The function runs without `TALENT_INTELLIGENCE_ENABLED` because it calls no prov
 - A client's own events always count for its Roles. An event of another client counts only under the pooled scope and only when the stamp and the policy in force at its time both say `allowed`.
 - No door takes a client, and no answer names a client, a person, a Role's title or another client's Role.
 - A rate is returned only when at least the minimum sample of people reached the step before it, and the minimum is never below 10.
-- The read doors take no lock and write nothing. `private.load_talent_role_kind_inputs` takes the cursor row and skips it when held. `private.record_talent_role_kinds` locks the rows of `app.talent_role_kinds` it changes in Role order, and each insert there takes `FOR KEY SHARE` on its `app.roles` row through `talent_role_kinds_role_fkey`. That conflicts only with a delete of the Role or a change of its key, and neither happens. No door waits on `app.talent_role_kinds` while holding a lock on `app.roles`, so there is no cycle. The foreign key stays because Roles are never deleted.
+- The read doors take no lock and write nothing. `private.load_talent_role_kind_inputs` takes the cursor row and skips it when held. `private.record_talent_role_kinds` locks the rows of `app.talent_role_kinds` it changes in Role order, and reads `app.roles` without a lock. `app.talent_role_kinds` has no foreign key to `app.roles`: a page writes up to 1000 kinds in one transaction, and a key would hold `FOR KEY SHARE` on each Role until it commits, which waits for and blocks the doors that lock a Role `FOR UPDATE`. Roles are never deleted, and readers join `app.roles`, so a kind whose Role is gone is never read.
 
 ## Known gaps
 

@@ -200,9 +200,9 @@ select is((select pg_catalog.array_agg(policy.polname::text) from pg_catalog.pg_
 select ok(pg_catalog.has_table_privilege('provena_backup', 'app.talent_role_kinds', 'select'),
   'the backup role reads the table');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
-  where constraint_row.conrelid = 'app.talent_role_kinds'::pg_catalog.regclass and constraint_row.contype = 'f'
-    and constraint_row.confrelid = 'app.roles'::pg_catalog.regclass and constraint_row.confdeltype = 'r'), 1,
-  'a kind belongs to a Role that cannot be deleted under it');
+  where constraint_row.contype = 'f'
+    and 'app.talent_role_kinds'::pg_catalog.regclass in (constraint_row.conrelid, constraint_row.confrelid)), 0,
+  'a page of kinds takes no key share lock on a Role, because the table has no foreign key');
 -- the cursor the kind sweep keeps
 select is((select pg_catalog.string_agg(attribute_row.attname::text, ',' order by attribute_row.attnum)
   from pg_catalog.pg_attribute as attribute_row

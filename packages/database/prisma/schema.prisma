@@ -5055,7 +5055,6 @@ model roles {
   strategy_feedback_reviews                                                              strategy_feedback_reviews[]
   submissions                                                                            submissions[]
   talent_role_function_assignments                                                       talent_role_function_assignments?
-  talent_role_kinds                                                                      talent_role_kinds?
   triage_reply_sends                                                                     triage_reply_sends[]
 
   @@unique([company_id, id])
@@ -6327,7 +6326,6 @@ model talent_role_kinds {
   seniority_max String
   recorded_at   DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at    DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  roles         roles    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "talent_role_kinds_role_fkey")
 
   @@index([function_key], map: "talent_role_kinds_function_idx")
   @@schema("app")
