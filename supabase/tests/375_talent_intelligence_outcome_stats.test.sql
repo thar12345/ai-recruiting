@@ -14,7 +14,7 @@
 -- suite 372 stores its rows, because the projection is PRO-766's and is tested there. The whole suite is one
 -- transaction, so every row it writes is undone with it.
 begin;
-select plan(203);
+select plan(205);
 
 create temporary table ot_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -697,6 +697,17 @@ insert into app.autonomous_sourcing_target_companies (id, role_id, name, source_
   (pg_temp.tid(303), pg_temp.tid(11), 'Globex', 'recommended', pg_catalog.now() - interval '100 days'),
   (pg_temp.tid(304), pg_temp.tid(11), 'Initech', 'recommended', pg_catalog.now() - interval '100 days');
 
+-- A client of its own for said versus did: no policy, a Role with no recorded kind (so only its own people count
+-- and nothing pools), and 15 people. 601-612 are approved by the CPL after being found through a company the
+-- brief named; 601-610 and 613 are sent to the client and 601-605 approved by it, none with a reply label; 613
+-- was never reviewed; 614 and 615 were found through a recommended company, 614 sent to the client.
+insert into app.companies (id, name, slug, status, archived_at, created_by_member_id) values
+  (pg_temp.tid(10), 'CLIENT_NAME_SENTINEL_V', 'os-co-v', 'active', null, '00000000-0000-4000-8000-000003759200');
+insert into app.roles (id, company_id, title, status, time_zone, activated_at, archived_at, created_by_member_id) values
+  (pg_temp.tid(33), pg_temp.tid(10), 'ROLE_TITLE_SENTINEL_33', 'active', 'America/Toronto', pg_catalog.now(), null, '00000000-0000-4000-8000-000003759200');
+insert into app.people (id, full_name)
+select pg_temp.tid(600 + n), 'PERSON_NAME_SENTINEL_' || (600 + n) from pg_catalog.generate_series(1, 15) as n;
+
 -- One event of the fixtures. The source follows the stage; a Role's client is the Role's own.
 create function pg_temp.ev(p_role integer, p_person integer, p_days numeric, p_stage text, p_outcome text,
   p_opts jsonb default '{}'::pg_catalog.jsonb, p_key integer default null) returns void
@@ -964,6 +975,37 @@ select pg_temp.ev(32, 1297, 60, 'cpl_reviewed', 'approved', '{"emp":{"market":71
 select pg_temp.ev(32, 1298, 60, 'cpl_reviewed', 'approved', '{"emp":{"market":7198,"fn":"finance","min":"lead","max":"lead"}}'::pg_catalog.jsonb);
 select pg_temp.ev(32, 1299, 60, 'cpl_reviewed', 'approved', '{"emp":{"market":7199,"fn":"finance","min":"lead","max":"lead"}}'::pg_catalog.jsonb);
 select pg_temp.ev(32, 1300, 60, 'cpl_reviewed', 'approved', '{"emp":{"market":7200,"fn":"finance","min":"lead","max":"lead"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 601, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 602, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 603, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 604, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 605, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 606, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 607, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 608, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 609, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 610, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 611, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 612, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 601, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 602, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 603, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 604, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 605, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 606, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 607, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 608, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 609, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 610, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 601, 40, 'client_decided', 'approved', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 602, 40, 'client_decided', 'approved', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 603, 40, 'client_decided', 'approved', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 604, 40, 'client_decided', 'approved', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 605, 40, 'client_decided', 'approved', '{}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 613, 50, 'submitted', 'submitted', '{"found":{"path":"autonomous_search","group":"mentioned"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 614, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"market"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 615, 60, 'cpl_reviewed', 'approved', '{"found":{"path":"autonomous_search","group":"market"}}'::pg_catalog.jsonb);
+select pg_temp.ev(33, 614, 50, 'submitted', 'submitted', '{}'::pg_catalog.jsonb);
 update app.outcome_events as predecessor
 set superseded_by_event_id = successor.id, superseded_at = pg_catalog.transaction_timestamp()
 from app.outcome_events as successor
@@ -1129,6 +1171,26 @@ select is(pg_temp.body(pg_temp.w('select outcome, stats_json from private.load_c
   'named, not named and unknown groups with four steps each and the named share of the people approved');
 select is(pg_temp.head(pg_temp.w('select outcome, stats_json from private.load_client_said_versus_did(''00000000-0000-4000-8000-000003750011'')')), '{"roleId":"00000000-0000-4000-8000-000003750011","scope":"this_client","kindBasis":"role_kind","functionKey":"sales","seniorityMin":"senior","seniorityMax":"lead","windowMonths":18,"minimumSample":10,"policyVersion":1}'::pg_catalog.jsonb, 'it always says this client');
 select is(pg_temp.body(pg_temp.w('select outcome, stats_json from private.load_client_said_versus_did(''00000000-0000-4000-8000-000003750017'')')), '{"groups":[{"group":"named","steps":[{"step":"reviewed","reached":0,"continued":null,"rateBasisPoints":null},{"step":"cpl_approved","reached":0,"continued":0,"rateBasisPoints":null},{"step":"sent_to_client","reached":0,"continued":0,"rateBasisPoints":null},{"step":"client_approved","reached":0,"continued":0,"rateBasisPoints":null}]},{"group":"not_named","steps":[{"step":"reviewed","reached":0,"continued":null,"rateBasisPoints":null},{"step":"cpl_approved","reached":0,"continued":0,"rateBasisPoints":null},{"step":"sent_to_client","reached":0,"continued":0,"rateBasisPoints":null},{"step":"client_approved","reached":0,"continued":0,"rateBasisPoints":null}]},{"group":"unknown","steps":[{"step":"reviewed","reached":1,"continued":null,"rateBasisPoints":null},{"step":"cpl_approved","reached":1,"continued":1,"rateBasisPoints":null},{"step":"sent_to_client","reached":0,"continued":0,"rateBasisPoints":null},{"step":"client_approved","reached":0,"continued":0,"rateBasisPoints":null}]}],"namedShareOfCplApproved":{"named":0,"total":0,"shareBasisPoints":null},"namedShareOfClientApproved":{"named":0,"total":0,"shareBasisPoints":null}}'::pg_catalog.jsonb, 'a Role with no kind still has its own client''s answer');
+select is(pg_temp.body(pg_temp.w('select outcome, stats_json from private.load_client_said_versus_did(''00000000-0000-4000-8000-000003750033'')')), '{"groups":[{"group":"named","steps":[{"step":"reviewed","reached":12,"continued":null,"rateBasisPoints":null},{"step":"cpl_approved","reached":12,"continued":12,"rateBasisPoints":10000},{"step":"sent_to_client","reached":11,"continued":10,"rateBasisPoints":8333},{"step":"client_approved","reached":5,"continued":5,"rateBasisPoints":4545}]},{"group":"not_named","steps":[{"step":"reviewed","reached":2,"continued":null,"rateBasisPoints":null},{"step":"cpl_approved","reached":2,"continued":2,"rateBasisPoints":null},{"step":"sent_to_client","reached":1,"continued":1,"rateBasisPoints":null},{"step":"client_approved","reached":0,"continued":0,"rateBasisPoints":null}]},{"group":"unknown","steps":[{"step":"reviewed","reached":0,"continued":null,"rateBasisPoints":null},{"step":"cpl_approved","reached":0,"continued":0,"rateBasisPoints":null},{"step":"sent_to_client","reached":0,"continued":0,"rateBasisPoints":null},{"step":"client_approved","reached":0,"continued":0,"rateBasisPoints":null}]}],"namedShareOfCplApproved":{"named":12,"total":14,"shareBasisPoints":8571},"namedShareOfClientApproved":{"named":5,"total":5,"shareBasisPoints":null}}'::pg_catalog.jsonb,
+  'each shown step continues from the step shown before it: of twelve people approved by the CPL, eleven sent to the client (one never reviewed) with no reply label among them, ten of those approved, so 10 of 12 and not a rate against the replies that were never labelled');
+-- Every rate on the page divides into the counts beside it, whatever the data: the people who reached a step
+-- and the step shown before it, over those who reached that one, by the same rule as the funnel's.
+select is(pg_temp.q($q$select pg_catalog.count(*) from (
+    select step_row.place, (step_row.step ->> 'continued')::integer as continued,
+      (step_row.step ->> 'reached')::integer as reached,
+      (step_row.step ->> 'rateBasisPoints')::integer as rate_basis_points,
+      pg_catalog.lag((step_row.step ->> 'reached')::integer) over (
+        partition by door_role.role_id, group_row.value ->> 'group' order by step_row.place) as previous_reached
+    from (values (pg_temp.tid(11)), (pg_temp.tid(12)), (pg_temp.tid(17)), (pg_temp.tid(33))) as door_role (role_id)
+    cross join lateral private.load_client_said_versus_did(door_role.role_id) as door
+    cross join lateral pg_catalog.jsonb_array_elements(door.stats_json -> 'groups') as group_row (value)
+    cross join lateral pg_catalog.jsonb_array_elements(group_row.value -> 'steps')
+      with ordinality as step_row (step, place)
+  ) as steps
+  where steps.place > 1
+    and (steps.continued > least(steps.reached, steps.previous_reached)
+      or steps.rate_basis_points is distinct from private.outcome_step_rate_bp(steps.continued, steps.previous_reached, 10))$q$),
+  '0', 'in every answer of every said-versus-did fixture, each rate is the rate of its counts and the step shown before it');
 select is(pg_temp.w('select outcome, stats_json from private.load_client_said_versus_did(''00000000-0000-4000-8000-000003750998'')') ->> 'outcome', 'role_not_found', 'a missing Role is not found');
 select is(pg_temp.w('select outcome, stats_json from private.load_client_said_versus_did(null::uuid)') ->> 'outcome', 'invalid_request', 'a missing id is an invalid request');
 

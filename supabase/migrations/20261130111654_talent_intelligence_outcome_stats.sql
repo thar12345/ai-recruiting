@@ -986,6 +986,10 @@ $function$;
 -- mentioned source group) fared against people found through any other company the search chose, in the four
 -- steps the question needs, and the named share of the people approved by the CPL and by the client. People
 -- found through chat and people with no known path are reported as unknown and left out of the shares.
+-- Each shown step continues from the step shown before it (cpl_approved from reviewed, sent_to_client from
+-- cpl_approved, client_approved from sent_to_client), not from the funnel's own previous step, which is
+-- replied_interested and is not shown: a rate is always the people who reached the step and the step beside
+-- it over the people who reached the one beside it, so the numbers on the page divide into each other.
 create function private.said_versus_did_json(p_role_id uuid, p_as_of timestamptz)
 returns table (outcome text, stats_json jsonb)
 language plpgsql
@@ -1018,12 +1022,43 @@ begin
         else 'unknown' end as said_group
     from private.outcome_stats_units(p_role_id, 'this_client', p_as_of) as unit_source
   ),
+  step_defs as (
+    select step_def.step, step_def.place, step_def.step_bit, step_def.previous_bit
+    from (values
+      ('reviewed', 1, 0, null::integer),
+      ('cpl_approved', 2, 1, 0),
+      ('sent_to_client', 3, 5, 1),
+      ('client_approved', 4, 6, 5)) as step_def (step, place, step_bit, previous_bit)
+  ),
+  group_steps as (
+    select group_row.said_group, group_row.place as group_place, step_def.place as step_place,
+      pg_catalog.jsonb_build_object(
+        'step', step_def.step,
+        'reached', pg_catalog.count(*) filter (
+          where (unit_row.step_mask & (1 << step_def.step_bit)) <> 0)::integer,
+        'continued', case when step_def.previous_bit is null then null
+          else pg_catalog.count(*) filter (
+            where (unit_row.step_mask & (1 << step_def.step_bit)) <> 0
+              and (unit_row.step_mask & (1 << step_def.previous_bit)) <> 0)::integer end,
+        'rateBasisPoints', case when step_def.previous_bit is null then null
+          else private.outcome_step_rate_bp(
+            (pg_catalog.count(*) filter (
+              where (unit_row.step_mask & (1 << step_def.step_bit)) <> 0
+                and (unit_row.step_mask & (1 << step_def.previous_bit)) <> 0))::integer,
+            (pg_catalog.count(*) filter (
+              where (unit_row.step_mask & (1 << step_def.previous_bit)) <> 0))::integer,
+            minimum_sample) end) as step_json
+    from (values ('named', 1), ('not_named', 2), ('unknown', 3)) as group_row (said_group, place)
+    cross join step_defs as step_def
+    left join unit_rows as unit_row on unit_row.said_group = group_row.said_group
+    group by group_row.said_group, group_row.place, step_def.step, step_def.place,
+      step_def.step_bit, step_def.previous_bit
+  ),
   groups as (
-    select group_row.said_group, group_row.place,
-      private.outcome_stats_steps_json(
-        (select pg_catalog.array_agg(unit_row.step_mask) from unit_rows as unit_row
-          where unit_row.said_group = group_row.said_group), minimum_sample) as steps
-    from (values ('named', 1), ('not_named', 2), ('unknown', 3)) as group_row(said_group, place)
+    select group_step.said_group, group_step.group_place as place,
+      pg_catalog.jsonb_agg(group_step.step_json order by group_step.step_place) as steps
+    from group_steps as group_step
+    group by group_step.said_group, group_step.group_place
   ),
   shares as (
     select
@@ -1038,13 +1073,7 @@ begin
       'header', header_json,
       'groups', (
         select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-          'group', groups.said_group,
-          'steps', (
-            select pg_catalog.jsonb_agg(step_row.value order by step_row.place)
-            from pg_catalog.jsonb_array_elements(groups.steps) with ordinality as step_row(value, place)
-            where step_row.value ->> 'step' in (
-              'reviewed', 'cpl_approved', 'sent_to_client', 'client_approved')))
-          order by groups.place)
+          'group', groups.said_group, 'steps', groups.steps) order by groups.place)
         from groups),
       'namedShareOfCplApproved', (
         select pg_catalog.jsonb_build_object('named', shares.named_cpl, 'total', shares.total_cpl,

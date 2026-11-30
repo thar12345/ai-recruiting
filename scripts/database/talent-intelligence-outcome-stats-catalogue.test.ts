@@ -317,9 +317,26 @@ test("the said-versus-did groups and steps are the domain's", () => {
     quotedWords(/from \(values (.+?)\) as group_row/u.exec(body)![1]!),
     [...outcomeSaidVersusDidGroups],
   );
+  // Each shown step is a bit of the funnel's step mask and continues from the step shown before it, not from
+  // the funnel's own previous step, which the question does not show.
+  const shown = [
+    ...body.matchAll(/\('([a-z_]+)', (\d+), (\d+), (null::integer|\d+)\)/gu),
+  ].map((match) => ({
+    previousBit: match[4] === "null::integer" ? null : Number(match[4]),
+    step: match[1]!,
+    stepBit: Number(match[3]),
+  }));
   assert.deepEqual(
-    quotedWords(/step_row\.value ->> 'step' in \(([^)]+)\)/u.exec(body)![1]!),
+    shown.map((entry) => entry.step),
     [...outcomeSaidVersusDidSteps],
+  );
+  assert.deepEqual(
+    shown.map((entry) => entry.stepBit),
+    outcomeSaidVersusDidSteps.map((step) => outcomeFunnelSteps.indexOf(step)),
+  );
+  assert.deepEqual(
+    shown.map((entry) => entry.previousBit),
+    [null, ...shown.slice(0, -1).map((entry) => entry.stepBit)],
   );
   assert.ok(body.includes("unit_source.source_group_key = 'mentioned'"));
 });

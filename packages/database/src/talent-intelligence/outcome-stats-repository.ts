@@ -216,17 +216,23 @@ function readHeader(
   });
 }
 
-/** The nine steps in order, every rate the domain's rate of the counts beside it. */
+/**
+ * The steps a document shows, in order, every rate the domain's rate of the counts beside it: the people who
+ * reached the step and the step shown before it, over the people who reached that one. The funnel shows all
+ * nine steps; said versus did shows four, so a step's previous step is the one shown before it, not the one
+ * the funnel has before it.
+ */
 function readSteps(
   value: unknown,
   minimumSample: number,
   unitCount: number | null,
+  shownSteps: readonly OutcomeFunnelStep[] = outcomeFunnelSteps,
 ): readonly OutcomeFunnelStepCounts[] {
-  if (!Array.isArray(value) || value.length !== outcomeFunnelSteps.length) {
+  if (!Array.isArray(value) || value.length !== shownSteps.length) {
     fail();
   }
   const steps: OutcomeFunnelStepCounts[] = [];
-  outcomeFunnelSteps.forEach((expectedStep, index) => {
+  shownSteps.forEach((expectedStep, index) => {
     const record = readRecord(value[index], stepKeys);
     const step = readMember(record.step, [expectedStep] as const);
     const reached = readInteger(record.reached, 0, unitCount ?? undefined);
@@ -536,71 +542,6 @@ function readNamedShare(
   return Object.freeze({ named, shareBasisPoints, total });
 }
 
-/**
- * The four steps a group of said versus did shows. Their previous steps in the funnel are not all among
- * them, so a rate is checked where its previous step is present and held to a share where it is not.
- */
-function readSaidSteps(
-  value: unknown,
-  minimumSample: number,
-): readonly OutcomeFunnelStepCounts[] {
-  if (
-    !Array.isArray(value) ||
-    value.length !== outcomeSaidVersusDidSteps.length
-  ) {
-    fail();
-  }
-  const steps: OutcomeFunnelStepCounts[] = [];
-  const funnelIndex = (step: OutcomeFunnelStep) =>
-    outcomeFunnelSteps.indexOf(step);
-  outcomeSaidVersusDidSteps.forEach((expectedStep, index) => {
-    const record = readRecord(value[index], stepKeys);
-    const step = readMember(record.step, [expectedStep] as const);
-    const reached = readInteger(record.reached, 0);
-    if (funnelIndex(step) === 0) {
-      readNull(record.continued);
-      readNull(record.rateBasisPoints);
-      steps.push(
-        Object.freeze({
-          continued: null,
-          rateBasisPoints: null,
-          reached,
-          step,
-        }),
-      );
-      return;
-    }
-    const previous = steps[index - 1];
-    const previousIsTheFunnelsPrevious =
-      previous !== undefined &&
-      funnelIndex(previous.step) === funnelIndex(step) - 1;
-    const continued = readInteger(
-      record.continued,
-      0,
-      previousIsTheFunnelsPrevious
-        ? Math.min(reached, previous.reached)
-        : reached,
-    );
-    const rateBasisPoints = readNullableInteger(
-      record.rateBasisPoints,
-      0,
-      10_000,
-    );
-    if (previousIsTheFunnelsPrevious) {
-      if (
-        rateBasisPoints !==
-        outcomeStepRateBasisPoints(continued, previous.reached, minimumSample)
-      ) {
-        fail();
-      }
-    } else if (rateBasisPoints === 0 && continued !== 0) {
-      fail();
-    }
-    steps.push(Object.freeze({ continued, rateBasisPoints, reached, step }));
-  });
-  return Object.freeze(steps);
-}
-
 function readSaidVersusDid(
   value: unknown,
   expected: Readonly<{ roleId: string }>,
@@ -623,7 +564,12 @@ function readSaidVersusDid(
         const group = readRecord(rows[index], saidGroupKeys);
         return Object.freeze({
           group: readMember(group.group, [expectedGroup] as const),
-          steps: readSaidSteps(group.steps, header.minimumSample),
+          steps: readSteps(
+            group.steps,
+            header.minimumSample,
+            null,
+            outcomeSaidVersusDidSteps,
+          ),
         });
       }),
     ),

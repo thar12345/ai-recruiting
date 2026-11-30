@@ -108,7 +108,7 @@ Employers are tracked company ids and never names. A pooled answer refuses the l
 
 A reason is counted once for each person, by list and code. The codes that name one Role Brain item, `brain:<id>` and a bare uuid, are counted as `role_brain_item`. The share is the count over the people rejected or passed, withheld below the minimum sample.
 
-Said versus did uses the client's own events only. A person found through a target company of the `mentioned` source group is named, one found through the other autonomous groups is not named, and a person found through chat or by no known path is `unknown` and left out of the named share. It shows four steps for each group and the named share of the people approved by the CPL and by the client.
+Said versus did uses the client's own events only. A person found through a target company of the `mentioned` source group is named, one found through the other autonomous groups is not named, and a person found through chat or by no known path is `unknown` and left out of the named share. It shows four steps for each group and the named share of the people approved by the CPL and by the client. Each shown step continues from the step shown before it (`cpl_approved` from `reviewed`, `sent_to_client` from `cpl_approved`, `client_approved` from `sent_to_client`), not from the funnel's own previous step, which is `replied_interested` and is not shown. So every rate on the page is the people who reached the step and the one beside it over the people who reached the one beside it, including for people sent to the client who carry no reply label, and the adapter checks each rate exactly against its counts.
 
 ### The kind of role
 

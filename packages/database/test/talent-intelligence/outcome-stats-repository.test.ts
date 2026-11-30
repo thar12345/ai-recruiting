@@ -696,15 +696,24 @@ describe("the reason doors", () => {
 });
 
 describe("the said versus did doors", () => {
-  const sideSteps = (reached: readonly number[], minimum = 10) => {
-    const full = steps(
-      [...reached.slice(0, 2), 0, 0, 0, reached[2]!, reached[3]!, 0, 0],
-      minimum,
+  /** The four shown steps; each rate counts the people who also reached the step shown before it. */
+  const sideSteps = (reached: readonly number[], minimum = 10) =>
+    ["reviewed", "cpl_approved", "sent_to_client", "client_approved"].map(
+      (step, index) => {
+        const previous = reached[index - 1] ?? 0;
+        const continued =
+          index === 0 ? null : Math.min(reached[index]!, previous);
+        return {
+          continued,
+          rateBasisPoints:
+            index === 0 || previous === 0 || previous < minimum
+              ? null
+              : Math.floor((continued! * 10_000) / previous),
+          reached: reached[index],
+          step,
+        };
+      },
     );
-    return [full[0], full[1], full[5], full[6]].map((step) => ({
-      ...step,
-    }));
-  };
   const document = (overrides: Record<string, unknown> = {}) => ({
     groups: [
       { group: "named", steps: sideSteps([12, 10, 8, 4]) },
@@ -744,6 +753,60 @@ describe("the said versus did doors", () => {
         },
       },
     });
+  });
+
+  it("hold each rate to the step shown before it, so people sent to the client without a reply label count against the CPL approved", async () => {
+    // Twelve people sent to the client, ten of them approved by the CPL: the funnel's previous step (replied
+    // with interest) is not shown here, so the rate is over the ten approved, whatever the reply labels say.
+    const shown = sideSteps([14, 10, 12, 6]);
+    expect(shown[2]).toMatchObject({
+      continued: 10,
+      rateBasisPoints: 10_000,
+      reached: 12,
+    });
+    const { loadClientSaidVersusDid } = repository([
+      {
+        outcome: "loaded",
+        statsJson: document({
+          groups: [
+            { group: "named", steps: shown },
+            { group: "not_named", steps: sideSteps([3, 2, 1, 0]) },
+            { group: "unknown", steps: sideSteps([0, 0, 0, 0]) },
+          ],
+        }),
+      },
+    ]);
+    const answer = await loadClientSaidVersusDid({ roleId: ids.role });
+    if (answer.outcome !== "loaded") throw new Error("expected an answer");
+    expect(answer.saidVersusDid.groups[0]!.steps[2]).toEqual(shown[2]);
+    // What the funnel's previous step gives when nobody carried a reply label: nobody reached it.
+    const againstReplies = shown.map((step) =>
+      step.step === "sent_to_client"
+        ? { ...step, continued: 0, rateBasisPoints: null }
+        : step,
+    );
+    const wrongRate = shown.map((step) =>
+      step.step === "sent_to_client"
+        ? { ...step, rateBasisPoints: 8333 }
+        : step,
+    );
+    for (const steps of [againstReplies, wrongRate]) {
+      const refused = repository([
+        {
+          outcome: "loaded",
+          statsJson: document({
+            groups: [
+              { group: "named", steps },
+              { group: "not_named", steps: sideSteps([3, 2, 1, 0]) },
+              { group: "unknown", steps: sideSteps([0, 0, 0, 0]) },
+            ],
+          }),
+        },
+      ]);
+      await expect(
+        refused.loadClientSaidVersusDid({ roleId: ids.role }),
+      ).rejects.toThrow("database unavailable");
+    }
   });
 
   it("send the Member pair first and read the refusals", async () => {
