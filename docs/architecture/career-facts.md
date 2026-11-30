@@ -6,11 +6,17 @@ A person's stored work history becomes rows that can be queried: one summary per
 
 ### Who is due
 
-1. `derive-person-career-facts-v1` runs every quarter hour. A round is one step. `runPersonCareerFactsBatch` in `packages/application/src/talent-intelligence/career-facts.ts` calls `private.claim_people_for_career_facts` with a cursor. The claim looks at the next 10000 people after the cursor, in person id order, and names at most a hundred of them who are due. A run is at most a hundred rounds.
-2. The claim is a predicate over `app.people`, not a queue. It takes no lock and holds no lease, and every write compares against current state, so a run that stops or a step that is retried finds again whatever is still due. A call reads at most its scan limit of people, so its cost does not grow with the table, and the cursor it answers only moves forward: the last person named when the limit was reached, else the last person looked at. A person the database refuses is met once in a run.
+1. `derive-person-career-facts-v1` runs every quarter hour. It first reads where the walk stopped from `private.read_career_facts_walk`. A round is one step. `runPersonCareerFactsBatch` in `packages/application/src/talent-intelligence/career-facts.ts` calls `private.claim_people_for_career_facts` with that cursor. The claim takes a window of the next 10000 people after the cursor by primary key, in person id order, and names at most a hundred of the window who are due. The round then calls `private.advance_career_facts_walk` to move the cursor to where the claim stopped. A run is at most a hundred rounds.
+2. The claim is a predicate over `app.people`, not a queue. It takes no lock and holds no lease, and every write compares against current state, so a run that stops or a step that is retried finds again whatever is still due. The window is taken before anything else is read, so a call reads at most its scan limit of people however many are already built, and its cost does not grow with the table. The cursor it answers only moves forward: the last person named when the limit was reached, else the last person looked at. A person the database refuses is met once in a lap.
 3. A person is `delete` when they have facts and are merged, or have facts and no usable current snapshot. A person is `build` when they are not merged, their current snapshot is usable and their facts are missing, name another snapshot, were built by an older rule version or count figures to an earlier month.
 4. A snapshot is usable when it is unredacted and is a Crustdata profile of schema 3 or 4 or an Exa profile of schema 5. Imports and the oldest Crustdata schemas get no facts.
-5. The claim answers `claimed`, `none_due` when the people it looked at are not due, or `done` when nobody is left after the cursor. The backlog of everyone already stored and the people a new snapshot adds are the same walk. A run that ends at its round limit starts from the beginning next time, where people already built are no longer due.
+5. The claim answers `claimed`, `none_due` when the people it looked at are not due, or `done` when nobody is left after the cursor. The backlog of everyone already stored and the people a new snapshot adds are the same walk. The cursor is kept in `app.career_facts_walks`, so a run that ends at its round limit, or fails, is resumed by the next run where it stopped, and the whole table is covered over successive runs. When a window finds nobody left the cursor goes back to the start and the next run begins a new lap, where people already built are no longer due.
+
+### The walk cursors
+
+1. `app.career_facts_walks` holds one row per walk, `career_facts_derive` over `app.people` and `stint_relink` over `app.person_employment_stints`, with the id the next window starts after and when it moved. A missing row is the start of the walk. No runtime role reads or writes it except through the two doors.
+2. `private.advance_career_facts_walk` is a compare-and-set. It moves the cursor from the one the step started at to the id the claim or relink answered, or back to null when the walk found nothing left. It changes nothing when the stored cursor is no longer the one the step started from and answers `stale` with the cursor the database holds, and it refuses a target that does not sort after the start, so the cursor never moves backward.
+3. A retried round, or a second run, therefore finds its advance stale and the next round starts from what the database holds. A claim and a write that were already done are repeated at worst and stay idempotent. The cursor is persisted in PostgreSQL and never held in a function's memory or step output.
 
 ### What the claim sends
 
@@ -41,7 +47,7 @@ A person's stored work history becomes rows that can be queried: one summary per
 3. The payload check takes exact keys at both levels, the ranges of every column, ordinals that run from one, one set of span values per span, a current ordinal that names a current stint and the figure rules of the table.
 4. It locks the person's facts row for update. A stored higher rule version answers `older_rule`. The same snapshot, rule and a month at or after this one answers `unchanged`.
 5. Otherwise it upserts the facts row, replaces the stints and links each one through `private.person_employment_stint_link`. A value the table checks refuse that the payload check missed answers `invalid_request` and writes nothing, so one malformed person never fails a batch.
-6. A throwing door fails the step and the retry starts from the cursor it was given.
+6. A throwing door fails the step and the retry starts from the cursor it was given. The cursor is moved only after the round's people were handled, so a failed round is read again.
 
 ### Redaction and deletion
 
@@ -54,7 +60,7 @@ A person's stored work history becomes rows that can be queried: one summary per
 
 1. `private.person_employment_stint_link` reads identifiers only. A Crustdata stint matches a `crust_id` identifier and an Exa stint an `exa_id` identifier. A stint with a domain also matches a `domain` identifier. A name never links.
 2. One company, however many identifiers named it, is `linked`, by the provider id when it matched. Two or more companies are a `conflict` and the stint links to neither. None is `unlinked`.
-3. `sweep-talent-intelligence-v1` runs hourly. `private.relink_person_employment_stints` takes a cursor and looks at the next candidate stints after it, in stint id order, at most 10000 of them. A candidate is a linked stint or one an identifier now matches, and each kind is read in id order up to the limit, so the link function runs for those stints and no others. It updates the ones whose link would change, skipping locked rows, and answers the last stint it looked at. A run is at most a hundred rounds and ends with `relinkComplete` false when it does not reach the end.
+3. `sweep-talent-intelligence-v1` runs hourly. It reads the `stint_relink` cursor, then each round calls `private.relink_person_employment_stints` with it. The door takes a window of the next 10000 stints after the cursor by primary key, in stint id order, before it reads any identifier. Inside the window a stint is a candidate when it is linked or in conflict, or an identifier of its provider company id or domain now exists, and the link function runs for the candidates and no others. It updates the ones whose link would change, locking them skipping locked rows, and answers the last stint of the window, the number it updated and the number it skipped because another transaction held them. The round then moves the cursor. A run is at most a hundred rounds, and the next run resumes where it stopped. When a window is empty the cursor goes back to the start. A skipped stint is read again by the next lap. `relinkComplete` is true only when the run reached the end of the stints and skipped none.
 4. The sweep then calls `private.read_unlinked_employer_counts`. It groups the unlinked stints of people who are not merged by provider and company id, else domain, else name, and counts distinct people. The sweep logs how many groups at least ten people list. No person is named.
 
 ## Components
@@ -78,8 +84,9 @@ The catalogue test reads the migration and fails when a vocabulary, a bound, a k
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
 | `app.person_career_facts`      | One row per person: the snapshot and rule version it was built from, the month figures count to, the current job's figures and the counts of stints and employers. | `built`, `unreadable`                 |
 | `app.person_employment_stints` | One row per job: employer, provider id, domain, the linked company, title, function, seniority range, start and end month and precision, and its employer span.    | link `linked`, `unlinked`, `conflict` |
+| `app.career_facts_walks`       | One row per walk, `career_facts_derive` or `stint_relink`: the id the next window starts after, null at the start, and when it moved. A cursor, not personal data. | none                                  |
 
-Both tables are personal data: they describe a named person's employment, although neither holds the name. Neither has a column for a name, a school, a location, text or a link. Both are exported with the backup and are not in the training dataset. No runtime role holds a privilege on them. The backup role reads them through a `backup_select` policy.
+The facts and stints tables are personal data: they describe a named person's employment, although neither holds the name. Neither has a column for a name, a school, a location, text or a link. All three tables are exported with the backup and are not in the training dataset. No runtime role holds a privilege on them. The backup role reads them through a `backup_select` policy.
 
 ## Gates and authority
 
@@ -89,6 +96,8 @@ Both tables are personal data: they describe a named person's employment, althou
 | `private.write_person_career_facts`       | `provena_worker` | `written`, `unchanged`, `stale_snapshot`, `merged`, `snapshot_redacted`, `older_rule`, `not_found`, `invalid_request`. |
 | `private.delete_person_career_facts`      | `provena_worker` | `deleted`, `kept`, `not_found`.                                                                                        |
 | `private.relink_person_employment_stints` | `provena_worker` | `relinked`, `unchanged`, `empty`, `invalid_request`.                                                                   |
+| `private.read_career_facts_walk`          | `provena_worker` | `read`, `invalid_request`.                                                                                             |
+| `private.advance_career_facts_walk`       | `provena_worker` | `advanced`, `finished`, `stale`, `invalid_request`.                                                                    |
 | `private.read_unlinked_employer_counts`   | `provena_worker` | Rows, or none for a limit or minimum outside its bounds.                                                               |
 
 No web door and no screen read the facts yet. A business refusal is an outcome and the doors raise only for a broken invariant. `packages/database/src/client.ts` refuses each method on the web runtime.
@@ -102,11 +111,11 @@ Both functions compute from stored data, so they run without `TALENT_INTELLIGENC
 - A stint is `linked` exactly when it has a company and a link kind. Only `private.person_employment_stint_link` sets a link.
 - A write never lowers the rule version of a row and never writes for a snapshot that is not the person's current one.
 - A start that the profile does not give is empty. Nothing is estimated, and no total years of experience or career span is computed.
-- Lock order is the snapshot for share, then the facts row, then the stints. A redaction takes the snapshot for update and the trigger then takes the facts row. A relink takes only stints.
+- Lock order is the snapshot for share, then the facts row, then the stints. A redaction takes the snapshot for update and the trigger then takes the facts row. A relink takes only stints. A cursor advance takes only its own row.
 
 ## Known gaps
 
 - Profiles of schema 1 and 2 and imports get no facts.
 - Every person is rebuilt once a month, because the figures count to the first of the UTC month.
-- A relink run looks at the first million candidate stints by id and a derive run at the first million people by id. A table larger than that is not walked to its end in one run, and a stint a locked row passed over waits for the next run.
+- A run covers at most a million people or stints, so a table larger than that takes several runs to cover, and a stale fact or an unlinked stint past the first million waits for the run that reaches it. A stint another transaction held waits for the next lap.
 - No door returns one person's facts, and nothing yet reads them by company, function or date.

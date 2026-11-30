@@ -1,6 +1,8 @@
 import { cron, type Inngest } from "inngest";
 
 import {
+  advanceCareerFactsWalkCursor,
+  readCareerFactsWalkCursor,
   runPersonCareerFactsBatch,
   type PersonCareerFactsBatchCounts,
   type PersonCareerFactsWorkerPort,
@@ -13,12 +15,15 @@ export const personCareerFactsSchedule = "CRON_TZ=UTC 7,22,37,52 * * * *";
 
 /**
  * Each round is one step: the claim looks at the next ten thousand people after the cursor and names at
- * most a hundred of them who are due. The cursor only moves forward, so a run walks the table once, in steps
- * that each stay inside a statement timeout, and a person the database refuses is met once. A hundred
- * rounds look at a million people; a run that has not reached the end by then ends with `round_limit` and
- * the next one starts again from the beginning, where people already built are no longer due.
+ * most a hundred of them who are due, then the walk's cursor is moved to where the claim stopped. The cursor
+ * only moves forward and lives in `app.career_facts_walks`, so a run resumes where the last one stopped and
+ * the whole table is covered over successive runs however many people are already built; a person the
+ * database refuses is met once per lap. A hundred rounds look at up to a million people; a run that has not
+ * reached the end by then ends with `round_limit`, and when a round finds nobody left after the cursor the
+ * cursor goes back to the start and the next run begins a new lap.
  */
 const maximumRounds = 100;
+const walk = "career_facts_derive" as const;
 
 export type DerivePersonCareerFactsStopReason = "nothing_left" | "round_limit";
 
@@ -71,16 +76,19 @@ function add(
  * already held, and it is deleted with its snapshot's redaction. The profile never leaves a step: it is read
  * inside the claim, built, and written whole, and a step's output and log are ids, codes and counts.
  *
- * One run at a time, because every write is a compare-and-set of one person's rows and a second run would
- * only repeat the first's walk. Retries are 5: the work is idempotent database work, so a retry costs a
- * claim and nothing else.
+ * One run at a time, because every write is a compare-and-set of one person's rows and the walk's cursor is
+ * a compare-and-set too: a second run would only repeat the first's window and find its advance stale.
+ * Retries are 5: the work is idempotent database work, so a retried round costs a claim and an advance that
+ * answers stale, and the next round starts from the cursor the database holds.
  */
 export function createDerivePersonCareerFacts(
   inngest: Inngest,
   database: Pick<
     PersonCareerFactsWorkerPort,
+    | "advanceCareerFactsWalk"
     | "claimPeopleForCareerFacts"
     | "deletePersonCareerFacts"
+    | "readCareerFactsWalk"
     | "writePersonCareerFacts"
   >,
   now: () => Date = () => new Date(),
@@ -94,7 +102,10 @@ export function createDerivePersonCareerFacts(
       triggers: [cron(personCareerFactsSchedule)],
     },
     async ({ step }) => {
-      let after: string | null = null;
+      const resumedFrom = await step.run("read-career-facts-walk", () =>
+        readCareerFactsWalkCursor({ doors: database }, { walk }),
+      );
+      let after: string | null = resumedFrom;
       let counts = emptyCounts;
 
       for (let round = 0; round < maximumRounds; round += 1) {
@@ -105,6 +116,14 @@ export function createDerivePersonCareerFacts(
             const result = await runPersonCareerFactsBatch(
               { doors: database, now },
               { after: afterNow },
+            );
+            const moved = await advanceCareerFactsWalkCursor(
+              { doors: database },
+              {
+                from: afterNow,
+                to: result.outcome === "done" ? null : result.nextAfter,
+                walk,
+              },
             );
             workflowsLogger.info(
               {
@@ -122,11 +141,16 @@ export function createDerivePersonCareerFacts(
                 stale_snapshot: result.counts.staleSnapshot,
                 unchanged: result.counts.unchanged,
                 unreadable: result.counts.unreadable,
+                walk: moved.outcome,
                 written: result.counts.written,
               },
               "person_career_facts_step",
             );
-            return result;
+            return {
+              counts: result.counts,
+              nextAfter: moved.after,
+              outcome: result.outcome,
+            };
           },
         );
         after = batch.nextAfter;
@@ -136,6 +160,7 @@ export function createDerivePersonCareerFacts(
           return {
             counts,
             outcome: "done" as const,
+            resumed: resumedFrom !== null,
             rounds: round + 1,
             stopReason: "nothing_left" as const,
           };
@@ -144,6 +169,7 @@ export function createDerivePersonCareerFacts(
       return {
         counts,
         outcome: "stopped" as const,
+        resumed: resumedFrom !== null,
         rounds: maximumRounds,
         stopReason:
           "round_limit" as const satisfies DerivePersonCareerFactsStopReason,

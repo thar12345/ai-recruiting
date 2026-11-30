@@ -988,6 +988,8 @@ function databaseHandle(
     deletePersonCareerFacts: vi.fn(),
     relinkPersonEmploymentStints: vi.fn(),
     readUnlinkedEmployerCounts: vi.fn(),
+    readCareerFactsWalk: vi.fn(),
+    advanceCareerFactsWalk: vi.fn(),
     beginMarketTrackingLookup: vi.fn(),
     recordMarketTrackingLookup: vi.fn(),
     failMarketTrackingRequest: vi.fn(),

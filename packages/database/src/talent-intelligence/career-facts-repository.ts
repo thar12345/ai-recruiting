@@ -1,7 +1,9 @@
 import type {
+  AdvanceCareerFactsWalkPortResult,
   ClaimedCareerFactsPerson,
   ClaimPeopleForCareerFactsPortResult,
   PersonCareerFactsWorkerPort,
+  ReadCareerFactsWalkPortResult,
   RelinkPersonEmploymentStintsPortResult,
   UnlinkedEmployerGroup,
   WritePersonCareerFactsCommand,
@@ -18,6 +20,9 @@ import {
   careerFactsStintMaximum,
   careerFactsUnlinkedGroupLimitMaximum,
   careerFactsUnlinkedMinimumPeopleMaximum,
+  careerFactsWalkAdvanceOutcomes,
+  careerFactsWalkReadOutcomes,
+  careerFactsWalks,
   careerFactsWriteOutcomes,
   readCareerHistory,
   type CareerFactsClaimReason,
@@ -79,8 +84,11 @@ const relinkKeys = [
   "outcome",
   "scannedCount",
   "relinkedCount",
+  "skippedCount",
   "lastId",
 ] as const;
+const walkReadKeys = ["outcome", "afterId"] as const;
+const walkAdvanceKeys = ["outcome", "afterId"] as const;
 const unlinkedKeys = [
   "employerKey",
   "provider",
@@ -120,9 +128,21 @@ function readClaimedPerson(value: unknown): ClaimedCareerFactsPerson {
   });
 }
 
+/**
+ * A window's last id is where the next one starts, so one that does not sort after the cursor the window
+ * began at would make a walk read the same rows again. The database answers only forward ids; this refuses
+ * a revision that does not.
+ */
+function readForwardCursor(value: unknown, after: string | null): string {
+  const lastId = readUuid(value);
+  if (after !== null && lastId <= after) fail();
+  return lastId;
+}
+
 function readClaim(
   value: unknown,
   scanLimit: number,
+  after: string | null,
 ): ClaimPeopleForCareerFactsPortResult {
   const row = readSingleRow(value, claimKeys);
   const outcome = readMember(row.outcome, careerFactsClaimOutcomes);
@@ -154,7 +174,7 @@ function readClaim(
       scannedCount: 0 as const,
     });
   }
-  const lastId = readUuid(row.lastId);
+  const lastId = readForwardCursor(row.lastId, after);
   if (scannedCount === 0) fail();
   if (outcome === "none_due") {
     if (people.length !== 0) fail();
@@ -193,23 +213,32 @@ function readWritten(value: unknown): WritePersonCareerFactsPortResult {
 function readRelinked(
   value: unknown,
   limit: number,
+  after: string | null,
 ): RelinkPersonEmploymentStintsPortResult {
   const row = readSingleRow(value, relinkKeys);
   const outcome = readMember(row.outcome, careerFactsRelinkOutcomes);
   if (outcome === "invalid_request") {
     readNull(row.scannedCount);
     readNull(row.relinkedCount);
+    readNull(row.skippedCount);
     readNull(row.lastId);
     return Object.freeze({ outcome });
   }
   if (outcome === "empty") {
-    if (row.scannedCount !== 0 || row.relinkedCount !== 0) fail();
+    if (
+      row.scannedCount !== 0 ||
+      row.relinkedCount !== 0 ||
+      row.skippedCount !== 0
+    ) {
+      fail();
+    }
     readNull(row.lastId);
     return Object.freeze({
       lastId: null,
       outcome,
       relinkedCount: 0 as const,
       scannedCount: 0 as const,
+      skippedCount: 0 as const,
     });
   }
   const scannedCount = readInteger(row.scannedCount, 1, limit);
@@ -218,12 +247,49 @@ function readRelinked(
     outcome === "relinked" ? 1 : 0,
     outcome === "relinked" ? scannedCount : 0,
   );
+  const skippedCount = readInteger(
+    row.skippedCount,
+    0,
+    scannedCount - relinkedCount,
+  );
   return Object.freeze({
-    lastId: readUuid(row.lastId),
+    lastId: readForwardCursor(row.lastId, after),
     outcome,
     relinkedCount,
     scannedCount,
+    skippedCount,
   });
+}
+
+function readWalkCursor(value: unknown): ReadCareerFactsWalkPortResult {
+  const row = readSingleRow(value, walkReadKeys);
+  const outcome = readMember(row.outcome, careerFactsWalkReadOutcomes);
+  if (outcome === "invalid_request") {
+    readNull(row.afterId);
+    return Object.freeze({ outcome });
+  }
+  return Object.freeze({
+    after: row.afterId === null ? null : readUuid(row.afterId),
+    outcome,
+  });
+}
+
+function readAdvancedWalk(
+  value: unknown,
+  from: string | null,
+  to: string | null,
+): AdvanceCareerFactsWalkPortResult {
+  const row = readSingleRow(value, walkAdvanceKeys);
+  const outcome = readMember(row.outcome, careerFactsWalkAdvanceOutcomes);
+  if (outcome === "invalid_request") {
+    readNull(row.afterId);
+    return Object.freeze({ outcome });
+  }
+  const after = row.afterId === null ? null : readUuid(row.afterId);
+  if (outcome === "advanced" && (to === null || after !== to)) fail();
+  if (outcome === "finished" && (to !== null || after !== null)) fail();
+  if (outcome === "stale" && after === from) fail();
+  return Object.freeze({ after, outcome });
 }
 
 function readText(value: unknown): string {
@@ -283,9 +349,15 @@ function requireInteger(
   return value;
 }
 
-/** A cursor is the id of the last person or stint looked at, or null to start at the beginning. */
+/** A cursor is the id of the last person or stint looked at, or null for the start of a walk. */
 function requireCursor(value: unknown): string | null {
   return value === null ? null : requireUuid(value);
+}
+
+function requireWalk(value: unknown): (typeof careerFactsWalks)[number] {
+  const walk = careerFactsWalks.find((candidate) => candidate === value);
+  if (walk === undefined) throw new Error();
+  return walk;
 }
 
 function requireMonthStart(value: unknown): string {
@@ -377,7 +449,7 @@ export function createPersonCareerFactsRepository(
             ${ruleVersion}::pg_catalog.int4, ${figuresAsOf}::pg_catalog.date,
             ${after}::pg_catalog.uuid) as claimed
         `;
-        return readClaim(rows, scanLimit);
+        return readClaim(rows, scanLimit, after);
       }),
 
     writePersonCareerFacts: (command: WritePersonCareerFactsCommand) =>
@@ -431,7 +503,39 @@ export function createPersonCareerFactsRepository(
           from private.relink_person_employment_stints(
             ${limit}::pg_catalog.int4, ${after}::pg_catalog.uuid) as relinked
         `;
-        return readRelinked(rows, limit);
+        return readRelinked(rows, limit, after);
+      }),
+
+    readCareerFactsWalk: (
+      command: Parameters<
+        PersonCareerFactsWorkerPort["readCareerFactsWalk"]
+      >[0],
+    ) =>
+      run(async () => {
+        const walk = requireWalk(command.walk);
+        const rows = await execute`
+          select cursor.outcome, cursor.after_id as "afterId"
+          from private.read_career_facts_walk(${walk}::pg_catalog.text) as cursor
+        `;
+        return readWalkCursor(rows);
+      }),
+
+    advanceCareerFactsWalk: (
+      command: Parameters<
+        PersonCareerFactsWorkerPort["advanceCareerFactsWalk"]
+      >[0],
+    ) =>
+      run(async () => {
+        const walk = requireWalk(command.walk);
+        const from = requireCursor(command.from);
+        const to = requireCursor(command.to);
+        const rows = await execute`
+          select moved.outcome, moved.after_id as "afterId"
+          from private.advance_career_facts_walk(
+            ${walk}::pg_catalog.text, ${from}::pg_catalog.uuid,
+            ${to}::pg_catalog.uuid) as moved
+        `;
+        return readAdvancedWalk(rows, from, to);
       }),
 
     readUnlinkedEmployerCounts: (

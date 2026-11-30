@@ -69,6 +69,7 @@ values
   ('candidacy_booking_refs'),
   ('candidate_evaluations'),
   ('candidate_state_events'),
+  ('career_facts_walks'),
   ('chat_pilot_members'),
   ('chat_rollout_policy'),
   ('client_company_stages'),

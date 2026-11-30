@@ -18,8 +18,10 @@ import {
   wasPromotedIntoCurrentRole,
 } from "../../src/sourcing-profile-facts.ts";
 import {
+  advanceCareerFactsWalkCursor,
   personCareerFactsBatchSize,
   personCareerFactsScanLimit,
+  readCareerFactsWalkCursor,
   runPersonCareerFactsBatch,
   runPersonEmploymentStintRelink,
   summarizeUnlinkedEmployers,
@@ -688,6 +690,7 @@ describe("runPersonEmploymentStintRelink", () => {
       outcome: "relinked" as const,
       relinkedCount: 12,
       scannedCount: 500,
+      skippedCount: 3,
     }));
     await expect(
       runPersonEmploymentStintRelink(
@@ -699,11 +702,12 @@ describe("runPersonEmploymentStintRelink", () => {
       outcome: "relinked",
       relinkedCount: 12,
       scannedCount: 500,
+      skippedCount: 3,
     });
     expect(relink).toHaveBeenCalledWith({ after: id(5), limit: 500 });
   });
 
-  it("answers unchanged when stints were looked at and none changed", async () => {
+  it("answers unchanged, and how many were held, when none of the stints looked at was updated", async () => {
     await expect(
       runPersonEmploymentStintRelink(
         {
@@ -713,15 +717,20 @@ describe("runPersonEmploymentStintRelink", () => {
               outcome: "unchanged",
               relinkedCount: 0,
               scannedCount: 40,
+              skippedCount: 2,
             }),
           },
         },
         { after: null, limit: 500 },
       ),
-    ).resolves.toMatchObject({ lastId: id(9), outcome: "unchanged" });
+    ).resolves.toMatchObject({
+      lastId: id(9),
+      outcome: "unchanged",
+      skippedCount: 2,
+    });
   });
 
-  it("answers empty when no candidate is left after the cursor", async () => {
+  it("answers empty when no stint is left after the cursor", async () => {
     await expect(
       runPersonEmploymentStintRelink(
         {
@@ -731,6 +740,7 @@ describe("runPersonEmploymentStintRelink", () => {
               outcome: "empty",
               relinkedCount: 0,
               scannedCount: 0,
+              skippedCount: 0,
             }),
           },
         },
@@ -741,6 +751,7 @@ describe("runPersonEmploymentStintRelink", () => {
       outcome: "empty",
       relinkedCount: 0,
       scannedCount: 0,
+      skippedCount: 0,
     });
   });
 
@@ -757,6 +768,120 @@ describe("runPersonEmploymentStintRelink", () => {
         { after: null, limit: 0 },
       ),
     ).rejects.toThrow("The employment stint relink was refused.");
+  });
+});
+
+describe("the walk cursors", () => {
+  it("reads where a walk stopped", async () => {
+    const readCareerFactsWalk = vi.fn(async () => ({
+      after: id(8),
+      outcome: "read" as const,
+    }));
+    await expect(
+      readCareerFactsWalkCursor(
+        { doors: { readCareerFactsWalk } },
+        { walk: "stint_relink" },
+      ),
+    ).resolves.toBe(id(8));
+    expect(readCareerFactsWalk).toHaveBeenCalledWith({ walk: "stint_relink" });
+  });
+
+  it("reads the start of a walk as null", async () => {
+    await expect(
+      readCareerFactsWalkCursor(
+        {
+          doors: {
+            readCareerFactsWalk: async () => ({
+              after: null,
+              outcome: "read" as const,
+            }),
+          },
+        },
+        { walk: "career_facts_derive" },
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses a cursor read the database refused", async () => {
+    await expect(
+      readCareerFactsWalkCursor(
+        {
+          doors: {
+            readCareerFactsWalk: async () => ({
+              outcome: "invalid_request" as const,
+            }),
+          },
+        },
+        { walk: "career_facts_derive" },
+      ),
+    ).rejects.toThrow("The career facts walk cursor was refused.");
+  });
+
+  it("advances from the cursor a round started at to the id its door answered", async () => {
+    const advanceCareerFactsWalk = vi.fn(async () => ({
+      after: id(9),
+      outcome: "advanced" as const,
+    }));
+    await expect(
+      advanceCareerFactsWalkCursor(
+        { doors: { advanceCareerFactsWalk } },
+        { from: id(3), to: id(9), walk: "career_facts_derive" },
+      ),
+    ).resolves.toEqual({ after: id(9), outcome: "advanced" });
+    expect(advanceCareerFactsWalk).toHaveBeenCalledWith({
+      from: id(3),
+      to: id(9),
+      walk: "career_facts_derive",
+    });
+  });
+
+  it("resets a walk that found nothing left", async () => {
+    const advanceCareerFactsWalk = vi.fn(async () => ({
+      after: null,
+      outcome: "finished" as const,
+    }));
+    await expect(
+      advanceCareerFactsWalkCursor(
+        { doors: { advanceCareerFactsWalk } },
+        { from: id(9), to: null, walk: "stint_relink" },
+      ),
+    ).resolves.toEqual({ after: null, outcome: "finished" });
+    expect(advanceCareerFactsWalk).toHaveBeenCalledWith({
+      from: id(9),
+      to: null,
+      walk: "stint_relink",
+    });
+  });
+
+  it("answers the cursor the database holds when a retried round finds it moved", async () => {
+    await expect(
+      advanceCareerFactsWalkCursor(
+        {
+          doors: {
+            advanceCareerFactsWalk: async () => ({
+              after: id(9),
+              outcome: "stale" as const,
+            }),
+          },
+        },
+        { from: id(3), to: id(7), walk: "career_facts_derive" },
+      ),
+    ).resolves.toEqual({ after: id(9), outcome: "stale" });
+  });
+
+  it("refuses an advance the database refused", async () => {
+    await expect(
+      advanceCareerFactsWalkCursor(
+        {
+          doors: {
+            advanceCareerFactsWalk: async () => ({
+              outcome: "invalid_request" as const,
+            }),
+          },
+        },
+        { from: id(7), to: id(3), walk: "career_facts_derive" },
+      ),
+    ).rejects.toThrow("The career facts walk advance was refused.");
   });
 });
 

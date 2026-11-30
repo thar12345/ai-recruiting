@@ -26,6 +26,7 @@ import {
 } from "../../src/talent-intelligence/index.ts";
 
 const ids = {
+  first: "11111111-1111-4111-8111-111111111111",
   other: "44444444-4444-4444-8444-444444444444",
   person: "22222222-2222-4222-8222-222222222222",
   snapshot: "33333333-3333-4333-8333-333333333333",
@@ -93,7 +94,7 @@ const claimed = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const command = {
-  after: ids.other.toUpperCase(),
+  after: ids.first.toUpperCase(),
   figuresAsOf: "2026-11-01",
   limit: 100,
   ruleVersion: 1,
@@ -110,7 +111,7 @@ describe("claiming people", () => {
       10_000,
       1,
       "2026-11-01",
-      ids.other,
+      ids.first,
     ]);
     expect(result.outcome).toBe("claimed");
   });
@@ -306,6 +307,11 @@ describe("claiming people", () => {
       { lastId: null, outcome: "none_due", people: [], scannedCount: 5 },
     ],
     ["claimed with no cursor", claimed({ lastId: null })],
+    ["a cursor that is the one it began at", claimed({ lastId: ids.first })],
+    [
+      "a cursor behind the one it began at",
+      claimed({ lastId: "00000000-0000-4000-8000-000000000000" }),
+    ],
     ["a cursor that is not a uuid", claimed({ lastId: "x" })],
     [
       "more people looked at than the scan limit",
@@ -606,11 +612,12 @@ describe("relinking stints", () => {
         outcome: "relinked",
         relinkedCount: 12,
         scannedCount: 500,
+        skippedCount: 3,
       },
     ]);
     expect(
       await relinked.port.relinkPersonEmploymentStints({
-        after: ids.other.toUpperCase(),
+        after: ids.first.toUpperCase(),
         limit: 500,
       }),
     ).toEqual({
@@ -618,11 +625,12 @@ describe("relinking stints", () => {
       outcome: "relinked",
       relinkedCount: 12,
       scannedCount: 500,
+      skippedCount: 3,
     });
     expect(door(relinked.execute)).toBe(
       "private.relink_person_employment_stints",
     );
-    expect(relinked.execute.mock.calls[0]!.slice(1)).toEqual([500, ids.other]);
+    expect(relinked.execute.mock.calls[0]!.slice(1)).toEqual([500, ids.first]);
     expect(
       await repository([
         {
@@ -630,6 +638,7 @@ describe("relinking stints", () => {
           outcome: "unchanged",
           relinkedCount: 0,
           scannedCount: 40,
+          skippedCount: 2,
         },
       ]).port.relinkPersonEmploymentStints({ after: null, limit: 500 }),
     ).toEqual({
@@ -637,16 +646,24 @@ describe("relinking stints", () => {
       outcome: "unchanged",
       relinkedCount: 0,
       scannedCount: 40,
+      skippedCount: 2,
     });
     expect(
       await repository([
-        { lastId: null, outcome: "empty", relinkedCount: 0, scannedCount: 0 },
+        {
+          lastId: null,
+          outcome: "empty",
+          relinkedCount: 0,
+          scannedCount: 0,
+          skippedCount: 0,
+        },
       ]).port.relinkPersonEmploymentStints({ after: null, limit: 500 }),
     ).toEqual({
       lastId: null,
       outcome: "empty",
       relinkedCount: 0,
       scannedCount: 0,
+      skippedCount: 0,
     });
     expect(
       await repository([
@@ -655,6 +672,7 @@ describe("relinking stints", () => {
           outcome: "invalid_request",
           relinkedCount: null,
           scannedCount: null,
+          skippedCount: null,
         },
       ]).port.relinkPersonEmploymentStints({ after: null, limit: 500 }),
     ).toEqual({ outcome: "invalid_request" });
@@ -668,6 +686,7 @@ describe("relinking stints", () => {
         outcome: "relinked",
         relinkedCount: 0,
         scannedCount: 5,
+        skippedCount: 0,
       },
     ],
     [
@@ -677,6 +696,7 @@ describe("relinking stints", () => {
         outcome: "relinked",
         relinkedCount: 6,
         scannedCount: 5,
+        skippedCount: 0,
       },
     ],
     [
@@ -686,6 +706,7 @@ describe("relinking stints", () => {
         outcome: "relinked",
         relinkedCount: 1,
         scannedCount: 501,
+        skippedCount: 0,
       },
     ],
     [
@@ -695,6 +716,7 @@ describe("relinking stints", () => {
         outcome: "unchanged",
         relinkedCount: 1,
         scannedCount: 5,
+        skippedCount: 0,
       },
     ],
     [
@@ -704,15 +726,28 @@ describe("relinking stints", () => {
         outcome: "unchanged",
         relinkedCount: 0,
         scannedCount: 0,
+        skippedCount: 0,
       },
     ],
     [
       "relinked with no cursor",
-      { lastId: null, outcome: "relinked", relinkedCount: 1, scannedCount: 5 },
+      {
+        lastId: null,
+        outcome: "relinked",
+        relinkedCount: 1,
+        scannedCount: 5,
+        skippedCount: 0,
+      },
     ],
     [
       "empty with some looked at",
-      { lastId: null, outcome: "empty", relinkedCount: 0, scannedCount: 1 },
+      {
+        lastId: null,
+        outcome: "empty",
+        relinkedCount: 0,
+        scannedCount: 1,
+        skippedCount: 0,
+      },
     ],
     [
       "empty with a cursor",
@@ -721,6 +756,7 @@ describe("relinking stints", () => {
         outcome: "empty",
         relinkedCount: 0,
         scannedCount: 0,
+        skippedCount: 0,
       },
     ],
     [
@@ -730,11 +766,18 @@ describe("relinking stints", () => {
         outcome: "invalid_request",
         relinkedCount: 0,
         scannedCount: null,
+        skippedCount: 0,
       },
     ],
     [
       "an outcome the door does not give",
-      { lastId: null, outcome: "busy", relinkedCount: 0, scannedCount: 0 },
+      {
+        lastId: null,
+        outcome: "busy",
+        relinkedCount: 0,
+        scannedCount: 0,
+        skippedCount: 0,
+      },
     ],
     [
       "an extra key",
@@ -744,6 +787,37 @@ describe("relinking stints", () => {
         outcome: "empty",
         relinkedCount: 0,
         scannedCount: 0,
+        skippedCount: 0,
+      },
+    ],
+    [
+      "more skipped than were looked at and not updated",
+      {
+        lastId: ids.person,
+        outcome: "relinked",
+        relinkedCount: 3,
+        scannedCount: 5,
+        skippedCount: 3,
+      },
+    ],
+    [
+      "empty with a skipped stint",
+      {
+        lastId: null,
+        outcome: "empty",
+        relinkedCount: 0,
+        scannedCount: 0,
+        skippedCount: 1,
+      },
+    ],
+    [
+      "no count of skipped stints",
+      {
+        lastId: ids.person,
+        outcome: "unchanged",
+        relinkedCount: 0,
+        scannedCount: 5,
+        skippedCount: null,
       },
     ],
   ])("refuses %s", async (_, row) => {
@@ -755,6 +829,36 @@ describe("relinking stints", () => {
     ).rejects.toThrow("database unavailable");
   });
 
+  it("refuses a window that does not end after the cursor it began at", async () => {
+    for (const lastId of [ids.person, ids.first]) {
+      await expect(
+        repository([
+          {
+            lastId,
+            outcome: "unchanged",
+            relinkedCount: 0,
+            scannedCount: 5,
+            skippedCount: 0,
+          },
+        ]).port.relinkPersonEmploymentStints({ after: ids.person, limit: 500 }),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
+  it("reports the stints another transaction held", async () => {
+    expect(
+      await repository([
+        {
+          lastId: ids.person,
+          outcome: "unchanged",
+          relinkedCount: 0,
+          scannedCount: 5,
+          skippedCount: 2,
+        },
+      ]).port.relinkPersonEmploymentStints({ after: null, limit: 500 }),
+    ).toMatchObject({ outcome: "unchanged", skippedCount: 2 });
+  });
+
   it.each([
     [0, null],
     [10_001, null],
@@ -764,7 +868,13 @@ describe("relinking stints", () => {
     "refuses a limit of %s and a cursor of %s before it asks",
     async (limit, after) => {
       const { execute, port } = repository([
-        { lastId: null, outcome: "empty", relinkedCount: 0, scannedCount: 0 },
+        {
+          lastId: null,
+          outcome: "empty",
+          relinkedCount: 0,
+          scannedCount: 0,
+          skippedCount: 0,
+        },
       ]);
       await expect(
         port.relinkPersonEmploymentStints({ after, limit }),
@@ -772,6 +882,147 @@ describe("relinking stints", () => {
       expect(execute).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("the walk cursors", () => {
+  it("reads where a walk stopped, and the start of one", async () => {
+    const read = repository([{ afterId: ids.person, outcome: "read" }]);
+    expect(
+      await read.port.readCareerFactsWalk({ walk: "career_facts_derive" }),
+    ).toEqual({ after: ids.person, outcome: "read" });
+    expect(door(read.execute)).toBe("private.read_career_facts_walk");
+    expect(read.execute.mock.calls[0]!.slice(1)).toEqual([
+      "career_facts_derive",
+    ]);
+    expect(
+      await repository([
+        { afterId: null, outcome: "read" },
+      ]).port.readCareerFactsWalk({
+        walk: "stint_relink",
+      }),
+    ).toEqual({ after: null, outcome: "read" });
+    expect(
+      await repository([
+        { afterId: null, outcome: "invalid_request" },
+      ]).port.readCareerFactsWalk({ walk: "stint_relink" }),
+    ).toEqual({ outcome: "invalid_request" });
+  });
+
+  it.each([
+    ["an outcome the door does not give", { afterId: null, outcome: "found" }],
+    ["a cursor that is not a uuid", { afterId: "x", outcome: "read" }],
+    [
+      "a refusal with a cursor",
+      { afterId: ids.person, outcome: "invalid_request" },
+    ],
+    ["an extra key", { afterId: null, extra: 1, outcome: "read" }],
+  ])("refuses a cursor read with %s", async (_, row) => {
+    await expect(
+      repository([row]).port.readCareerFactsWalk({ walk: "stint_relink" }),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("refuses a walk it does not know before it asks", async () => {
+    const { execute, port } = repository([{ afterId: null, outcome: "read" }]);
+    await expect(
+      port.readCareerFactsWalk({ walk: "other" as "stint_relink" }),
+    ).rejects.toThrow("database unavailable");
+    await expect(
+      port.advanceCareerFactsWalk({
+        from: null,
+        to: ids.person,
+        walk: "other" as "stint_relink",
+      }),
+    ).rejects.toThrow("database unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("advances a walk from the cursor a step started at and passes the cursors", async () => {
+    const advanced = repository([{ afterId: ids.person, outcome: "advanced" }]);
+    expect(
+      await advanced.port.advanceCareerFactsWalk({
+        from: ids.first.toUpperCase(),
+        to: ids.person,
+        walk: "career_facts_derive",
+      }),
+    ).toEqual({ after: ids.person, outcome: "advanced" });
+    expect(door(advanced.execute)).toBe("private.advance_career_facts_walk");
+    expect(advanced.execute.mock.calls[0]!.slice(1)).toEqual([
+      "career_facts_derive",
+      ids.first,
+      ids.person,
+    ]);
+  });
+
+  it("reads a reset, a stale answer and a refusal", async () => {
+    expect(
+      await repository([
+        { afterId: null, outcome: "finished" },
+      ]).port.advanceCareerFactsWalk({
+        from: ids.person,
+        to: null,
+        walk: "stint_relink",
+      }),
+    ).toEqual({ after: null, outcome: "finished" });
+    expect(
+      await repository([
+        { afterId: ids.other, outcome: "stale" },
+      ]).port.advanceCareerFactsWalk({
+        from: ids.first,
+        to: ids.person,
+        walk: "stint_relink",
+      }),
+    ).toEqual({ after: ids.other, outcome: "stale" });
+    expect(
+      await repository([
+        { afterId: null, outcome: "invalid_request" },
+      ]).port.advanceCareerFactsWalk({
+        from: ids.person,
+        to: ids.first,
+        walk: "stint_relink",
+      }),
+    ).toEqual({ outcome: "invalid_request" });
+  });
+
+  it.each([
+    [
+      "advanced to a cursor that is not the one asked for",
+      { afterId: ids.other, outcome: "advanced" },
+    ],
+    ["advanced with no cursor", { afterId: null, outcome: "advanced" }],
+    ["finished with a cursor", { afterId: ids.person, outcome: "finished" }],
+    [
+      "stale at the cursor the step started from",
+      { afterId: ids.first, outcome: "stale" },
+    ],
+    [
+      "an outcome the door does not give",
+      { afterId: ids.person, outcome: "moved" },
+    ],
+    ["an extra key", { afterId: ids.person, extra: 1, outcome: "advanced" }],
+  ])("refuses an advance answered with %s", async (_, row) => {
+    await expect(
+      repository([row]).port.advanceCareerFactsWalk({
+        from: ids.first,
+        to: ids.person,
+        walk: "career_facts_derive",
+      }),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("refuses a cursor that is not a uuid before it asks", async () => {
+    const { execute, port } = repository([
+      { afterId: null, outcome: "advanced" },
+    ]);
+    await expect(
+      port.advanceCareerFactsWalk({
+        from: "nope",
+        to: ids.person,
+        walk: "career_facts_derive",
+      }),
+    ).rejects.toThrow("database unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
 });
 
 describe("reading the unlinked employers", () => {
@@ -854,7 +1105,7 @@ describe("reading the unlinked employers", () => {
   );
 });
 
-describe("the five doors", () => {
+describe("the seven doors", () => {
   beforeEach(() => {
     prisma.query.mockReset();
     prisma.disconnect.mockClear();
@@ -885,6 +1136,13 @@ describe("the five doors", () => {
       () => database.relinkPersonEmploymentStints({ after: null, limit: 500 }),
       () =>
         database.readUnlinkedEmployerCounts({ limit: 200, minimumPeople: 10 }),
+      () => database.readCareerFactsWalk({ walk: "stint_relink" }),
+      () =>
+        database.advanceCareerFactsWalk({
+          from: null,
+          to: ids.person,
+          walk: "stint_relink",
+        }),
     ];
     for (const call of calls(worker)) {
       await expect(call()).rejects.toBeInstanceOf(RuntimeDatabaseError);
