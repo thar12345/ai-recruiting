@@ -34,6 +34,7 @@ the state change. Examples are `private.request_sourcing_run`,
   `OutboxEventName` derives from its keys, so an event must be registered before
   it exists.
 - `provena/person-profile-refresh.requested.v1` is written by `private.queue_person_profile_refresh` in the same transaction as the request row. It carries the envelope only, with `recordId` the refresh row. See [person-profile-refresh.md](person-profile-refresh.md).
+- `provena/role-talent-study.requested.v1` is written by `private.queue_role_talent_study` in the same transaction as a Member's request row. It carries the envelope only, with `recordId` the study row. The sweep's requests write none. See [role-talent-studies.md](role-talent-studies.md).
 - `validateOutboxEvent` returns `unknown_event_type`,
   `unsupported_schema_version`, `event_payload_contains_personal_data` or
   `invalid_event_payload`. Errors carry dotted paths, never values. The personal

@@ -123,7 +123,7 @@ The attach helper runs while its caller holds the company's market row and takes
 ## Known gaps
 
 - No screen calls the web doors.
-- No job calls the peer door.
+- Only the role study function calls the peer door, for the feeders of a settled study. See [role-talent-studies.md](role-talent-studies.md).
 - A Crustdata id on a person's work history links only to a company that already holds that id.
 - A peer's Crustdata id is attached only when the request's host is the confirmed company's host, so a peer found by name alone is tracked without it.
 - A skipped identifier waits for the next dormancy pass, which runs once a day when the daily refresh runs.
