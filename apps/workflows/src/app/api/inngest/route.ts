@@ -147,6 +147,7 @@ import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbo
 import { createProcessSlackInbox } from "../../../inngest/process-slack-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createRedactAgentTranscripts } from "../../../inngest/redact-agent-transcripts";
+import { createRedactContextItems } from "../../../inngest/redact-context-items";
 import { createRedactFilteredProfileSnapshots } from "../../../inngest/redact-filtered-profile-snapshots";
 import { createDrawSourcingLabelSamples } from "../../../inngest/draw-sourcing-label-samples";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
@@ -621,6 +622,7 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createRedactWebhookPayloads(client, database),
         createRedactAgentTranscripts(client, database),
+        createRedactContextItems(client, database),
         createConnectClientMailboxes(
           client,
           database,
