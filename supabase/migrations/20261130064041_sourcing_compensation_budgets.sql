@@ -70,6 +70,9 @@ begin
   select pg_catalog.array_agg(distinct m[1]) into currencies
   from pg_catalog.regexp_matches(p_text,'\m(USD|CAD|EUR|GBP|AUD|NZD|CHF|SGD|JPY|INR|HKD|SEK|NOK|DKK|PLN|AED|BRL|MXN|ZAR)\M','g') m;
   if coalesce(pg_catalog.cardinality(currencies),0)<>1
+    or p_text ~* '[0-9][0-9,]*(\.[0-9]+)?[[:space:]]*[km]?[[:space:]]*\+'
+    or p_text ~ '[<>≥≤]'
+    or p_text ~* '\m(starting[[:space:]]+at|or[[:space:]]+more|greater[[:space:]]+than|more[[:space:]]+than)\M'
     or not (p_text ~* '\m(annual(ly)?|per[[:space:]]+year|yearly)\M|/[[:space:]]*(yr|year)\M')
     or ((p_text ~* '\m(total([[:space:]]+(compensation|comp))?|TC)\M')=(p_text ~* '\mbase([[:space:]]+salary)?\M')) then return null; end if;
   basis:=case when p_text ~* '\m(total([[:space:]]+(compensation|comp))?|TC)\M' then 'total' else 'base' end;

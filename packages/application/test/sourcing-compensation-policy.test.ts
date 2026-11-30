@@ -17,6 +17,8 @@ describe("sourcing compensation policy", () => {
     ["CAD 200,000–250k total comp per year", 200_000, 250_000],
     ["Up to CAD 250k total comp per year", null, 250_000],
     ["Minimum CAD 200k total comp per year", 200_000, null],
+    ["From CAD 200k total comp per year", 200_000, null],
+    ["At least CAD 200k total comp per year", 200_000, null],
   ])("reads only explicit pay units from %s", (text, min, max) => {
     expect(readCompensationBudgetText(text)).toEqual({
       basis: "total",
@@ -35,8 +37,41 @@ describe("sourcing compensation policy", () => {
     "OTE 200k–250k annual total comp",
     "CAD 300k–250k annual total comp",
     "CAD 200k base and total per year",
+    "USD 200k+ total annually",
+    "USD 200,000+ total annually",
+    "USD 200k + total annually",
+    "USD 200k or more total annually",
+    "Starting at USD 200k total annually",
+    "Greater than USD 200k total annually",
+    "More than USD 200k total annually",
+    "> USD 200k total annually",
+    "< USD 200k total annually",
+    "≥ USD 200k total annually",
+    "≤ USD 200k total annually",
   ])("leaves ambiguous wording unresolved for %s", (text) => {
     expect(readCompensationBudgetText(text)).toBeNull();
+  });
+
+  it("keeps an explicit base band when a separate bonus is mentioned", () => {
+    expect(
+      readCompensationBudgetText("CAD 150k–200k base per year + bonus"),
+    ).toEqual({
+      basis: "base",
+      currency: "CAD",
+      period: "annual",
+      min: 150_000,
+      max: 200_000,
+    });
+  });
+
+  it("does not turn open-ended role pay into a filter", () => {
+    expect(
+      resolveRoleCompensationPolicy(version, ["USD 200k+ total annually"]),
+    ).toEqual({
+      source: "unresolved",
+      budgets: [],
+      roleBrainVersionId: version,
+    });
   });
 
   it("reads OTE as ordinary wording while recognizing the actual currency", () => {

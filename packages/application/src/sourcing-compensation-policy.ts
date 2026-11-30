@@ -54,6 +54,13 @@ export function readCompensationBudgetText(
     !/\b(?:annual(?:ly)?|per\s+year|yearly)\b|\/\s*(?:yr|year)\b/iu.test(text)
   )
     return null;
+  // Unsupported bounds stay unresolved instead of turning a starting amount into a cap.
+  if (
+    /\d[\d,]*(?:\.\d+)?\s*[km]?\s*\+|[<>≥≤]|\b(?:starting\s+at|or\s+more|greater\s+than|more\s+than)\b/iu.test(
+      text,
+    )
+  )
+    return null;
   const tokens = [...text.matchAll(/\d[\d,]*(?:\.\d+)?\s*[km]?\b/giu)].map(
     (match) => match[0],
   );
