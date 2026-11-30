@@ -58,6 +58,9 @@ importers:
         specifier: workspace:*
         version: link:packages/testkit
     devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
       '@next/env':
         specifier: 16.4.6
         version: 16.4.6

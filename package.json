@@ -152,6 +152,7 @@
     "@provena/testkit": "workspace:*"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
     "@next/env": "16.4.6",
     "@playwright/mcp": "0.0.78",
     "@provena/config": "workspace:*",
