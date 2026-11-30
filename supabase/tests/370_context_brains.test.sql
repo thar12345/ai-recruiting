@@ -403,6 +403,8 @@ select ok(not exists(select 1 from pg_catalog.pg_proc as proc
     'private.withdraw_context_brain_versions(uuid[])'::regprocedure])
     and proc.prosrc ~ 'app\.(company|role)_brain'),
   'no door or helper reads or writes the current Company Brain or Role Brain tables');
+-- The helpers have no grant, so they are called as the owner role.
+set local role provena_migrator;
 select is(private.context_brain_section_keys('company'),
   array['what_they_do', 'customers_and_business_model', 'competitors', 'technology_and_engineering',
     'stage_and_funding', 'growth_and_momentum', 'founders_and_team', 'selling_points'],
@@ -423,6 +425,7 @@ select is(private.normalize_context_quote_text(E'x\uFEFFy\u3000\u00A0\u1680\u202
   'x y z w', 'every kind of white space collapses to one space');
 select is(private.normalize_context_quote_text('Case Stays'), 'Case Stays', 'case is kept');
 select is(private.normalize_context_quote_text(null), null::text, 'a null stays null');
+reset role;
 
 -- Fixtures: two Members (one revoked), three Companies (one archived), Roles in each state, an AI run and the
 -- context items the Brains cite.
