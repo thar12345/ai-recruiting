@@ -116,12 +116,12 @@ The route files are under `apps/workflows/src/app/.well-known` and `apps/workflo
 
 ### OAuth tables and doors
 
-| Table                                  | Holds                                                                                          |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `app.mcp_oauth_clients`                | Public clients: kind, name, redirect URIs, checksum and the metadata fetch time.               |
-| `app.mcp_oauth_authorization_requests` | A validated authorize request under the hash of its handle, ten minutes.                       |
-| `app.mcp_oauth_grants`                 | One consent: Company, connection, resource, code hash, revocation reason. A single-use code.   |
-| `app.mcp_oauth_tokens`                 | Access and refresh hashes with expiries. A refresh adds a child row through `rotated_from_id`. |
+| Table                                  | Holds                                                                                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `app.mcp_oauth_clients`                | Public clients: kind, name, redirect URIs, checksum and the metadata fetch time.                                                   |
+| `app.mcp_oauth_authorization_requests` | A validated authorize request under the hash of its handle, ten minutes. One nobody consumed is deleted 24 hours after it expired. |
+| `app.mcp_oauth_grants`                 | One consent: Company, connection, resource, code hash, revocation reason. A single-use code.                                       |
+| `app.mcp_oauth_tokens`                 | Access and refresh hashes with expiries. A refresh adds a child row through `rotated_from_id`.                                     |
 
 The migration is `supabase/migrations/20261129053752_mcp_oauth.sql`. All four tables are classified `exported`, hold hashes and client metadata and no personal data, and are read by `provena_backup` through `backup_select`. No runtime role holds a table privilege.
 
@@ -218,8 +218,8 @@ After the connector is added, the client sends their assistant the sync prompt, 
 
 - No Member screen calls the create and revoke doors, and none shows `needs_review`, the matched Company or `company_domain_mismatch`. Nothing sends a new link after `inviter_inactive`.
 - No Member screen calls the connection doors described in [client-connect-controls.md](client-connect-controls.md). Only a tool call on `/mcp` writes `last_seen_at`.
-- The consent copy states the retention of submitted text. Its wording has not been approved against the client contract,. No code stores or redacts submitted text yet.
+- The consent copy states the retention of submitted text, that disconnecting keeps it until it is redacted and that backups made before then keep a copy. Its wording has not been approved against the client contract. The redaction is described in [client-context-retention.md](client-context-retention.md).
 - A browser that holds the invite cookie and opens an authorize link someone else forwarded can allow that person's assistant. The ten-minute handle, the shown redirect host and a warning above Allow reduce it, and no OAuth binding prevents it across origins.
-- Nothing deletes expired authorize requests, used grants or old dynamic clients, and every distinct dynamic registration adds a client row.
+- Nothing deletes used grants or old dynamic clients, and every distinct dynamic registration adds a client row. `private.delete_expired_context_records` deletes authorize requests that nobody consumed.
 - Registration and authorize have no rate limit. A route answers 405 for a method it does not define, even with the gate off.
 - The ask list on the page is static copy, not read from a catalogue.
