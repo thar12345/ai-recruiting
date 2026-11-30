@@ -81,6 +81,9 @@ describe("cal.com ingress helpers", () => {
     );
     expect(url.origin).toBe("https://app.cal.com");
     expect(url.searchParams.get("state")).toBe(attempt.state);
+    expect(url.searchParams.get("scope")).toBe(
+      "BOOKING_READ PROFILE_READ WEBHOOK_WRITE",
+    );
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("code_challenge")).not.toBe(attempt.verifier);
     expect(attempt.state).toMatch(/^[A-Za-z0-9_-]{43}$/u);
