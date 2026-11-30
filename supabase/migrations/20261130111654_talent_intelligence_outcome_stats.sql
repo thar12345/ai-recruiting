@@ -52,11 +52,11 @@ set search_path = '';
 --
 -- Lock order. The read doors take no lock and write nothing. load_talent_role_kind_inputs takes the one row of
 -- app.talent_role_kind_cursors, skipping it when another run holds it, and reads app.roles without a lock.
--- record_talent_role_kinds locks the rows of app.talent_role_kinds it will change, in role_id order. Each
--- insert into app.talent_role_kinds takes FOR KEY SHARE on its app.roles row through talent_role_kinds_role_fkey;
--- that conflicts only with a delete of the Role or a change of its key, and neither happens. No door waits on
--- app.talent_role_kinds while holding a lock on app.roles, so there is no cycle. The foreign key stays because
--- Roles are never deleted.
+-- record_talent_role_kinds locks the rows of app.talent_role_kinds it will change, in role_id order, and reads
+-- app.roles without a lock to skip a Role that does not exist. app.talent_role_kinds has no foreign key to
+-- app.roles: a page writes up to 1000 kinds in one transaction, and a key would take FOR KEY SHARE on each Role
+-- until it commits, which waits for and blocks the many doors that lock a Role FOR UPDATE. Roles are never
+-- deleted, and a reader joins app.roles, so a kind whose Role is gone is never read.
 
 -- ---------------------------------------------------------------------------
 -- 0. Reliance check
@@ -309,8 +309,6 @@ create table app.talent_role_kinds (
   recorded_at timestamptz not null default pg_catalog.transaction_timestamp(),
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
   constraint talent_role_kinds_pkey primary key (role_id),
-  constraint talent_role_kinds_role_fkey
-    foreign key (role_id) references app.roles (id) on delete restrict,
   constraint talent_role_kinds_function_check check (
     private.talent_role_function_is_known(function_key)),
   constraint talent_role_kinds_seniority_check check (
