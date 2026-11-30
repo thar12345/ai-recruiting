@@ -118,6 +118,15 @@ export {
   type UpdateRoleWeeklyApprovalTargetResult,
 } from "./next-round.ts";
 export {
+  decideAutonomousSourcingResult,
+  undoAutonomousSourcingReviewDecision,
+  type AutonomousSourcingReviewDecisionPort,
+  type DecideAutonomousSourcingResultCommand,
+  type DecideAutonomousSourcingResultResult,
+  type UndoAutonomousSourcingReviewDecisionCommand,
+  type UndoAutonomousSourcingReviewDecisionResult,
+} from "./review-decisions.ts";
+export {
   loadAutonomousSourcingPersonaModes,
   moveAutonomousSourcingToRolePersonas,
   type AutonomousSourcingPersonaModePort,
