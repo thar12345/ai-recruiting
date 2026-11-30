@@ -1467,6 +1467,7 @@ select is(pg_temp.run_count((pg_temp.res('m27')->>'buildId')::uuid) || ':' || co
 -- the builds whose driver was lost. It queues Role Brains as well (supabase/tests/373), so the one Role these
 -- cases hold is archived first and they keep counting Company Brains.
 reset role;
+set local role provena_migrator;
 create function pg_temp.archive_role(p_role integer) returns void language plpgsql security definer as $fn$
 begin
   update app.roles set status = 'archived'::app.role_status, archived_at = pg_catalog.now() where id = pg_temp.c(p_role);
@@ -1474,6 +1475,7 @@ end
 $fn$;
 grant execute on function pg_temp.archive_role(integer) to public;
 select pg_temp.archive_role(51);
+reset role;
 create function pg_temp.mkcompany(p_n integer) returns void language sql as $fn$
   insert into app.companies(id, name, slug, time_zone, created_by_member_id)
   values (pg_temp.c(p_n), 'Sweep Company ' || p_n::text, 'sweep-company-' || p_n::text, 'UTC', pg_temp.c(11));

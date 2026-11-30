@@ -119,6 +119,9 @@ begin
 end
 $fn$;
 
+-- The helpers that read or change what a role without table privileges cannot are made and owned by the owner
+-- role, so every caller can use them.
+set local role provena_migrator;
 -- The build doors, with defaults for everything a case does not vary.
 create function pg_temp.xrecord(p_n integer) returns uuid language sql stable security definer as $fn$
   select extraction_row.id from app.context_item_extractions as extraction_row
@@ -449,7 +452,20 @@ create function pg_temp.role_brain_fingerprint() returns text language sql stabl
 $fn$;
 
 -- Temp-schema functions are not executable by other roles, so the helpers the runtimes call are opened to them
--- before the first role switch.
+-- before the first role switch. A role can grant only the functions it owns, so the block runs once as the
+-- owner role and once as the session user.
+do $grant_helpers$
+declare helper regprocedure;
+begin
+  for helper in select proc.oid::regprocedure from pg_catalog.pg_proc as proc
+    where proc.pronamespace = pg_catalog.pg_my_temp_schema()
+      and pg_catalog.pg_get_userbyid(proc.proowner) = current_user
+      and not pg_catalog.has_function_privilege('provena_web', proc.oid, 'execute') loop
+    execute pg_catalog.format('grant execute on function %s to public', helper);
+  end loop;
+end
+$grant_helpers$;
+reset role;
 do $grant_helpers$
 declare helper regprocedure;
 begin
@@ -549,12 +565,14 @@ select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prom
 select is((select prompt_row.output_schema_json #>> '{required}'
     from app.ai_prompt_versions as prompt_row where prompt_row.capability = 'role_context_brain_composition'),
   '["sections", "conflicts", "seniorityBand"]', 'the stored schema asks for sections, conflicts and the band');
+set local role provena_migrator;
 select is(pg_temp.try_sql($sql$insert into app.ai_prompt_versions (id, capability, version_number, provider, model_default,
     prompt_template, output_schema_json, schema_hash, reasoning_effort, activated_at)
   select pg_catalog.gen_random_uuid(), capability, version_number, provider, model_default, prompt_template,
     output_schema_json, schema_hash, reasoning_effort, null from app.ai_prompt_versions
   where capability = 'role_context_brain_composition'$sql$), 'ai_prompt_versions_capability_version_key',
   'a second version 1 of the capability is refused');
+reset role;
 select is((select pg_catalog.count(*)::integer from app.ai_prompt_versions
   where capability = 'company_context_brain_composition' and id = 'ac000000-0000-4000-8000-000000000002'::uuid
     and retired_at is null and activated_at is not null), 1, 'the Company prompt is untouched');
