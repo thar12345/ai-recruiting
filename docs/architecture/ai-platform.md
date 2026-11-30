@@ -284,7 +284,7 @@ Role, see [autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md).
 
 Local caps are in
 `scripts/local/sourcing-chat-eval-core.ts`, `agent-chat-eval-core.ts`,
-`sourcing-canary-core.ts` and `ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
+`judge-eval-core.ts`, `sourcing-canary-core.ts` and `ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
 `scripts/local/exa-spend-ledger.ts`, see Evaluation below. Crust spend has its
 own milli-credit budgets, see [sourcing-runs.md](sourcing-runs.md).
 
@@ -315,6 +315,21 @@ Provider-free, run by `pnpm --filter @provena/integrations test` inside
   migration is not the reviewed pin, when a called tool's name, version, result
   status or result kind changed, or when the turn takes a different number of
   steps. A change only in the tools offered warns.
+- `scripts/local/fit-judge-evaluation.test.ts` and
+  `scripts/local/move-read-evaluation.test.ts`, run by `pnpm test:scripts`,
+  replay the fit judge and the willingness read from synthetic fixtures in
+  `scripts/local/`. A scripted model stands in for the provider and the engine's
+  own request builder, resolver and repair rule run unchanged
+  (`packages/testkit/src/autonomous-sourcing-judge-evals.ts`). A fit case scores
+  the final verdict, each must-have's reading and basis, and whether a repair turn
+  was needed; a willingness case scores that code answered `not_enough_data`
+  without a call, that an uncited factor is dropped and that five runs give one
+  band. Neither scores wording. Three adversarial fit cases force the repair
+  turn, the fresh retry and a verdict lowered after an obeyed injection. The
+  replay fails and names the prompt when its template in the seeding migration is
+  not the reviewed pin. The pass marks the fit judge must meet before a Role uses
+  it are domain constants (`autonomousFitJudgePassMarks`), read against these
+  fixtures for the injection mark and against a real replay for the others.
 - Judgement, Company Brain, Role Brain and diff have recorded or hand-authored
   fixtures in `packages/integrations/test/`.
 - `local-ai-evaluation.ts` scores cases and returns the first failure among
@@ -342,6 +357,15 @@ Live and local, owner-approved only, never in CI. The procedure is the
   provider state out of every file. Only a run on the prompt's own model and
   effort over every live case rewrites the fixture. Other runs write under
   `.provena-local-agent-eval/`.
+- Recorders `pnpm local:ai:fit-judge:record` and `pnpm local:ai:move-read:record`
+  run the live cases of the two fixtures through the real OpenAI adapters, the
+  reviewed prompts read from their seeding migrations and the same code as the
+  replay. They reach no database and activate nothing. A USD cap per run (8 and
+  2), sized from the shared price table at each adapter's output ceiling, is
+  checked before every call, not every case; a provider-side failure is retried
+  once. A live run needs the exact commit, and only a run on the prompt's own
+  model and effort over every live case rewrites a fixture. Other runs write
+  under `.provena-local-judge-eval/`.
 - Comparer `pnpm local:ai:sourcing-chat:compare` is provider-free. It scores kind
   agreement, question count and proposal presence, and reports Exa dollars per
   turn.
