@@ -11,7 +11,7 @@ import {
   FakeContextItemExtractor,
 } from "@provena/testkit";
 import { Inngest } from "inngest";
-import { Client } from "pg";
+import { Client, type QueryResult, type QueryResultRow } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
@@ -72,6 +72,31 @@ const storedSections = [
   "selling_point",
   "talent_source",
 ] as const;
+
+/** Runs the owner's queries as the owner role, the one that may read and change every table. */
+async function asMigrator<T>(
+  owner: Client,
+  work: () => Promise<T>,
+): Promise<T> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    const value = await work();
+    await owner.query("commit");
+    return value;
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+function ownerQuery<R extends QueryResultRow>(
+  owner: Client,
+  sql: string,
+  params: readonly unknown[],
+): Promise<QueryResult<R>> {
+  return asMigrator(owner, () => owner.query<R>(sql, [...params]));
+}
 
 async function outbox(
   owner: Client,
@@ -260,7 +285,8 @@ async function researchFingerprint(
   owner: Client,
   input: BuildFixture,
 ): Promise<string> {
-  const result = await owner.query<ResearchFingerprint>(
+  const result = await ownerQuery<ResearchFingerprint>(
+    owner,
     `select pg_catalog.md5(
        coalesce((select pg_catalog.string_agg(brain_row::text, '|' order by brain_row.id)
          from app.company_brains as brain_row where brain_row.company_id = $1::uuid), '')
@@ -345,7 +371,8 @@ export async function exerciseBuild(
   }
 
   // Each extraction asked for one Company Brain build; the first one's event starts it.
-  const requests = await owner.query<{ id: string; payload: unknown }>(
+  const requests = await ownerQuery<{ id: string; payload: unknown }>(
+    owner,
     `select event_row.id::text as id, event_row.payload_json as payload
      from app.outbox_events as event_row
      where event_row.event_type = $1::text
@@ -480,13 +507,15 @@ export async function exerciseBuild(
 
   // Nothing changed since the version, so another trigger ends unchanged without a model call.
   const removedId = removedEventId(input);
-  await outbox(
-    owner,
-    input,
-    removedId,
-    removedEventName,
-    input.itemIds[0]!,
-    input.itemIds[0]!,
+  await asMigrator(owner, () =>
+    outbox(
+      owner,
+      input,
+      removedId,
+      removedEventName,
+      input.itemIds[0]!,
+      input.itemIds[0]!,
+    ),
   );
   const again = await run(
     removedEventName,
