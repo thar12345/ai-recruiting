@@ -14,6 +14,8 @@ A person's stored work history becomes rows that can be queried: one summary per
 
 A profile refresh that stores a new current snapshot makes the person `snapshot_changed` here, so the facts are rebuilt by this job and not by the refresh. See [person-profile-refresh.md](person-profile-refresh.md).
 
+The stints are also read by the outcome record, which stamps each event with the stint that covers its month and stamps again an event projected before the person had facts. See [talent-intelligence-outcomes.md](talent-intelligence-outcomes.md).
+
 ### What the claim sends
 
 1. `private.career_history_of_snapshot` builds the history of a `build` person: the provider, the schema version, the collection evidence of a Crustdata profile, and the current and past jobs.
