@@ -77,7 +77,11 @@ test("the fast Database workflow and local core script run the same stateful seq
 });
 
 test("the full regression retains recovery, integration and later concurrency in their safe order", () => {
-  const full = scriptSteps(regressionWorkflow);
+  const foundation = regressionWorkflow.slice(
+    0,
+    regressionWorkflow.indexOf("\n  browser:"),
+  );
+  const full = scriptSteps(foundation);
   assert.deepEqual(localSteps("check:foundation"), ["check", ...full]);
   assert.deepEqual(
     full.slice(0, 30),
@@ -107,7 +111,7 @@ test("the full regression retains recovery, integration and later concurrency in
   assert.match(regressionWorkflow, /schedule:[\s\S]*workflow_dispatch:/u);
 });
 
-test("full browser regression runs two isolated lanes without cancelling the other on failure", () => {
+test("full browser regression splits production into two isolated shards and retains the gate lane", () => {
   const browser = regressionWorkflow.slice(
     regressionWorkflow.indexOf("  browser:"),
   );
@@ -115,15 +119,38 @@ test("full browser regression runs two isolated lanes without cancelling the oth
   assert.match(browser, /timeout-minutes: 75/u);
   assert.match(
     browser,
-    /strategy:\n {6}fail-fast: false\n {6}max-parallel: 2\n {6}matrix:\n {8}lane: \[production, gates\]/u,
+    /strategy:\n {6}fail-fast: false\n {6}max-parallel: 2\n {6}matrix:\n {8}include:/u,
+  );
+  const matrixEntries = [
+    ...browser.matchAll(
+      /^ {10}- lane: (production|gates)\n(?: {12}shard: "([12]\/2)"\n)? {12}artifact: ([a-z0-9-]+)$/gmu,
+    ),
+  ].map((match) => ({
+    lane: match[1],
+    shard: match[2] ?? null,
+    artifact: match[3],
+  }));
+  assert.deepEqual(matrixEntries, [
+    { lane: "production", shard: "1/2", artifact: "production-1-of-2" },
+    { lane: "production", shard: "2/2", artifact: "production-2-of-2" },
+    { lane: "gates", shard: null, artifact: "gates" },
+  ]);
+  assert.equal(new Set(matrixEntries.map((entry) => entry.artifact)).size, 3);
+  assert.match(
+    browser,
+    /- run: pnpm local:setup\n {6}- run: pnpm test:e2e:install/u,
   );
   assert.match(
     browser,
-    /- run: pnpm local:setup\n {6}- run: pnpm test:e2e:install\n {6}- run: pnpm test:e2e:ci:\$\{\{ matrix\.lane \}\}/u,
+    /- name: Run full production browser shard\n {8}if: matrix\.lane == 'production'\n {8}run: pnpm test:e2e:ci:production --shard=\$\{\{ matrix\.shard \}\}/u,
   );
   assert.match(
     browser,
-    /if: always\(\)[\s\S]*name: regression-browser-\$\{\{ matrix\.lane \}\}-\$\{\{ github\.run_attempt \}\}/u,
+    /- name: Run full gate browser matrix\n {8}if: matrix\.lane == 'gates'\n {8}run: pnpm test:e2e:ci:gates/u,
+  );
+  assert.match(
+    browser,
+    /if: always\(\)[\s\S]*name: regression-browser-\$\{\{ matrix\.artifact \}\}-\$\{\{ github\.run_attempt \}\}/u,
   );
 });
 
