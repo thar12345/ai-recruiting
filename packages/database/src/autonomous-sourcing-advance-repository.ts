@@ -88,6 +88,8 @@ const advanceKeys = [
   "decisionBatchMin",
   "runNowBlocker",
   "monthResetsAt",
+  "weekResetsAt",
+  "weekTimeZone",
 ] as const;
 const latestCycleKeys = [
   "cycleNumber",
@@ -97,6 +99,7 @@ const latestCycleKeys = [
 ] as const;
 const loadKeys = ["outcome", "advanceJson"] as const;
 const maximumQueueLimit = 10_000;
+const maximumTimeZoneLength = 64;
 
 function readAdvanceView(value: unknown): AutonomousSourcingAdvanceView {
   const record = readRecord(value, advanceKeys);
@@ -120,10 +123,19 @@ function readAdvanceView(value: unknown): AutonomousSourcingAdvanceView {
   ) {
     fail();
   }
-  // A stored pause is the state; a Role that is off is not paused or waiting.
+  // A pause is the state, whether it is stored or a hold laid over the read; a Role that is off is
+  // not paused or waiting.
   if (pauseReason !== null && state !== "paused") fail();
   if (!enabled && state !== "not_enabled") fail();
   if (enabled && state === "not_enabled") fail();
+  const weekTimeZone = record.weekTimeZone;
+  if (
+    typeof weekTimeZone !== "string" ||
+    weekTimeZone.length === 0 ||
+    weekTimeZone.length > maximumTimeZoneLength
+  ) {
+    fail();
+  }
   const latestCycle =
     record.latestCycle === null
       ? null
@@ -150,6 +162,8 @@ function readAdvanceView(value: unknown): AutonomousSourcingAdvanceView {
     runNowBlocker: readNullableMember(record.runNowBlocker, runNowBlockers),
     state,
     undecidedTotal: readInteger(record.undecidedTotal, 0),
+    weekResetsAt: new Date(readTimestampText(record.weekResetsAt)),
+    weekTimeZone,
   });
 }
 
@@ -192,7 +206,7 @@ export function createAutonomousSourcingAdvanceRepository(
         }
         const rows = await execute`
           select loaded.outcome, loaded.advance_json as "advanceJson"
-          from private.load_autonomous_sourcing_advance_v2(
+          from private.load_autonomous_sourcing_advance_v3(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;

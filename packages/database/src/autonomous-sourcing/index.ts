@@ -45,6 +45,11 @@ export {
   type AutonomousSourcingRolePersonaUpkeepQueryExecutor,
 } from "./role-persona-upkeep-repository.ts";
 export {
+  createAutonomousSourcingNextRoundRepository,
+  createAutonomousSourcingPersonaAdvanceRepository,
+  type AutonomousSourcingNextRoundQueryExecutor,
+} from "./next-round-repository.ts";
+export {
   createAutonomousSourcingStartWebRepository,
   createAutonomousSourcingStartWorkerRepository,
   type AutonomousSourcingStartQueryExecutor,

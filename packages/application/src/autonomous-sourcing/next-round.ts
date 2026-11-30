@@ -144,7 +144,8 @@ export type AutonomousSourcingRoleNextRoundSummary = Readonly<{
   /** The pause shown to a Member: the stored reason or the hold that comes first. */
   pause: Readonly<{
     reason: AutonomousSourcingPauseReason;
-    since: Date | null;
+    /** When the stored pause was written, the Member paused, or the approval that reached the target was made. */
+    since: Date;
     /** True when Resume lifts it. */
     resumable: boolean;
   }> | null;

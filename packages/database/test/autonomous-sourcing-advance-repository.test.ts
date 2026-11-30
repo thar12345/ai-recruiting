@@ -53,6 +53,8 @@ const advanceJson = {
   runNowBlocker: "paused",
   state: "paused",
   undecidedTotal: 151,
+  weekResetsAt: "2026-12-07T00:00:00+00:00",
+  weekTimeZone: "UTC",
 };
 const loaded = { advanceJson, outcome: "loaded" };
 
@@ -85,6 +87,7 @@ describe("autonomous sourcing advance read", () => {
         ...advanceJson,
         monthResetsAt: new Date("2026-12-01T00:00:00.000Z"),
         pausedAt: new Date("2026-11-22T06:00:00.123Z"),
+        weekResetsAt: new Date("2026-12-07T00:00:00.000Z"),
       },
     });
     expect(execute).toHaveBeenCalledOnce();
@@ -95,8 +98,37 @@ describe("autonomous sourcing advance read", () => {
     ]);
     const text = (execute.mock.calls[0]?.[0] as readonly string[]).join("?");
     expect(text).toContain(
-      "private.load_autonomous_sourcing_advance_v2(\n            ?::pg_catalog.uuid, ?::pg_catalog.uuid,\n            ?::pg_catalog.uuid) as loaded",
+      "private.load_autonomous_sourcing_advance_v3(\n            ?::pg_catalog.uuid, ?::pg_catalog.uuid,\n            ?::pg_catalog.uuid) as loaded",
     );
+  });
+
+  it("reads a hold as the pause, which Resume does not lift", async () => {
+    for (const hold of ["member_paused", "weekly_target_met"] as const) {
+      const { port } = webRepository([
+        {
+          advanceJson: {
+            ...advanceJson,
+            overridable: false,
+            pauseReason: hold,
+            runNowBlocker: "paused",
+            state: "paused",
+          },
+          outcome: "loaded",
+        },
+      ]);
+      await expect(
+        port.loadAutonomousSourcingAdvance(actor, ids.role),
+      ).resolves.toMatchObject({
+        outcome: "loaded",
+        view: {
+          overridable: false,
+          pauseReason: hold,
+          runNowBlocker: "paused",
+          state: "paused",
+          weekTimeZone: "UTC",
+        },
+      });
+    }
   });
 
   it("reads a Role with no pause and no cycle yet", async () => {
@@ -283,6 +315,17 @@ describe("autonomous sourcing advance read", () => {
       view({ decisionsSinceCycle: -1 }),
       view({ decisionsSinceCycle: undefined }),
       view({ monthResetsAt: "next month" }),
+      // The week's reset and time zone are always there and well formed.
+      view({ weekResetsAt: "next monday" }),
+      view({ weekResetsAt: undefined }),
+      view({ weekTimeZone: "" }),
+      view({ weekTimeZone: "x".repeat(65) }),
+      view({ weekTimeZone: undefined }),
+      view({ weekTimeZone: 7 }),
+      // A hold is a pause that Resume does not lift.
+      view({ overridable: true, pauseReason: "member_paused" }),
+      view({ overridable: true, pauseReason: "weekly_target_met" }),
+      view({ pauseReason: "weekly_target_met", state: "starting" }),
       view({ pausedAt: "soon" }),
       view({ latestCycle: { ...advanceJson.latestCycle, extra: 1 } }),
       view({ latestCycle: { ...advanceJson.latestCycle, cycleNumber: 0 } }),
