@@ -208,17 +208,18 @@ async function main(): Promise<void> {
        made_candidacies as (
          insert into app.candidacies (id, role_id, person_id, current_pipeline_state, current_state_event_id,
            surfaced_at, origin)
-         select candidacy_id, role_id, person_id, 'client_passed', pg_catalog.gen_random_uuid(),
-           pg_catalog.transaction_timestamp() - interval '30 days', 'autonomous_sourcing'
-         from pg_catalog.unnest($3::uuid[], $4::uuid[], $5::uuid[]) as unit (person_id, role_id, candidacy_id))
+         select ($5::uuid[])[unit.n], ($4::uuid[])[unit.n], ($3::uuid[])[unit.n], 'client_passed',
+           pg_catalog.gen_random_uuid(), pg_catalog.transaction_timestamp() - interval '30 days',
+           'autonomous_sourcing'
+         from pg_catalog.generate_series(1, pg_catalog.cardinality($3::uuid[])) as unit (n))
        insert into app.outcome_events (source_kind, source_id, projection_version, person_id, role_id,
          company_id, occurred_at, stage, outcome, reason_list, reason_codes, employer_status, found_path,
          found_autonomous_result_id, found_search_id, training_use)
-       select step_row.source_kind, pg_catalog.gen_random_uuid(), 1, unit.person_id, unit.role_id, $1::uuid,
+       select step_row.source_kind, pg_catalog.gen_random_uuid(), 1, ($3::uuid[])[unit.n], ($4::uuid[])[unit.n], $1::uuid,
          pg_catalog.transaction_timestamp() - step_row.days * interval '1 day', step_row.stage,
          step_row.outcome, step_row.reason_list, '{}'::pg_catalog.text[], 'no_career_facts',
          'autonomous_search', pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid(), 'allowed'
-       from pg_catalog.unnest($3::uuid[], $4::uuid[]) as unit (person_id, role_id)
+       from pg_catalog.generate_series(1, pg_catalog.cardinality($3::uuid[])) as unit (n)
        cross join (values
          ('autonomous_review_decision', 'cpl_reviewed', 'approved', 'autonomous_review_quick_picks', 60),
          ('submission_decision', 'client_decided', 'passed', null, 20))
