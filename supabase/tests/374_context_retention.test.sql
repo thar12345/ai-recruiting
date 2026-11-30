@@ -774,9 +774,11 @@ select is(pg_temp.start(12)->>'outcome', 'not_extractable', 'an item redacted by
 select pg_temp.keep('rq', private.requeue_context_item_extractions(25, pg_temp.c(900)));
 reset role;
 set local role provena_migrator;
-select is((select pg_catalog.count(*)::integer from app.context_item_extractions as extraction_row
-  where extraction_row.item_id = any (array[pg_temp.c(112), pg_temp.c(113), pg_temp.c(131)])), 0,
-  'the requeue sweep gave no attempt to a redacted item');
+select is((select pg_catalog.string_agg(extraction_row.item_id::text || ':' || extraction_row.status || ':' || extraction_row.attempt_number::text,
+    ',' order by extraction_row.item_id) from app.context_item_extractions as extraction_row
+  where extraction_row.item_id = any (array[pg_temp.c(112), pg_temp.c(113), pg_temp.c(131)])),
+  pg_temp.c(112)::text || ':extracted:1',
+  'the requeue sweep gave no new attempt to a redacted item, only the finished one of 12 remains');
 reset role;
 
 -- The Brain cannot cite a redacted segment: a publish that names Beta's redacted item fails closed.
@@ -852,7 +854,7 @@ reset role;
 set local role provena_migrator;
 select is(pg_temp.res('t7'), jsonb_build_object('outcome', 'redacted', 'datedCount', 2, 'clearedCount', 0,
   'redactedCount', 1, 'hasMore', false), 'an item received after the Company''s day is dated and not redacted');
-select is(pg_temp.istate(75) || '|' || pg_temp.istate(76), 'redacted:retention:true:0|complete:-:false:1',
+select is(pg_temp.istate(75) || '|' || pg_temp.istate(76), 'redacted:retention:true:0|complete:-:false:2',
   'the old item is redacted and the one that arrived 10 days ago stays');
 select is(pg_temp.days_left(76)::text || ':' || pg_temp.days_left(75)::text, '80:-10',
   'its day is 90 days after it was received, and the old item''s is its own 90 days');
