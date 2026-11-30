@@ -42,16 +42,16 @@ or repair a blocked batch. The state machine is
    failed-application-release or schema-incompatibility runbook for repair.
 7. **approval: EXPLICIT.** Perform the concrete reviewed manual repair. Manual
    deploy and maintenance guards allow repair only when no batch exists, or when
-   the batch is blocked and automation is paused. The reviewed Outreach path uses
+   the batch is blocked and automation is paused. The reviewed LinkedIn path uses
    `release-candidate/<full-source-sha>` without changing the production environment
    policy. The branch must equal the current green main commit. Dispatch production
-   preparation and snapshot with `source_profile=outreach` on that same candidate;
+   preparation and snapshot with `source_profile=linkedin` on that same candidate;
    after successful staging, snapshot and restore proof, dispatch
-   `deploy-production.yml` with `outreach_contract_bridge=true` and no release batch.
+   `deploy-production.yml` with `linkedin_production_bridge=true` and no release batch.
    All closed-gate, drain, maintenance, target and backup checks still apply.
    After the bridge succeeds, restore the approved environment gate settings and
    redeploy staging normally at the same source. Then dispatch production on the
-   same candidate with `restore_outreach_gates=true`, `outreach_contract_bridge=false`
+   same candidate with `restore_outreach_gates=true`, `linkedin_production_bridge=false`
    and no release batch. This requires successful production release proof for that
    candidate and uses the ordinary compatibility checks. Verify the effective runtime
    gates before restoring Auth and release automation; changing GitHub variables alone
