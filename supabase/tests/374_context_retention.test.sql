@@ -587,8 +587,12 @@ select pg_temp.keep('a_v1', pg_temp.pub(1, 21, null, 0, pg_temp.secs('company', 
 select pg_temp.keep('a_v2', pg_temp.pub(2, 21, null, 1, pg_temp.secs('company', array['founders_and_team']),
   pg_catalog.jsonb_build_array(pg_temp.itm('founders_and_team', 1, 'Alpha was founded in Lisbon in 2019', 2,
     pg_catalog.jsonb_build_array(pg_temp.seg(1, 2, 1, 'founded in Lisbon in 2019'))))));
+reset role;
+set local role provena_migrator;
 select pg_temp.keep('a_v3', pg_temp.edit(21, null, 2, pg_temp.secs('company', array['selling_points']),
   pg_catalog.jsonb_build_array(pg_temp.member_item('selling_points', 1, 'Alpha tracks carriers in real time.', 3))));
+reset role;
+set local role provena_worker;
 select pg_temp.keep('a_r51', pg_temp.pub(3, 21, 51, 0, pg_temp.secs('role', array['must_have']),
   pg_catalog.jsonb_build_array(pg_temp.itm('must_have', 1, 'Needs five years of Rust', 4,
     pg_catalog.jsonb_build_array(pg_temp.seg(1, 3, 1, 'needs five years of Rust'))))));
@@ -1103,8 +1107,8 @@ insert into app.mcp_oauth_authorization_requests (id, handle_hash, oauth_client_
   (pg_temp.c(723), pg_temp.h('r723'), pg_temp.c(101), 'https://claude.ai/api/mcp/auth_callback', pg_catalog.repeat('a', 43),
     'https://mcp.example.test/mcp', array['context:write'], 'state', pg_catalog.now() - interval '1 hour',
     pg_catalog.now() - interval '50 minutes', null);
-select is(pg_temp.sweep_counts(), '2:2:10:3',
-  'the rows to sweep are in place, with the six requests the doors remembered');
+select is(pg_temp.sweep_counts(), '2:2:11:3',
+  'the rows to sweep are in place, with the seven requests the doors remembered');
 reset role;
 set local role provena_worker;
 select pg_temp.keep('s1', pg_temp.sweep(1));
