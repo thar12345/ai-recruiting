@@ -747,8 +747,8 @@ select is(pg_temp.q($q$select string_agg(attribute_row.attname, ',' order by att
     and not attribute_row.attisdropped and attribute_row.attnum > (select active_row.attnum
       from pg_catalog.pg_attribute as active_row
       where active_row.attrelid = attribute_row.attrelid and active_row.attname = 'active_key')$q$),
-  'learning_prompt_version_id,test_cycle_id,training_cycle_id,learning_cutoff_at,learning_status,learning_stop_reason,learning_attempt_count,learning_current_ai_run_id,learning_cost_micro_usd,learnings_json,examples_json,training_decision_count,training_excluded_consent_count,skipped_before_cutoff_count,human_lines_kept,human_lines_screened_out,agent_lines_written,examples_written,examples_filled,dropped_uncited,dropped_mixed_outcome,dropped_protected,dropped_personal_data,dropped_duplicate,dropped_dismissed,dropped_over_limit',
-  'the replay row gains exactly the learning columns, after PRO-662''s, and its status and generated key are not among them');
+  'learning_prompt_version_id,test_cycle_id,training_cycle_id,learning_cutoff_at,learning_status,learning_stop_reason,learning_attempt_count,learning_current_ai_run_id,learning_cost_micro_usd,learnings_json,examples_json,training_decision_count,training_excluded_consent_count,skipped_before_cutoff_count,human_lines_kept,human_lines_screened_out,agent_lines_written,examples_written,examples_filled,dropped_uncited,dropped_mixed_outcome,dropped_protected,dropped_personal_data,dropped_duplicate,dropped_dismissed,dropped_over_limit,fit_max_model_calls,fit_brief_id',
+  'the replay row gains exactly the learning columns, after PRO-662''s, then the two of the fit replay, and its status and generated key are not among them');
 select is(pg_temp.q($q$select string_agg(constraint_row.conname, ',' order by constraint_row.conname)
   from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.autonomous_sourcing_replay_training_decisions'::pg_catalog.regclass$q$),

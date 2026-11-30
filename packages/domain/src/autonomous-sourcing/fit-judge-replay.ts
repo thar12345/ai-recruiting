@@ -171,7 +171,6 @@ export const autonomousFitJudgeReplayReportOutcomes = Object.freeze([
   "loaded",
   "not_found",
   "compare_not_found",
-  "invalid_request",
 ] as const);
 export type AutonomousFitJudgeReplayReportOutcome =
   (typeof autonomousFitJudgeReplayReportOutcomes)[number];

@@ -3426,6 +3426,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 521"]),
     version: "20261130074140",
   }),
+  Object.freeze({
+    filename: "20261130105750_autonomous_sourcing_fit_judge_replay.sql",
+    name: "autonomous_sourcing_fit_judge_replay",
+    statements: Object.freeze(["select 522"]),
+    version: "20261130105750",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5296,7 +5302,7 @@ test("retires the LinkedIn staging bridge once the head moves past its reviewed 
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261130074140");
+    assert.equal(MAX_SCHEMA_REVISION, "20261130105750");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130074140");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

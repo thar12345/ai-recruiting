@@ -1244,7 +1244,12 @@ describe("schema compatibility", () => {
     // drops an undo entry, an older web build would fail to parse a decision list that holds one, and
     // an older worker calls a learning door that refuses an undo head, so both minimums move with the
     // head. The ledger floor moves with them: an older build fails readiness instead of a click.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130074140");
+    // The fit judge replay adds nullable columns, widened checks and doors only the operator CLI and
+    // the worker's replay function call, and replaces one helper with the same signature and shape. Only
+    // the worker depends on it, so the worker minimum moves with the head. The ledger floor and the web
+    // minimum stay at the previous head: no web build calls anything new, and an older worker never
+    // reaches the replay's event.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130105750");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1418,7 +1423,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130074140");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130074140");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130105750");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130074140");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

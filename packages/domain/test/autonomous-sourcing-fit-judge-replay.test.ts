@@ -195,7 +195,6 @@ describe("the fit replay's names", () => {
       "loaded",
       "not_found",
       "compare_not_found",
-      "invalid_request",
     ]);
     expect(autonomousFitJudgeReplayInvalidReasons).toEqual([
       "output_invalid",
