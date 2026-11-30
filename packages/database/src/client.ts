@@ -185,6 +185,8 @@ import type {
   PersonProfileRefreshWorkerPort,
   RoleTalentStudyMemberPort,
   RoleTalentStudyWorkerPort,
+  RoleTargetMemberPort,
+  RoleTargetWorkerPort,
   TalentPoolMemberPort,
   TalentPoolWorkerPort,
   TenureBaselineWorkerPort,
@@ -389,6 +391,7 @@ import {
   createPersonCareerFactsRepository,
   createPersonProfileRefreshRepository,
   createRoleTalentStudyRepository,
+  createRoleTargetRepository,
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
   createTalentPoolRepository,
@@ -674,6 +677,8 @@ export interface Database
     PersonProfileRefreshWorkerPort,
     RoleTalentStudyMemberPort,
     RoleTalentStudyWorkerPort,
+    RoleTargetMemberPort,
+    RoleTargetWorkerPort,
     TalentPoolMemberPort,
     TalentPoolWorkerPort,
     TenureBaselineWorkerPort,
@@ -1427,6 +1432,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const talentPool = createTalentPoolRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleTargets = createRoleTargetRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6860,6 +6869,95 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return talentPool.loadTalentPoolForMember(...arguments_);
+    },
+    requestRoleTargetRanking: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["requestRoleTargetRanking"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.requestRoleTargetRanking(...arguments_);
+    },
+    walkRoleTargetRankingRoles: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["walkRoleTargetRankingRoles"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.walkRoleTargetRankingRoles(...arguments_);
+    },
+    loadRoleTargetRankingState: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["loadRoleTargetRankingState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRankingState(...arguments_);
+    },
+    readRoleTargetCandidates: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["readRoleTargetCandidates"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.readRoleTargetCandidates(...arguments_);
+    },
+    publishRoleTargetRecommendations: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["publishRoleTargetRecommendations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.publishRoleTargetRecommendations(...arguments_);
+    },
+    loadRoleTargetRecommendations: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["loadRoleTargetRecommendations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRecommendations(...arguments_);
+    },
+    loadRoleTargetRecommendationChanges: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["loadRoleTargetRecommendationChanges"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRecommendationChanges(...arguments_);
+    },
+    requestRoleTargetRankingForMember: async (
+      ...arguments_: Parameters<
+        RoleTargetMemberPort["requestRoleTargetRankingForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTargets.requestRoleTargetRankingForMember(...arguments_);
+    },
+    loadRoleTargetRecommendationsForMember: async (
+      ...arguments_: Parameters<
+        RoleTargetMemberPort["loadRoleTargetRecommendationsForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRecommendationsForMember(...arguments_);
+    },
+    loadRoleTargetRecommendationChangesForMember: async (
+      ...arguments_: Parameters<
+        RoleTargetMemberPort["loadRoleTargetRecommendationChangesForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRecommendationChangesForMember(
+        ...arguments_,
+      );
     },
     loadOutcomeFunnelForRoleForMember: async (
       ...arguments_: Parameters<
