@@ -798,6 +798,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.person_moves",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_profile_refreshes",
+      "disposition": "exported"
+    },
+    {
       "name": "app.person_profile_snapshots",
       "disposition": "exported"
     },
