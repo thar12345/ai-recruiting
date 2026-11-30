@@ -106,6 +106,7 @@ import { createResearchMarketNews } from "../../../inngest/research-market-news"
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
 import { createRefreshPersonProfile } from "../../../inngest/refresh-person-profile";
+import { createRunRoleTalentStudy } from "../../../inngest/run-role-talent-study";
 import { createComputeTenureBaselines } from "../../../inngest/compute-tenure-baselines";
 import { createDerivePersonCareerFacts } from "../../../inngest/derive-person-career-facts";
 import { createProjectOutcomeEvents } from "../../../inngest/project-outcome-events";
@@ -191,6 +192,7 @@ import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-p
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
 import { createMarketCompanyEnrichment } from "../../../lib/market-company-enrichment";
 import { createPersonProfileRefreshProvider } from "../../../lib/person-profile-refresh";
+import { createRoleTalentSample } from "../../../lib/role-talent-study";
 import { createMarketHeadcountHistory } from "../../../lib/market-headcount-history";
 import { isTalentIntelligenceProviderAvailable } from "../../../lib/talent-intelligence";
 import {
@@ -348,6 +350,8 @@ function createHandlers(config: WorkflowsConfig) {
   const marketCompanyEnrichment = createMarketCompanyEnrichment(config);
   // The profile refresh pays Crustdata unattended by the same rule: the gate and the key, or no request is claimed.
   const personProfileRefresh = createPersonProfileRefreshProvider(config);
+  // The role study pays one Crustdata search per study unattended, by the same rule.
+  const roleTalentSample = createRoleTalentSample(config);
   // The daily market refresh spends money unattended, so it needs its own gate on top
   // of the shared Exa key; without both, every job it queues ends unavailable.
   const marketRefreshAvailable = isMarketRefreshAvailable(config);
@@ -715,6 +719,12 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           personProfileRefresh,
+          talentIntelligenceCrustdataAvailable,
+        ),
+        createRunRoleTalentStudy(
+          client,
+          database,
+          roleTalentSample,
           talentIntelligenceCrustdataAvailable,
         ),
         createDerivePersonCareerFacts(client, database),

@@ -686,6 +686,30 @@ export type PersonProfileRefreshRequestedEnvelope = z.infer<
   typeof personProfileRefreshRequestedEnvelopeSchema
 >;
 
+export const roleTalentStudyRequestedEventName =
+  "provena/role-talent-study.requested.v1" as const;
+
+/**
+ * `private.queue_role_talent_study` is the producer for this event, called by
+ * `private.request_role_talent_study_for_member` for a Member; the worker's sweep writes no event, because
+ * the function's own cron claims its studies. `recordId` is the queued `app.role_talent_studies` id. The
+ * brief, the companies compared with and every figure of a study stay in PostgreSQL and are reloaded by the
+ * claim, so the event only wakes the function.
+ */
+export const roleTalentStudyRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+export type RoleTalentStudyRequestedEnvelope = z.infer<
+  typeof roleTalentStudyRequestedEnvelopeSchema
+>;
+
 export const marketNewsResearchRequestedEventName =
   "provena/market-news.research.requested.v1" as const;
 
@@ -1168,6 +1192,11 @@ const outboxEventRegistrySource = {
   "provena/role-sending.setup.requested.v1": Object.freeze({
     lane: "interactive",
     schema: roleSendingSetupRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [roleTalentStudyRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: roleTalentStudyRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/sending.reconcile.requested.v1": Object.freeze({

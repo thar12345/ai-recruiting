@@ -350,7 +350,8 @@ export interface WorkflowsConfig
   readonly instantlyWebhookSecret?: string;
   /**
    * Selects the Crustdata adapters. With `TALENT_INTELLIGENCE_ENABLED` it also lets
-   * `refresh-market-company-enrichment-v1` make its monthly paid call for each tracked company.
+   * `refresh-market-company-enrichment-v1` make its monthly paid call for each tracked company, and
+   * `run-role-talent-study-v1` its one paid search for each role study.
    */
   readonly crustDataApiKey?: string;
   /**
@@ -371,7 +372,8 @@ export interface WorkflowsConfig
    * `reserveTalentIntelligenceSpend` answers `gate_closed`, so no talent
    * intelligence job makes a paid call; jobs that compute from stored data run.
    * With `CRUSTDATA_API_KEY` it also lets `refresh-market-company-enrichment-v1`
-   * enrich tracked companies, which otherwise answers `configuration_unavailable`.
+   * enrich tracked companies and `run-role-talent-study-v1` run its studies, which otherwise answer
+   * `configuration_unavailable`.
    */
   readonly talentIntelligenceEnabled: boolean;
   /**

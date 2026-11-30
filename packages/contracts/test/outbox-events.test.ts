@@ -21,6 +21,7 @@ import {
   outboxEventNames,
   outboxEventRegistry,
   personProfileRefreshRequestedEventName,
+  roleTalentStudyRequestedEventName,
   slackChannelCheckRequestedEventName,
   slackChannelInviteRequestedEventName,
   slackChannelProvisionRequestedEventName,
@@ -87,6 +88,7 @@ describe("outbox event registry", () => {
       "provena/role-brain.generate.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
+      "provena/role-talent-study.requested.v1",
       "provena/sending.reconcile.requested.v1",
       "provena/slack-channel.check.requested.v1",
       "provena/slack-channel.invite.requested.v1",
@@ -533,6 +535,48 @@ describe("outbox event registry", () => {
     }
     expect(
       validateOutboxEvent(personProfileRefreshRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a role study through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(roleTalentStudyRequestedEventName).toBe(
+      "provena/role-talent-study.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(roleTalentStudyRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(
+      roleTalentStudyRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(roleTalentStudyRequestedEventName);
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      roleTalentStudyRequestedEventName,
+    );
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // The brief and the figures never travel in the event: a strict envelope keeps them out.
+      { ...payload, briefFingerprint: "a".repeat(64) },
+      { ...payload, sampleSize: 30 },
+    ]) {
+      expect(
+        validateOutboxEvent(roleTalentStudyRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(roleTalentStudyRequestedEventName, 2, payload),
     ).toMatchObject({
       error: { code: "unsupported_schema_version" },
       ok: false,
@@ -1042,6 +1086,7 @@ describe("outbox event registry", () => {
       "provena/reply.classify.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
+      "provena/role-talent-study.requested.v1",
       "provena/sending.reconcile.requested.v1",
       "provena/slack-channel.check.requested.v1",
       "provena/slack-channel.invite.requested.v1",
@@ -1112,6 +1157,7 @@ describe("outbox event registry", () => {
       "provena/role-brain.generate.requested.v1": true,
       "provena/role-sending.mailbox.requested.v1": true,
       "provena/role-sending.setup.requested.v1": true,
+      "provena/role-talent-study.requested.v1": true,
       "provena/sending.reconcile.requested.v1": true,
       "provena/slack-channel.check.requested.v1": true,
       "provena/slack-channel.invite.requested.v1": true,

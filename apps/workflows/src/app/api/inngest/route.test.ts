@@ -17,6 +17,7 @@ import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-
 import { unavailableSourcingCompanyLookup } from "@provena/application";
 import {
   unavailableCrustPersonProfileRefresh,
+  unavailableRoleTalentSample,
   unavailableMarketCompanyEnrichment,
   unavailableMarketHeadcountHistory,
 } from "@provena/integrations/crust";
@@ -513,6 +514,17 @@ vi.mock("../../../inngest/refresh-person-profile", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../inngest/run-role-talent-study", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/run-role-talent-study")
+    >();
+  return {
+    ...actual,
+    createRunRoleTalentStudy: vi.fn(actual.createRunRoleTalentStudy),
+  };
+});
+
 vi.mock(
   "../../../inngest/run-market-refresh-request",
   async (importOriginal) => {
@@ -637,6 +649,7 @@ import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
 import { createRefreshPersonProfile } from "../../../inngest/refresh-person-profile";
+import { createRunRoleTalentStudy } from "../../../inngest/run-role-talent-study";
 import { createComputeTenureBaselines } from "../../../inngest/compute-tenure-baselines";
 import { createDerivePersonCareerFacts } from "../../../inngest/derive-person-career-facts";
 import { createProjectOutcomeEvents } from "../../../inngest/project-outcome-events";
@@ -673,7 +686,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 109,
+      function_count: 110,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1441,6 +1454,59 @@ describe("Inngest serve route", () => {
     expect(selected().provider).not.toBe(unavailableCrustPersonProfileRefresh);
   });
 
+  it("selects the role study only with the talent intelligence gate and the Crustdata key together", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{
+        crustDataApiKey: string;
+        exaApiKey: string;
+        talentIntelligenceEnabled: boolean;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      available: vi.mocked(createRunRoleTalentStudy).mock.lastCall![3],
+      provider: vi.mocked(createRunRoleTalentStudy).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableRoleTalentSample);
+
+    configured({ exaApiKey: "synthetic-exa-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableRoleTalentSample);
+
+    configured({ talentIntelligenceEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableRoleTalentSample);
+
+    configured({ crustDataApiKey: "synthetic-crust-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableRoleTalentSample);
+
+    configured({
+      crustDataApiKey: "synthetic-crust-key",
+      talentIntelligenceEnabled: true,
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(true);
+    expect(selected().provider).not.toBe(unavailableRoleTalentSample);
+  });
+
   it("selects company tracking only with the talent intelligence gate and the Exa key together", async () => {
     const lookup = { lookup: vi.fn(), provider: "exa" as const };
     const get = () =>
@@ -1996,6 +2062,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-run-autonomous-sourcing-cycle-v1-failure", 1],
         ["provena-workflows-run-market-refresh-request-v1", 1],
         ["provena-workflows-run-market-refresh-request-v1-failure", 1],
+        ["provena-workflows-run-role-talent-study-v1", 2],
         ["provena-workflows-send-linkedin-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
