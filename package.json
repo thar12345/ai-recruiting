@@ -42,6 +42,8 @@
     "local:autonomous-sourcing:trial": "tsx scripts/local/autonomous-sourcing-trial.ts",
     "local:ai:canary": "node --conditions=react-server --import tsx scripts/local/ai-account-canary.ts",
     "local:ai:agent-chat:record": "node --conditions=react-server --import tsx scripts/local/agent-chat-eval-record.ts",
+    "local:ai:fit-judge:record": "node --conditions=react-server --import tsx scripts/local/fit-judge-eval-record.ts",
+    "local:ai:move-read:record": "node --conditions=react-server --import tsx scripts/local/move-read-eval-record.ts",
     "local:ai:persona-writer:eval": "node --conditions=react-server --import tsx scripts/local/autonomous-sourcing-persona-writer-eval.ts",
     "local:ai:sourcing-chat:record": "node --conditions=react-server --import tsx scripts/local/sourcing-chat-eval-record.ts",
     "local:ai:sourcing-chat:compare": "tsx scripts/local/sourcing-chat-eval-compare.ts",

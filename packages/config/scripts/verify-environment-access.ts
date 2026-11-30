@@ -351,6 +351,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
   ["scripts/local/ai-account-canary.ts", new Set(["argv", "exitCode", "pid"])],
   ["scripts/local/agent-chat-eval-record.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/fit-judge-eval-record.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/move-read-eval-record.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/local/autonomous-sourcing-persona-writer-eval.ts",
     new Set(["argv", "exitCode"]),
