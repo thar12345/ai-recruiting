@@ -275,10 +275,11 @@ async function insertJob(
 export async function createCompanyBrainFixture(
   memberId: string,
   state: CompanyBrainFixtureState,
+  options?: Readonly<{ namePrefix: string }>,
 ): Promise<CompanyBrainFixture> {
   const suffix = randomUUID().slice(0, 8);
   const companyId = randomUUID();
-  const companyName = `Brain ${state} ${suffix}`;
+  const companyName = `${options?.namePrefix ?? `Brain ${state}`} ${suffix}`;
   const slug = `brain-${state.replaceAll("_", "-")}-${suffix}`;
   const owner = new Client({
     application_name: "provena_e2e_company_brain",
