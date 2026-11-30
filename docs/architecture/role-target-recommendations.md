@@ -105,7 +105,7 @@ No column holds a person, a profile, a URL or a domain. Row level security is on
 | `private.load_role_target_recommendations`                   | `provena_worker` | `loaded`, `role_not_found`.                                                                                     |
 | `private.load_role_target_recommendation_changes`            | `provena_worker` | `loaded`, `role_not_found`.                                                                                     |
 
-The changes door answers which companies entered, left or moved by at least `role_target_move_places` places against the previous set. Its first set has no previous one. `packages/database/src/client.ts` serves the three Member doors to the web runtime and the seven others to the worker runtime, and the adapter reads every answer with exact keys and a closed vocabulary.
+The changes door answers which companies entered, left or moved by more than `role_target_move_places` places against the previous set. Its first set has no previous one. `packages/database/src/client.ts` serves the three Member doors to the web runtime and the seven others to the worker runtime, and the adapter reads every answer with exact keys and a closed vocabulary.
 
 | Setting                                | Default | Member limits | Takes effect     |
 | -------------------------------------- | ------- | ------------- | ---------------- |
