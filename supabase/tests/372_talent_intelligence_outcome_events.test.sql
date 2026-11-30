@@ -49,6 +49,7 @@ grant select on ot_objects to public;
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
+grant provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.tid(p_n integer) returns uuid language sql immutable as $function$
   select ('00000000-0000-4000-8000-00000372' || pg_catalog.lpad(p_n::text, 4, '0'))::uuid
@@ -388,10 +389,10 @@ insert into app.autonomous_sourcing_searches (id, role_id, cycle_id, target_comp
    array['layoffs', 'rto_mandate']),
   (pg_temp.tid(42), pg_temp.tid(11), pg_temp.tid(9500), pg_temp.tid(32), pg_temp.tid(9502), null);
 insert into app.autonomous_sourcing_results (id, role_id, person_id, first_cycle_id, search_id,
-  target_company_id, reject_sample) values
-  (pg_temp.tid(51), pg_temp.tid(11), pg_temp.tid(21), pg_temp.tid(9500), pg_temp.tid(41), pg_temp.tid(31), false),
-  (pg_temp.tid(52), pg_temp.tid(11), pg_temp.tid(22), pg_temp.tid(9500), pg_temp.tid(42), pg_temp.tid(32), true),
-  (pg_temp.tid(53), pg_temp.tid(11), pg_temp.tid(23), pg_temp.tid(9500), pg_temp.tid(42), pg_temp.tid(32), false);
+  target_company_id, reject_sample, status) values
+  (pg_temp.tid(51), pg_temp.tid(11), pg_temp.tid(21), pg_temp.tid(9500), pg_temp.tid(41), pg_temp.tid(31), false, 'approved'),
+  (pg_temp.tid(52), pg_temp.tid(11), pg_temp.tid(22), pg_temp.tid(9500), pg_temp.tid(42), pg_temp.tid(32), true, 'rejected'),
+  (pg_temp.tid(53), pg_temp.tid(11), pg_temp.tid(23), pg_temp.tid(9500), pg_temp.tid(42), pg_temp.tid(32), false, 'approved');
 insert into app.autonomous_sourcing_judgements (id, role_id, result_id, cycle_id, batch_id, attempt, status,
   verdict, model_verdict, must_have_readings_json, anti_patterns_json, reason, invalid_reason,
   prompt_version_id, role_brain_version_id, profile_snapshot_id, projection_version, created_at) values
@@ -472,19 +473,19 @@ insert into app.candidate_state_events (id, candidacy_id, sequence_number, role_
 -- Chat path, Role 2 (and one result of Role 3): a provider run, an import run, a run still running.
 insert into app.sourcing_runs (id, role_id, run_number, source, source_import_id, strategy_version_id,
   strategy_id, role_brain_version_id, requested_by_member_id, status, started_at, completed_at, job_run_id,
-  correlation_id) values
+  correlation_id, cost_cap_micro_usd, query_variant_cap) values
   (pg_temp.tid(101), pg_temp.tid(12), 1, 'exa_search', null, pg_temp.tid(9100), pg_temp.tid(9101),
    pg_temp.tid(9102), pg_temp.tid(9200), 'completed', '2026-03-20T09:00:00Z', '2026-03-20T10:00:00Z',
-   pg_temp.tid(9103), pg_temp.tid(9104)),
+   pg_temp.tid(9103), pg_temp.tid(9104), 1000000, 5),
   (pg_temp.tid(102), pg_temp.tid(12), 2, 'candidate_csv', pg_temp.tid(9105), pg_temp.tid(9100),
    pg_temp.tid(9101), pg_temp.tid(9102), pg_temp.tid(9200), 'completed', '2026-03-21T09:00:00Z',
-   '2026-03-21T10:00:00Z', pg_temp.tid(9106), pg_temp.tid(9107)),
+   '2026-03-21T10:00:00Z', pg_temp.tid(9106), pg_temp.tid(9107), null, null),
   (pg_temp.tid(103), pg_temp.tid(12), 3, 'crust_search', null, pg_temp.tid(9100), pg_temp.tid(9101),
    pg_temp.tid(9102), pg_temp.tid(9200), 'running', '2026-03-22T09:00:00Z', null, pg_temp.tid(9108),
-   pg_temp.tid(9109)),
+   pg_temp.tid(9109), null, null),
   (pg_temp.tid(104), pg_temp.tid(13), 1, 'exa_search', null, pg_temp.tid(9110), pg_temp.tid(9111),
    pg_temp.tid(9112), pg_temp.tid(9200), 'completed', '2026-03-22T09:00:00Z', '2026-03-22T10:00:00Z',
-   pg_temp.tid(9113), pg_temp.tid(9114));
+   pg_temp.tid(9113), pg_temp.tid(9114), 1000000, 5);
 insert into app.sourcing_run_results (id, sourcing_run_id, role_id, strategy_version_id, person_id,
   candidacy_id, profile_snapshot_id, provider_rank, is_net_new, eligibility, exclusion_reason,
   review_disposition, match_rank, signal_scores_json, band, code_checklist_evidence_json) values
@@ -577,7 +578,7 @@ insert into app.messages (id, conversation_id, company_id, role_id, candidacy_id
   (pg_temp.tid(131), pg_temp.tid(9400), pg_temp.tid(2), pg_temp.tid(12), pg_temp.tid(85), pg_temp.tid(24),
    'email', 'inbound', 'person', pg_temp.tid(24), 'PRIVATE_SUBJECT', 'PRIVATE_BODY', pg_temp.tid(9401),
    'received', '2026-03-27T09:00:00Z'),
-  (pg_temp.tid(132), pg_temp.tid(9402), pg_temp.tid(2), pg_temp.tid(12), null, pg_temp.tid(25),
+  (pg_temp.tid(132), pg_temp.tid(9402), null, null, null, null,
    'email', 'inbound', 'person', pg_temp.tid(25), 'PRIVATE_SUBJECT', 'PRIVATE_BODY', pg_temp.tid(9401),
    'received', '2026-03-27T09:00:00Z');
 insert into app.reply_label_events (id, reply_message_id, from_label, to_label, source, ai_run_id, member_id,
@@ -1024,7 +1025,8 @@ select is(pg_temp.q($q$select after_id::text from app.outcome_projection_cursors
 reset role;
 set local session_replication_role = replica;
 set local role provena_migrator;
-update app.messages set candidacy_id = pg_temp.tid(86) where id = pg_temp.tid(132);
+update app.messages set company_id = pg_temp.tid(2), role_id = pg_temp.tid(12),
+  candidacy_id = pg_temp.tid(86), person_id = pg_temp.tid(25) where id = pg_temp.tid(132);
 reset role;
 set local session_replication_role = origin;
 set local role postgres;

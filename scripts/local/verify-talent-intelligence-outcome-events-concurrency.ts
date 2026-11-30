@@ -332,6 +332,7 @@ async function main(): Promise<void> {
     );
     assert.equal(linked[0]?.count, "0");
     step = "done";
+    console.log("Talent intelligence outcome events concurrency passed.");
   } catch (error) {
     console.error(`${failureMessage} Step: ${step}.`);
     if (error instanceof assert.AssertionError) {
