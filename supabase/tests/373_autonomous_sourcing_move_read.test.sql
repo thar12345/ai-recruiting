@@ -724,7 +724,8 @@ select is((select pg_catalog.string_agg(constraint_row.conname, ',' order by con
     and constraint_row.convalidated and constraint_row.contype in ('c', 'f', 'u', 'p')),
   'autonomous_sourcing_move_reads_ai_run_fkey,autonomous_sourcing_move_reads_attempts_check,'
   || 'autonomous_sourcing_move_reads_cost_check,autonomous_sourcing_move_reads_cycle_fkey,'
-  || 'autonomous_sourcing_move_reads_facts_check,autonomous_sourcing_move_reads_invalid_check,'
+  || 'autonomous_sourcing_move_reads_facts_check,autonomous_sourcing_move_reads_id_judgement_key,'
+  || 'autonomous_sourcing_move_reads_invalid_check,'
   || 'autonomous_sourcing_move_reads_judgement_fkey,autonomous_sourcing_move_reads_lock_version_check,'
   || 'autonomous_sourcing_move_reads_not_enough_check,autonomous_sourcing_move_reads_pkey,'
   || 'autonomous_sourcing_move_reads_prompt_fkey,autonomous_sourcing_move_reads_reading_check,'
@@ -740,7 +741,8 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
 select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_row.indexname collate pg_catalog."C")
   from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'autonomous_sourcing_move_reads'),
-  'autonomous_sourcing_move_reads_cycle_idx,autonomous_sourcing_move_reads_judgement_idx,'
+  'autonomous_sourcing_move_reads_cycle_idx,autonomous_sourcing_move_reads_id_judgement_key,'
+  || 'autonomous_sourcing_move_reads_judgement_idx,'
   || 'autonomous_sourcing_move_reads_pkey,autonomous_sourcing_move_reads_result_key,'
   || 'autonomous_sourcing_move_reads_role_idx', 'the table has its indexes');
 select is((select pg_catalog.string_agg(trigger_row.tgname || ':' || trigger_row.tgtype::text, ',' order by trigger_row.tgname collate pg_catalog."C")

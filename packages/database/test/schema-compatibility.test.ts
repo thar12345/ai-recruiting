@@ -1238,7 +1238,13 @@ describe("schema compatibility", () => {
     // minimum moves with the head. No web code calls the read yet, so the web minimum stays, and an
     // older build calls nothing that exists only here and reads nothing it cannot read, so the
     // ledger floor stays where the previous head left it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130055611");
+    // One-click review decisions add an undo kind to the review decisions, two web doors, a chain
+    // guard, an answer-only learning attempt for the worker and an answer-only replay for the
+    // operator, and replace seven readers whole. The web calls the two doors and its queue parser
+    // drops an undo entry, an older web build would fail to parse a decision list that holds one, and
+    // an older worker calls a learning door that refuses an undo head, so both minimums move with the
+    // head. The ledger floor moves with them: an older build fails readiness instead of a click.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130074140");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1411,9 +1417,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130041901");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130055611");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130074140");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130074140");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130074140");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
