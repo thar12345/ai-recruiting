@@ -4466,7 +4466,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge|--verify-linkedin-staging-bridge|--apply-linkedin-staging-bridge]",
     ),
   ]);
 });
@@ -4921,7 +4921,16 @@ test("production Sourcing preview reads project and compatibility without changi
       _inventory: readonly MigrationFile[],
       ...flags: (boolean | undefined)[]
     ) => {
-      assert.deepEqual(flags, [false, false, false, false, true, false, false]);
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+      ]);
     },
     waitForSsl: async () => {
       assert.fail("preview must not change SSL");
@@ -4947,6 +4956,7 @@ test("production Sourcing preview reads project and compatibility without changi
             false,
             false,
             true,
+            false,
             false,
           ]);
         },
@@ -5164,7 +5174,7 @@ test("client-mailbox maintenance admits all reviewed intermediate boundaries", (
   );
 });
 
-test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection head", async () => {
+test("admits only the reviewed LinkedIn staging bridge and keeps older bridges closed", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261030235629";
   let floor = "20261030202059";
@@ -5228,6 +5238,21 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
       false,
       true,
     );
+  const verifyLinkedInStaging = (
+    target: HostedDatabaseProvisioningConfig = staging,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
   try {
     assert.equal(MAX_SCHEMA_REVISION, "20261129175350");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081500");
@@ -5263,6 +5288,37 @@ test("retired client-mailbox bridge rejects the unreviewed LinkedIn connection h
     await assert.rejects(verifyProduction(staging));
     await assert.rejects(verifyProduction());
     await verifyHostedReleaseCompatibility(production, inventory);
+    await assert.rejects(verifyLinkedInStaging(production));
+    await assert.rejects(verifyLinkedInStaging({ ...staging, projectRef }));
+    for (const [head, minimum] of [
+      ["20261127080900", "20261117030958"],
+      ["20261127081000", "20261117030958"],
+      ["20261127081100", "20261117030958"],
+      ["20261127081200", "20261117030958"],
+      ["20261127081300", "20261127081300"],
+      ["20261127081400", "20261127081300"],
+      ["20261127081500", "20261127081500"],
+      ["20261127081600", "20261127081500"],
+      ["20261127081700", "20261127081500"],
+      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await verifyLinkedInStaging();
+      floor = "20261117094324";
+      await assert.rejects(verifyLinkedInStaging());
+    }
+    revision = "20261127071815";
+    floor = "20261117030958";
+    await assert.rejects(verifyLinkedInStaging());
+    revision = "20261127080900";
+    await assert.rejects(verifyHostedReleaseCompatibility(staging, inventory));
+    ledger = false;
+    await assert.rejects(verifyLinkedInStaging());
+    ledger = true;
+    stateFunction = false;
+    await assert.rejects(verifyLinkedInStaging());
+    stateFunction = true;
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),
     );
@@ -5372,7 +5428,16 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
       ...flags: (boolean | undefined)[]
     ) => {
       calls.push("compatibility");
-      assert.deepEqual(flags, [false, false, false, false, false, false, true]);
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+      ]);
     },
     waitForSsl: async () => {
       assert.fail("SSL is already enforced");
@@ -5449,4 +5514,91 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
     1,
   );
   assert.deepEqual(calls, ["projects list"]);
+});
+
+test("the LinkedIn staging CLI verifies and applies only in staging", async () => {
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      calls.push("provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(
+        args.slice(0, 2).join(" ") +
+          (args.includes("--dry-run") ? " --dry-run" : ""),
+      );
+      if (args[0] === "projects") return { status: 0, stdout: projectOutput() };
+      if (args[0] === "ssl-enforcement")
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            currentConfig: { database: true },
+            appliedSuccessfully: true,
+          }),
+        };
+      return { status: 0 };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      calls.push("compatibility");
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      ]);
+    },
+    waitForSsl: async () => {
+      assert.fail("SSL is already enforced");
+    },
+  };
+  for (const mode of [
+    "--verify-linkedin-staging-bridge",
+    "--apply-linkedin-staging-bridge",
+  ]) {
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(
+        ["production", mode],
+        dependencies,
+      ),
+      2,
+    );
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--verify-linkedin-staging-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, ["projects list", "compatibility"]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--apply-linkedin-staging-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "db push",
+    "provision",
+  ]);
 });
