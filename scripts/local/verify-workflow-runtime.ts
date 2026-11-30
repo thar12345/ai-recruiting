@@ -56,6 +56,7 @@ const enrichmentCleanupTimeoutMilliseconds = 75_000;
 // Scoped recovery waits out the real 120-second ambiguous provider-effect lease,
 // in addition to restoring and checking its isolated database.
 const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
+const simulatedAssistantIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
@@ -74,6 +75,8 @@ const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
 const contextBrainBuildIntegrationModule =
   "./apps/workflows/testkit/verify-context-brain-build-integration.ts";
+const simulatedAssistantIntegrationModule =
+  "./scripts/client-connect/verify-simulated-assistant-integration.ts";
 const sourcingChatIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const sourcingRunIntegrationModule =
@@ -323,11 +326,14 @@ function parseJson(output: string): Record<string, unknown> | undefined {
   }
 }
 
-function startPnpm(arguments_: readonly string[]): ChildProcess {
+function startPnpm(
+  arguments_: readonly string[],
+  environmentOverride: Readonly<Record<string, string>> = {},
+): ChildProcess {
   return spawn(pnpmCommand, arguments_, {
     cwd: repositoryRoot,
     detached: process.platform !== "win32",
-    env: providerFreeTestEnvironment(),
+    env: { ...providerFreeTestEnvironment(), ...environmentOverride },
     stdio: "inherit",
   });
 }
@@ -1427,6 +1433,47 @@ async function verifyContextBrainBuild(): Promise<void> {
   );
 }
 
+/**
+ * Run the simulated client assistant through the connector's real OAuth routes and tools over HTTP,
+ * for two connections of one Company. The provider-free policy keeps the connector's gate closed, so
+ * this check starts its own workflows server with the gate on and stops it before the main server
+ * starts; no other check or server sees the gate open.
+ */
+async function verifySimulatedAssistant(): Promise<void> {
+  await runWorkflowRuntimeCheck("simulated-assistant", async () => {
+    const workflows = startPnpm(["--filter", "@provena/workflows", "start"], {
+      MCP_CONNECT_ENABLED: "1",
+    });
+    try {
+      await waitForJson(
+        "http://127.0.0.1:3001/api/health",
+        (body, response) => response.status === 200 && body.status === "ok",
+        workflows,
+      );
+      // The discovery document answers only with the gate on, so this also proves the override took.
+      await waitForJson(
+        "http://127.0.0.1:3001/.well-known/oauth-authorization-server",
+        (body, response) =>
+          response.status === 200 && typeof body.issuer === "string",
+        workflows,
+      );
+      await runWorkflowRuntimeIntegrationChild(
+        "simulated-assistant",
+        integrationModuleArguments(
+          simulatedAssistantIntegrationModule,
+          "verifySimulatedAssistantIntegration",
+        ),
+        {
+          timeoutMilliseconds: simulatedAssistantIntegrationTimeoutMilliseconds,
+        },
+      );
+    } finally {
+      await stopChild(workflows);
+    }
+    await waitForAvailableLocalPorts([3_001], portReleaseTimeoutMilliseconds);
+  });
+}
+
 /** Run persisted chat turns through the real dispatcher and worker with a fake
  * agent and fake tool ports. */
 async function verifySourcingChat(): Promise<void> {
@@ -1698,6 +1745,9 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
     await verifyContextBrainBuild();
+    // Both servers listen on port 3001 and only this one opens the connector's gate, so it runs and
+    // stops before the main workflows server starts.
+    await verifySimulatedAssistant();
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();

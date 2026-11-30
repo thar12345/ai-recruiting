@@ -128,6 +128,42 @@ test("a failing integration child names its scenario step when it reports one", 
   ]);
 });
 
+test("a failing simulated-assistant child is named with its stage and step and nothing it printed", async () => {
+  const reported: string[] = [];
+  await assert.rejects(
+    runWorkflowRuntimeIntegrationChild(
+      "simulated-assistant",
+      evalChild(
+        "process.stderr.write('Wren Calloway: synthetic-private-output\\nprovena_workflow_runtime_failure:exercise/items Error\\nprovena_workflow_runtime_failure:cleanup Error\\n'); process.exitCode = 1;",
+      ),
+      { report: (line) => reported.push(line) },
+    ),
+    (thrown: unknown) =>
+      thrown instanceof WorkflowRuntimeCheckFailure &&
+      smokeFailure.test(thrown.message),
+  );
+  assert.deepEqual(reported, [
+    "Workflow runtime check failed: check=simulated-assistant reason=exit_nonzero stage=exercise step=items cause=Error.",
+  ]);
+});
+
+test("a refused simulated-assistant check is named once with a redacted cause", async () => {
+  const reported: string[] = [];
+  await assert.rejects(
+    runWorkflowRuntimeCheck(
+      "simulated-assistant",
+      () => {
+        throw new Error("synthetic-private-output");
+      },
+      (line) => reported.push(line),
+    ),
+    WorkflowRuntimeCheckFailure,
+  );
+  assert.equal(reported.length, 1);
+  assert.match(reported[0] ?? "", /check=simulated-assistant reason=failed/u);
+  assert.doesNotMatch(reported[0] ?? "", /synthetic-private-output/u);
+});
+
 test("an integration child past its deadline is stopped and named", async () => {
   const reported: string[] = [];
   await assert.rejects(
