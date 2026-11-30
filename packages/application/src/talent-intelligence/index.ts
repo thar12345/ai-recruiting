@@ -184,6 +184,7 @@ export {
   type WriteTenureBaselinesPortResult,
 } from "./tenure-baseline.ts";
 export {
+  endAbandonedPersonProfileRefreshes,
   loadPersonProfileRefreshesForMember,
   personProfileRefreshStepBatchSize,
   queueReadyPoolProfileRefreshes,
@@ -205,6 +206,7 @@ export {
   type PersonProfileRefreshStepDependencies,
   type PersonProfileRefreshStepResult,
   type PersonProfileRefreshStoredRow,
+  type PersonProfileRefreshUpkeepResult,
   type PersonProfileRefreshView,
   type PersonProfileRefreshWorkerPort,
   type PersonProfileRefreshesView,
