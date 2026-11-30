@@ -448,7 +448,8 @@ insert into app.roles(id, company_id, title, status, time_zone, archived_at, cre
   (pg_temp.c(51), pg_temp.c(21), 'Acme Active Role', 'active', 'UTC', null, pg_temp.c(11), timestamptz '2026-11-01 00:00:00+00'),
   (pg_temp.c(52), pg_temp.c(21), 'Acme Second Role', 'active', 'UTC', null, pg_temp.c(11), timestamptz '2026-11-02 00:00:00+00'),
   (pg_temp.c(53), pg_temp.c(21), 'Acme Archived Role', 'archived', 'UTC', pg_catalog.now(), pg_temp.c(11), timestamptz '2026-11-03 00:00:00+00'),
-  (pg_temp.c(54), pg_temp.c(22), 'Beta Draft Role', 'draft', null, null, pg_temp.c(11), timestamptz '2026-11-04 00:00:00+00');
+  (pg_temp.c(54), pg_temp.c(22), 'Beta Draft Role', 'draft', null, null, pg_temp.c(11), timestamptz '2026-11-04 00:00:00+00'),
+  (pg_temp.c(55), pg_temp.c(22), 'Beta Archived Role', 'archived', 'UTC', pg_catalog.now(), pg_temp.c(11), timestamptz '2026-11-05 00:00:00+00');
 -- Context items. Every ordinary one has the four segments of pg_temp.texts. 1 is a Company-wide item of
 -- Acme, 2 and 25 belong to Acme's first Role, 3, 12 and 13 are long (two windows), 4 is still receiving,
 -- 5 was redacted, 9 was refused, 6 and 43 belong to Beta, 7 to the archived Company, and 8 needs more
@@ -477,9 +478,12 @@ select pg_temp.mkitem(49, pg_temp.c(21), null,
     from pg_catalog.generate_series(1, 9) as s));
 select pg_temp.mkitem(50, pg_temp.c(21), null, array['Item 50: a single short segment of text.']);
 -- 51 sees a Role archived mid-call, 52 and 53 are extracted, 54 is mid-call and 55 queued when 52, 54 and 55
--- are removed.
+-- are removed. 56 is a Role item and 57 a Company item that meet an archived Role of the wrong kind.
 select pg_temp.mkitem(n, pg_temp.c(21), null, pg_temp.texts(n)) from pg_catalog.generate_series(51, 55) as n;
 select pg_temp.mkevent(n) from pg_catalog.generate_series(51, 55) as n;
+select pg_temp.mkitem(56, pg_temp.c(21), pg_temp.c(51), pg_temp.texts(56));
+select pg_temp.mkitem(57, pg_temp.c(21), null, pg_temp.texts(57));
+select pg_temp.mkevent(n) from pg_catalog.generate_series(56, 57) as n;
 select pg_temp.mkevent(n) from pg_catalog.generate_series(1, 45) as n
   where n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 42, 43, 45) or n between 11 and 41;
 reset role;
@@ -771,6 +775,14 @@ select is(pg_temp.broken(23, pg_temp.f('role', pg_temp.c(54), 'must_have', 'orga
     pg_catalog.jsonb_build_array(pg_temp.q(1, 'freight software to mid-size logistics firms')))),
   'failed|1:extraction_failed:context_extraction_facts_invalid|0|failed:context_extraction_facts_invalid:calculated:1234:100',
   'a Role of another Company fails the attempt');
+select is(pg_temp.broken(57, pg_temp.f('role', pg_temp.c(55), 'must_have', 'organisation', 'Wants freight software.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'freight software to mid-size logistics firms')))),
+  'failed|1:extraction_failed:context_extraction_facts_invalid|0|failed:context_extraction_facts_invalid:calculated:1234:100',
+  'an archived Role of another Company fails the attempt');
+select is(pg_temp.broken(56, pg_temp.f('role', pg_temp.c(53), 'must_have', 'organisation', 'Wants freight software.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'freight software to mid-size logistics firms')))),
+  'failed|1:extraction_failed:context_extraction_facts_invalid|0|failed:context_extraction_facts_invalid:calculated:1234:100',
+  'an archived Role other than a Role item''s own fails the attempt');
 select pg_temp.go(24);
 select pg_temp.keep('r24', pg_temp.try_rec(24, pg_catalog.jsonb_build_array(
   pg_temp.f('role', pg_temp.c(53), 'must_have', 'organisation', 'Wants freight software.',

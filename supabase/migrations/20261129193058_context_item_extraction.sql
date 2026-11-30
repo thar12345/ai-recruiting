@@ -1103,8 +1103,8 @@ begin
   item_is_complete := item_row.status = 'complete';
   if p_outcome = 'succeeded' and fence_holds and item_is_complete then
     -- A Role archived while the call ran is a scope drop, not a broken fact: its facts are left out and
-    -- counted, and the attempt goes on. Only a Role of this Company counts, so a Role of another Company
-    -- stays an invalid fact below.
+    -- counted, and the attempt goes on. Only a Role the item may name counts, a Role of this Company and,
+    -- for a Role item, its own, so any other Role stays an invalid fact below.
     select coalesce(pg_catalog.jsonb_agg(fact_entry.value order by fact_entry.ordinality)
         filter (where not role_is_archived.archived), '[]'::pg_catalog.jsonb),
       (pg_catalog.count(*) filter (where role_is_archived.archived))::integer
@@ -1119,6 +1119,7 @@ begin
           select 1 from app.roles as role_row
           where role_row.id = (fact_entry.value ->> 'roleId')::uuid
             and role_row.company_id = extraction_row.company_id
+            and (extraction_row.role_id is null or role_row.id = extraction_row.role_id)
             and role_row.status = 'archived'::app.role_status)
         else false end as archived) as role_is_archived;
     if archived_role_total > 0 then
@@ -1235,7 +1236,7 @@ begin
 end
 $function$;
 comment on function private.record_context_extraction_window(uuid, text, integer, uuid, text, text, boolean, jsonb, jsonb, integer, integer, text, text, bigint, text) is
-  'Worker door that settles one model call and keeps what held up. Checks the shape (invalid_request, nothing written): a failed call carries a window error code and whether it can be retried, a succeeded call carries at most 60 facts and exactly the counts duplicate, privateIndividual, refused, returned, scope and unquoted, whose sum with the facts equals returned. It locks the item for share, the attempt, its job run, the window and the AI run, and answers not_found for a window or run that do not belong together. The call is settled first and priced by private.record_ai_run_cost whenever it was the window''s open run, so a provider charge is recorded even when the attempt has moved on; the run''s output holds the counts only. Then a different Inngest run answers stale; an item that is no longer complete cancels the attempt as item_unavailable; a recorded window answers already_recorded; a call that is not the window''s latest answers stale. A failed call that can be retried puts the window back to pending (retry); any other failure ends the attempt (failed). A succeeded call first leaves out the facts of a Role of the Company that was archived while the call ran, counted as scope drops in the attempt and in the run''s output, and the attempt goes on. The rest is checked fact by fact with private.context_extraction_fact_is_valid: one fact that does not hold, a Role of another Company included, ends the attempt as context_extraction_facts_invalid with nothing kept. Otherwise each fact is stored (an identical fact of the attempt is merged and counted, its quotes added up to five), the window is recorded and the counts are added to the attempt. Returns counts and outcome names only. Outcomes: recorded, already_recorded, retry, failed, stale, item_unavailable, not_found, invalid_request. Worker only.';
+  'Worker door that settles one model call and keeps what held up. Checks the shape (invalid_request, nothing written): a failed call carries a window error code and whether it can be retried, a succeeded call carries at most 60 facts and exactly the counts duplicate, privateIndividual, refused, returned, scope and unquoted, whose sum with the facts equals returned. It locks the item for share, the attempt, its job run, the window and the AI run, and answers not_found for a window or run that do not belong together. The call is settled first and priced by private.record_ai_run_cost whenever it was the window''s open run, so a provider charge is recorded even when the attempt has moved on; the run''s output holds the counts only. Then a different Inngest run answers stale; an item that is no longer complete cancels the attempt as item_unavailable; a recorded window answers already_recorded; a call that is not the window''s latest answers stale. A failed call that can be retried puts the window back to pending (retry); any other failure ends the attempt (failed). A succeeded call first leaves out the facts of a Role that was archived while the call ran and that the item may name (a Role of the Company and, for a Role item, its own Role), counted as scope drops in the attempt and in the run''s output, and the attempt goes on. The rest is checked fact by fact with private.context_extraction_fact_is_valid: one fact that does not hold, a Role of another Company included, ends the attempt as context_extraction_facts_invalid with nothing kept. Otherwise each fact is stored (an identical fact of the attempt is merged and counted, its quotes added up to five), the window is recorded and the counts are added to the attempt. Returns counts and outcome names only. Outcomes: recorded, already_recorded, retry, failed, stale, item_unavailable, not_found, invalid_request. Worker only.';
 
 create function private.complete_context_item_extraction(
   p_extraction_id uuid, p_workflow_run_id text, p_correlation_id uuid)
