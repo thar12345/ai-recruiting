@@ -1216,7 +1216,14 @@ describe("schema compatibility", () => {
     // sweep calls doors an older database does not have, and the web's start command does too, so
     // both minimums move with the head. An older build calls nothing that exists only here, so the
     // ledger floor stays where the previous head left it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129235314");
+    // The fit judge adds nullable columns to the judgements, replaced checks that keep every existing
+    // row valid, helpers, a replaced spend helper with the same signature and shape, an inactive
+    // prompt and seven worker doors: the six of the judge stage and a redaction door that wraps the
+    // one a deployed worker calls. The worker's round calls those doors, which an older database
+    // does not have, so the worker's minimum moves with the head. The web calls nothing new, so the
+    // web minimum stays, and an older build neither calls nor reads anything new, so the ledger floor
+    // stays where the previous head left it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130022912");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1390,7 +1397,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129235314");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129235314");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130022912");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
