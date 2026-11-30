@@ -236,6 +236,8 @@ test("the periods in SQL are the domain's", async () => {
   const sql = await retentionMigration();
   const helper = await newestFunction("context_retention_expires_at");
   assert.deepEqual(intervals(helper, "days"), [contextRetentionDays]);
+  const itemHelper = await newestFunction("context_item_retention_expires_at");
+  assert.deepEqual(intervals(itemHelper, "days"), [contextRetentionDays]);
   const sweep = await newestFunction("delete_expired_context_records");
   const refusals = between(
     sweep,

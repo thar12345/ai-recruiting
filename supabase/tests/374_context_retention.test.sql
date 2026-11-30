@@ -210,6 +210,18 @@ create function pg_temp.xstate(p_n integer) returns text language sql stable as 
   select coalesce(pg_catalog.string_agg(extraction_row.status || ':' || coalesce(extraction_row.error_code, '-'), ',' order by extraction_row.attempt_number), 'none')
   from app.context_item_extractions as extraction_row where extraction_row.item_id = pg_temp.c(100 + p_n);
 $fn$;
+create function pg_temp.live_citations(p_n integer) returns integer language sql stable as $fn$
+  select pg_catalog.count(*)::integer
+  from app.context_brain_item_evidence as evidence_row
+  join app.context_brain_items as brain_item_row on brain_item_row.id = evidence_row.item_id
+  join app.context_brain_versions as version_row on version_row.id = brain_item_row.version_id
+  where evidence_row.context_item_id = pg_temp.c(100 + p_n) and version_row.withdrawn_at is null;
+$fn$;
+create function pg_temp.build_states(p_company integer) returns text language sql stable as $fn$
+  select coalesce(pg_catalog.string_agg(coalesce(build_row.role_id::text, 'company') || ':' || build_row.reason || ':' || build_row.status,
+    ',' order by build_row.scope), 'none')
+  from app.context_brain_builds as build_row where build_row.company_id = pg_temp.c(p_company);
+$fn$;
 create function pg_temp.dated(p_n integer) returns boolean language sql stable as $fn$
   select item_row.retention_expires_at is not null from app.context_items as item_row where item_row.id = pg_temp.c(100 + p_n);
 $fn$;
@@ -317,7 +329,8 @@ insert into app.companies(id, name, slug, time_zone, created_by_member_id) value
   (pg_temp.c(23), 'Gamma Retention', 'gamma-retention', 'UTC', pg_temp.c(11)),
   (pg_temp.c(25), 'Epsilon Retention', 'epsilon-retention', 'UTC', pg_temp.c(11)),
   (pg_temp.c(26), 'Zeta Retention', 'zeta-retention', 'UTC', pg_temp.c(11)),
-  (pg_temp.c(29), 'Kappa Retention', 'kappa-retention', 'UTC', pg_temp.c(11));
+  (pg_temp.c(29), 'Kappa Retention', 'kappa-retention', 'UTC', pg_temp.c(11)),
+  (pg_temp.c(30), 'Mu Retention', 'mu-retention', 'UTC', pg_temp.c(11));
 insert into app.companies(id, name, slug, time_zone, status, archived_at, created_by_member_id)
 values (pg_temp.c(24), 'Delta Archived Retention', 'delta-archived-retention', 'UTC', 'archived',
   pg_catalog.now() - interval '100 days', pg_temp.c(11));
@@ -330,7 +343,8 @@ insert into app.roles(id, company_id, title, status, time_zone, archived_at, cre
   (pg_temp.c(55), pg_temp.c(24), 'Delta Open Role', 'active', 'UTC', null, pg_temp.c(11)),
   (pg_temp.c(56), pg_temp.c(26), 'Zeta Old Role', 'archived', 'UTC', pg_catalog.now() - interval '200 days', pg_temp.c(11)),
   (pg_temp.c(57), pg_temp.c(26), 'Zeta Paused Role', 'paused', 'UTC', null, pg_temp.c(11)),
-  (pg_temp.c(58), pg_temp.c(29), 'Kappa Open Role', 'active', 'UTC', null, pg_temp.c(11));
+  (pg_temp.c(58), pg_temp.c(29), 'Kappa Open Role', 'active', 'UTC', null, pg_temp.c(11)),
+  (pg_temp.c(63), pg_temp.c(30), 'Mu Open Role', 'active', 'UTC', null, pg_temp.c(11));
 insert into app.mcp_oauth_clients (id, client_id, kind, client_name, redirect_uris_json, metadata_checksum, metadata_fetched_at)
 values (pg_temp.c(101), 'https://retention.example.test/meta', 'cimd', 'Retention Client',
   '["https://claude.ai/api/mcp/auth_callback"]'::jsonb, pg_temp.h('client-101'), pg_catalog.now());
@@ -338,6 +352,7 @@ select pg_temp.mkconn(31, 21);
 select pg_temp.mkconn(33, 29);
 select pg_temp.mkconn(34, 29);
 select pg_temp.mkconn(35, 22);
+select pg_temp.mkconn(36, 30);
 insert into app.ai_runs (id, capability, prompt_version_id, provider, model, status, idempotency_key,
   input_manifest_json, completed_at)
 select pg_temp.c(81), 'context_brain_fixture', prompt_row.id, prompt_row.provider, prompt_row.model_default,
@@ -356,15 +371,15 @@ select pg_temp.mkitem(6, 21, null, null, 'complete', array['A Member item nobody
 select pg_temp.mkitem(7, 21, null, null, 'redacted', array['Gone already.']);
 select pg_temp.mkitem(8, 21, null, 31, 'receiving', array['Still arriving from the connector.']);
 -- Beta: 11 is cited and extracted, 12 is a connector item, 13 belongs to a Role.
-select pg_temp.mkitem(11, 22, null, null, 'complete', array['Beta ships container tracking to customs brokers.']);
-select pg_temp.mkitem(12, 22, null, 35, 'complete', array['Beta connector item.']);
-select pg_temp.mkitem(13, 22, 53, null, 'complete', array['Beta role item.']);
+select pg_temp.mkitem(11, 22, null, null, 'complete', array['Beta ships container tracking to customs brokers.'], p_age_days => 100);
+select pg_temp.mkitem(12, 22, null, 35, 'complete', array['Beta connector item.'], p_age_days => 100);
+select pg_temp.mkitem(13, 22, 53, null, 'complete', array['Beta role item.'], p_age_days => 100);
 -- Gamma: 21 and 22 are inputs of its Company build, 23 and 24 of its Role build.
-select pg_temp.mkitem(21, 23, null, null, 'complete', array['Gamma input one.']);
-select pg_temp.mkitem(22, 23, null, null, 'complete', array['Gamma input two.']);
-select pg_temp.mkitem(23, 23, 54, null, 'complete', array['Gamma role input three.']);
-select pg_temp.mkitem(24, 23, 54, null, 'complete', array['Gamma role input four.']);
-select pg_temp.mkitem(31, 24, null, null, 'complete', array['Delta archived Company text.']);
+select pg_temp.mkitem(21, 23, null, null, 'complete', array['Gamma input one.'], p_age_days => 100);
+select pg_temp.mkitem(22, 23, null, null, 'complete', array['Gamma input two.'], p_age_days => 100);
+select pg_temp.mkitem(23, 23, 54, null, 'complete', array['Gamma role input three.'], p_age_days => 100);
+select pg_temp.mkitem(24, 23, 54, null, 'complete', array['Gamma role input four.'], p_age_days => 100);
+select pg_temp.mkitem(31, 24, null, null, 'complete', array['Delta archived Company text.'], p_age_days => 100);
 select pg_temp.mkitem(41, 25, null, null, 'complete', array['Epsilon has no Role.']);
 select pg_temp.mkitem(51, 26, null, null, 'complete', array['Zeta has an open Role.']);
 select pg_temp.mkitem(61, 29, 58, 33, 'complete', array['Kappa connection 33 item.']);
@@ -372,10 +387,12 @@ select pg_temp.mkitem(62, 29, 58, 33, 'receiving', array['Kappa connection 33 it
 select pg_temp.mkitem(63, 29, 58, 34, 'complete', array['Kappa connection 34 item.']);
 select pg_temp.mkitem(64, 29, 58, 33, 'complete', array['Kappa connection 33 item received later.']);
 select pg_temp.mkitem(66, 29, 58, null, 'complete', array['Kappa Member item.']);
+select pg_temp.mkitem(101, 30, null, 36, 'complete', array['Mu builds drone dispatch software for farms.']);
+select pg_temp.mkitem(102, 30, null, null, 'complete', array['Mu Member item nobody cites.']);
 update app.context_items set received_at = pg_catalog.statement_timestamp() + interval '1 hour',
   receiving_expires_at = pg_catalog.statement_timestamp() + interval '25 hours', completed_at = pg_catalog.statement_timestamp() + interval '1 hour'
 where id = pg_temp.c(164);
-select pg_temp.mkevent(n) from pg_catalog.unnest(array[1, 2, 3, 4, 11, 12, 13, 61, 66]) as n;
+select pg_temp.mkevent(n) from pg_catalog.unnest(array[1, 2, 3, 4, 11, 12, 13, 61, 66, 101]) as n;
 reset role;
 
 
@@ -529,10 +546,15 @@ select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redacti
   values (%L, 'retention', 'company', 'completed', pg_catalog.now(), 1, 1, %L)$sql$, pg_temp.c(22), pg_temp.c(900))),
   'context_redactions_counts_check', 'a retention redaction keeps quotes, so it counts none');
 select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redactions (company_id, cause, scope, status,
+  completed_at, item_count, withdrawn_version_count, correlation_id)
+  values (%L, 'retention', 'company', 'completed', pg_catalog.now(), 1, 1, %L)$sql$,
+  pg_temp.c(22), pg_temp.c(900))), 'context_redactions_counts_check',
+  'only a deletion request withdraws versions');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redactions (company_id, cause, scope, status,
   item_id, requested_by_member_id, completed_at, item_count, withdrawn_version_count, correlation_id)
   values (%L, 'deletion_request', 'item', 'completed', %L, %L, pg_catalog.now(), 1, 1, %L)$sql$,
-  pg_temp.c(21), pg_temp.c(106), pg_temp.c(11), pg_temp.c(900))), 'context_redactions_counts_check',
-  'only a Company deletion withdraws versions');
+  pg_temp.c(21), pg_temp.c(106), pg_temp.c(11), pg_temp.c(900))), 'none',
+  'an item or connection request withdraws the versions that cite what it deleted');
 select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redactions (company_id, cause, scope, status,
   item_id, requested_by_member_id, completed_at, item_count, quote_count, correlation_id)
   values (%L, 'deletion_request', 'item', 'completed', %L, %L, pg_catalog.now(), 1, 2, %L)$sql$,
@@ -581,6 +603,12 @@ select pg_temp.keep('x3', pg_temp.extract(3, pg_catalog.jsonb_build_array(
 select pg_temp.keep('x11', pg_temp.extract(11, pg_catalog.jsonb_build_array(
   pg_temp.f('company', null, 'what_they_do', 'Beta ships container tracking to brokers.',
     pg_catalog.jsonb_build_array(pg_temp.q(1, 'container tracking to customs brokers'))))));
+select pg_temp.keep('x12', pg_temp.extract(12, pg_catalog.jsonb_build_array(
+  pg_temp.f('company', null, 'what_they_do', 'Beta also files customs paperwork.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'Beta connector item.'))))));
+select pg_temp.keep('x101', pg_temp.extract(101, pg_catalog.jsonb_build_array(
+  pg_temp.f('company', null, 'what_they_do', 'Mu builds dispatch software for farms.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'builds drone dispatch software for farms'))))));
 select pg_temp.keep('a_v1', pg_temp.pub(1, 21, null, 0, pg_temp.secs('company', array['what_they_do']),
   pg_catalog.jsonb_build_array(pg_temp.itm('what_they_do', 1, 'Alpha sells freight software to carriers', 1,
     pg_catalog.jsonb_build_array(pg_temp.seg(1, 1, 1, 'sells freight software to regional carriers'))))));
@@ -599,6 +627,9 @@ select pg_temp.keep('a_r51', pg_temp.pub(3, 21, 51, 0, pg_temp.secs('role', arra
 select pg_temp.keep('a_r59', pg_temp.pub(4, 21, 59, 0, pg_temp.secs('role', array['must_have']),
   pg_catalog.jsonb_build_array(pg_temp.itm('must_have', 1, 'Works from the Porto office', 5,
     pg_catalog.jsonb_build_array(pg_temp.seg(1, 4, 1, 'works from the Porto office'))))));
+select pg_temp.keep('m_v1', pg_temp.pub(7, 30, null, 0, pg_temp.secs('company', array['what_they_do']),
+  pg_catalog.jsonb_build_array(pg_temp.itm('what_they_do', 1, 'Mu builds drone dispatch software', 8,
+    pg_catalog.jsonb_build_array(pg_temp.seg(1, 101, 1, 'builds drone dispatch software for farms'))))));
 select pg_temp.keep('b_v1', pg_temp.pub(5, 22, null, 0, pg_temp.secs('company', array['what_they_do']),
   pg_catalog.jsonb_build_array(pg_temp.itm('what_they_do', 1, 'Beta ships container tracking', 6,
     pg_catalog.jsonb_build_array(pg_temp.seg(1, 11, 1, 'container tracking to customs brokers'))))));
@@ -625,18 +656,20 @@ update app.roles set status = 'archived', archived_at = pg_catalog.now() - inter
 update app.roles set status = 'archived', archived_at = pg_catalog.now() - interval '60 days' where id = pg_temp.c(54);
 reset role;
 select is((select pg_temp.res('x1') ->> 'outcome' || ':' || (pg_temp.res('x2') ->> 'outcome') || ':' || (pg_temp.res('x3') ->> 'outcome')
-    || ':' || (pg_temp.res('x11') ->> 'outcome')), 'extracted:extracted:extracted:extracted',
-  'four items have extracted facts with their quotes');
+    || ':' || (pg_temp.res('x11') ->> 'outcome') || ':' || (pg_temp.res('x12') ->> 'outcome')
+    || ':' || (pg_temp.res('x101') ->> 'outcome')), 'extracted:extracted:extracted:extracted:extracted:extracted',
+  'six items have extracted facts with their quotes');
 select is((select pg_temp.res('a_v1') ->> 'outcome' || ':' || (pg_temp.res('a_v2') ->> 'outcome') || ':' || (pg_temp.res('a_v3') ->> 'outcome')
     || ':' || (pg_temp.res('a_r51') ->> 'outcome') || ':' || (pg_temp.res('a_r59') ->> 'outcome')
-    || ':' || (pg_temp.res('b_v1') ->> 'outcome')), 'published:published:published:published:published:published',
+    || ':' || (pg_temp.res('b_v1') ->> 'outcome') || ':' || (pg_temp.res('m_v1') ->> 'outcome')),
+  'published:published:published:published:published:published:published',
   'the Brains cite the items by segment and quote');
 
 set local role provena_migrator;
 select is(pg_temp.brain_state(21), '3:3', 'the Company Brain points at its Member version after two composed ones');
 select is(pg_temp.version_flags(21), '1live,2live,3live', 'and none of its versions is withdrawn');
 select is(pg_temp.quotes_left(21), '3:3:4:0', 'Acme has three facts with their quotes and four evidence quotes');
-select is(pg_temp.quotes_left(22), '1:1:1:0', 'Beta has one fact with its quote and one evidence quote');
+select is(pg_temp.quotes_left(22), '2:2:1:0', 'Beta has two facts with their quotes and one evidence quote');
 select is(pg_temp.try_sql(pg_catalog.format($sql$update app.context_brain_item_evidence set quote = null,
   quote_removed_at = pg_catalog.now() where id = (select evidence_row.id from app.context_brain_item_evidence as evidence_row
   where evidence_row.context_item_id = %L)$sql$, pg_temp.c(101))), '55000',
@@ -719,7 +752,7 @@ select is(pg_temp.records('retention'), 'company:completed:1:0:0,company:complet
 select is((select pg_catalog.count(*)::integer from app.context_redactions as record_row
   where record_row.cause = 'retention' and record_row.requested_by_member_id is null and record_row.connection_id is null
     and record_row.item_id is null and record_row.completed_at is not null), 2, 'and a retention record has no Member and no target');
-select is(pg_temp.quotes_left(22), '1:1:1:0', 'the fact, its quote and the Brain evidence quote of Beta are kept');
+select is(pg_temp.quotes_left(22), '2:2:1:0', 'the facts, their quotes and the Brain evidence quote of Beta are kept');
 select is(pg_temp.brain_state(22) || ':' || pg_temp.version_flags(22), '1:1:1live',
   'the live Brain version of Beta is still current and not withdrawn');
 select is(pg_temp.event_count('provena/context-item.removed.v1') || ':' || pg_temp.audit_count('context_item.removed'), '0:0',
@@ -784,9 +817,9 @@ insert into app.companies(id, name, slug, time_zone, created_by_member_id)
 values (pg_temp.c(27), 'Eta Retention', 'eta-retention', 'UTC', pg_temp.c(11));
 insert into app.roles(id, company_id, title, status, time_zone, archived_at, created_by_member_id)
 values (pg_temp.c(61), pg_temp.c(27), 'Eta Old Role', 'archived', 'UTC', pg_catalog.now() - interval '150 days', pg_temp.c(11));
-select pg_temp.mkitem(71, 27);
-select pg_temp.mkitem(72, 27);
-select pg_temp.mkitem(73, 27);
+select pg_temp.mkitem(71, 27, p_age_days => 100);
+select pg_temp.mkitem(72, 27, p_age_days => 100);
+select pg_temp.mkitem(73, 27, p_age_days => 100);
 select pg_temp.mkevent(71);
 reset role;
 set local role provena_worker;
@@ -802,6 +835,28 @@ select is(pg_temp.res('t6'), jsonb_build_object('outcome', 'redacted', 'datedCou
 select is(pg_temp.records('retention', 27), 'company:completed:2:0:0,company:completed:1:0:0', 'each call wrote its own record');
 select is(pg_temp.res('eta_start') ->> 'outcome' || ':' || pg_temp.xstate(71), 'claimed:cancelled:item_unavailable',
   'an extraction still open for an item the clock redacted is cancelled with it');
+reset role;
+-- Theta: its Role was archived 150 days ago. An item received 100 days ago is past its day and one received 10 days
+-- ago keeps until 90 days after it arrived.
+set local role provena_migrator;
+insert into app.companies(id, name, slug, time_zone, created_by_member_id)
+values (pg_temp.c(28), 'Theta Retention', 'theta-retention', 'UTC', pg_temp.c(11));
+insert into app.roles(id, company_id, title, status, time_zone, archived_at, created_by_member_id)
+values (pg_temp.c(62), pg_temp.c(28), 'Theta Old Role', 'archived', 'UTC', pg_catalog.now() - interval '150 days', pg_temp.c(11));
+select pg_temp.mkitem(75, 28, p_age_days => 100);
+select pg_temp.mkitem(76, 28, p_age_days => 10);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('t7', pg_temp.redact());
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('t7'), jsonb_build_object('outcome', 'redacted', 'datedCount', 2, 'clearedCount', 0,
+  'redactedCount', 1, 'hasMore', false), 'an item received after the Company''s day is dated and not redacted');
+select is(pg_temp.istate(75) || '|' || pg_temp.istate(76), 'redacted:retention:true:0|complete:-:false:1',
+  'the old item is redacted and the one that arrived 10 days ago stays');
+select is(pg_temp.days_left(76)::text || ':' || pg_temp.days_left(75)::text, '80:-10',
+  'its day is 90 days after it was received, and the old item''s is its own 90 days');
+select is(pg_temp.clock_days(28), '-60', 'while the Company''s own day passed 60 days ago');
 reset role;
 set local role provena_worker;
 select is(private.redact_expired_context_items(0, pg_temp.c(900)), jsonb_build_object('outcome', 'invalid_request'),
@@ -1080,6 +1135,72 @@ select is(pg_temp.event_count('provena/context-item.removed.v1') || ':' || pg_te
   'the removal event and audit row are still written');
 reset role;
 
+-- A client's request reaches what a timed redaction kept. Beta's item 11 was emptied by the clock and still has a
+-- fact, its quote and a quote in the live Brain version; item 12 is a connector item with a fact and no evidence.
+set local role provena_migrator;
+select is(pg_temp.live_citations(11) || ':' || pg_temp.version_flags(22) || ':' || pg_temp.brain_state(22), '1:1live:1:1',
+  'the live Brain version of Beta cites item 11 before the request');
+reset role;
+set local role provena_web;
+select pg_temp.keep('rb_item', pg_temp.request('item', 22, p_item => 11, p_key => 810));
+reset role;
+set local role provena_worker;
+select pg_temp.keep('pb1', pg_temp.process());
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('rb_item') ->> 'outcome', 'recorded',
+  'a request for an item the clock emptied is recorded while a fact and a quote of it remain');
+select is(pg_temp.res('pb1'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'hasMore', false),
+  'it completes without counting the item again');
+select is(pg_temp.records('deletion_request', 22), 'item:completed:0:2:1',
+  'and records the fact quote it deleted, the evidence quote it emptied and the version it withdrew');
+select is(pg_temp.quotes_left(22), '1:1:0:1', 'only the fact of item 12 is left of Beta''s facts and quotes');
+select is(pg_temp.live_citations(11) || ':' || pg_temp.version_flags(22) || ':' || pg_temp.brain_state(22), '0:1out:2:-',
+  'no live version cites item 11 and the Brain points at none');
+select is(pg_temp.build_states(22) || ':' || pg_temp.event_count('provena/context-brain.compose.requested.v1'),
+  'company:item_removed:queued:3', 'a rebuild of the Company Brain was queued, with its event');
+reset role;
+set local role provena_web;
+select is(pg_temp.request('item', 22, p_item => 11, p_key => 811), jsonb_build_object('outcome', 'already_redacted', 'itemId', pg_temp.c(111)),
+  'an item with nothing left answers already_redacted');
+select pg_temp.keep('rb_conn', pg_temp.request('connection', 22, p_connection => 35, p_key => 812));
+reset role;
+set local role provena_worker;
+select pg_temp.keep('pb2', pg_temp.process());
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('pb2'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'hasMore', false),
+  'a request for a connection reaches the connector item the clock emptied');
+select is(pg_temp.records('deletion_request', 22), 'item:completed:0:2:1,connection:completed:0:1:0',
+  'and records the one fact quote it deleted');
+select is(pg_temp.quotes_left(22), '0:0:0:1', 'Beta holds no fact or quote left');
+reset role;
+
+-- A connection request over live items: the facts and quotes go with the text, the version that cites the connector
+-- item is withdrawn, and a rebuild is queued.
+set local role provena_migrator;
+select is(pg_temp.live_citations(101) || ':' || pg_temp.version_flags(30) || ':' || pg_temp.quotes_left(30), '1:1live:1:1:1:0',
+  'Mu has a live version that cites its connector item, a fact and its quote');
+reset role;
+set local role provena_web;
+select pg_temp.keep('rm_conn36', pg_temp.request('connection', 30, p_connection => 36, p_key => 813));
+reset role;
+set local role provena_worker;
+select pg_temp.keep('pm1', pg_temp.process());
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('pm1'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 1, 'hasMore', false),
+  'the connection request redacts the one item it sent');
+select is(pg_temp.records('deletion_request', 30), 'connection:completed:1:2:1',
+  'and records its fact quote, its evidence quote and the withdrawn version');
+select is(pg_temp.live_citations(101) || ':' || pg_temp.version_flags(30) || ':' || pg_temp.brain_state(30) || ':' || pg_temp.quotes_left(30),
+  '0:1out:2:-:0:0:0:1', 'no live version cites the deleted item and the Brain points at none');
+select is(pg_temp.build_states(30) || ':' || pg_temp.event_count('provena/context-brain.compose.requested.v1'),
+  'company:item_removed:queued:4', 'a rebuild of the Company Brain was queued, with its event');
+select is(pg_temp.istate(101) || '|' || pg_temp.istate(102), 'redacted:deletion_request:true:0|complete:-:false:1',
+  'the Member item of the Company stays');
+reset role;
+
 -- The sweeps.
 set local role provena_migrator;
 select pg_temp.mkitem(81, 29, 58, 33, 'receiving', null, 2);
@@ -1107,8 +1228,8 @@ insert into app.mcp_oauth_authorization_requests (id, handle_hash, oauth_client_
   (pg_temp.c(723), pg_temp.h('r723'), pg_temp.c(101), 'https://claude.ai/api/mcp/auth_callback', pg_catalog.repeat('a', 43),
     'https://mcp.example.test/mcp', array['context:write'], 'state', pg_catalog.now() - interval '1 hour',
     pg_catalog.now() - interval '50 minutes', null);
-select is(pg_temp.sweep_counts(), '2:2:11:3',
-  'the rows to sweep are in place, with the seven requests the doors remembered');
+select is(pg_temp.sweep_counts(), '2:2:14:3',
+  'the rows to sweep are in place, with the ten requests the doors remembered');
 reset role;
 set local role provena_worker;
 select pg_temp.keep('s1', pg_temp.sweep(1));

@@ -113,7 +113,7 @@ create table app.context_redactions (
   constraint context_redactions_counts_check check (
     item_count >= 0 and quote_count >= 0 and withdrawn_version_count >= 0
     and (cause <> 'retention' or quote_count = 0)
-    and ((cause = 'deletion_request' and scope = 'company') or withdrawn_version_count = 0))
+    and (cause = 'deletion_request' or withdrawn_version_count = 0))
 );
 
 create unique index context_redactions_pending_key
@@ -145,7 +145,7 @@ comment on column app.context_redactions.item_count is
 comment on column app.context_redactions.quote_count is
   'Fact quotes deleted with the facts of the redacted items, and, for a Company deletion, Brain evidence quotes emptied. Zero for a retention redaction, which keeps them.';
 comment on column app.context_redactions.withdrawn_version_count is
-  'Brain versions withdrawn by a Company deletion. Zero for every other row.';
+  'Brain versions withdrawn because their evidence cites an item a deletion request covered. Zero for every other row.';
 
 do $tables$
 declare t text;
@@ -172,8 +172,7 @@ alter table app.context_items
 comment on column app.context_items.content is
   'Raw text, removed when the item is redacted. Set exactly when the item is complete: the parts joined in order, with a byte-order mark removed and line endings changed to LF.';
 comment on column app.context_items.retention_expires_at is
-  'The day the retention sweep removes the text: 90 days after the Company''s last Role was archived, or after the Company was archived. Null while an open Role exists or while the Company has no Role. Written only by private.redact_expired_context_items, which keeps it equal to private.context_retention_expires_at.';
-comment on column app.context_items.receiving_expires_at is
+  'The day the retention sweep removes the text: the later of 90 days after the Company''s last Role was archived (or after the Company was archived) and 90 days after the item was received. Null while an open Role exists or while the Company has none. Written only by private.redact_expired_context_items, which keeps it equal to private.context_item_retention_expires_at.';comment on column app.context_items.receiving_expires_at is
   'An item still receiving at this time is never extracted and is deleted by private.delete_expired_context_records.';
 comment on column app.context_items.redaction_reason is
   'retention, deletion_request or member_removal, set exactly when the item is redacted. A redacted item keeps its title, origin, kind, source group, dates and digest and holds no text in its row or its segments.';
@@ -274,6 +273,30 @@ $function$;
 comment on function private.context_retention_expires_at(uuid) is
   'Internal read, granted to no role. The day the text of a Company''s items is redacted, or null. An active Company has none while it has a Role that is not archived, and none while it has no Role. Otherwise it is 90 UTC days after the latest of the Company''s archive date and its Roles'' archive dates, so an archived Company has a day whatever its Roles are doing. Null for an unknown Company. contextRetentionExpiresAt in the domain package is the same rule.';
 
+-- An item is redacted at the later of the Company's day and 90 days after it was received, so text
+-- that arrives after a Company went quiet is not redacted minutes later. contextItemRetentionExpiresAt
+-- in the domain package is the same rule.
+create function private.context_item_retention_expires_at(
+  p_company_expires_at timestamptz, p_received_at timestamptz)
+returns timestamptz language sql immutable security definer set search_path = '' as $function$
+  select case when p_company_expires_at is null or p_received_at is null then null
+    else greatest(p_company_expires_at,
+      pg_catalog.timezone('UTC', pg_catalog.timezone('UTC', p_received_at) + interval '90 days')) end
+$function$;
+comment on function private.context_item_retention_expires_at(timestamptz, timestamptz) is
+  'Internal read, granted to no role. The day one item''s text is redacted: null when the Company has no day, otherwise the later of the Company''s day and 90 UTC days after the item was received. A first run therefore redacts the old items of a Company that has been quiet for long, and keeps an item that arrived after the Company''s day until 90 days after it arrived.';
+
+-- Whether anything read out of an item outlives its text: a fact, or a Brain evidence quote that cites it.
+create function private.context_item_has_leftovers(p_item_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $function$
+  select exists (select 1 from app.context_facts as fact_row where fact_row.item_id = p_item_id)
+    or exists (
+      select 1 from app.context_brain_item_evidence as evidence_row
+      where evidence_row.context_item_id = p_item_id and evidence_row.quote is not null)
+$function$;
+comment on function private.context_item_has_leftovers(uuid) is
+  'Internal read, granted to no role. True while a fact of the item, or a Brain evidence quote that cites it, still exists. A timed redaction keeps both on purpose, so a deletion request for an item that is already redacted still has something to remove while this is true.';
+
 -- The Member door a client's deletion request is recorded through. The worker carries it out.
 create function private.request_context_deletion(
   p_actor_member_id uuid, p_actor_auth_user_id uuid, p_company_id uuid, p_scope text,
@@ -344,7 +367,7 @@ begin
     if item_state is null or item_state not in ('complete', 'redacted') then
       return pg_catalog.jsonb_build_object('outcome', 'not_found');
     end if;
-    if item_state = 'redacted' then
+    if item_state = 'redacted' and not private.context_item_has_leftovers(p_item_id) then
       return pg_catalog.jsonb_build_object('outcome', 'already_redacted', 'itemId', p_item_id);
     end if;
   end if;
@@ -388,7 +411,7 @@ begin
 end
 $function$;
 comment on function private.request_context_deletion(uuid, uuid, uuid, text, uuid, uuid, uuid, uuid) is
-  'Active-Member door that records a client''s request to delete context: one item (p_scope item with p_item_id), everything one connection sent (connection with p_connection_id) or everything for a Company (company with neither). Any active Member may record one, for an archived Company too. Checks in order: the Member pair (actor_forbidden), shape (invalid_request, nothing locked: the scope word, the ids that scope pairs with, a key and a correlation id), the idempotency key under the Member (replay the first answer, or idempotency_conflict for a different request), the Company (not_found; locked for share), the target (a connection of the Company in any state, an item of the Company that is complete or redacted, otherwise not_found; an item already redacted answers already_redacted with its id) and an identical pending request (already_pending with its id). Otherwise one pending request is written with one member audit row holding the Company, scope and target ids, and recorded for replay for 30 days. Nothing is redacted here: private.process_context_deletion_requests carries it out on the next run of the redaction job, at most five minutes later, for items received at or before the request. Never raises for a refusal and never returns text. Outcomes: recorded, already_pending, already_redacted, not_found, idempotency_conflict, invalid_request, actor_forbidden. Web only.';
+  'Active-Member door that records a client''s request to delete context: one item (p_scope item with p_item_id), everything one connection sent (connection with p_connection_id) or everything for a Company (company with neither). Any active Member may record one, for an archived Company too. Checks in order: the Member pair (actor_forbidden), shape (invalid_request, nothing locked: the scope word, the ids that scope pairs with, a key and a correlation id), the idempotency key under the Member (replay the first answer, or idempotency_conflict for a different request), the Company (not_found; locked for share), the target (a connection of the Company in any state, an item of the Company that is complete or redacted, otherwise not_found; an item already redacted answers already_redacted with its id when no fact or evidence quote read out of it is left, and otherwise is recorded so the request can remove them) and an identical pending request (already_pending with its id). Otherwise one pending request is written with one member audit row holding the Company, scope and target ids, and recorded for replay for 30 days. Nothing is redacted here: private.process_context_deletion_requests carries it out on the next run of the redaction job, at most five minutes later for a small one. A large request takes several runs, each of at most 300 items, because the job processes at most 30 batches of 10 items a run. It covers items received at or before the request. Never raises for a refusal and never returns text. Outcomes: recorded, already_pending, already_redacted, not_found, idempotency_conflict, invalid_request, actor_forbidden. Web only.';
 
 -- The worker door that carries pending deletion requests out.
 create function private.process_context_deletion_requests(p_limit integer, p_correlation_id uuid)
@@ -403,9 +426,11 @@ declare
   locked_company_id uuid;
   complete_ids uuid[];
   receiving_ids uuid[];
+  purge_ids uuid[];
   batch_total integer;
+  locked_total integer;
   scope_left boolean;
-  company_item_ids uuid[];
+  scope_item_ids uuid[];
   version_ids uuid[];
   brain_ids uuid[];
   brain_record record;
@@ -447,7 +472,9 @@ begin
       from app.context_items as item_row
       where item_row.company_id = request_row.company_id
         and item_row.received_at <= request_row.requested_at
-        and item_row.status in ('complete', 'receiving')
+        and (item_row.status in ('complete', 'receiving')
+          or (item_row.status = 'redacted' and exists (
+            select 1 from app.context_facts as fact_row where fact_row.item_id = item_row.id)))
         and (request_row.scope = 'company'
           or (request_row.scope = 'connection' and item_row.connection_id = request_row.connection_id)
           or (request_row.scope = 'item' and item_row.id = request_row.item_id))
@@ -456,8 +483,9 @@ begin
       for no key update)
     select
       pg_catalog.array_agg(locked.id) filter (where locked.status = 'complete'),
-      pg_catalog.array_agg(locked.id) filter (where locked.status = 'receiving')
-    into complete_ids, receiving_ids
+      pg_catalog.array_agg(locked.id) filter (where locked.status = 'receiving'),
+      pg_catalog.array_agg(locked.id) filter (where locked.status = 'redacted')
+    into complete_ids, receiving_ids, purge_ids
     from locked;
     if receiving_ids is not null then
       delete from app.context_item_parts where item_id = any (receiving_ids);
@@ -484,17 +512,28 @@ begin
       get diagnostics batch_quotes = row_count;
       delete from app.context_facts where item_id = any (complete_ids);
     end if;
+    -- An item a timed redaction already emptied keeps its facts and quotes on purpose. A client's
+    -- request removes them too, and the item is not counted again.
+    if purge_ids is not null then
+      delete from app.context_fact_quotes where item_id = any (purge_ids);
+      get diagnostics removed_count = row_count;
+      batch_quotes := batch_quotes + removed_count;
+      delete from app.context_facts where item_id = any (purge_ids);
+    end if;
     batch_quotes := coalesce(batch_quotes, 0);
     batch_total := coalesce(pg_catalog.cardinality(complete_ids), 0)
       + coalesce(pg_catalog.cardinality(receiving_ids), 0);
-    remaining := remaining - batch_total;
+    locked_total := batch_total + coalesce(pg_catalog.cardinality(purge_ids), 0);
+    remaining := remaining - locked_total;
     item_total := item_total + batch_total;
 
     scope_left := exists (
       select 1 from app.context_items as item_row
       where item_row.company_id = request_row.company_id
         and item_row.received_at <= request_row.requested_at
-        and item_row.status in ('complete', 'receiving')
+        and (item_row.status in ('complete', 'receiving')
+          or (item_row.status = 'redacted' and exists (
+            select 1 from app.context_facts as fact_row where fact_row.item_id = item_row.id)))
         and (request_row.scope = 'company'
           or (request_row.scope = 'connection' and item_row.connection_id = request_row.connection_id)
           or (request_row.scope = 'item' and item_row.id = request_row.item_id)));
@@ -506,60 +545,63 @@ begin
       exit;
     end if;
 
+    -- Nothing of the request is left to redact. The versions a Brain still serves from the items it
+    -- covered go too, for every scope: a build with no facts left ends nothing_to_build and would
+    -- leave them live. Company (held for share above), then the Company's open Roles, then the
+    -- Brains and their builds: the order the build queue takes them in.
     quote_total := batch_quotes;
     withdrawn_total := 0;
-    if request_row.scope = 'company' then
-      -- Company (held for share above), then the Company's open Roles, then the Brains and their
-      -- builds: the order the build queue takes them in.
-      perform 1
-      from app.roles as role_row
-      where role_row.company_id = request_row.company_id
-        and role_row.status <> 'archived'::app.role_status
-      order by role_row.id
-      for share;
-      company_item_ids := array(
-        select item_row.id from app.context_items as item_row
-        where item_row.company_id = request_row.company_id
-          and item_row.received_at <= request_row.requested_at);
-      delete from app.context_fact_quotes
-      where company_id = request_row.company_id and item_id = any (company_item_ids);
-      get diagnostics removed_count = row_count;
-      quote_total := quote_total + removed_count;
-      delete from app.context_facts
-      where company_id = request_row.company_id and item_id = any (company_item_ids);
+    perform 1
+    from app.roles as role_row
+    where role_row.company_id = request_row.company_id
+      and role_row.status <> 'archived'::app.role_status
+    order by role_row.id
+    for share;
+    scope_item_ids := array(
+      select item_row.id from app.context_items as item_row
+      where item_row.company_id = request_row.company_id
+        and item_row.received_at <= request_row.requested_at
+        and (request_row.scope = 'company'
+          or (request_row.scope = 'connection' and item_row.connection_id = request_row.connection_id)
+          or (request_row.scope = 'item' and item_row.id = request_row.item_id)));
+    delete from app.context_fact_quotes
+    where company_id = request_row.company_id and item_id = any (scope_item_ids);
+    get diagnostics removed_count = row_count;
+    quote_total := quote_total + removed_count;
+    delete from app.context_facts
+    where company_id = request_row.company_id and item_id = any (scope_item_ids);
 
-      select pg_catalog.array_agg(distinct version_row.id),
-        pg_catalog.array_agg(distinct version_row.brain_id) filter (where version_row.withdrawn_at is null)
-      into version_ids, brain_ids
-      from app.context_brain_item_evidence as evidence_row
-      join app.context_brain_items as brain_item_row on brain_item_row.id = evidence_row.item_id
-      join app.context_brain_versions as version_row on version_row.id = brain_item_row.version_id
-      where evidence_row.company_id = request_row.company_id
-        and evidence_row.kind = 'context_segment'
-        and evidence_row.context_item_id = any (company_item_ids);
-      if version_ids is not null then
-        withdrawal := private.withdraw_context_brain_versions(version_ids);
-        withdrawn_total := (withdrawal ->> 'withdrawnCount')::integer;
-      end if;
-      update app.context_brain_item_evidence
-      set quote = null, quote_removed_at = now_at
-      where company_id = request_row.company_id
-        and context_item_id = any (company_item_ids) and quote is not null;
-      get diagnostics removed_count = row_count;
-      quote_total := quote_total + removed_count;
-      if brain_ids is not null then
-        for brain_record in
-          select brain_row.company_id, brain_row.role_id
-          from app.context_brains as brain_row
-          where brain_row.id = any (brain_ids)
-          order by brain_row.id
-        loop
-          -- An archived Company or Role answers company_archived or role_archived: nothing to rebuild.
-          perform private.queue_context_brain_build(
-            brain_record.company_id, brain_record.role_id, 'item_removed', null, null, true,
-            p_correlation_id);
-        end loop;
-      end if;
+    select pg_catalog.array_agg(distinct version_row.id),
+      pg_catalog.array_agg(distinct version_row.brain_id) filter (where version_row.withdrawn_at is null)
+    into version_ids, brain_ids
+    from app.context_brain_item_evidence as evidence_row
+    join app.context_brain_items as brain_item_row on brain_item_row.id = evidence_row.item_id
+    join app.context_brain_versions as version_row on version_row.id = brain_item_row.version_id
+    where evidence_row.company_id = request_row.company_id
+      and evidence_row.kind = 'context_segment'
+      and evidence_row.context_item_id = any (scope_item_ids);
+    if version_ids is not null then
+      withdrawal := private.withdraw_context_brain_versions(version_ids);
+      withdrawn_total := (withdrawal ->> 'withdrawnCount')::integer;
+    end if;
+    update app.context_brain_item_evidence
+    set quote = null, quote_removed_at = now_at
+    where company_id = request_row.company_id
+      and context_item_id = any (scope_item_ids) and quote is not null;
+    get diagnostics removed_count = row_count;
+    quote_total := quote_total + removed_count;
+    if brain_ids is not null then
+      for brain_record in
+        select brain_row.company_id, brain_row.role_id
+        from app.context_brains as brain_row
+        where brain_row.id = any (brain_ids)
+        order by brain_row.id
+      loop
+        -- An archived Company or Role answers company_archived or role_archived: nothing to rebuild.
+        perform private.queue_context_brain_build(
+          brain_record.company_id, brain_record.role_id, 'item_removed', null, null, true,
+          p_correlation_id);
+      end loop;
     end if;
 
     update app.context_redactions
@@ -573,7 +615,7 @@ begin
 end
 $function$;
 comment on function private.process_context_deletion_requests(integer, uuid) is
-  'Worker door the redaction function calls to carry out pending deletion requests, oldest first, up to p_limit (1 to 100) items in all. Checks the shape (invalid_request). A request another session holds is skipped. For each request it locks the Company for share and then the items it covers that were received at or before the request, in id order, waiting for a lock (a deletion must finish): a complete item becomes redacted with its content and segment text cleared and the reason deletion_request, the facts and fact quotes read out of it are deleted and a queued or running extraction of it is cancelled as item_unavailable, and an item still receiving is deleted with its parts. A request whose items are not all done within the limit stays pending and the answer says hasMore. When none is left a Company-wide request also deletes the facts and fact quotes that remain of the Company''s items (those of items a timed redaction kept), withdraws every Brain version whose evidence cites them (taking the Company''s open Roles for share and then the Brains), empties the quotes of that evidence with quote_removed_at, and queues a rebuild of each Brain that lost a version through private.queue_context_brain_build (an archived Company or Role is not rebuilt). The request becomes completed with its item, quote and version counts. Items received after the request are not touched. Returns counts and whether more work waits, never an identifier or text. Outcomes: processed, invalid_request. Worker only.';
+  'Worker door the redaction function calls to carry out pending deletion requests, oldest first, up to p_limit (1 to 100) items in all. Checks the shape (invalid_request). A request another session holds is skipped. For each request it locks the Company for share and then the items it covers that were received at or before the request, in id order, waiting for a lock (a deletion must finish): a complete item becomes redacted with its content and segment text cleared and the reason deletion_request, the facts and fact quotes read out of it are deleted and a queued or running extraction of it is cancelled as item_unavailable, an item still receiving is deleted with its parts, and an item a timed redaction already emptied loses the facts and quotes that redaction kept (it is not counted again as an item). A request whose items are not all done within the limit stays pending and the answer says hasMore. When none is left, for every scope, it deletes the facts and fact quotes that remain of the covered items, withdraws every Brain version whose evidence cites them (taking the Company''s open Roles for share and then the Brains), empties the quotes of that evidence with quote_removed_at, and queues a rebuild of each Brain that lost a version through private.queue_context_brain_build (an archived Company or Role is not rebuilt), because a build with no facts left would otherwise leave those versions live. The request becomes completed with its item, quote and version counts. Items received after the request are not touched. Returns counts and whether more work waits, never an identifier or text. Outcomes: processed, invalid_request. Worker only.';
 
 -- The worker door that redacts items past their date.
 create function private.redact_expired_context_items(p_limit integer, p_correlation_id uuid)
@@ -612,8 +654,9 @@ begin
     where exists (
       select 1 from app.context_items as item_row
       where item_row.company_id = dated.company_id and item_row.status = 'complete'
-        and (item_row.retention_expires_at is distinct from dated.expires_at
-          or dated.expires_at <= now_at))
+        and (item_row.retention_expires_at is distinct from
+            private.context_item_retention_expires_at(dated.expires_at, item_row.received_at)
+          or private.context_item_retention_expires_at(dated.expires_at, item_row.received_at) <= now_at))
     order by dated.company_id
     limit scan_maximum
   loop
@@ -638,18 +681,19 @@ begin
       select item_row.id
       from app.context_items as item_row
       where item_row.company_id = candidate.company_id and item_row.status = 'complete'
-        and item_row.retention_expires_at is distinct from clock
+        and item_row.retention_expires_at is distinct from
+          private.context_item_retention_expires_at(clock, item_row.received_at)
       order by item_row.id
       for no key update skip locked),
     changed as (
       update app.context_items as item_row
-      set retention_expires_at = clock
+      set retention_expires_at = private.context_item_retention_expires_at(clock, item_row.received_at)
       from changing
       where item_row.id = changing.id
-      returning item_row.id)
+      returning item_row.retention_expires_at as new_date)
     select
-      (case when clock is null then 0 else pg_catalog.count(*) end)::integer,
-      (case when clock is null then pg_catalog.count(*) else 0 end)::integer
+      (pg_catalog.count(*) filter (where changed.new_date is not null))::integer,
+      (pg_catalog.count(*) filter (where changed.new_date is null))::integer
     into changed_dated, changed_cleared
     from changed;
     dated_total := dated_total + changed_dated;
@@ -657,7 +701,8 @@ begin
     if exists (
       select 1 from app.context_items as item_row
       where item_row.company_id = candidate.company_id and item_row.status = 'complete'
-        and item_row.retention_expires_at is distinct from clock) then
+        and item_row.retention_expires_at is distinct from
+          private.context_item_retention_expires_at(clock, item_row.received_at)) then
       more_exists := true;
     end if;
 
@@ -666,6 +711,7 @@ begin
         select item_row.id
         from app.context_items as item_row
         where item_row.company_id = candidate.company_id and item_row.status = 'complete'
+          and private.context_item_retention_expires_at(clock, item_row.received_at) <= now_at
         order by item_row.id
         limit remaining
         for no key update skip locked);
@@ -694,7 +740,8 @@ begin
       end if;
       if exists (
         select 1 from app.context_items as item_row
-        where item_row.company_id = candidate.company_id and item_row.status = 'complete') then
+        where item_row.company_id = candidate.company_id and item_row.status = 'complete'
+          and private.context_item_retention_expires_at(clock, item_row.received_at) <= now_at) then
         more_exists := true;
       end if;
     end if;
@@ -707,7 +754,7 @@ begin
 end
 $function$;
 comment on function private.redact_expired_context_items(integer, uuid) is
-  'Worker door the redaction function calls to keep retention dates current and to redact text past its date, up to p_limit (1 to 100) items in all. Checks the shape (invalid_request). It looks at up to 200 Companies in id order that have a complete item whose date differs from private.context_retention_expires_at, or whose clock has passed. Each Company is locked for update without waiting (a Company held by a Role being created or by another door is skipped and the answer says hasMore), the clock is read again under the lock, the dates of its complete items are written (datedCount for a day, clearedCount for none) and, when the day has passed, up to the remaining limit of its complete items that no one else holds are redacted with the reason retention: content and segment text cleared, title, origin, kind, source group, dates, digest and segment positions kept, and one completed record with the item count written. Facts, fact quotes and Brain evidence quotes of finished extractions are untouched, an extraction still queued or running for a redacted item is cancelled as item_unavailable, and no event or audit row is written. A second call finds nothing to change. Returns counts and whether more work waits, never an identifier or text. Outcomes: redacted, invalid_request. Worker only.';
+  'Worker door the redaction function calls to keep retention dates current and to redact text past its date, up to p_limit (1 to 100) items in all. Checks the shape (invalid_request). It looks at up to 200 Companies in id order that have a complete item whose date differs from private.context_item_retention_expires_at (the later of the Company''s day and 90 days after the item was received), or whose date has passed. Each Company is locked for update without waiting (a Company held by a Role being created or by another door is skipped and the answer says hasMore), the Company''s day is read again under the lock, the dates of its complete items are written (datedCount for a day, clearedCount for none) and up to the remaining limit of its complete items whose own date has passed and that no one else holds are redacted with the reason retention: content and segment text cleared, title, origin, kind, source group, dates, digest and segment positions kept, and one completed record with the item count written. Facts, fact quotes and Brain evidence quotes of finished extractions are untouched, an extraction still queued or running for a redacted item is cancelled as item_unavailable, and no event or audit row is written. A second call finds nothing to change. Returns counts and whether more work waits, never an identifier or text. Outcomes: redacted, invalid_request. Worker only.';
 
 -- The worker door that deletes rows whose time has passed.
 create function private.delete_expired_context_records(p_limit integer, p_correlation_id uuid)
@@ -1039,6 +1086,8 @@ begin
   foreach f in array array[
     'private.guard_context_brain_item_evidence()',
     'private.context_retention_expires_at(uuid)',
+    'private.context_item_retention_expires_at(timestamptz,timestamptz)',
+    'private.context_item_has_leftovers(uuid)',
     'private.request_context_deletion(uuid,uuid,uuid,text,uuid,uuid,uuid,uuid)',
     'private.process_context_deletion_requests(integer,uuid)',
     'private.redact_expired_context_items(integer,uuid)',
@@ -1095,6 +1144,8 @@ begin
           'context_item_refusals_occurred_idx', 'mcp_oauth_authorization_requests_unconsumed_idx')) <> 6
     or pg_catalog.to_regprocedure('private.guard_context_brain_item_evidence()') is null
     or pg_catalog.to_regprocedure('private.context_retention_expires_at(uuid)') is null
+    or pg_catalog.to_regprocedure('private.context_item_retention_expires_at(timestamptz,timestamptz)') is null
+    or pg_catalog.to_regprocedure('private.context_item_has_leftovers(uuid)') is null
     or pg_catalog.to_regprocedure('private.request_context_deletion(uuid,uuid,uuid,text,uuid,uuid,uuid,uuid)') is null
     or pg_catalog.to_regprocedure('private.process_context_deletion_requests(integer,uuid)') is null
     or pg_catalog.to_regprocedure('private.redact_expired_context_items(integer,uuid)') is null
