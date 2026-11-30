@@ -69,13 +69,13 @@ The stable key is the first 32 hex digits of a SHA-256 over the section and the 
 | ------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `context_segment`  | A context item, a segment position and a quote. | Composed items. A Company Brain cites Company-wide items. A Role Brain cites its Role's items and Company-wide items. |
 | `web_source`       | An https address, a title and a publisher host. | Composed items of a Company Brain only.                                                                               |
-| `member_statement` | The Member who wrote the item.                  | Member items, exactly one and nothing else.                                                                           |
+| `member_statement` | The Member who wrote the item.                  | Member items, exactly one and nothing else. A composed version carries one over unchanged from the current version.   |
 
-A composed item needs at least one `context_segment` or `web_source` row and no Member statement. A quote is valid only when it appears word for word in the segment after `normalizeContextQuoteText`. That function straightens typographic quotes and collapses every run of white space to one space, and keeps case. `private.normalize_context_quote_text` is its SQL mirror. The writer repeats the check against the current segment text and stores the normalized quote. A redacted segment has no text, so it cannot be cited, and an item that is not `complete` cannot be cited.
+A composed item needs at least one `context_segment` or `web_source` row and no Member statement. A quote is valid only when it appears word for word in the segment after `normalizeContextQuoteText`. That function straightens typographic quotes and collapses every run of white space to one space, and keeps case. `private.normalize_context_quote_text` is its SQL mirror. The writer repeats the check against the current segment text and stores the normalized quote. A redacted segment has no text, so it cannot be cited, and an item that is not `complete` cannot be cited. The grounding rule and the writer both refuse a Member item in a composed publish that the current version does not hold unchanged.
 
 ## Refused content
 
-Item text that mentions age or gender is refused by `contextBrainItemTextRefusal`, which reuses `textMentionsProtectedAttribute`. Item text with an email address, a phone number or a link to a personal profile is refused by `textContainsContactDetails` in `packages/domain/src/contact-details.ts`, the rule the Company Brain grounding also uses. The writer repeats the three contact patterns for item text and web titles and answers `refused_content`. It does not check age or gender, because that rule lives in contracts.
+Item text that mentions age or gender is refused by `contextBrainItemTextRefusal`, which reuses `textMentionsProtectedAttribute`. Item text with an email address, a phone number or a link to a personal profile is refused by `textContainsContactDetails` in `packages/domain/src/contact-details.ts`, the rule the Company Brain grounding also uses. The writer repeats the three contact patterns for item text and web titles, with ASCII-only word boundaries so an accented letter before an address hides nothing, and answers `refused_content`. It does not check age or gender, because that rule lives in contracts.
 
 ## Seniority band
 
@@ -117,7 +117,8 @@ Item text, quotes and web titles are client or public text and count as personal
 - A Company has one Company Brain and a Role has one Brain, and a Brain's Company, Role and scope never change.
 - A version, its sections, items and evidence never change. Only `withdrawn_at` goes from null to a time, once.
 - The current version of a Brain is never withdrawn.
-- A composed item has valid evidence and a Member item has one Member statement. Both are enforced by the writer and by table checks.
+- A composed item has valid evidence and a Member item has one Member statement. The writer enforces both rules. Table checks enforce only the shape of each evidence row, so a database role that bypasses the writer could store an item with no evidence.
+- A composed publish writes a Member item only when the current version holds it unchanged: the same section, stable key, text, pinned flag and Member. Only a `member_edit` or `rollback` version can add or change one.
 - A quote was found in its segment's text when it was written.
 - Every row belongs to one Company through composite foreign keys.
 
@@ -127,3 +128,4 @@ Item text, quotes and web titles are client or public text and count as personal
 - Nothing removes quotes from a version when a context item is deleted. `private.withdraw_context_brain_versions` has no caller.
 - Member edit, pin and rollback have no door. `private.store_context_brain_version` accepts their sources.
 - No web page or workflow function calls a Brain door.
+- No concurrency test covers two first publishes of one Brain, or a publish against a withdrawal. The lock order above is the design.
