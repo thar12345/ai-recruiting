@@ -11,7 +11,7 @@ The Company Brain build and the Role Brain build described in [context-brain-bui
 3. With no item left the answer is `nothing_to_publish` and no door is called. Otherwise the worker calls `private.publish_context_brain_version`, which calls `private.store_context_brain_version`.
 4. The writer checks the payload again, locks the Brain, and compares the content checksum and the lock version. It writes the version, its sections, items and evidence and moves the Brain's pointer in one transaction.
 5. A Member reads the current version with `private.load_context_brain` and pages the versions with `private.list_context_brain_versions`.
-6. `private.withdraw_context_brain_versions` marks versions withdrawn and moves a pointer off them. It has no grant. `private.process_context_deletion_requests` calls it when a client asks for everything of a Company to be deleted. See [client-context-retention.md](client-context-retention.md).
+6. `private.withdraw_context_brain_versions` marks versions withdrawn and moves a pointer off them. It has no grant. `private.process_context_deletion_requests` calls it for every scope of a client's deletion request, and `private.remove_member_context_item` calls it when a Member removes an item. See [client-context-retention.md](client-context-retention.md).
 
 ## Components
 

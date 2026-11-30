@@ -84,7 +84,7 @@ The request becomes `completed` with its item, quote and version counts.
 
 ## Member removal
 
-`private.remove_member_context_item` sets the reason `member_removal`, deletes the item's facts and quotes, cancels its open extraction and writes one completed record with the number of quotes deleted. A connector item still answers `connector_item`. A client's request deletes it.
+`private.remove_member_context_item` sets the reason `member_removal`, deletes the item's facts and quotes and cancels its open extraction. It then withdraws every Brain version that cites the item, empties the item's evidence quotes in those versions and writes one completed record with the quotes removed and the versions withdrawn. A build left with no facts ends `nothing_to_build` and would leave such a version live, so the door does not wait for the rebuild. It locks the item first, then the Brains, the order the publish door takes them in after the scope row and the items, so the two cannot wait on each other. The `provena/context-item.removed.v1` event it writes queues the rebuild of the Brain the item belonged to, so the door queues no build itself. A connector item still answers `connector_item`. A client's request deletes it.
 
 ## Sweeps
 
@@ -121,8 +121,7 @@ Redacted text is removed from the database, not from backups made before the red
 
 - A Company with no Role has no clock, so its items keep their text until a request.
 - The first run on a database with long-quiet Companies redacts their old items at once, because their own 90 days have passed.
-- A Member removal keeps the Brain versions that cite the removed item. Only a client's request withdraws them.
-- Withdrawn Brain versions keep their item text after a deletion request. It is never shown or used. A version that cites a deleted item is withdrawn whole, so its other items go with it until the rebuild.
+- Withdrawn Brain versions keep their item text after a deletion request or a Member removal. It is never shown or used. A version that cites a deleted item is withdrawn whole, so its other items go with it until the rebuild.
 - No screen calls `private.request_context_deletion`.
 - Dynamic OAuth clients and old context requests, asks and results are never deleted.
 - A busy Company row can be skipped on every tick. `hasMore` reports it.
