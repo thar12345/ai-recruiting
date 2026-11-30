@@ -518,13 +518,16 @@ function fitAnswer(
  */
 function scriptedFitJudge(): {
   readonly calls: Map<number, number>;
+  readonly exampleCounts: number[];
   readonly judge: AutonomousSourcingFitJudgePort;
   readonly repairs: Map<number, number>;
 } {
   const calls = new Map<number, number>();
+  const exampleCounts: number[] = [];
   const repairs = new Map<number, number>();
   const judge: AutonomousSourcingFitJudgePort = {
     judge: async (request) => {
+      exampleCounts.push(request.input.examples.length);
       const text = JSON.stringify(request.input.profile);
       const n = Number(/Software Engineer (\d)/u.exec(text)?.[1] ?? "0");
       calls.set(n, (calls.get(n) ?? 0) + 1);
@@ -581,7 +584,7 @@ function scriptedFitJudge(): {
       }
     },
   };
-  return { calls, judge, repairs };
+  return { calls, exampleCounts, judge, repairs };
 }
 
 async function exercise(
@@ -824,6 +827,30 @@ async function exercise(
       ]) ||
     fit.repairs.get(4) !== 1 ||
     fit.repairs.size !== 1
+  ) {
+    fail();
+  }
+
+  // The Role has no lessons version yet, so the examples door answered every call with none: the
+  // judge was asked without examples and each call's AI run lists no example decision. The key is
+  // there on every run, which only the door writes.
+  const exampleRuns = await owner.query<{
+    readonly listed_empty: number;
+    readonly runs: number;
+  }>(
+    `select pg_catalog.count(*)::integer as runs,
+       (pg_catalog.count(*) filter (where ai_row.input_manifest_json -> 'exampleDecisionIds' = '[]'::jsonb))::integer
+         as listed_empty
+     from app.ai_runs as ai_row
+     where ai_row.capability = 'autonomous_sourcing_fit_judge'
+       and ai_row.input_manifest_json ->> 'cycleId' = $1::text`,
+    [started.cycleId],
+  );
+  if (
+    fit.exampleCounts.length === 0 ||
+    fit.exampleCounts.some((count) => count !== 0) ||
+    exampleRuns.rows[0]?.runs !== fit.exampleCounts.length ||
+    exampleRuns.rows[0].listed_empty !== exampleRuns.rows[0].runs
   ) {
     fail();
   }
