@@ -411,16 +411,16 @@ select is((select pg_catalog.to_jsonb(policy_row) - 'id' - 'version_number'
     "role_study_reserve_micro_usd_per_result": 9000, "role_study_daily_limit_micro_usd": 15000000,
     "role_study_peer_tracking_count": 5}'::pg_catalog.jsonb,
   'version 1 of the policy carries the ten settings at their defaults');
-select is((select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal::text || ':' || limit_row.setting_key || ':'
     || limit_row.minimum::text || ':' || limit_row.maximum::text, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 41),
+  from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal > 41$q$),
   '42:role_study_max_age_days:7:365,43:role_study_sample_limit:30:500,44:role_study_minimum_sample:10:500,'
   || '45:role_study_feeder_minimum_people:3:50,46:role_study_title_minimum_people:2:50,'
   || '47:role_study_minimum_companies:1:50,48:role_study_size_range_percent:110:2000,'
   || '49:role_study_reserve_micro_usd_per_result:1000:100000,50:role_study_daily_limit_micro_usd:0:500000000,'
   || '51:role_study_peer_tracking_count:0:25',
   'the limits end with the ten settings of this ticket');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 51,
+select is(pg_temp.n('select pg_catalog.count(*) from private.talent_intelligence_policy_limits()'), 51,
   'the limits hold fifty-one settings');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.talent_intelligence_policy_versions'::pg_catalog.regclass
@@ -1577,13 +1577,13 @@ select is(pg_temp.begin_study(pg_temp.sid(37), 1, (pg_temp.comparison(array[2, 3
 -- The candidates are cut at 2000, and the flag says whether more were there
 -- ---------------------------------------------------------------------------
 
-select pg_temp.mk_market(91, 'Bulk Client', 'bulk-client.example', '7000001', array['bulk374'], 100);
-insert into app.market_companies (id, exa_company_id, name, domain, crust_company_id,
+select pg_temp.x($q$select pg_temp.mk_market(91, 'Bulk Client', 'bulk-client.example', '7000001', array['bulk374'], 100)$q$);
+select pg_temp.x($q$insert into app.market_companies (id, exa_company_id, name, domain, crust_company_id,
   crust_match_confidence, industries, latest_headcount, entry_reason, tracking_status)
 select pg_catalog.gen_random_uuid(), 'exa-374-bulk-' || bulk.n::text, 'Bulk ' || bulk.n::text,
   'bulk-' || bulk.n::text || '.example', (7100000 + bulk.n)::text, 0.9, array['bulk374'], 100,
   'role_target', 'tracked'
-from pg_catalog.generate_series(1, 2000) as bulk (n);
+from pg_catalog.generate_series(1, 2000) as bulk (n)$q$);
 create function pg_temp.bulk(p_study uuid) returns jsonb language sql as $function$
   select pg_catalog.jsonb_build_array(
     pg_catalog.jsonb_array_length(pg_temp.companies(p_study, 'bulk-client.example', array[]::text[])
@@ -1595,10 +1595,10 @@ grant execute on function pg_temp.bulk(uuid) to public;
 select is(pg_temp.req(38, 1) ->> 'outcome', 'requested', 'a study is requested for the bulk read');
 select is(pg_temp.bulk(pg_temp.sid(38)), pg_catalog.jsonb_build_array(2000, false),
   'exactly 2000 candidates are all returned and the read is not truncated');
-insert into app.market_companies (id, exa_company_id, name, domain, crust_company_id,
+select pg_temp.x($q$insert into app.market_companies (id, exa_company_id, name, domain, crust_company_id,
   crust_match_confidence, industries, latest_headcount, entry_reason, tracking_status)
 values (pg_catalog.gen_random_uuid(), 'exa-374-bulk-2001', 'Bulk 2001', 'bulk-2001.example', '7102001',
-  0.9, array['bulk374'], 100, 'role_target', 'tracked');
+  0.9, array['bulk374'], 100, 'role_target', 'tracked')$q$);
 select is(pg_temp.bulk(pg_temp.sid(38)), pg_catalog.jsonb_build_array(2000, true),
   'one more company gives the first 2000 by key and a truncated read');
 
@@ -1606,10 +1606,10 @@ select is(pg_temp.bulk(pg_temp.sid(38)), pg_catalog.jsonb_build_array(2000, true
 -- A company's industry keys are bounded, and the door gives what the tracker compares
 -- ---------------------------------------------------------------------------
 
-select pg_temp.mk_market(92, 'Many Industries', 'many-industries.example', '7000002',
+select pg_temp.x($q$select pg_temp.mk_market(92, 'Many Industries', 'many-industries.example', '7000002',
   (select pg_catalog.array_agg('Ind' || pg_catalog.lpad(label.n::text, 3, '0'))
     || array[pg_catalog.repeat('x', 250), E'\tTabbed ']
-   from pg_catalog.generate_series(1, 150) as label (n)), 100);
+   from pg_catalog.generate_series(1, 150) as label (n)), 100)$q$);
 create function pg_temp.keys_of(p_domain text) returns jsonb language sql as $function$
   select pg_temp.companies(pg_temp.sid(38), p_domain, array[]::text[]) -> 'companies_json' -> 'client' -> 'industryKeys'
 $function$;
