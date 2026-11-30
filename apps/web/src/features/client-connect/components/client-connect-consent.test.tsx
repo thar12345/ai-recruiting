@@ -117,7 +117,7 @@ describe("client connect consent page", () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Remove Provena from your assistant's connectors at any time, or ask Ivy Inviter at Provena.",
+        "Remove Provena from your assistant's connectors at any time, or ask Ivy Inviter at Provena. Disconnecting stops new requests but keeps what your assistant already sent until it is redacted; ask Ivy Inviter to delete it sooner.",
       ),
     ).toBeVisible();
     expect(screen.getByText(copy.phishingWarning)).toBeVisible();

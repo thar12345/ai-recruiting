@@ -7431,11 +7431,11 @@
         "useTitle": "What Provena does with it",
         "use": {
           "briefs": "Builds hiring briefs for your company from it.",
-          "retention": "Keeps the text your assistant sends in full, then redacts it 90 days after your company's last role closes, or when you ask us to delete it. Titles, where the text came from and quoted excerpts stay.",
+          "retention": "Keeps the text your assistant sends in full, then redacts it 90 days after your company's last role closes, or when you ask us to delete it. Titles, where the text came from and quoted excerpts stay. Encrypted backups made before then keep a copy until they are deleted.",
           "noContact": "Never contacts anyone because of it."
         },
         "disconnectTitle": "How to disconnect",
-        "disconnect": "Remove Provena from your assistant's connectors at any time, or ask {member} at Provena.",
+        "disconnect": "Remove Provena from your assistant's connectors at any time, or ask {member} at Provena. Disconnecting stops new requests but keeps what your assistant already sent until it is redacted; ask {member} to delete it sooner.",
         "aboutYouTitle": "About you",
         "emailLabel": "Email",
         "emailHelp": "From your invitation. It cannot be changed here.",
