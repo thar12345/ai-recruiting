@@ -713,7 +713,7 @@ export function createAutonomousSourcingLearningRunWorkerRepository(
             begun.output_schema_json as "outputSchemaJson",
             begun.reasoning_effort as "reasoningEffort",
             begun.context_json as "contextJson"
-          from private.begin_autonomous_sourcing_learning_attempt_v2(
+          from private.begin_autonomous_sourcing_learning_attempt_v3(
             ${runId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid) as begun
         `;
         return readBegin(rows);

@@ -55,6 +55,10 @@ export {
   type AutonomousSourcingNextRoundQueryExecutor,
 } from "./next-round-repository.ts";
 export {
+  createAutonomousSourcingReviewDecisionRepository,
+  type AutonomousSourcingReviewDecisionQueryExecutor,
+} from "./review-decision-repository.ts";
+export {
   createAutonomousSourcingStartWebRepository,
   createAutonomousSourcingStartWorkerRepository,
   type AutonomousSourcingStartQueryExecutor,

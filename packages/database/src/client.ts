@@ -196,6 +196,7 @@ import type {
   AutonomousSourcingPersonaSearchPlanPort,
   AutonomousSourcingPersonaSearchWorkerPort,
   AutonomousSourcingPersonaWritingWorkerPort,
+  AutonomousSourcingReviewDecisionPort,
   AutonomousSourcingRolePersonaStatsReadPort,
   AutonomousSourcingRolePersonaUpkeepPort,
   AutonomousSourcingNextRoundPort,
@@ -389,6 +390,7 @@ import {
   createAutonomousSourcingPersonaSearchPlanRepository,
   createAutonomousSourcingPersonaSearchRunRepository,
   createAutonomousSourcingPersonaWritingRepository,
+  createAutonomousSourcingReviewDecisionRepository,
   createAutonomousSourcingRolePersonaEditRepository,
   createAutonomousSourcingRolePersonaRepository,
   createAutonomousSourcingRolePersonaStatsRepository,
@@ -651,6 +653,7 @@ export interface Database
     RoleActivationPort,
     AutonomousSourcingPort,
     AutonomousSourcingPersonaModePort,
+    AutonomousSourcingReviewDecisionPort,
     AutonomousSourcingRolePersonaReadPort,
     AutonomousSourcingRolePersonaEditPort,
     AutonomousSourcingPersonaCycleWorkerPort,
@@ -1295,6 +1298,11 @@ export function createDatabase(
   );
   const autonomousSourcingPersonaMode =
     createAutonomousSourcingPersonaModeRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingReviewDecisions =
+    createAutonomousSourcingReviewDecisionRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -5425,6 +5433,26 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingPersonaMode.moveAutonomousSourcingToRolePersonas(
+        ...arguments_,
+      );
+    },
+    decideAutonomousSourcingResult: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewDecisionPort["decideAutonomousSourcingResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReviewDecisions.decideAutonomousSourcingResult(
+        ...arguments_,
+      );
+    },
+    undoAutonomousSourcingReviewDecision: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewDecisionPort["undoAutonomousSourcingReviewDecision"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReviewDecisions.undoAutonomousSourcingReviewDecision(
         ...arguments_,
       );
     },

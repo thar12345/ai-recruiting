@@ -891,7 +891,7 @@ test("a learning estimate runs the dry run in a read only transaction, rolls it 
   assert.ok(!run.statements.includes("commit"));
   assert.ok(
     run.statements.some((sql) =>
-      sql.includes("private.request_autonomous_sourcing_learning_replay("),
+      sql.includes("private.request_autonomous_sourcing_learning_replay_v2("),
     ),
   );
   assert.deepEqual(run.parameters[0], [

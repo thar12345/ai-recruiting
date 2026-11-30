@@ -834,7 +834,7 @@ export async function requestAutonomousLearningReplay(
          door.max_model_calls as "maxModelCalls",
          door.estimated_max_cost_micro_usd::text as "estimatedMaxCostMicroUsd",
          door.was_replayed as "wasReplayed"
-       from private.request_autonomous_sourcing_learning_replay(
+       from private.request_autonomous_sourcing_learning_replay_v2(
          $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::integer, $6::integer, $7::bigint,
          $8::integer, $9::uuid, $10::uuid, $11::boolean) as door`,
       [
