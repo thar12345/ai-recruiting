@@ -246,6 +246,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.career_facts_walks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.chat_pilot_members",
       "disposition": "exported"
     },
@@ -808,6 +812,10 @@
     {
       "name": "app.person_moves",
       "disposition": "exported"
+    },
+    {
+      "name": "app.person_profile_refresh_queue_cursor",
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.person_profile_refreshes",

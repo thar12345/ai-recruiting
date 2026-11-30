@@ -1844,7 +1844,7 @@ $check$;
 -- minimum stay where the previous head left them and the worker's minimum moves. No existing function,
 -- table, grant or screen changes, and no runtime reads the new tables.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261130041821', '20261127081500', null);
+values ('20261130041821', '20261129184629', null);
 
 reset search_path;
 reset role;

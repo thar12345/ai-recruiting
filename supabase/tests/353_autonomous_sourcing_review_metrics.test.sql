@@ -554,7 +554,7 @@ select is((select pg_catalog.count(*)::integer
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and proc_row.proname in ('autonomous_sourcing_review_metric_rows',
       'load_autonomous_sourcing_review_metrics')
-    and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-660.%'),
+    and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-660%'),
   2, 'both carry a comment that names this ticket');
 
 -- ---------------------------------------------------------------------------

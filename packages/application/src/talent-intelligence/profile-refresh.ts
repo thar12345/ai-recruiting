@@ -409,6 +409,29 @@ export async function requestPersonProfileRefreshForPoolMatch(
   return dependencies.port.requestPersonProfileRefreshForPoolMatch(command);
 }
 
+export type PersonProfileRefreshUpkeepResult = Readonly<{
+  interruptedCount: number;
+}>;
+
+/**
+ * The upkeep every claim does and nothing else that matters: the paid attempts a crash left behind end as
+ * interrupted and the requests nobody worked in 14 days expire. It runs when no call may be made, so a
+ * request does not stay open, and keep answering `already_requested`, for as long as the gate is off. The
+ * claim it asks for names one request that nothing works. No call is begun, reserved or sent.
+ */
+export async function endAbandonedPersonProfileRefreshes(dependencies: {
+  doors: Pick<PersonProfileRefreshWorkerPort, "claimPersonProfileRefreshes">;
+}): Promise<PersonProfileRefreshUpkeepResult> {
+  const claim = await dependencies.doors.claimPersonProfileRefreshes({
+    excludedRefreshIds: [],
+    limit: 1,
+  });
+  if (claim.outcome === "invalid_request") {
+    throw new Error("person_profile_refresh_claim_refused");
+  }
+  return Object.freeze({ interruptedCount: claim.interruptedCount });
+}
+
 /** The most Ready pool requests the hourly run keeps open. */
 export const readyPoolQueueLimit = 25;
 

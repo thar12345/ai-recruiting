@@ -194,6 +194,24 @@ describe("loading the stored history of companies as of days", () => {
     expect(result.outcome === "loaded" && result.histories).toHaveLength(2);
   });
 
+  it("reads rounds a table can hold on a fetch that stored no funding, with no funding day", async () => {
+    const { port } = repository(
+      row([
+        company(ids.a, {
+          rounds: [
+            { announcedOn: "2023-05-01", roundType: "seed", amountUsd: 1 },
+          ],
+        }),
+        full[1],
+      ]),
+    );
+    const result = await port.loadMarketCompanyAsOfHistories(command);
+    expect(result.outcome === "loaded" && result.histories[0]).toMatchObject({
+      fundingStoredOn: null,
+      rounds: [{ announcedOn: "2023-05-01", roundType: "seed", amountUsd: 1 }],
+    });
+  });
+
   it("reads an invalid_request, which carries no settings and no companies", async () => {
     const { port } = repository([
       { outcome: "invalid_request", settingsJson: null, companiesJson: null },
@@ -257,17 +275,6 @@ describe("loading the stored history of companies as of days", () => {
           company(ids.a, {
             trackingStatus: "untracked",
             listedOn: "2020-01-01",
-          }),
-          full[1],
-        ]),
-      ],
-      [
-        "rounds without a funding day",
-        row([
-          company(ids.a, {
-            rounds: [
-              { announcedOn: "2023-05-01", roundType: "seed", amountUsd: 1 },
-            ],
           }),
           full[1],
         ]),

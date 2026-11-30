@@ -350,6 +350,22 @@ describe("companyAsOf funding", () => {
     });
   });
 
+  it("answers funding_not_enriched for a held round when funding was never stored", () => {
+    const answer = companyAsOf(
+      history({
+        fundingStoredOn: null,
+        rounds: [round("2023-01-01", "series_a")],
+      }),
+      "2024-03-01",
+      null,
+      settings,
+    );
+    expect(answer).toMatchObject({
+      lastRound: { status: "unknown", reason: "funding_not_enriched" },
+      stage: { status: "unknown", reason: "funding_not_enriched" },
+    });
+  });
+
   it("counts a round announced on the day", () => {
     const answer = companyAsOf(
       history({
@@ -838,6 +854,73 @@ describe("companyEarlyJoiner", () => {
     expect(inside).toMatchObject({
       answer: "unknown",
       roundPart: { verdict: "unknown", reason: "no_named_round" },
+    });
+  });
+
+  it("stays unknown when a round of the named rank is inside a month start and another follows it", () => {
+    const answer = companyEarlyJoiner(
+      history({
+        headcountPoints: [crust("2024-03-01", 400)],
+        rounds: [
+          round("2024-03-15", "series_c"),
+          round("2024-10-01", "series_c"),
+        ],
+      }),
+      { precision: "month", value: "2024-03" },
+      settings,
+    );
+    expect(answer).toMatchObject({
+      answer: "unknown",
+      roundPart: { verdict: "unknown", reason: "no_named_round" },
+    });
+  });
+
+  it("stays unknown when a lower stage follows a round of the named rank inside the start's month", () => {
+    const answer = companyEarlyJoiner(
+      history({
+        headcountPoints: [crust("2024-03-01", 400)],
+        rounds: [
+          round("2024-03-15", "series_d"),
+          round("2024-10-01", "series_b"),
+        ],
+      }),
+      { precision: "month", value: "2024-03" },
+      settings,
+    );
+    expect(answer).toMatchObject({
+      answer: "unknown",
+      roundPart: { verdict: "unknown", reason: "no_named_round" },
+    });
+  });
+
+  it("stays unknown when a listing is inside a year start and a public round follows", () => {
+    const publicRank = { ...settings, earlyJoinerBeforeStageRank: 11 };
+    const answer = companyEarlyJoiner(
+      history({
+        listedOn: "2024-06-01",
+        rounds: [round("2025-02-01", "post_ipo_equity")],
+      }),
+      { precision: "year", value: "2024" },
+      publicRank,
+    );
+    expect(answer).toMatchObject({
+      answer: "unknown",
+      roundPart: { verdict: "unknown", reason: "no_named_round" },
+    });
+  });
+
+  it("is still yes when the named rank is only reached after the whole start period", () => {
+    const answer = companyEarlyJoiner(
+      history({
+        headcountPoints: [crust("2024-03-01", 400)],
+        rounds: [round("2024-04-02", "series_c")],
+      }),
+      { precision: "month", value: "2024-03" },
+      settings,
+    );
+    expect(answer).toMatchObject({
+      answer: "yes",
+      roundPart: { verdict: "yes" },
     });
   });
 
