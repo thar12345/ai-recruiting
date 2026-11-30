@@ -292,16 +292,20 @@ test("the contact-detail patterns are the Context Brain's, in a statement and in
   );
   const pattern = (text: string) =>
     Array.from(
-      text.matchAll(/(item_text|statement_text|quote_text) (~\*?) ('[^']*')/gu),
+      text.matchAll(
+        /(item_text|statement_text|quote_text) (~\*?) ('[^']*'|contact_email_pattern)/gu,
+      ),
       (match) => `${match[2]} ${match[3]}`,
-    ).filter((found) => /@|\\\+\?|linkedin/u.test(found));
-  const reference = pattern(
-    functionBody(brains, "store_context_brain_version"),
-  );
+    ).filter((found) => /contact_email_pattern|\\\+\?|linkedin/u.test(found));
+  const emailPattern = (text: string) =>
+    /contact_email_pattern constant text :=\s*('[^']*');/u.exec(text)?.[1];
+  const writer = functionBody(brains, "store_context_brain_version");
+  const reference = pattern(writer);
   assert.equal(reference.length, 3);
   const valid = functionBody(sql, "context_extraction_fact_is_valid");
-  const mine = pattern(valid);
-  assert.deepEqual(mine, [...reference, ...reference]);
+  assert.ok(emailPattern(writer));
+  assert.equal(emailPattern(valid), emailPattern(writer));
+  assert.deepEqual(pattern(valid), [...reference, ...reference]);
 });
 
 test("the prompt row embeds the contract's schema and the reviewed template", async () => {

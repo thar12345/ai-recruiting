@@ -541,6 +541,9 @@ create function private.context_extraction_fact_is_valid(
   p_last_position integer)
 returns boolean language plpgsql stable security definer set search_path = '' as $function$
 declare
+  -- The domain's pattern with ASCII-only word boundaries, as the Context Brain writer uses it.
+  contact_email_pattern constant text :=
+    '(?:(?<![A-Za-z0-9_])(?=[A-Za-z0-9_])|(?<=[A-Za-z0-9_])(?![A-Za-z0-9_]))[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?:(?<![A-Za-z0-9_])(?=[A-Za-z0-9_])|(?<=[A-Za-z0-9_])(?![A-Za-z0-9_]))';
   uuid_pattern constant text :=
     '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
   fact_scope text;
@@ -592,7 +595,7 @@ begin
     or pg_catalog.char_length(statement_text) not between 1 and 400
     or statement_text ~ '[[:cntrl:]]'
     or statement_text ~ '[[:space:]]{2,}'
-    or statement_text ~* '\y[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\y'
+    or statement_text ~* contact_email_pattern
     or statement_text ~ '\+?[0-9][0-9 ().-]{7,}[0-9]'
     or statement_text ~* 'https?://(?:[a-z0-9-]+\.)?linkedin\.com/in/' then
     return false;
@@ -617,7 +620,7 @@ begin
     if segment_number not between p_first_position and p_last_position
       or quote_text <> private.normalize_context_quote_text(quote_text)
       or pg_catalog.char_length(quote_text) not between 12 and 600
-      or quote_text ~* '\y[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\y'
+      or quote_text ~* contact_email_pattern
       or quote_text ~ '\+?[0-9][0-9 ().-]{7,}[0-9]'
       or quote_text ~* 'https?://(?:[a-z0-9-]+\.)?linkedin\.com/in/'
       or (segment_number::text || ':' || quote_text) = any (seen_quotes) then
