@@ -68,8 +68,9 @@ const person = (n: number): ClaimedCareerFactsPerson => ({
 });
 
 /**
- * The database as the doors see it: a person is due until a write lands, so a claim after a stop or a retry
- * names what is still due and nothing else.
+ * The database as the doors see it: people in id order, a window of at most `scanLimit` people after the
+ * cursor, and the ones in it who are due. A person is due until a write lands, so a claim after a stop or a
+ * retry names what is still due and nothing else.
  */
 function database(
   due: Set<string>,
@@ -89,17 +90,37 @@ function database(
         next += 1;
         return person(next);
       });
-      return { outcome: "claimed", people };
+      return {
+        lastId: people.at(-1)!.personId,
+        outcome: "claimed",
+        people,
+        scannedCount: command.limit,
+      };
     }
-    const left = [...due]
-      .filter((personId) => !command.excludedPersonIds.includes(personId))
-      .sort();
-    if (left.length === 0) return { outcome: "empty", people: [] };
+    const window = [...everyone]
+      .sort()
+      .filter((personId) => command.after === null || personId > command.after)
+      .slice(0, command.scanLimit);
+    if (window.length === 0) {
+      return { lastId: null, outcome: "done", people: [], scannedCount: 0 };
+    }
+    const named = window
+      .filter((personId) => due.has(personId))
+      .slice(0, command.limit);
+    const lastScanned = window.at(-1)!;
+    if (named.length === 0) {
+      return {
+        lastId: lastScanned,
+        outcome: "none_due",
+        people: [],
+        scannedCount: window.length,
+      };
+    }
     return {
+      lastId: named.length === command.limit ? named.at(-1)! : lastScanned,
       outcome: "claimed",
-      people: left
-        .slice(0, command.limit)
-        .map((personId) => person(Number(personId.slice(-12)))),
+      people: named.map((personId) => person(Number(personId.slice(-12)))),
+      scannedCount: window.length,
     };
   });
   const write = vi.fn<Doors["writePersonCareerFacts"]>(async (command) => {
@@ -110,6 +131,7 @@ function database(
   const remove = vi.fn<Doors["deletePersonCareerFacts"]>(async () => ({
     outcome: "deleted",
   }));
+  const everyone = new Set(due);
   return {
     claim,
     doors: {
@@ -182,11 +204,20 @@ describe("derive person career facts", () => {
     expect(fake.claim.mock.calls.map(([command]) => command.limit)).toEqual([
       100, 100, 100, 100,
     ]);
-    expect(fake.claim.mock.calls[0]![0]).toMatchObject({
-      excludedPersonIds: [],
+    expect(fake.claim.mock.calls[0]![0]).toEqual({
+      after: null,
       figuresAsOf: "2026-11-01",
+      limit: 100,
       ruleVersion: 1,
+      scanLimit: 10_000,
     });
+    // Each round resumes after the last person the one before looked at.
+    expect(fake.claim.mock.calls.map(([command]) => command.after)).toEqual([
+      null,
+      id(100),
+      id(200),
+      id(250),
+    ]);
     expect(fake.write).toHaveBeenCalledTimes(250);
   });
 
@@ -216,7 +247,7 @@ describe("derive person career facts", () => {
     expect(writtenIds).toHaveLength(250);
   });
 
-  it("carries the people it could not settle into the next claim, so a refusal does not keep the run going", async () => {
+  it("walks past a person the database refuses, once, and the run still ends", async () => {
     const due = people(150);
     const fake = database(due, {
       written: (personId) =>
@@ -228,39 +259,26 @@ describe("derive person career facts", () => {
       outcome: "done",
       rounds: 3,
     });
-    expect(fake.claim.mock.calls[1]![0].excludedPersonIds).toEqual([id(1)]);
-    expect(fake.claim.mock.calls[2]![0].excludedPersonIds).toEqual([id(1)]);
+    expect(fake.claim.mock.calls.map(([command]) => command.after)).toEqual([
+      null,
+      id(100),
+      id(150),
+    ]);
+    expect(
+      fake.write.mock.calls.filter(([command]) => command.personId === id(1)),
+    ).toHaveLength(1);
   });
 
-  it("ends a run that finds work for forty rounds with round_limit", async () => {
+  it("ends a run that finds work for every round with round_limit", async () => {
     const fake = database(new Set(), { endless: true });
     const result = await engine(fake.doors).execute({ events: [cronEvent] });
     expect(result.error).toBeUndefined();
     expect(result.result).toMatchObject({
-      counts: { claimed: 4000, written: 4000 },
       outcome: "stopped",
-      rounds: 40,
+      rounds: 100,
       stopReason: "round_limit",
     });
-    expect(fake.claim).toHaveBeenCalledTimes(40);
-  });
-
-  it("stops when the people left out of the claim would exceed what a claim accepts", async () => {
-    const fake = database(new Set(), {
-      endless: true,
-      written: () => "stale_snapshot",
-    });
-    const result = await engine(fake.doors).execute({ events: [cronEvent] });
-    expect(result.error).toBeUndefined();
-    expect(result.result).toMatchObject({
-      outcome: "stopped",
-      rounds: 21,
-      stopReason: "exclusion_limit",
-    });
-    expect(fake.claim).toHaveBeenCalledTimes(21);
-    expect(
-      fake.claim.mock.calls.at(-1)![0].excludedPersonIds.length,
-    ).toBeLessThanOrEqual(2000);
+    expect(fake.claim).toHaveBeenCalledTimes(100);
   });
 
   it("answers and logs ids, codes and counts only", async () => {
@@ -287,6 +305,7 @@ describe("derive person career facts", () => {
       "older_rule",
       "outcome",
       "round",
+      "scanned",
       "snapshot_redacted",
       "stale_snapshot",
       "unchanged",

@@ -81,9 +81,11 @@ export const careerFactsClaimReasons = [
 ] as const;
 export type CareerFactsClaimReason = (typeof careerFactsClaimReasons)[number];
 
+/** `none_due`: people were looked at and none is due. `done`: nobody is left after the cursor. */
 export const careerFactsClaimOutcomes = [
   "claimed",
-  "empty",
+  "none_due",
+  "done",
   "invalid_request",
 ] as const;
 export type CareerFactsClaimOutcome = (typeof careerFactsClaimOutcomes)[number];
@@ -108,18 +110,23 @@ export const careerFactsDeleteOutcomes = [
 export type CareerFactsDeleteOutcome =
   (typeof careerFactsDeleteOutcomes)[number];
 
+/** `unchanged`: stints were looked at and none changed. `empty`: no candidate is left after the cursor. */
 export const careerFactsRelinkOutcomes = [
   "relinked",
+  "unchanged",
   "empty",
   "invalid_request",
 ] as const;
 export type CareerFactsRelinkOutcome =
   (typeof careerFactsRelinkOutcomes)[number];
 
-/** A claim never returns more people than this, nor accepts more excluded ids than the second. */
+/**
+ * A claim names at most the first number of people and looks at most at the second after its cursor, and a
+ * relink looks at most at the third number of stints, so one call stays inside a statement timeout.
+ */
 export const careerFactsClaimLimitMaximum = 200;
-export const careerFactsClaimExcludedMaximum = 2000;
-export const careerFactsRelinkLimitMaximum = 2000;
+export const careerFactsClaimScanLimitMaximum = 10_000;
+export const careerFactsRelinkLimitMaximum = 10_000;
 export const careerFactsUnlinkedGroupLimitMaximum = 200;
 export const careerFactsUnlinkedMinimumPeopleMaximum = 1000;
 /** Profiles keep at most 20 jobs per array, so a history holds at most 40. */

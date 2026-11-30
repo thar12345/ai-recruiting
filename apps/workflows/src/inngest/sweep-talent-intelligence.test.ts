@@ -50,23 +50,45 @@ const group = (
   providerCompanyId: employerKey,
 });
 
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/**
+ * The stints as the relink door sees them: ids 1 to `stints` in order, a cursor and a window of at most
+ * `limit` after it. The stints in `changed` change link the first time a window holds them.
+ */
 function doors(
-  relinks: readonly number[],
+  stints: number,
+  changed: readonly number[] = [],
   groups: readonly UnlinkedEmployerGroup[] = [],
 ) {
-  let index = 0;
+  const left = new Set(changed);
   return {
     readUnlinkedEmployerCounts: vi
       .fn<Doors["readUnlinkedEmployerCounts"]>()
       .mockResolvedValue(groups),
     relinkPersonEmploymentStints: vi
       .fn<Doors["relinkPersonEmploymentStints"]>()
-      .mockImplementation(async () => {
-        const count = relinks[index] ?? 0;
-        index += 1;
-        return count === 0
-          ? { outcome: "empty", relinkedCount: 0 }
-          : { outcome: "relinked", relinkedCount: count };
+      .mockImplementation(async (command) => {
+        const from =
+          command.after === null ? 1 : Number(command.after.slice(-12)) + 1;
+        const to = Math.min(stints, from + command.limit - 1);
+        if (from > stints) {
+          return {
+            lastId: null,
+            outcome: "empty",
+            relinkedCount: 0,
+            scannedCount: 0,
+          };
+        }
+        const hits = [...left].filter((n) => n >= from && n <= to);
+        for (const n of hits) left.delete(n);
+        return {
+          lastId: id(to),
+          outcome: hits.length === 0 ? "unchanged" : "relinked",
+          relinkedCount: hits.length,
+          scannedCount: to - from + 1,
+        };
       }),
   } satisfies Doors;
 }
@@ -90,7 +112,7 @@ describe("sweep talent intelligence", () => {
   it("declares one run at a time, eight retries, no failure handler and an hourly cron at minute 47", () => {
     const fn = createSweepTalentIntelligence(
       new Inngest({ id: "sweep-talent-intelligence-test", isDev: true }),
-      doors([]),
+      doors(0),
     );
     const options = (
       fn as unknown as {
@@ -111,20 +133,26 @@ describe("sweep talent intelligence", () => {
     expect(talentIntelligenceSweepSchedule).toBe("CRON_TZ=UTC 47 * * * *");
   });
 
-  it("relinks until a round finds nothing, then counts the unlinked employers", async () => {
-    const store = doors([500, 120], [group("a", 40), group("b", 12, true)]);
+  it("walks the stints with a cursor until none is left, then counts the unlinked employers", async () => {
+    const store = doors(
+      25_000,
+      [3, 12_000],
+      [group("a", 40), group("b", 12, true)],
+    );
     const result = await engine(store).execute({ events: [cronEvent] });
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
       relinkComplete: true,
-      relinked: 620,
-      rounds: 3,
+      relinked: 2,
+      rounds: 4,
+      scanned: 25_000,
       unlinked: { conflictGroups: 1, groups: 2, topGroupPeople: 40 },
     });
     expect(store.relinkPersonEmploymentStints.mock.calls).toEqual([
-      [{ limit: 500 }],
-      [{ limit: 500 }],
-      [{ limit: 500 }],
+      [{ after: null, limit: 10_000 }],
+      [{ after: id(10_000), limit: 10_000 }],
+      [{ after: id(20_000), limit: 10_000 }],
+      [{ after: id(25_000), limit: 10_000 }],
     ]);
     expect(store.readUnlinkedEmployerCounts).toHaveBeenCalledWith({
       limit: 200,
@@ -132,37 +160,49 @@ describe("sweep talent intelligence", () => {
     });
   });
 
-  it("stops relinking after twenty rounds and still counts", async () => {
-    const store = doors(Array.from({ length: 30 }, () => 500));
+  it("looks at no more stints in a round than the limit, and stops after a hundred rounds and still counts", async () => {
+    const store = doors(1_500_000);
     const result = await engine(store).execute({ events: [cronEvent] });
     expect(result.result).toMatchObject({
       relinkComplete: false,
-      relinked: 10_000,
-      rounds: 20,
+      relinked: 0,
+      rounds: 100,
+      scanned: 1_000_000,
     });
-    expect(store.relinkPersonEmploymentStints).toHaveBeenCalledTimes(20);
+    expect(store.relinkPersonEmploymentStints).toHaveBeenCalledTimes(100);
+    expect(
+      store.relinkPersonEmploymentStints.mock.calls.every(
+        ([command]) => command.limit === 10_000,
+      ),
+    ).toBe(true);
     expect(store.readUnlinkedEmployerCounts).toHaveBeenCalledTimes(1);
   });
 
-  it("fails the run when a door throws, and the next run repeats only what is left", async () => {
-    const store = doors([500]);
+  it("fails the run when a door throws, and the next run walks again and finds what is left", async () => {
+    const store = doors(30_000, [25_000]);
     store.relinkPersonEmploymentStints
-      .mockResolvedValueOnce({ outcome: "relinked", relinkedCount: 500 })
+      .mockResolvedValueOnce({
+        lastId: id(10_000),
+        outcome: "unchanged",
+        relinkedCount: 0,
+        scannedCount: 10_000,
+      })
       .mockRejectedValueOnce(new Error("database unavailable"));
     const failed = await engine(store).execute({ events: [cronEvent] });
     expect(failed.error).toBeDefined();
     expect(store.readUnlinkedEmployerCounts).not.toHaveBeenCalled();
 
-    const next = doors([30]);
+    const next = doors(30_000, [25_000]);
     const resumed = await engine(next).execute({ events: [cronEvent] });
     expect(resumed.result).toMatchObject({
       relinkComplete: true,
-      relinked: 30,
+      relinked: 1,
+      scanned: 30_000,
     });
   });
 
   it("answers and logs counts only", async () => {
-    const store = doors([200], [group("a", 40)]);
+    const store = doors(200, [7], [group("a", 40)]);
     const result = await engine(store).execute({ events: [cronEvent] });
     assertNoPersonalData("sweep result", result.result);
     assertNoPersonalData("sweep logs", logged);
@@ -179,6 +219,7 @@ describe("sweep talent intelligence", () => {
       "outcome",
       "relinked",
       "round",
+      "scanned",
     ]);
     expect(Object.keys(logged[2]!.fields).sort()).toEqual([
       "conflict_groups",

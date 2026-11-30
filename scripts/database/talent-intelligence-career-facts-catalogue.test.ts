@@ -7,9 +7,9 @@ import {
   careerDatePrecisions,
   careerFactsBuildStatuses,
   careerFactsClaimActions,
-  careerFactsClaimExcludedMaximum,
   careerFactsClaimLimitMaximum,
   careerFactsClaimOutcomes,
+  careerFactsClaimScanLimitMaximum,
   careerFactsClaimReasons,
   careerFactsDeleteOutcomes,
   careerFactsExaCompanyIdMaximum,
@@ -178,33 +178,23 @@ test("the claim names the domain's reasons and actions", async () => {
     await careerFactsMigration(),
     "claim_people_for_career_facts",
   );
-  const reasonStart = body.indexOf("'reason', case picked_row.band");
-  assert.notEqual(reasonStart, -1);
-  const reasonText = body.slice(
-    reasonStart,
-    body.indexOf("'profileSnapshotId'", reasonStart),
-  );
+  const words = (text: string) =>
+    Array.from(
+      text.matchAll(/(?:then|else) '([a-z_]+)'/gu),
+      (match) => match[1]!,
+    );
+  const reasonEnd = body.indexOf("as reason");
+  const reasonStart = body.lastIndexOf("case", reasonEnd);
+  assert.notEqual(reasonEnd, -1);
   assert.deepEqual(
-    unique(
-      Array.from(
-        reasonText.matchAll(/(?:then|else) '([a-z_]+)'/gu),
-        (match) => match[1]!,
-      ),
-    ),
+    unique(words(body.slice(reasonStart, reasonEnd))),
     sorted(careerFactsClaimReasons),
   );
-  const actionStart = body.indexOf("case\n        when state_row.has_facts");
-  const actionText = body.slice(
-    actionStart,
-    body.indexOf("as action", actionStart),
-  );
+  const actionEnd = body.indexOf("as action");
+  const actionStart = body.lastIndexOf("case", actionEnd);
+  assert.notEqual(actionEnd, -1);
   assert.deepEqual(
-    unique(
-      Array.from(
-        actionText.matchAll(/(?:then|else) '([a-z_]+)'/gu),
-        (match) => match[1]!,
-      ),
-    ),
+    unique(words(body.slice(actionStart, actionEnd))),
     sorted(careerFactsClaimActions),
   );
 });
@@ -214,7 +204,7 @@ test("every door answers the domain's outcomes and says so in its comment", asyn
   const doors = [
     [
       "claim_people_for_career_facts",
-      "private.claim_people_for_career_facts(integer, integer, date, uuid[])",
+      "private.claim_people_for_career_facts(integer, integer, integer, date, uuid)",
       careerFactsClaimOutcomes,
     ],
     [
@@ -229,7 +219,7 @@ test("every door answers the domain's outcomes and says so in its comment", asyn
     ],
     [
       "relink_person_employment_stints",
-      "private.relink_person_employment_stints(integer)",
+      "private.relink_person_employment_stints(integer, uuid)",
       careerFactsRelinkOutcomes,
     ],
   ] as const;
@@ -260,10 +250,16 @@ test("the doors' bounds are the domain's", async () => {
   assert.match(
     claim,
     new RegExp(
-      `cardinality\\(excluded_ids\\) > ${String(careerFactsClaimExcludedMaximum)}`,
+      `p_scan_limit not between 1 and ${String(careerFactsClaimScanLimitMaximum)}`,
       "u",
     ),
   );
+  // The claim reads its people through a window of at most the scan limit, after the cursor.
+  assert.match(claim, /where p_after is null or person_row\.id > p_after/u);
+  assert.match(claim, /limit p_scan_limit/u);
+  const relink = functionBody(sql, "relink_person_employment_stints");
+  assert.equal(relink.match(/limit p_limit/gu)?.length, 4);
+  assert.equal(relink.match(/id > p_after/gu)?.length, 3);
   assert.match(
     functionBody(sql, "relink_person_employment_stints"),
     new RegExp(

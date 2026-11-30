@@ -45,12 +45,29 @@ export type ClaimedCareerFactsBuild = Readonly<{
 export type ClaimedCareerFactsPerson =
   ClaimedCareerFactsBuild | ClaimedCareerFactsDelete;
 
+/**
+ * A claim looks at the next people after a cursor and names the ones who are due. `lastId` is where the next
+ * claim starts and `scannedCount` how many people were looked at.
+ */
 export type ClaimPeopleForCareerFactsPortResult =
   | Readonly<{
+      lastId: string;
       outcome: "claimed";
       people: readonly ClaimedCareerFactsPerson[];
+      scannedCount: number;
     }>
-  | Readonly<{ outcome: "empty"; people: readonly [] }>
+  | Readonly<{
+      lastId: string;
+      outcome: "none_due";
+      people: readonly [];
+      scannedCount: number;
+    }>
+  | Readonly<{
+      lastId: null;
+      outcome: "done";
+      people: readonly [];
+      scannedCount: 0;
+    }>
   | Readonly<{ outcome: "invalid_request" }>;
 
 export type WritePersonCareerFactsCommand = Readonly<{
@@ -69,8 +86,16 @@ export type WritePersonCareerFactsPortResult = Readonly<{
 
 export type RelinkPersonEmploymentStintsPortResult =
   | Readonly<{
-      outcome: Extract<CareerFactsRelinkOutcome, "relinked" | "empty">;
+      lastId: string;
+      outcome: Extract<CareerFactsRelinkOutcome, "relinked" | "unchanged">;
       relinkedCount: number;
+      scannedCount: number;
+    }>
+  | Readonly<{
+      lastId: null;
+      outcome: "empty";
+      relinkedCount: 0;
+      scannedCount: 0;
     }>
   | Readonly<{ outcome: "invalid_request" }>;
 
@@ -89,10 +114,11 @@ export type UnlinkedEmployerGroup = Readonly<{
 export interface PersonCareerFactsWorkerPort {
   claimPeopleForCareerFacts: (
     command: Readonly<{
-      excludedPersonIds: readonly string[];
+      after: string | null;
       figuresAsOf: string;
       limit: number;
       ruleVersion: number;
+      scanLimit: number;
     }>,
   ) => Promise<ClaimPeopleForCareerFactsPortResult>;
   writePersonCareerFacts: (
@@ -102,14 +128,16 @@ export interface PersonCareerFactsWorkerPort {
     personId: string,
   ) => Promise<Readonly<{ outcome: CareerFactsDeleteOutcome }>>;
   relinkPersonEmploymentStints: (
-    command: Readonly<{ limit: number }>,
+    command: Readonly<{ after: string | null; limit: number }>,
   ) => Promise<RelinkPersonEmploymentStintsPortResult>;
   readUnlinkedEmployerCounts: (
     command: Readonly<{ limit: number; minimumPeople: number }>,
   ) => Promise<readonly UnlinkedEmployerGroup[]>;
 }
 
+/** People named per claim, and people looked at per claim. */
 export const personCareerFactsBatchSize = 100;
+export const personCareerFactsScanLimit = 10_000;
 
 export type PersonCareerFactsBatchDependencies = Readonly<{
   doors: Pick<
@@ -129,6 +157,7 @@ export type PersonCareerFactsBatchCounts = Readonly<{
   merged: number;
   notFound: number;
   olderRule: number;
+  scanned: number;
   snapshotRedacted: number;
   staleSnapshot: number;
   unchanged: number;
@@ -139,11 +168,11 @@ export type PersonCareerFactsBatchCounts = Readonly<{
 export type PersonCareerFactsBatchResult = Readonly<{
   counts: PersonCareerFactsBatchCounts;
   /**
-   * The people this run has met and will not meet again, ids only: leave them out of the next claim so
-   * that a person who keeps answering a refusal cannot keep a run going.
+   * Where the next batch starts: the last person this one looked at, an id. The cursor only moves forward,
+   * so a person who keeps answering a refusal is met once and cannot keep a run going.
    */
-  excludedPersonIds: readonly string[];
-  /** `continue`: more people may be due. `done`: the claim found nobody. */
+  nextAfter: string | null;
+  /** `continue`: more people may be left after the cursor. `done`: the claim found nobody. */
   outcome: "continue" | "done";
 }>;
 
@@ -155,6 +184,7 @@ const emptyCounts: PersonCareerFactsBatchCounts = Object.freeze({
   merged: 0,
   notFound: 0,
   olderRule: 0,
+  scanned: 0,
   snapshotRedacted: 0,
   staleSnapshot: 0,
   unchanged: 0,
@@ -184,32 +214,35 @@ const writeOutcomeCounts = Object.freeze({
 >);
 
 /**
- * One batch: claims up to `batchSize` people, then deletes or builds and writes each. A door that throws
- * propagates, so the step is retried and claims again what is still due. Every outcome but a write that
- * landed or a delete is counted and its person excluded from the next claim, so a run always ends.
+ * One batch: looks at the next people after the cursor, then deletes or builds and writes each one due. A
+ * claim reads at most `scanLimit` people and names at most `batchSize`, and the cursor it answers only moves
+ * forward, so a run walks the table in bounded steps and always ends. A door that throws propagates, so the
+ * step is retried from the cursor it was given and finds again whatever is still due.
  */
 export async function runPersonCareerFactsBatch(
   dependencies: PersonCareerFactsBatchDependencies,
   input: Readonly<{
+    after: string | null;
     batchSize?: number;
-    excludedPersonIds: readonly string[];
+    scanLimit?: number;
   }>,
 ): Promise<PersonCareerFactsBatchResult> {
   const now = dependencies.now ?? (() => new Date());
   const figuresAsOf = careerFactsFiguresAsOf(now());
   const claim = await dependencies.doors.claimPeopleForCareerFacts({
-    excludedPersonIds: input.excludedPersonIds,
+    after: input.after,
     figuresAsOf,
     limit: input.batchSize ?? personCareerFactsBatchSize,
     ruleVersion: personCareerFactsRuleVersion,
+    scanLimit: input.scanLimit ?? personCareerFactsScanLimit,
   });
   if (claim.outcome === "invalid_request") {
     throw new Error("The career facts claim was refused.");
   }
-  if (claim.outcome === "empty") {
+  if (claim.outcome === "done") {
     return Object.freeze({
       counts: emptyCounts,
-      excludedPersonIds: input.excludedPersonIds,
+      nextAfter: input.after,
       outcome: "done" as const,
     });
   }
@@ -217,22 +250,21 @@ export async function runPersonCareerFactsBatch(
   let counts: PersonCareerFactsBatchCounts = Object.freeze({
     ...emptyCounts,
     claimed: claim.people.length,
+    scanned: claim.scannedCount,
   });
-  const excluded = new Set(input.excludedPersonIds);
   for (const person of claim.people) {
     if (person.action === "delete") {
       const deleted = await dependencies.doors.deletePersonCareerFacts(
         person.personId,
       );
-      if (deleted.outcome === "deleted") {
-        counts = addTo(counts, "deleted");
-      } else {
-        excluded.add(person.personId);
-        counts = addTo(
-          counts,
-          deleted.outcome === "kept" ? "kept" : "notFound",
-        );
-      }
+      counts = addTo(
+        counts,
+        deleted.outcome === "deleted"
+          ? "deleted"
+          : deleted.outcome === "kept"
+            ? "kept"
+            : "notFound",
+      );
       continue;
     }
     const facts =
@@ -252,36 +284,45 @@ export async function runPersonCareerFactsBatch(
         counts = addTo(counts, "unreadable");
       }
     }
-    if (written.outcome !== "written") excluded.add(person.personId);
   }
   return Object.freeze({
     counts,
-    excludedPersonIds: Object.freeze([...excluded]),
+    nextAfter: claim.lastId,
     outcome: "continue" as const,
   });
 }
 
 export type PersonEmploymentStintRelinkResult = Readonly<{
-  outcome: "relinked" | "empty";
+  /** Where the next round starts, null when no candidate was left after the cursor. */
+  lastId: string | null;
+  /** `relinked`: some stint changed. `unchanged`: stints were looked at and none changed. `empty`: none was left. */
+  outcome: "relinked" | "unchanged" | "empty";
   relinkedCount: number;
+  scannedCount: number;
 }>;
 
-/** One relink round: re-reads the identifiers for the stints whose link would change. */
+/**
+ * One relink round: re-reads the identifiers for the next `limit` candidate stints after the cursor. The
+ * round looks at no more than `limit` stints and its `lastId` is the cursor for the next one.
+ */
 export async function runPersonEmploymentStintRelink(
   dependencies: Readonly<{
     doors: Pick<PersonCareerFactsWorkerPort, "relinkPersonEmploymentStints">;
   }>,
-  input: Readonly<{ limit: number }>,
+  input: Readonly<{ after: string | null; limit: number }>,
 ): Promise<PersonEmploymentStintRelinkResult> {
   const result = await dependencies.doors.relinkPersonEmploymentStints({
+    after: input.after,
     limit: input.limit,
   });
   if (result.outcome === "invalid_request") {
     throw new Error("The employment stint relink was refused.");
   }
   return Object.freeze({
+    lastId: result.lastId,
     outcome: result.outcome,
     relinkedCount: result.relinkedCount,
+    scannedCount: result.scannedCount,
   });
 }
 

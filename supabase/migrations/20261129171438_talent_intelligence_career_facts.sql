@@ -21,10 +21,10 @@ set search_path = '';
 -- facts come only from the survivor's own current snapshot.
 --
 -- Doors, all worker only, none of which raises for a business refusal:
---   private.claim_people_for_career_facts      names the people whose facts are missing or disagree with their state
+--   private.claim_people_for_career_facts      names, in id order after a cursor, the people whose facts are missing or stale
 --   private.write_person_career_facts          replaces a person's facts and stints from one built payload
 --   private.delete_person_career_facts         deletes the facts of a person who is merged or has no usable snapshot
---   private.relink_person_employment_stints    re-reads the exact identifiers for the stints whose link would change
+--   private.relink_person_employment_stints    re-reads the exact identifiers of the next stints after a cursor
 --   private.read_unlinked_employer_counts      the employers most people list that no tracked company holds
 --
 -- Lock order. write: the snapshot row for share, then the person's facts row, then its stints; the people row
@@ -829,29 +829,33 @@ create trigger person_profile_snapshots_career_facts_redaction
 -- 5. Worker doors
 -- ---------------------------------------------------------------------------
 
--- Names up to p_limit people whose facts are missing or disagree with their state, serving a person who must
--- lose their facts first. It holds no lock and no lease: one derive run works at a time and every write is a
--- compare-and-set, so a claim is only a suggestion of who is due.
+-- Looks at the next p_scan_limit people after p_after, in person id order, and names up to p_limit of them
+-- whose facts are missing or disagree with their state. A call reads at most p_scan_limit people however many
+-- there are, so a run walks the table in steps that each stay well inside a statement timeout, with the
+-- cursor the caller carries from one call to the next. It holds no lock and no lease: one derive run works at
+-- a time and every write is a compare-and-set, so a claim is only a suggestion of who is due.
 --
 -- delete: the person has facts and is merged (reason merged), or has no current snapshot or one that is no
 -- longer usable (snapshot_unusable). build: the person is not merged, their current snapshot is usable and
 -- their facts are missing (missing), name another snapshot (snapshot_changed), were built by an older rule
--- version (rule_changed) or count figures to an earlier month (month_changed). Order: delete, then those
--- reasons in that order, then person id. p_excluded holds the people this run could not settle, so a run
--- always ends.
+-- version (rule_changed) or count figures to an earlier month (month_changed).
 --
 -- people is [{personId, action, reason, profileSnapshotId, history}]. history is null for a delete, and for
 -- a build is private.career_history_of_snapshot: the provider, the schema version, the collection evidence
--- and the jobs, with no name, school, location, text, link or contact detail. p_limit is 1 to 200,
--- p_rule_version 1 to 32767, p_figures_as_of the first day of the current UTC month or the one before, and
--- p_excluded at most 2000 ids with none null, else invalid_request. Outcomes: claimed, empty, invalid_request.
+-- and the jobs, with no name, school, location, text, link or contact detail. last_id is where the next call
+-- starts: the last person named when p_limit people were named, else the last person looked at, so nobody
+-- due is passed over. scanned_count is how many people were looked at. p_limit is 1 to 200, p_scan_limit 1 to
+-- 10000, p_rule_version 1 to 32767 and p_figures_as_of the first day of the current UTC month or the one
+-- before, else invalid_request. Outcomes: claimed (people were named), none_due (people were looked at and
+-- none is due), done (nobody is left after p_after), invalid_request.
 create function private.claim_people_for_career_facts(
   p_limit integer,
+  p_scan_limit integer,
   p_rule_version integer,
   p_figures_as_of date,
-  p_excluded uuid[]
+  p_after uuid
 )
-returns table (outcome text, people jsonb)
+returns table (outcome text, people jsonb, scanned_count integer, last_id uuid)
 language plpgsql
 stable
 security definer
@@ -859,21 +863,29 @@ set search_path = ''
 as $function$
 #variable_conflict use_column
 declare
-  excluded_ids uuid[] := coalesce(p_excluded, '{}'::uuid[]);
   chosen jsonb;
+  scanned integer;
+  last_scanned uuid;
+  last_picked uuid;
+  picked_total integer;
 begin
   if p_limit is null or p_limit not between 1 and 200
+    or p_scan_limit is null or p_scan_limit not between 1 and 10000
     or p_rule_version is null or p_rule_version not between 1 and 32767
     or not private.person_career_facts_figures_month_is_valid(p_figures_as_of)
-    or pg_catalog.cardinality(excluded_ids) > 2000
-    or exists (select 1 from pg_catalog.unnest(excluded_ids) as excluded_row(id)
-      where excluded_row.id is null)
   then
-    return query select 'invalid_request'::text, null::jsonb;
+    return query select 'invalid_request'::text, null::jsonb, null::integer, null::uuid;
     return;
   end if;
 
-  with state as (
+  with scan_window as materialized (
+    select person_row.id
+    from app.people as person_row
+    where p_after is null or person_row.id > p_after
+    order by person_row.id
+    limit p_scan_limit
+  ),
+  state as (
     select person_row.id as person_id,
       person_row.merged_into_person_id is not null as is_merged,
       snapshot_row.id as snapshot_id,
@@ -888,25 +900,24 @@ begin
       facts_row.profile_snapshot_id as facts_snapshot_id,
       facts_row.rule_version as facts_rule_version,
       facts_row.figures_as_of as facts_figures_as_of
-    from app.people as person_row
+    from scan_window
+    join app.people as person_row on person_row.id = scan_window.id
     left join app.person_profile_snapshots as snapshot_row
       on snapshot_row.id = person_row.current_profile_snapshot_id
     left join app.person_career_facts as facts_row on facts_row.person_id = person_row.id
-    where not (person_row.id = any (excluded_ids))
   ),
   due as (
     select state_row.*,
       case
-        when state_row.has_facts and state_row.is_merged then 'delete'
-        when state_row.has_facts and not state_row.is_usable then 'delete'
+        when state_row.has_facts and (state_row.is_merged or not state_row.is_usable) then 'delete'
         else 'build' end as action,
       case
-        when state_row.has_facts and state_row.is_merged then 0
-        when state_row.has_facts and not state_row.is_usable then 0
-        when not state_row.has_facts then 1
-        when state_row.facts_snapshot_id <> state_row.snapshot_id then 2
-        when state_row.facts_rule_version < p_rule_version then 3
-        else 4 end as band
+        when state_row.has_facts and state_row.is_merged then 'merged'
+        when state_row.has_facts and not state_row.is_usable then 'snapshot_unusable'
+        when not state_row.has_facts then 'missing'
+        when state_row.facts_snapshot_id <> state_row.snapshot_id then 'snapshot_changed'
+        when state_row.facts_rule_version < p_rule_version then 'rule_changed'
+        else 'month_changed' end as reason
     from state as state_row
     where (state_row.has_facts and (state_row.is_merged or not state_row.is_usable))
       or (not state_row.is_merged and state_row.is_usable
@@ -918,30 +929,33 @@ begin
   picked as (
     select due_row.*
     from due as due_row
-    order by due_row.band, due_row.person_id
+    order by due_row.person_id
     limit p_limit
   )
-  select coalesce(pg_catalog.jsonb_agg(
-    pg_catalog.jsonb_build_object(
-      'personId', picked_row.person_id,
-      'action', picked_row.action,
-      'reason', case picked_row.band
-        when 0 then case when picked_row.is_merged then 'merged' else 'snapshot_unusable' end
-        when 1 then 'missing'
-        when 2 then 'snapshot_changed'
-        when 3 then 'rule_changed'
-        else 'month_changed' end,
-      'profileSnapshotId', case picked_row.action when 'build' then picked_row.snapshot_id end,
-      'history', case picked_row.action
-        when 'build' then private.career_history_of_snapshot(
-          picked_row.provider, picked_row.schema_version, picked_row.profile_json)
-        else 'null'::jsonb end)
-    order by picked_row.band, picked_row.person_id), '[]'::jsonb)
-  into chosen
-  from picked as picked_row;
+  select
+    (select pg_catalog.count(*) from scan_window),
+    (select last_window.id from scan_window as last_window order by last_window.id desc limit 1),
+    (select last_picked_row.person_id from picked as last_picked_row
+      order by last_picked_row.person_id desc limit 1),
+    (select pg_catalog.count(*) from picked as picked_row),
+    coalesce((select pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object(
+        'personId', picked_row.person_id,
+        'action', picked_row.action,
+        'reason', picked_row.reason,
+        'profileSnapshotId', case picked_row.action when 'build' then picked_row.snapshot_id end,
+        'history', case picked_row.action
+          when 'build' then private.career_history_of_snapshot(
+            picked_row.provider, picked_row.schema_version, picked_row.profile_json)
+          else 'null'::jsonb end)
+      order by picked_row.person_id)
+      from picked as picked_row), '[]'::jsonb)
+  into scanned, last_scanned, last_picked, picked_total, chosen;
 
   return query select
-    case when pg_catalog.jsonb_array_length(chosen) = 0 then 'empty' else 'claimed' end, chosen;
+    case when scanned = 0 then 'done' when picked_total = 0 then 'none_due' else 'claimed' end,
+    chosen, scanned,
+    case when picked_total = p_limit then last_picked else last_scanned end;
 end
 $function$;
 
@@ -1196,13 +1210,18 @@ begin
 end
 $function$;
 
--- Re-reads the exact identifiers for up to p_limit stints whose link would change: a stint that is linked,
--- or that an identifier now matches, and whose private.person_employment_stint_link answer differs from what
--- it stores. Candidates are found through the identifier and the partial indexes, taken in id order, and
--- locked skipping a row another transaction holds; it takes no facts or snapshot lock. p_limit is 1 to 2000,
--- else invalid_request. Outcomes: relinked (relinked_count stints were updated), empty, invalid_request.
-create function private.relink_person_employment_stints(p_limit integer)
-returns table (outcome text, relinked_count integer)
+-- Re-reads the exact identifiers for the next p_limit candidate stints after p_after, in stint id order, and
+-- updates the ones whose private.person_employment_stint_link answer differs from what they store. A
+-- candidate is a stint that is linked, or that an identifier now matches. Each of the three ways to be one is
+-- read in id order and stops at p_limit, so a call looks at most p_limit stints however many there are, and
+-- the link function runs for those and no others. The caller carries last_id to the next call, so a run walks
+-- the stints in steps that each stay inside a statement timeout. Rows another transaction holds are locked
+-- skipping, and the cursor passes them; the next run reads them again. It takes no facts or snapshot lock.
+-- p_limit is 1 to 10000, else invalid_request. Outcomes: relinked (relinked_count stints were updated),
+-- unchanged (stints were looked at and none changed), empty (no candidate is left after p_after),
+-- invalid_request. scanned_count is how many stints were looked at and last_id the last of them.
+create function private.relink_person_employment_stints(p_limit integer, p_after uuid)
+returns table (outcome text, scanned_count integer, relinked_count integer, last_id uuid)
 language plpgsql
 volatile
 security definer
@@ -1210,41 +1229,60 @@ set search_path = ''
 as $function$
 #variable_conflict use_column
 declare
+  scanned_ids uuid[];
   updated_count integer;
 begin
-  if p_limit is null or p_limit not between 1 and 2000 then
-    return query select 'invalid_request'::text, null::integer;
+  if p_limit is null or p_limit not between 1 and 10000 then
+    return query select 'invalid_request'::text, null::integer, null::integer, null::uuid;
     return;
   end if;
 
-  with candidate_ids as (
-    select linked_row.id
-    from app.person_employment_stints as linked_row
-    where linked_row.link_status = 'linked'
-    union
-    select open_row.id
-    from app.person_employment_stints as open_row
-    join app.market_company_identifiers as identifier_row
-      on identifier_row.kind = case open_row.provider when 'crust' then 'crust_id' else 'exa_id' end
-      and identifier_row.value = open_row.provider_company_id
-    where open_row.link_status <> 'linked'
-    union
-    select open_row.id
-    from app.person_employment_stints as open_row
-    join app.market_company_identifiers as identifier_row
-      on identifier_row.kind = 'domain' and identifier_row.value = open_row.employer_domain
-    where open_row.link_status <> 'linked'
-  ),
-  changed as (
+  select coalesce(pg_catalog.array_agg(candidate_row.id order by candidate_row.id), '{}'::uuid[])
+  into scanned_ids
+  from (
+    select merged_row.id
+    from (
+      (select linked_row.id
+        from app.person_employment_stints as linked_row
+        where linked_row.link_status = 'linked' and (p_after is null or linked_row.id > p_after)
+        order by linked_row.id
+        limit p_limit)
+      union
+      (select open_row.id
+        from app.person_employment_stints as open_row
+        join app.market_company_identifiers as identifier_row
+          on identifier_row.kind = case open_row.provider when 'crust' then 'crust_id' else 'exa_id' end
+          and identifier_row.value = open_row.provider_company_id
+        where open_row.link_status <> 'linked' and (p_after is null or open_row.id > p_after)
+        order by open_row.id
+        limit p_limit)
+      union
+      (select open_row.id
+        from app.person_employment_stints as open_row
+        join app.market_company_identifiers as identifier_row
+          on identifier_row.kind = 'domain' and identifier_row.value = open_row.employer_domain
+        where open_row.link_status <> 'linked' and (p_after is null or open_row.id > p_after)
+        order by open_row.id
+        limit p_limit)
+    ) as merged_row
+    order by merged_row.id
+    limit p_limit
+  ) as candidate_row;
+
+  if pg_catalog.cardinality(scanned_ids) = 0 then
+    return query select 'empty'::text, 0, 0, null::uuid;
+    return;
+  end if;
+
+  with changed as (
     select stint_row.id, link.link_status, link.market_company_id as company_id, link.link_kind
     from app.person_employment_stints as stint_row
-    join candidate_ids as candidate_row on candidate_row.id = stint_row.id
     cross join lateral private.person_employment_stint_link(
       stint_row.provider, stint_row.provider_company_id, stint_row.employer_domain) as link
-    where (link.link_status, link.market_company_id, link.link_kind)
-      is distinct from (stint_row.link_status, stint_row.market_company_id, stint_row.link_kind)
+    where stint_row.id = any (scanned_ids)
+      and (link.link_status, link.market_company_id, link.link_kind)
+        is distinct from (stint_row.link_status, stint_row.market_company_id, stint_row.link_kind)
     order by stint_row.id
-    limit p_limit
     for update of stint_row skip locked
   )
   update app.person_employment_stints as stint_row set
@@ -1255,7 +1293,8 @@ begin
   where stint_row.id = changed.id;
   get diagnostics updated_count = row_count;
 
-  return query select case when updated_count = 0 then 'empty' else 'relinked' end, updated_count;
+  return query select case when updated_count = 0 then 'unchanged' else 'relinked' end,
+    pg_catalog.cardinality(scanned_ids), updated_count, scanned_ids[pg_catalog.cardinality(scanned_ids)];
 end
 $function$;
 
@@ -1349,14 +1388,14 @@ comment on function private.person_career_facts_payload_is_valid(text, jsonb) is
   'PRO-759. Whether a built career facts payload may be stored for a snapshot of the given provider: exact keys, ranges, ordinals, span consistency and figure rules. Helper, granted to no runtime.';
 comment on function private.delete_redacted_person_career_facts() is
   'PRO-759. Trigger function: deletes the career facts of a snapshot just redacted, and of its person when it is their current snapshot, in the redaction''s transaction. Granted to no runtime.';
-comment on function private.claim_people_for_career_facts(integer, integer, date, uuid[]) is
-  'PRO-759. Names the people whose career facts are missing or disagree with their state, deletes first, with the history of the snapshot to build from (no name, school, location, text, link or contact detail). Takes no lock. Closed outcomes: claimed, empty, invalid_request. Worker only.';
+comment on function private.claim_people_for_career_facts(integer, integer, integer, date, uuid) is
+  'PRO-759. Looks at the next batch of people after a cursor in id order and names those whose career facts are missing or disagree with their state, with the history of the snapshot to build from (no name, school, location, text, link or contact detail). Reads at most its scan limit of people and takes no lock. Closed outcomes: claimed, none_due, done, invalid_request. Worker only.';
 comment on function private.write_person_career_facts(uuid, uuid, integer, date, jsonb) is
   'PRO-759. Replaces a person''s career facts and stints from a built payload, linking each stint by exact identifier. Never raises for a business refusal. Closed outcomes: written, unchanged, stale_snapshot, merged, snapshot_redacted, older_rule, not_found, invalid_request. Worker only.';
 comment on function private.delete_person_career_facts(uuid) is
   'PRO-759. Deletes the career facts of a person who is merged or has no usable current snapshot; keeps them otherwise. Closed outcomes: deleted, kept, not_found. Worker only.';
-comment on function private.relink_person_employment_stints(integer) is
-  'PRO-759. Re-reads the exact identifiers for up to a limit of stints whose link would change, skipping rows another transaction holds. Closed outcomes: relinked, empty, invalid_request. Worker only.';
+comment on function private.relink_person_employment_stints(integer, uuid) is
+  'PRO-759. Re-reads the exact identifiers for the next batch of candidate stints after a cursor in id order, looking at most at its limit and skipping rows another transaction holds. Closed outcomes: relinked, unchanged, empty, invalid_request. Worker only.';
 comment on function private.read_unlinked_employer_counts(integer, integer) is
   'PRO-759. The employers listed by at least a minimum number of people that no tracked company holds, with a person count and whether any stint is in conflict. Counts and employer names only. No rows for a limit outside 1 to 200 or a minimum outside 1 to 1000. Worker only.';
 
@@ -1375,19 +1414,19 @@ revoke all privileges on function
   private.career_facts_json_month(jsonb, jsonb),
   private.person_career_facts_payload_is_valid(text, jsonb),
   private.delete_redacted_person_career_facts(),
-  private.claim_people_for_career_facts(integer, integer, date, uuid[]),
+  private.claim_people_for_career_facts(integer, integer, integer, date, uuid),
   private.write_person_career_facts(uuid, uuid, integer, date, jsonb),
   private.delete_person_career_facts(uuid),
-  private.relink_person_employment_stints(integer),
+  private.relink_person_employment_stints(integer, uuid),
   private.read_unlinked_employer_counts(integer, integer)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_release_operator, provena_backup, provena_dataset_reader;
 
 grant execute on function
-  private.claim_people_for_career_facts(integer, integer, date, uuid[]),
+  private.claim_people_for_career_facts(integer, integer, integer, date, uuid),
   private.write_person_career_facts(uuid, uuid, integer, date, jsonb),
   private.delete_person_career_facts(uuid),
-  private.relink_person_employment_stints(integer),
+  private.relink_person_employment_stints(integer, uuid),
   private.read_unlinked_employer_counts(integer, integer)
 to provena_worker;
 

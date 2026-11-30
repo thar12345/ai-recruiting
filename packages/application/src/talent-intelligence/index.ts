@@ -1,5 +1,6 @@
 export {
   personCareerFactsBatchSize,
+  personCareerFactsScanLimit,
   runPersonCareerFactsBatch,
   runPersonEmploymentStintRelink,
   summarizeUnlinkedEmployers,

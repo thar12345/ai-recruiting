@@ -8,12 +8,13 @@ import type {
   WritePersonCareerFactsPortResult,
 } from "@provena/application";
 import {
-  careerFactsClaimExcludedMaximum,
   careerFactsClaimLimitMaximum,
   careerFactsClaimOutcomes,
+  careerFactsClaimScanLimitMaximum,
   careerFactsDeleteOutcomes,
   careerFactsProviders,
   careerFactsRelinkLimitMaximum,
+  careerFactsRelinkOutcomes,
   careerFactsStintMaximum,
   careerFactsUnlinkedGroupLimitMaximum,
   careerFactsUnlinkedMinimumPeopleMaximum,
@@ -64,7 +65,7 @@ const deleteReasons = [
   "snapshot_unusable",
 ] as const satisfies readonly CareerFactsClaimReason[];
 
-const claimKeys = ["outcome", "people"] as const;
+const claimKeys = ["outcome", "people", "scannedCount", "lastId"] as const;
 const claimedPersonKeys = [
   "personId",
   "action",
@@ -74,7 +75,12 @@ const claimedPersonKeys = [
 ] as const;
 const writeKeys = ["outcome", "stintCount", "linkedCount"] as const;
 const deleteKeys = ["outcome"] as const;
-const relinkKeys = ["outcome", "relinkedCount"] as const;
+const relinkKeys = [
+  "outcome",
+  "scannedCount",
+  "relinkedCount",
+  "lastId",
+] as const;
 const unlinkedKeys = [
   "employerKey",
   "provider",
@@ -114,11 +120,16 @@ function readClaimedPerson(value: unknown): ClaimedCareerFactsPerson {
   });
 }
 
-function readClaim(value: unknown): ClaimPeopleForCareerFactsPortResult {
+function readClaim(
+  value: unknown,
+  scanLimit: number,
+): ClaimPeopleForCareerFactsPortResult {
   const row = readSingleRow(value, claimKeys);
   const outcome = readMember(row.outcome, careerFactsClaimOutcomes);
   if (outcome === "invalid_request") {
     readNull(row.people);
+    readNull(row.scannedCount);
+    readNull(row.lastId);
     return Object.freeze({ outcome });
   }
   if (
@@ -131,15 +142,36 @@ function readClaim(value: unknown): ClaimPeopleForCareerFactsPortResult {
   if (new Set(people.map((person) => person.personId)).size !== people.length) {
     fail();
   }
-  if (outcome === "empty") {
-    if (people.length !== 0) fail();
+  const scannedCount = readInteger(row.scannedCount, 0, scanLimit);
+  if (people.length > scannedCount) fail();
+  if (outcome === "done") {
+    if (people.length !== 0 || scannedCount !== 0) fail();
+    readNull(row.lastId);
     return Object.freeze({
+      lastId: null,
       outcome,
       people: Object.freeze([]) as readonly [],
+      scannedCount: 0 as const,
+    });
+  }
+  const lastId = readUuid(row.lastId);
+  if (scannedCount === 0) fail();
+  if (outcome === "none_due") {
+    if (people.length !== 0) fail();
+    return Object.freeze({
+      lastId,
+      outcome,
+      people: Object.freeze([]) as readonly [],
+      scannedCount,
     });
   }
   if (people.length === 0) fail();
-  return Object.freeze({ outcome, people: Object.freeze(people) });
+  return Object.freeze({
+    lastId,
+    outcome,
+    people: Object.freeze(people),
+    scannedCount,
+  });
 }
 
 function readWritten(value: unknown): WritePersonCareerFactsPortResult {
@@ -158,23 +190,40 @@ function readWritten(value: unknown): WritePersonCareerFactsPortResult {
   });
 }
 
-function readRelinked(value: unknown): RelinkPersonEmploymentStintsPortResult {
+function readRelinked(
+  value: unknown,
+  limit: number,
+): RelinkPersonEmploymentStintsPortResult {
   const row = readSingleRow(value, relinkKeys);
-  const outcome = readMember(row.outcome, [
-    "relinked",
-    "empty",
-    "invalid_request",
-  ] as const);
+  const outcome = readMember(row.outcome, careerFactsRelinkOutcomes);
   if (outcome === "invalid_request") {
+    readNull(row.scannedCount);
     readNull(row.relinkedCount);
+    readNull(row.lastId);
     return Object.freeze({ outcome });
   }
+  if (outcome === "empty") {
+    if (row.scannedCount !== 0 || row.relinkedCount !== 0) fail();
+    readNull(row.lastId);
+    return Object.freeze({
+      lastId: null,
+      outcome,
+      relinkedCount: 0 as const,
+      scannedCount: 0 as const,
+    });
+  }
+  const scannedCount = readInteger(row.scannedCount, 1, limit);
   const relinkedCount = readInteger(
     row.relinkedCount,
-    outcome === "empty" ? 0 : 1,
-    outcome === "empty" ? 0 : careerFactsRelinkLimitMaximum,
+    outcome === "relinked" ? 1 : 0,
+    outcome === "relinked" ? scannedCount : 0,
   );
-  return Object.freeze({ outcome, relinkedCount });
+  return Object.freeze({
+    lastId: readUuid(row.lastId),
+    outcome,
+    relinkedCount,
+    scannedCount,
+  });
 }
 
 function readText(value: unknown): string {
@@ -232,6 +281,11 @@ function requireInteger(
     throw new Error();
   }
   return value;
+}
+
+/** A cursor is the id of the last person or stint looked at, or null to start at the beginning. */
+function requireCursor(value: unknown): string | null {
+  return value === null ? null : requireUuid(value);
 }
 
 function requireMonthStart(value: unknown): string {
@@ -309,20 +363,21 @@ export function createPersonCareerFactsRepository(
         );
         const ruleVersion = requireInteger(command.ruleVersion, 1, 32767);
         const figuresAsOf = requireMonthStart(command.figuresAsOf);
-        if (
-          !Array.isArray(command.excludedPersonIds) ||
-          command.excludedPersonIds.length > careerFactsClaimExcludedMaximum
-        ) {
-          throw new Error();
-        }
-        const excluded = command.excludedPersonIds.map(requireUuid);
+        const scanLimit = requireInteger(
+          command.scanLimit,
+          1,
+          careerFactsClaimScanLimitMaximum,
+        );
+        const after = requireCursor(command.after);
         const rows = await execute`
-          select claimed.outcome, claimed.people
+          select claimed.outcome, claimed.people,
+            claimed.scanned_count as "scannedCount", claimed.last_id as "lastId"
           from private.claim_people_for_career_facts(
-            ${limit}::pg_catalog.int4, ${ruleVersion}::pg_catalog.int4,
-            ${figuresAsOf}::pg_catalog.date, ${excluded}::pg_catalog.uuid[]) as claimed
+            ${limit}::pg_catalog.int4, ${scanLimit}::pg_catalog.int4,
+            ${ruleVersion}::pg_catalog.int4, ${figuresAsOf}::pg_catalog.date,
+            ${after}::pg_catalog.uuid) as claimed
         `;
-        return readClaim(rows);
+        return readClaim(rows, scanLimit);
       }),
 
     writePersonCareerFacts: (command: WritePersonCareerFactsCommand) =>
@@ -369,11 +424,14 @@ export function createPersonCareerFactsRepository(
           1,
           careerFactsRelinkLimitMaximum,
         );
+        const after = requireCursor(command.after);
         const rows = await execute`
-          select relinked.outcome, relinked.relinked_count as "relinkedCount"
-          from private.relink_person_employment_stints(${limit}::pg_catalog.int4) as relinked
+          select relinked.outcome, relinked.scanned_count as "scannedCount",
+            relinked.relinked_count as "relinkedCount", relinked.last_id as "lastId"
+          from private.relink_person_employment_stints(
+            ${limit}::pg_catalog.int4, ${after}::pg_catalog.uuid) as relinked
         `;
-        return readRelinked(rows);
+        return readRelinked(rows, limit);
       }),
 
     readUnlinkedEmployerCounts: (

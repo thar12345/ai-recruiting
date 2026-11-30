@@ -85,28 +85,32 @@ const person = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const claimed = (overrides: Record<string, unknown> = {}) => ({
+  lastId: ids.person,
   outcome: "claimed",
   people: [person()],
+  scannedCount: 5,
   ...overrides,
 });
 
 const command = {
-  excludedPersonIds: [ids.other.toUpperCase()],
+  after: ids.other.toUpperCase(),
   figuresAsOf: "2026-11-01",
   limit: 100,
   ruleVersion: 1,
+  scanLimit: 10_000,
 };
 
 describe("claiming people", () => {
-  it("calls the door with the limit, the rule, the month and the excluded ids", async () => {
+  it("calls the door with the limit, the scan limit, the rule, the month and the cursor", async () => {
     const { execute, port } = repository([claimed()]);
     const result = await port.claimPeopleForCareerFacts(command);
     expect(door(execute)).toBe("private.claim_people_for_career_facts");
     expect(execute.mock.calls[0]!.slice(1)).toEqual([
       100,
+      10_000,
       1,
       "2026-11-01",
-      [ids.other],
+      ids.other,
     ]);
     expect(result.outcome).toBe("claimed");
   });
@@ -115,7 +119,9 @@ describe("claiming people", () => {
     const { port } = repository([claimed()]);
     const result = await port.claimPeopleForCareerFacts(command);
     expect(result).toEqual({
+      lastId: ids.person,
       outcome: "claimed",
+      scannedCount: 5,
       people: [
         {
           action: "build",
@@ -185,7 +191,9 @@ describe("claiming people", () => {
       }),
     ]);
     expect(await port.claimPeopleForCareerFacts(command)).toEqual({
+      lastId: ids.person,
       outcome: "claimed",
+      scannedCount: 5,
       people: [
         { action: "delete", personId: ids.person, reason: "snapshot_unusable" },
         { action: "delete", personId: ids.other, reason: "merged" },
@@ -193,15 +201,47 @@ describe("claiming people", () => {
     });
   });
 
-  it("reads an empty claim and a refused one", async () => {
+  it("passes no cursor to start at the beginning", async () => {
+    const { execute, port } = repository([claimed()]);
+    await port.claimPeopleForCareerFacts({ ...command, after: null });
+    expect(execute.mock.calls[0]!.slice(1)).toEqual([
+      100,
+      10_000,
+      1,
+      "2026-11-01",
+      null,
+    ]);
+  });
+
+  it("reads a claim of nobody due, a finished one and a refused one", async () => {
     expect(
       await repository([
-        { outcome: "empty", people: [] },
+        {
+          lastId: ids.person,
+          outcome: "none_due",
+          people: [],
+          scannedCount: 40,
+        },
       ]).port.claimPeopleForCareerFacts(command),
-    ).toEqual({ outcome: "empty", people: [] });
+    ).toEqual({
+      lastId: ids.person,
+      outcome: "none_due",
+      people: [],
+      scannedCount: 40,
+    });
     expect(
       await repository([
-        { outcome: "invalid_request", people: null },
+        { lastId: null, outcome: "done", people: [], scannedCount: 0 },
+      ]).port.claimPeopleForCareerFacts(command),
+    ).toEqual({ lastId: null, outcome: "done", people: [], scannedCount: 0 });
+    expect(
+      await repository([
+        {
+          lastId: null,
+          outcome: "invalid_request",
+          people: null,
+          scannedCount: null,
+        },
       ]).port.claimPeopleForCareerFacts(command),
     ).toEqual({ outcome: "invalid_request" });
   });
@@ -222,13 +262,10 @@ describe("claiming people", () => {
     ["a rule version above 32767", { ruleVersion: 32768 }],
     ["a figures date that is not a month start", { figuresAsOf: "2026-11-02" }],
     ["a figures date that is not a date", { figuresAsOf: "November" }],
-    ["an excluded id that is not a uuid", { excludedPersonIds: ["nope"] }],
-    [
-      "more than 2000 excluded ids",
-      {
-        excludedPersonIds: Array.from({ length: 2001 }, () => ids.person),
-      },
-    ],
+    ["a cursor that is not a uuid", { after: "nope" }],
+    ["a scan limit of zero", { scanLimit: 0 }],
+    ["a scan limit above 10000", { scanLimit: 10_001 }],
+    ["a scan limit that is not whole", { scanLimit: 1.5 }],
   ])("refuses %s before it asks", async (_, overrides) => {
     const { execute, port } = repository([claimed()]);
     await expect(
@@ -243,8 +280,48 @@ describe("claiming people", () => {
     ["no row", []],
     ["two rows", [claimed(), claimed()]],
     ["claimed with nobody", claimed({ people: [] })],
-    ["empty with somebody", { outcome: "empty", people: [person()] }],
-    ["a refusal that names people", { outcome: "invalid_request", people: [] }],
+    [
+      "done with somebody",
+      { lastId: null, outcome: "done", people: [person()], scannedCount: 0 },
+    ],
+    [
+      "done with a cursor",
+      { lastId: ids.person, outcome: "done", people: [], scannedCount: 0 },
+    ],
+    [
+      "done having looked at people",
+      { lastId: null, outcome: "done", people: [], scannedCount: 3 },
+    ],
+    [
+      "none_due with somebody",
+      {
+        lastId: ids.person,
+        outcome: "none_due",
+        people: [person()],
+        scannedCount: 5,
+      },
+    ],
+    [
+      "none_due with no cursor",
+      { lastId: null, outcome: "none_due", people: [], scannedCount: 5 },
+    ],
+    ["claimed with no cursor", claimed({ lastId: null })],
+    ["a cursor that is not a uuid", claimed({ lastId: "x" })],
+    [
+      "more people looked at than the scan limit",
+      claimed({ scannedCount: 10_001 }),
+    ],
+    ["fewer people looked at than named", claimed({ scannedCount: 0 })],
+    ["no count of people looked at", claimed({ scannedCount: null })],
+    [
+      "a refusal that names people",
+      {
+        lastId: null,
+        outcome: "invalid_request",
+        people: [],
+        scannedCount: null,
+      },
+    ],
     [
       "a person with an extra key",
       claimed({ people: [person({ fullName: "PRIVATE" })] }),
@@ -522,57 +599,175 @@ describe("deleting facts", () => {
 });
 
 describe("relinking stints", () => {
-  it("reads relinked, empty and a refusal", async () => {
-    const relinked = repository([{ outcome: "relinked", relinkedCount: 12 }]);
+  it("reads relinked, unchanged, empty and a refusal, and passes the limit and the cursor", async () => {
+    const relinked = repository([
+      {
+        lastId: ids.person,
+        outcome: "relinked",
+        relinkedCount: 12,
+        scannedCount: 500,
+      },
+    ]);
     expect(
-      await relinked.port.relinkPersonEmploymentStints({ limit: 500 }),
+      await relinked.port.relinkPersonEmploymentStints({
+        after: ids.other.toUpperCase(),
+        limit: 500,
+      }),
     ).toEqual({
+      lastId: ids.person,
       outcome: "relinked",
       relinkedCount: 12,
+      scannedCount: 500,
     });
     expect(door(relinked.execute)).toBe(
       "private.relink_person_employment_stints",
     );
-    expect(relinked.execute.mock.calls[0]!.slice(1)).toEqual([500]);
+    expect(relinked.execute.mock.calls[0]!.slice(1)).toEqual([500, ids.other]);
     expect(
       await repository([
-        { outcome: "empty", relinkedCount: 0 },
-      ]).port.relinkPersonEmploymentStints({ limit: 500 }),
-    ).toEqual({ outcome: "empty", relinkedCount: 0 });
+        {
+          lastId: ids.person,
+          outcome: "unchanged",
+          relinkedCount: 0,
+          scannedCount: 40,
+        },
+      ]).port.relinkPersonEmploymentStints({ after: null, limit: 500 }),
+    ).toEqual({
+      lastId: ids.person,
+      outcome: "unchanged",
+      relinkedCount: 0,
+      scannedCount: 40,
+    });
     expect(
       await repository([
-        { outcome: "invalid_request", relinkedCount: null },
-      ]).port.relinkPersonEmploymentStints({ limit: 500 }),
+        { lastId: null, outcome: "empty", relinkedCount: 0, scannedCount: 0 },
+      ]).port.relinkPersonEmploymentStints({ after: null, limit: 500 }),
+    ).toEqual({
+      lastId: null,
+      outcome: "empty",
+      relinkedCount: 0,
+      scannedCount: 0,
+    });
+    expect(
+      await repository([
+        {
+          lastId: null,
+          outcome: "invalid_request",
+          relinkedCount: null,
+          scannedCount: null,
+        },
+      ]).port.relinkPersonEmploymentStints({ after: null, limit: 500 }),
     ).toEqual({ outcome: "invalid_request" });
   });
 
   it.each([
-    ["relinked with none", { outcome: "relinked", relinkedCount: 0 }],
-    ["relinked beyond the limit", { outcome: "relinked", relinkedCount: 2001 }],
-    ["empty with some", { outcome: "empty", relinkedCount: 1 }],
+    [
+      "relinked with none",
+      {
+        lastId: ids.person,
+        outcome: "relinked",
+        relinkedCount: 0,
+        scannedCount: 5,
+      },
+    ],
+    [
+      "relinked more than it looked at",
+      {
+        lastId: ids.person,
+        outcome: "relinked",
+        relinkedCount: 6,
+        scannedCount: 5,
+      },
+    ],
+    [
+      "looked at more than the limit",
+      {
+        lastId: ids.person,
+        outcome: "relinked",
+        relinkedCount: 1,
+        scannedCount: 501,
+      },
+    ],
+    [
+      "unchanged with some relinked",
+      {
+        lastId: ids.person,
+        outcome: "unchanged",
+        relinkedCount: 1,
+        scannedCount: 5,
+      },
+    ],
+    [
+      "unchanged with nothing looked at",
+      {
+        lastId: ids.person,
+        outcome: "unchanged",
+        relinkedCount: 0,
+        scannedCount: 0,
+      },
+    ],
+    [
+      "relinked with no cursor",
+      { lastId: null, outcome: "relinked", relinkedCount: 1, scannedCount: 5 },
+    ],
+    [
+      "empty with some looked at",
+      { lastId: null, outcome: "empty", relinkedCount: 0, scannedCount: 1 },
+    ],
+    [
+      "empty with a cursor",
+      {
+        lastId: ids.person,
+        outcome: "empty",
+        relinkedCount: 0,
+        scannedCount: 0,
+      },
+    ],
     [
       "a refusal with a count",
-      { outcome: "invalid_request", relinkedCount: 0 },
+      {
+        lastId: null,
+        outcome: "invalid_request",
+        relinkedCount: 0,
+        scannedCount: null,
+      },
     ],
     [
       "an outcome the door does not give",
-      { outcome: "busy", relinkedCount: 0 },
+      { lastId: null, outcome: "busy", relinkedCount: 0, scannedCount: 0 },
     ],
-    ["an extra key", { extra: 1, outcome: "empty", relinkedCount: 0 }],
+    [
+      "an extra key",
+      {
+        extra: 1,
+        lastId: null,
+        outcome: "empty",
+        relinkedCount: 0,
+        scannedCount: 0,
+      },
+    ],
   ])("refuses %s", async (_, row) => {
     await expect(
-      repository([row]).port.relinkPersonEmploymentStints({ limit: 500 }),
+      repository([row]).port.relinkPersonEmploymentStints({
+        after: null,
+        limit: 500,
+      }),
     ).rejects.toThrow("database unavailable");
   });
 
-  it.each([0, 2001, 1.5])(
-    "refuses a limit of %s before it asks",
-    async (limit) => {
+  it.each([
+    [0, null],
+    [10_001, null],
+    [1.5, null],
+    [500, "nope"],
+  ])(
+    "refuses a limit of %s and a cursor of %s before it asks",
+    async (limit, after) => {
       const { execute, port } = repository([
-        { outcome: "empty", relinkedCount: 0 },
+        { lastId: null, outcome: "empty", relinkedCount: 0, scannedCount: 0 },
       ]);
       await expect(
-        port.relinkPersonEmploymentStints({ limit }),
+        port.relinkPersonEmploymentStints({ after, limit }),
       ).rejects.toThrow("database unavailable");
       expect(execute).not.toHaveBeenCalled();
     },
@@ -666,13 +861,15 @@ describe("the five doors", () => {
   });
 
   it("are served to the worker runtime only", async () => {
-    prisma.query.mockResolvedValueOnce([{ outcome: "empty", people: [] }]);
+    prisma.query.mockResolvedValueOnce([
+      { lastId: null, outcome: "done", people: [], scannedCount: 0 },
+    ]);
     const worker = createDatabase("postgresql://worker.invalid/db", {
       runtime: "worker",
     });
     await expect(
       worker.claimPeopleForCareerFacts(command),
-    ).resolves.toMatchObject({ outcome: "empty" });
+    ).resolves.toMatchObject({ outcome: "done" });
     await worker.close();
     const calls = (database: typeof worker) => [
       () => database.claimPeopleForCareerFacts(command),
@@ -685,7 +882,7 @@ describe("the five doors", () => {
           ruleVersion: 1,
         }),
       () => database.deletePersonCareerFacts(ids.person),
-      () => database.relinkPersonEmploymentStints({ limit: 500 }),
+      () => database.relinkPersonEmploymentStints({ after: null, limit: 500 }),
       () =>
         database.readUnlinkedEmployerCounts({ limit: 200, minimumPeople: 10 }),
     ];
