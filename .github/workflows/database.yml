@@ -149,6 +149,9 @@ jobs:
       - name: Verify autonomous sourcing role persona edit concurrency
         run: pnpm test:autonomous-sourcing-role-persona-edit-concurrency
 
+      - name: Verify autonomous sourcing review decision concurrency
+        run: pnpm test:autonomous-sourcing-review-decision-concurrency
+
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup
 
