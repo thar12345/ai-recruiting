@@ -148,8 +148,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["observe-linkedin-delivery-v1", 1],
     ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
-    ["process-calcom-inbox-v1", 2],
     ["prepare-linkedin-stage-v1", 2],
+    ["process-calcom-inbox-v1", 2],
     ["process-linkedin-controls-v1", 1],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
@@ -466,6 +466,59 @@ function registeredFunctions(
   return functions.sort(([left], [right]) => left.localeCompare(right));
 }
 
+/** The registry API caps each page at 100, even when the app has more functions. */
+export async function workflowRuntimeRegistryMatches(
+  readApi: (
+    pathname: string,
+  ) => Promise<Record<string, unknown> | undefined> = runInngestApi,
+): Promise<boolean> {
+  const functions: ExpectedFunction[] = [];
+  const ids = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  for (let pageNumber = 0; pageNumber < 10; pageNumber += 1) {
+    const response = await readApi(
+      `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=100${
+        cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`
+      }`,
+    );
+    const page = asRecord(response?.page);
+    const entries = registeredFunctions(response);
+    if (
+      entries === undefined ||
+      entries.length > 100 ||
+      page?.limit !== 100 ||
+      (page.hasMore !== undefined &&
+        page.hasMore !== null &&
+        typeof page.hasMore !== "boolean")
+    ) {
+      return false;
+    }
+    for (const entry of entries) {
+      if (ids.has(entry[0])) return false;
+      ids.add(entry[0]);
+      functions.push(entry);
+    }
+    if (page.hasMore !== true) {
+      return (
+        JSON.stringify(
+          functions.sort(([left], [right]) => left.localeCompare(right)),
+        ) === JSON.stringify(workflowRuntimeExpectedFunctions)
+      );
+    }
+    if (
+      typeof page.cursor !== "string" ||
+      page.cursor === "" ||
+      cursors.has(page.cursor)
+    ) {
+      return false;
+    }
+    cursor = page.cursor;
+    cursors.add(cursor);
+  }
+  return false;
+}
+
 /**
  * The dev server syncs the app after it starts, so the registry is polled until
  * it lists exactly the expected functions with their trigger counts.
@@ -473,16 +526,7 @@ function registeredFunctions(
 async function verifyRegisteredFunctions(): Promise<void> {
   const deadline = Date.now() + startupTimeoutMilliseconds;
   while (Date.now() < deadline) {
-    const functions = registeredFunctions(
-      await runInngestApi(
-        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=${workflowRuntimeExpectedFunctions.length}`,
-      ),
-    );
-    if (
-      functions !== undefined &&
-      JSON.stringify(functions) ===
-        JSON.stringify(workflowRuntimeExpectedFunctions)
-    ) {
+    if (await workflowRuntimeRegistryMatches()) {
       return;
     }
     await delay(pollIntervalMilliseconds);

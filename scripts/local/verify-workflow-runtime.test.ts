@@ -17,6 +17,7 @@ import {
   WorkflowRuntimeCheckFailure,
   workflowRuntimeFunctionCount,
   workflowRuntimeExpectedFunctions,
+  workflowRuntimeRegistryMatches,
 } from "./verify-workflow-runtime.js";
 
 const smokeFailure = /^The local workflow runtime smoke test failed\.$/u;
@@ -153,11 +154,107 @@ test("local workflow smoke expects the current function registry", () => {
     workflowRuntimeFunctionCount,
   );
   assert.deepEqual(
+    workflowRuntimeExpectedFunctions,
+    [...workflowRuntimeExpectedFunctions].sort(([left], [right]) =>
+      left.localeCompare(right),
+    ),
+  );
+  assert.deepEqual(
     workflowRuntimeExpectedFunctions.find(
       ([functionId]) => functionId === "reconcile-sending-v1",
     ),
     ["reconcile-sending-v1", 2],
   );
+});
+
+const registryRows = workflowRuntimeExpectedFunctions.map(
+  ([id, triggerCount]) => ({
+    id,
+    slug: id,
+    app: { id: "provena-workflows" },
+    triggers: Array.from({ length: triggerCount }, () => ({})),
+  }),
+);
+
+async function checkRegistryPages(
+  pages: readonly (Record<string, unknown> | undefined)[],
+) {
+  const requested: string[] = [];
+  const matches = await workflowRuntimeRegistryMatches(async (pathname) => {
+    requested.push(pathname);
+    return pages[requested.length - 1];
+  });
+  return { matches, requested };
+}
+
+test("local registry verification reads all 102 functions through bounded cursor pages", async () => {
+  const result = await checkRegistryPages([
+    {
+      data: registryRows.slice(0, 100),
+      page: { limit: 100, hasMore: true, cursor: "page + / two" },
+    },
+    { data: registryRows.slice(100), page: { limit: 100, hasMore: false } },
+  ]);
+  assert.equal(result.matches, true);
+  assert.deepEqual(result.requested, [
+    "/apps/provena-workflows/functions?limit=100",
+    "/apps/provena-workflows/functions?limit=100&cursor=page%20%2B%20%2F%20two",
+  ]);
+});
+
+test("local registry verification rejects missing, duplicate and wrong-trigger functions", async () => {
+  for (const tail of [
+    registryRows.slice(100, 101),
+    [registryRows[0], registryRows[101]],
+    [{ ...registryRows[100], triggers: [] }, registryRows[101]],
+    [
+      {
+        ...registryRows[100],
+        id: "unexpected-function-v1",
+        slug: "unexpected-function-v1",
+      },
+      registryRows[101],
+    ],
+  ]) {
+    const result = await checkRegistryPages([
+      {
+        data: registryRows.slice(0, 100),
+        page: { limit: 100, hasMore: true, cursor: "next" },
+      },
+      { data: tail, page: { limit: 100 } },
+    ]);
+    assert.equal(result.matches, false);
+  }
+});
+
+test("local registry verification refuses failed or malformed pagination", async () => {
+  for (const pages of [
+    [{ data: registryRows }],
+    [{ data: registryRows, page: { limit: 100 } }],
+    [{ data: [], page: { limit: 100, hasMore: true } }],
+    [{ data: [], page: { limit: 100, hasMore: "true" } }],
+    [
+      {
+        data: registryRows.slice(0, 100),
+        page: { limit: 100, hasMore: true, cursor: "next" },
+      },
+      undefined,
+    ],
+    [
+      { data: [], page: { limit: 100, hasMore: true, cursor: "same" } },
+      { data: [], page: { limit: 100, hasMore: true, cursor: "same" } },
+    ],
+  ]) {
+    assert.equal((await checkRegistryPages(pages)).matches, false);
+  }
+  const bounded = await checkRegistryPages(
+    Array.from({ length: 11 }, (_, index) => ({
+      data: [],
+      page: { limit: 100, hasMore: true, cursor: `page-${index}` },
+    })),
+  );
+  assert.equal(bounded.matches, false);
+  assert.equal(bounded.requested.length, 10);
 });
 
 test("enrollment-control child failures retain their actionable stderr tail", () => {
