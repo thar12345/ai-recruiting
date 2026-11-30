@@ -783,6 +783,11 @@ humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
 - Approval moves the Candidacy `surfaced` to `cpl_approved`. A `cpl_approved`
   Candidacy is in the Ready pool. The publish gate in
   [outreach-and-sending.md](outreach-and-sending.md) moves it to `published`.
+- A person in the Ready pool whose stored profile is stale is looked up again
+  once, by `refresh-person-profile-v1`. The refresh stores the answer with the
+  statements of `private.persist_sourcing_run_chunk_bound` and adds no
+  Candidacy, result or run row. See
+  [person-profile-refresh.md](person-profile-refresh.md).
 
 ## Calibration samples and retention
 

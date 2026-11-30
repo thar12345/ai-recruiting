@@ -12,6 +12,8 @@ A person's stored work history becomes rows that can be queried: one summary per
 4. A snapshot is usable when it is unredacted and is a Crustdata profile of schema 3 or 4 or an Exa profile of schema 5. Imports and the oldest Crustdata schemas get no facts.
 5. The claim orders `delete`, then `missing`, `snapshot_changed`, `rule_changed` and `month_changed`, then person id. The backlog of everyone already stored and the people a new snapshot adds are the same loop.
 
+A profile refresh that stores a new current snapshot makes the person `snapshot_changed` here, so the facts are rebuilt by this job and not by the refresh. See [person-profile-refresh.md](person-profile-refresh.md).
+
 ### What the claim sends
 
 1. `private.career_history_of_snapshot` builds the history of a `build` person: the provider, the schema version, the collection evidence of a Crustdata profile, and the current and past jobs.
