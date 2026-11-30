@@ -69,14 +69,13 @@ describe("cal.com secret cipher", () => {
 });
 
 describe("cal.com ingress helpers", () => {
-  it("builds an authorization URL with state and an S256 challenge", () => {
+  it("builds an authorization URL with state and no PKCE challenge", () => {
     const attempt = createCalcomOAuthAttempt();
     const url = new URL(
       calcomAuthorizationUrl({
         clientId: "client",
         redirectUri: "https://app.example/connect/calcom/callback",
         state: attempt.state,
-        challenge: attempt.challenge,
       }),
     );
     expect(url.origin).toBe("https://app.cal.com");
@@ -84,8 +83,8 @@ describe("cal.com ingress helpers", () => {
     expect(url.searchParams.get("scope")).toBe(
       "BOOKING_READ PROFILE_READ WEBHOOK_WRITE",
     );
-    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(url.searchParams.get("code_challenge")).not.toBe(attempt.verifier);
+    expect(url.searchParams.has("code_challenge")).toBe(false);
+    expect(url.searchParams.has("code_challenge_method")).toBe(false);
     expect(attempt.state).toMatch(/^[A-Za-z0-9_-]{43}$/u);
   });
 
@@ -215,7 +214,7 @@ describe("cal.com API adapter", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("exchanges an OAuth code with the client secret and verifier", async () => {
+  it("exchanges an OAuth code with the client secret and no verifier", async () => {
     const { calls, fetchApi } = fakeFetch([
       json(200, { access_token: "at", refresh_token: "rt", expires_in: 3600 }),
     ]);
@@ -240,8 +239,10 @@ describe("cal.com API adapter", () => {
       },
     });
     const form = new URLSearchParams(String(calls[0]?.init.body));
-    expect(form.get("code_verifier")).toBe("verifier");
+    expect(form.has("code_verifier")).toBe(false);
     expect(form.get("client_secret")).toBe("secret");
+    expect(form.get("client_id")).toBe("id");
+    expect(form.get("redirect_uri")).toBe("https://a.example/cb");
     expect(form.get("grant_type")).toBe("authorization_code");
   });
 
