@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 110 and
+      .data.functionCount == 111 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=110" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=111" && \
     jq --exit-status '
-      (.data | length) == 110 and
+      (.data | length) == 111 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -168,6 +168,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "refresh-market-company-v1",
     "refresh-market-company-v1-failure",
     "refresh-person-profile-v1",
+    "refresh-talent-pool-v1",
     "release-sends-v1",
     "renew-sending-days-v1",
     "replay-autonomous-sourcing-judgement-v1",
@@ -280,6 +281,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["refresh-market-company-v1", 1],
     ["refresh-market-company-v1-failure", 1],
     ["refresh-person-profile-v1", 2],
+    ["refresh-talent-pool-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1", 1],
