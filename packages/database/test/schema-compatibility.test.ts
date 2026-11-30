@@ -1212,7 +1212,9 @@ describe("schema compatibility", () => {
     // The manual path adds a worker import the sweep calls and Member doors
     // nothing calls yet, so only the worker minimum moves. The segment text
     // column only loosens, and no released build reads a redacted item.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129171833");
+    // The Brain store adds tables and doors nothing calls yet, so only the head moves and
+    // both runtime minimums and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129181857");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
