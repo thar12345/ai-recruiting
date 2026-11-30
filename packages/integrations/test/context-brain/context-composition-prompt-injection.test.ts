@@ -8,6 +8,7 @@ import {
   buildContextBrainCompositionDraft,
   buildRoleContextBrainCompositionDraft,
   contextBrainCompanySections,
+  contextBrainRoleSections,
   type ContextBrainCompositionFact,
   type ContextBrainCompositionWebItem,
   type RoleContextBrainCompositionFact,
@@ -399,16 +400,20 @@ describe("a planted instruction in a Role fact, a selling point or a kept item",
       },
     ];
     const draft = buildRoleContextBrainCompositionDraft({
-      outputs: [
+      calls: [
         {
-          sections: parsed.data.sections.map((section) => ({
-            ...section,
-            items: section.items.map((item) => ({ ...item, webRefs: [] })),
-          })),
-          conflicts: parsed.data.conflicts,
+          output: {
+            sections: parsed.data.sections.map((section) => ({
+              ...section,
+              items: section.items.map((item) => ({ ...item, webRefs: [] })),
+            })),
+            conflicts: parsed.data.conflicts,
+          },
+          seniorityBand: parsed.data.seniorityBand,
+          sections: contextBrainRoleSections,
+          refs: facts.map((fact) => fact.ref),
         },
       ],
-      seniorityBand: parsed.data.seniorityBand,
       facts,
       previousItems: [],
       carried: [],

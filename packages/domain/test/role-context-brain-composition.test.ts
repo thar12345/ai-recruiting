@@ -72,17 +72,40 @@ function item(
   };
 }
 
+/** A build whose one call was sent every fact and previous item and asked for every section. */
 function draft(
-  input: Partial<Parameters<typeof buildRoleContextBrainCompositionDraft>[0]>,
+  input: Partial<
+    Omit<Parameters<typeof buildRoleContextBrainCompositionDraft>[0], "calls">
+  > &
+    Readonly<{
+      outputs?: readonly ContextBrainCompositionProposal[];
+      seniorityBand?: RoleContextBrainBandProposal | null;
+      calls?: Parameters<
+        typeof buildRoleContextBrainCompositionDraft
+      >[0]["calls"];
+    }>,
 ) {
+  const { outputs = [], seniorityBand = null, calls, ...rest } = input;
+  const facts = rest.facts ?? [fact()];
+  const previousItems = rest.previousItems ?? [];
+  const refs = [
+    ...facts.map((entry) => entry.ref),
+    ...previousItems.map((entry) => entry.ref),
+  ];
   return buildRoleContextBrainCompositionDraft({
-    outputs: [],
-    seniorityBand: null,
-    facts: [fact()],
-    previousItems: [],
+    facts,
+    previousItems,
     carried: [],
     sellingPoints: [],
-    ...input,
+    ...rest,
+    calls:
+      calls ??
+      outputs.map((output, index) => ({
+        output,
+        seniorityBand: index === 0 ? seniorityBand : null,
+        sections: contextBrainRoleSections,
+        refs,
+      })),
   });
 }
 
@@ -620,6 +643,124 @@ describe("buildRoleContextBrainCompositionDraft", () => {
       ],
     });
     expect(result.seniorityBand).toBeNull();
+  });
+
+  it("drops an item that cites a fact its call was not sent, or a section it was not asked for", () => {
+    const facts = [
+      fact({ ref: "f1", sectionKey: "must_have" }),
+      fact({ ref: "f2", sectionKey: "nice_to_have" }),
+    ];
+    const result = draft({
+      facts,
+      calls: [
+        {
+          output: proposal([
+            item("Six or more years of experience.", ["f1"]),
+            item("Experience running Kubernetes.", ["f2"]),
+          ]),
+          seniorityBand: null,
+          sections: ["must_have"],
+          refs: ["f1"],
+        },
+        {
+          output: proposal(
+            [item("Experience running Kubernetes.", ["f2"])],
+            "anti_pattern",
+          ),
+          seniorityBand: null,
+          sections: ["nice_to_have"],
+          refs: ["f2"],
+        },
+      ],
+    });
+    expect(result.items.map((entry) => entry.text)).toEqual([
+      "Six or more years of experience.",
+    ]);
+    expect(result.counts).toMatchObject({ proposed: 3, unresolved: 2 });
+  });
+
+  it("takes the band only from the seniority call", () => {
+    const facts = [
+      fact({ ref: "f1", sectionKey: "must_have" }),
+      fact({ ref: "f2", sectionKey: "seniority" }),
+    ];
+    const calls = (
+      mustHaveBand: RoleContextBrainBandProposal | null,
+      seniorityBand: RoleContextBrainBandProposal | null,
+    ) => [
+      {
+        output: proposal([item("Six or more years of experience.", ["f1"])]),
+        seniorityBand: mustHaveBand,
+        sections: ["must_have"] as const,
+        refs: ["f1"],
+      },
+      {
+        output: proposal([item("Senior to lead level.", ["f2"])], "seniority"),
+        seniorityBand,
+        sections: ["seniority"] as const,
+        refs: ["f2"],
+      },
+    ];
+    const earned = { ...band, factRefs: ["f2"] };
+    expect(
+      draft({ facts, calls: calls({ ...band, factRefs: ["f1"] }, null) })
+        .seniorityBand,
+    ).toBeNull();
+    expect(draft({ facts, calls: calls(null, earned) }).seniorityBand).toEqual({
+      levelMin: "senior",
+      levelMax: "lead",
+      yearsMin: 4,
+      yearsMax: 10,
+    });
+  });
+
+  it("refuses a band that cites a fact the seniority call was not sent", () => {
+    const facts = [
+      fact({ ref: "f1", sectionKey: "must_have" }),
+      fact({ ref: "f2", sectionKey: "seniority" }),
+    ];
+    const result = draft({
+      facts,
+      calls: [
+        {
+          output: proposal(
+            [item("Senior to lead level.", ["f2"])],
+            "seniority",
+          ),
+          seniorityBand: { ...band, factRefs: ["f1"] },
+          sections: ["seniority"],
+          refs: ["f2"],
+        },
+      ],
+    });
+    expect(result.seniorityBand).toBeNull();
+    expect(result.counts.bandUnsupportedItems).toBe(1);
+  });
+
+  it("matches a previous item only in a call that was sent it", () => {
+    const previousItems = [
+      {
+        ref: "p1",
+        sectionKey: "must_have" as const,
+        text: "Earlier wording.",
+        stableKey: "a".repeat(32),
+      },
+    ];
+    const result = draft({
+      previousItems,
+      calls: [
+        {
+          output: proposal([
+            item("New wording.", ["f1"], { previousRef: "p1" }),
+          ]),
+          seniorityBand: null,
+          sections: ["must_have"],
+          refs: ["f1"],
+        },
+      ],
+    });
+    expect(result.items).toMatchObject([{ text: "New wording." }]);
+    expect(result.items[0]).not.toHaveProperty("stableKey");
   });
 
   it("drops an item that repeats a selling point of the Company Brain", () => {

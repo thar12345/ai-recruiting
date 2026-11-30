@@ -1694,6 +1694,130 @@ describe("composeContextBrain for a Role", () => {
     });
   });
 
+  it("drops what a section call says about a reference or a section it was never sent", async () => {
+    const fixture = setup(
+      roleBegun({
+        path: "by_section",
+        runs: [
+          { aiRunId: runOne, sectionKey: "must_have" },
+          { aiRunId: runTwo, sectionKey: "seniority" },
+        ],
+      }),
+      [
+        succeeded(
+          roleOutput([
+            {
+              section: "must_have",
+              items: [
+                { text: yearsRequiredText, factRefs: ["f1"] },
+                { text: "Borrowed from the seniority call.", factRefs: ["f4"] },
+              ],
+            },
+            {
+              section: "nice_to_have",
+              items: [{ text: kubernetesText, factRefs: ["f1"] }],
+            },
+          ]),
+        ),
+        succeeded(
+          roleOutput(
+            [
+              {
+                section: "seniority",
+                items: [{ text: seniorityText, factRefs: ["f4"] }],
+              },
+            ],
+            { seniorityBand: supportedBand },
+          ),
+        ),
+      ],
+    );
+    const result = await run(fixture);
+    expect(result).toMatchObject({
+      outcome: "published",
+      keptItemCount: 2,
+      droppedItemCount: 2,
+    });
+    expect(placed(settled(fixture)).items).toEqual([
+      { section: "must_have", text: yearsRequiredText, origin: "composed" },
+      { section: "seniority", text: seniorityText, origin: "composed" },
+    ]);
+  });
+
+  it("refuses a band that cites a fact the seniority call was not sent", async () => {
+    const fixture = setup(
+      roleBegun({
+        path: "by_section",
+        runs: [
+          { aiRunId: runOne, sectionKey: "must_have" },
+          { aiRunId: runTwo, sectionKey: "seniority" },
+        ],
+      }),
+      [
+        succeeded(
+          roleOutput([
+            {
+              section: "must_have",
+              items: [{ text: yearsRequiredText, factRefs: ["f1"] }],
+            },
+          ]),
+        ),
+        succeeded(
+          roleOutput(
+            [
+              {
+                section: "seniority",
+                items: [{ text: seniorityText, factRefs: ["f4"] }],
+              },
+            ],
+            { seniorityBand: { ...supportedBand, factRefs: ["f1"] } },
+          ),
+        ),
+      ],
+    );
+    const result = await run(fixture);
+    expect(result).toMatchObject({
+      outcome: "published",
+      keptItemCount: 1,
+      droppedItemCount: 1,
+      seniorityBandProposed: false,
+    });
+    expect(composedItems(settled(fixture)).seniorityBand).toBeNull();
+  });
+
+  it("settles the same calls as a failure when the settle door refuses what was composed", async () => {
+    const answer = succeeded(
+      roleOutput([
+        {
+          section: "must_have",
+          items: [{ text: yearsRequiredText, factRefs: ["f1"] }],
+        },
+      ]),
+    );
+    const fixture = setup(roleBegun(), answer, { outcome: "invalid_request" });
+    fixture.port.settleContextBrainBuild
+      .mockResolvedValueOnce({ outcome: "invalid_request" })
+      .mockResolvedValueOnce({
+        outcome: "failed",
+        errorCode: "context_brain_composition_output_invalid",
+      });
+    await expect(run(fixture)).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "context_brain_composition_output_invalid",
+    });
+    expect(fixture.port.settleContextBrainBuild).toHaveBeenCalledTimes(2);
+    const [first, second] = fixture.port.settleContextBrainBuild.mock.calls.map(
+      (call) => call[0],
+    );
+    expect(first!.result.outcome).toBe("composed");
+    expect(second!.result).toEqual({
+      outcome: "failed",
+      errorCode: "context_brain_composition_output_invalid",
+      retryable: false,
+    });
+    expect(second!.runs).toEqual(first!.runs);
+  });
+
   it("carries Member items and keeps a previous item's key and wording", async () => {
     const previousVersion: ContextBrainVersionDocument = {
       id: "ffffffff-ffff-4fff-8fff-ffffffffff01",

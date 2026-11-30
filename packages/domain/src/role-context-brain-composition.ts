@@ -295,10 +295,24 @@ function comparable(text: string): string {
 }
 
 /**
+ * What one model call answered and what it was sent: the references of its input (facts and the
+ * previous items it was shown) and the sections it was asked for. The answer stands only for those.
+ */
+export type RoleContextBrainCompositionCall = Readonly<{
+  output: ContextBrainCompositionProposal;
+  seniorityBand: RoleContextBrainBandProposal | null;
+  sections: readonly ContextBrainRoleSection[];
+  refs: readonly string[];
+}>;
+
+/**
  * Turns what the model proposed for a Role Brain into items for the grounding, which still checks
- * every quote. For each proposed item, in order:
+ * every quote. A call's answer is held to what it was sent: an item in a section it was not asked
+ * for, or citing a reference outside its input, is dropped as unresolved. The seniority band is
+ * taken only from a call asked for `seniority`, and only the facts that call was sent can earn it.
+ * For each proposed item, in order:
  *
- * - a reference that names no fact of this build, or any web reference, drops it as unresolved;
+ * - a reference that names no fact the call was sent, or any web reference, drops it as unresolved;
  * - the conflicts the model reported are settled by `settleRoleContextBrainConflict`; a reference
  *   that lost comes off every item, and an item left with none is dropped as conflict-lost;
  * - a `must_have` that `roleMustHaveStands` refuses becomes a `nice_to_have`, so it can still guide
@@ -314,8 +328,7 @@ function comparable(text: string): string {
  */
 export function buildRoleContextBrainCompositionDraft(
   input: Readonly<{
-    outputs: readonly ContextBrainCompositionProposal[];
-    seniorityBand: RoleContextBrainBandProposal | null;
+    calls: readonly RoleContextBrainCompositionCall[];
     facts: readonly RoleContextBrainCompositionFact[];
     previousItems: readonly ContextBrainCompositionPreviousItem[];
     carried: readonly CarriedContextBrainItem[];
@@ -332,30 +345,28 @@ export function buildRoleContextBrainCompositionDraft(
           datedOn: fact.datedOn,
         };
   };
-  const everyRef = [
-    ...facts.keys(),
-    ...input.previousItems.map((item) => item.ref),
-  ];
-  const calls: ContextBrainCompositionCallOutput[] = input.outputs.map(
-    (output) => ({ output, sections: contextBrainRoleSections, refs: everyRef }),
+  const calls: readonly ContextBrainCompositionCallOutput[] = input.calls;
+  const conflicts = resolveContextBrainConflicts(calls, (first, second) => {
+    const a = rankOf(first);
+    const b = rankOf(second);
+    return a === null || b === null
+      ? null
+      : settleRoleContextBrainConflict(a, b);
+  });
+  const seniorityCall = input.calls.find((call) =>
+    call.sections.includes("seniority"),
   );
-  const conflicts = resolveContextBrainConflicts(
-    calls,
-    (first, second) => {
-      const a = rankOf(first);
-      const b = rankOf(second);
-      return a === null || b === null
-        ? null
-        : settleRoleContextBrainConflict(a, b);
-    },
-  );
-  const standingFactRefs = new Set(
-    [...facts.keys()].filter((ref) => !conflicts.losers.has(ref)),
-  );
-  const seniorityBand = resolveRoleSeniorityBand(
-    input.seniorityBand,
-    standingFactRefs,
-  );
+  const seniorityBand =
+    seniorityCall === undefined
+      ? null
+      : resolveRoleSeniorityBand(
+          seniorityCall.seniorityBand,
+          new Set(
+            seniorityCall.refs.filter(
+              (ref) => facts.has(ref) && !conflicts.losers.has(ref),
+            ),
+          ),
+        );
   const sellingPoints = new Set(input.sellingPoints.map(comparable));
 
   const drafted = draftContextBrainItems({

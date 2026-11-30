@@ -20,14 +20,13 @@ import {
   type ContextBrainCompositionFact,
   type ContextBrainCompositionPath,
   type ContextBrainCompositionPreviousItem,
-  type ContextBrainCompositionProposal,
   type ContextBrainCompositionWebItem,
   type ContextBrainRoleSection,
   type ContextBrainSection,
   type GroundedContextBrainItem,
   type ModelUsage,
   type RoleBrainSeniorityBand,
-  type RoleContextBrainBandProposal,
+  type RoleContextBrainCompositionCall,
   type RoleContextBrainCompositionFact,
 } from "@provena/domain";
 
@@ -1177,22 +1176,38 @@ async function composeRoleContextBrain(
   const failed = await settleFailedCalls(port, identity, results, base);
   if (failed !== null) return failed;
 
-  const outputs: ContextBrainCompositionProposal[] = results.map((result) => ({
-    sections: result.output!.sections.map((section) => ({
-      section: section.section,
-      coverage: section.coverage,
-      items: section.items.map((item) => ({ ...item, webRefs: [] })),
-    })),
-    conflicts: result.output!.conflicts,
-  }));
-  // The band comes from the call that saw every section, or from the one for `seniority`; a band
-  // another section's call returns is ignored.
-  let bandProposal: RoleContextBrainBandProposal | null = null;
-  results.forEach((result, index) => {
-    const section = begun.runs[index]!.sectionKey;
-    if (bandProposal === null && (section === null || section === "seniority"))
-      bandProposal = result.output!.seniorityBand;
-  });
+  // What each call answers is held to what it was sent: its section, and the references of its input.
+  // The band stands only if the call that returned it was asked for `seniority`; the draft checks it
+  // against the facts that call was sent.
+  const calls: RoleContextBrainCompositionCall[] = results.map(
+    (result, index) => {
+      const section = begun.runs[index]!.sectionKey;
+      const wanted = (name: ContextBrainSection) =>
+        section === null || name === section;
+      return Object.freeze({
+        output: Object.freeze({
+          sections: result.output!.sections.map((entry) => ({
+            section: entry.section,
+            coverage: entry.coverage,
+            items: entry.items.map((item) => ({ ...item, webRefs: [] })),
+          })),
+          conflicts: result.output!.conflicts,
+        }),
+        seniorityBand: result.output!.seniorityBand,
+        sections: Object.freeze(
+          isRoleSection(section) ? [section] : [...contextBrainRoleSections],
+        ),
+        refs: Object.freeze([
+          ...[...factRefs]
+            .filter(([, fact]) => wanted(fact.sectionKey))
+            .map(([ref]) => ref),
+          ...previousItems
+            .filter((item) => wanted(item.sectionKey))
+            .map((item) => item.ref),
+        ]),
+      });
+    },
+  );
   const facts: RoleContextBrainCompositionFact[] = [...factRefs].map(
     ([ref, fact]) =>
       Object.freeze({
@@ -1213,8 +1228,7 @@ async function composeRoleContextBrain(
       }),
   );
   const draft = buildRoleContextBrainCompositionDraft({
-    outputs,
-    seniorityBand: bandProposal,
+    calls,
     facts,
     previousItems,
     carried,
@@ -1249,7 +1263,7 @@ async function composeRoleContextBrain(
   });
   const publishable = prepared.outcome === "prepared" && keptItems.length > 0;
   const seniorityBand = publishable ? prepared.seniorityBand : null;
-  const settled = await port.settleContextBrainBuild({
+  let settled = await port.settleContextBrainBuild({
     ...identity,
     runs,
     result: {
@@ -1260,6 +1274,19 @@ async function composeRoleContextBrain(
       seniorityBand,
     },
   });
+  if (settled.outcome === "invalid_request") {
+    // As for a Company build: the door refused the shape and wrote nothing, so settle the same calls
+    // as a failure that is not retried rather than leave the build composing until its lease lapses.
+    settled = await port.settleContextBrainBuild({
+      ...identity,
+      runs,
+      result: {
+        outcome: "failed",
+        errorCode: "context_brain_composition_output_invalid",
+        retryable: false,
+      },
+    });
+  }
   return settledResult(settled, {
     ...base,
     keptItemCount: counts.kept,
