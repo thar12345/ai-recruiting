@@ -216,6 +216,11 @@ create function pg_temp.bulk_items() returns jsonb language sql immutable as $fn
     'salary_band', 'location_rule', 'seniority', 'selling_point']) with ordinality as section(section_key, section_ordinality)
   cross join pg_catalog.generate_series(1, 25) as item_position;
 $fn$;
+create function pg_temp.bulk_items_without_selling_point() returns jsonb language sql immutable as $fn$
+  select pg_catalog.jsonb_agg(entry.value order by entry.ordinality)
+  from pg_catalog.jsonb_array_elements(pg_temp.bulk_items()) with ordinality as entry(value, ordinality)
+  where entry.value ->> 'sectionKey' <> 'selling_point';
+$fn$;
 create function pg_temp.settle(p_build uuid, p_run text, p_runs jsonb, p_counts jsonb, p_sections jsonb, p_items jsonb,
   p_band jsonb default null)
 returns jsonb language sql as $fn$
@@ -742,16 +747,13 @@ select is(pg_temp.res('w53')->>'outcome', 'waiting', 'a Company-wide item still 
 select is(pg_temp.keys_of(pg_temp.res('w53')), array['outcome', 'retryAt'], 'a waiting answer carries its retry time and nothing else');
 select is(pg_temp.bstate(pg_temp.bid(53)), 'queued:-:1:extraction_finished:false', 'a waiting build stays queued');
 reset role;
-select pg_temp.set_extraction(6, $set$started_at = pg_catalog.now() - interval '11 minutes'$set$);
-set local role provena_worker;
-select is(pg_temp.claim(pg_temp.bid(53)), jsonb_build_object('outcome', 'claimed', 'buildId', pg_temp.bid(53)),
-  'the oldest pending extraction of the items a build reads decides: a Company-wide item past ten minutes no longer holds it back');
-select is(pg_temp.bstate(pg_temp.bid(53)), 'composing:-:1:extraction_finished:true', 'the Role build is composing under the run');
-reset role;
 select pg_temp.set_extraction(6, $set$status = 'cancelled', error_code = 'item_unavailable', completed_at = pg_catalog.statement_timestamp()$set$);
 set local role provena_worker;
+select is(pg_temp.claim(pg_temp.bid(53)), jsonb_build_object('outcome', 'claimed', 'buildId', pg_temp.bid(53)),
+  'a Role item of another Role (item 5, Role 51''s, fresh and still being extracted) does not hold Role 53 back once the Company-wide one has ended');
+select is(pg_temp.bstate(pg_temp.bid(53)), 'composing:-:1:extraction_finished:true', 'the Role build is composing under the run');
 select is(pg_temp.claim(pg_temp.bid(51))->>'outcome', 'waiting',
-  'the Role''s own item still being extracted holds the Role build back, and another Role''s does not hold Role 53''s');
+  'the Role''s own item still being extracted holds that Role''s build back');
 reset role;
 select pg_temp.set_extraction(5, $set$started_at = pg_catalog.now() - interval '11 minutes'$set$);
 set local role provena_worker;
@@ -1094,6 +1096,49 @@ select is(pg_temp.settle((pg_temp.res('m54c')->>'buildId')::uuid, 'b-run', pg_te
   pg_temp.rsections(array['must_have', 'nice_to_have', 'anti_pattern', 'target_company', 'target_background', 'salary_band',
     'location_rule', 'seniority', 'selling_point']), pg_temp.bulk_items(), null)->>'outcome',
   'unchanged', 'and nine calls are accepted by the settle door');
+reset role;
+
+-- An earlier composed selling_point item is something to rework, so a Role that has one and no selling_point fact
+-- still gets the selling_point call. Role 57's live version holds 200 long Member items and that one composed item.
+set local role provena_migrator;
+insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id) values
+  (pg_temp.c(57), pg_temp.c(21), 'Cadence Role', 'active', 'UTC', pg_temp.c(11));
+select pg_temp.mkitem(17, pg_temp.c(21), pg_temp.c(57), 'job_description',
+  array['The role ships weekly releases.', 'Candidates hear that the team ships weekly and values calm releases.']);
+select pg_temp.mkevent(17);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x17', pg_temp.extract(17, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(57), 'must_have', 'The role ships weekly releases.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'The role ships weekly releases.'))))));
+reset role;
+set local role provena_migrator;
+select pg_temp.keep('prev57', private.store_context_brain_version(pg_temp.c(21), pg_temp.c(57), 0, 'member_edit',
+  null, null, null, pg_temp.c(11), null,
+  pg_temp.rsections(array['must_have', 'nice_to_have', 'anti_pattern', 'target_company', 'target_background', 'salary_band',
+    'location_rule', 'seniority', 'selling_point']),
+  pg_temp.bulk_items_without_selling_point() || pg_catalog.jsonb_build_array(
+    pg_temp.item('selling_point', 1, 'The team ships weekly and values calm releases.', 77, pg_catalog.jsonb_build_array(
+      pg_temp.seg_ev(1, 17, 2, 'Candidates hear that the team ships weekly and values calm releases.')))),
+  pg_temp.c(900)));
+reset role;
+select is(pg_temp.res('prev57')->>'outcome', 'published', 'Role 57 has a live version with a composed selling_point item and no selling_point fact');
+set local role provena_web;
+select pg_temp.keep('m57', pg_temp.request(21, 57));
+reset role;
+set local role provena_worker;
+select is(pg_temp.claim((pg_temp.res('m57')->>'buildId')::uuid)->>'outcome', 'claimed', 'Role 57''s build is claimed');
+select pg_temp.keep('b57', pg_temp.begin_b((pg_temp.res('m57')->>'buildId')::uuid));
+select is(pg_temp.res('b57')->>'path' || ':' || jsonb_array_length(pg_temp.res('b57')->'runs'), 'by_section:9',
+  'the selling_point section keeps its call because the Role has an earlier composed item there');
+select is(pg_temp.res('b57') #>> '{runs,8,sectionKey}', 'selling_point', 'as the last of the nine');
+select is(private.settle_context_brain_build((pg_temp.res('m57')->>'buildId')::uuid, 'b-run', (
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('aiRunId', run_entry ->> 'aiRunId', 'outcome', 'failed',
+    'errorCode', 'provider_unavailable', 'inputTokenCount', 0, 'outputTokenCount', 0, 'usageMeasurementStatus', 'unknown',
+    'providerResponseId', null, 'costMicroUsd', null, 'costCalculationStatus', 'unknown'))
+  from pg_catalog.jsonb_array_elements(pg_temp.res('b57') -> 'runs') as run_entry),
+  'failed', 'provider_unavailable', false, null, null, null, null, pg_temp.c(900))->>'outcome',
+  'failed', 'Role 57''s build ends without publishing, so it is no sweep candidate for an hour');
 reset role;
 
 -- The Member door: a Role is accepted, the audit row and the compose event name it.
