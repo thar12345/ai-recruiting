@@ -143,7 +143,9 @@ returns jsonb language sql immutable as $fn$
     'refused', p_refused, 'privateIndividual', p_private, 'duplicate', p_duplicate);
 $fn$;
 
--- What the doors keep, as counts. Security definer so a role without table privileges can read them.
+-- What the doors keep, as counts. The helpers are made and owned by the owner role, so a role without table
+-- privileges can read what they read and change what they change.
+set local role provena_migrator;
 create function pg_temp.xid(p_n integer) returns uuid language sql stable security definer as $fn$
   select extraction_row.id from app.context_item_extractions as extraction_row
   where extraction_row.item_id = pg_temp.c(100 + p_n) order by extraction_row.attempt_number desc limit 1;
@@ -279,6 +281,8 @@ begin
     || pg_temp.run_state((pg_temp.res('b' || p_n::text) ->> 'aiRunId')::uuid);
 end
 $fn$;
+
+reset role;
 
 select ok(exists(select 1 from app.schema_revisions where revision = '20261129193058'
   and minimum_runtime_revision = '20261127081500' and release_sha is null),
@@ -417,12 +421,14 @@ select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prom
 select is((select prompt_row.output_schema_json #>> '{properties,facts,items,required}'
     from app.ai_prompt_versions as prompt_row where prompt_row.capability = 'context_item_extraction'),
   '["scope", "roleRef", "section", "subject", "statement", "quotes"]', 'the stored schema asks for the six fact keys');
+set local role provena_migrator;
 select is(pg_temp.try_sql($sql$insert into app.ai_prompt_versions (id, capability, version_number, provider, model_default,
     prompt_template, output_schema_json, schema_hash, reasoning_effort, activated_at)
   select pg_catalog.gen_random_uuid(), capability, version_number, provider, model_default, prompt_template,
     output_schema_json, schema_hash, reasoning_effort, null from app.ai_prompt_versions
   where capability = 'context_item_extraction'$sql$), 'ai_prompt_versions_capability_version_key',
   'a second version 1 of the capability is refused');
+reset role;
 
 -- Fixtures: two Members (one revoked), three Companies (one archived), Roles in each state.
 grant provena_web, provena_worker to postgres with inherit false, set true;
@@ -502,7 +508,8 @@ end
 $grant_helpers$;
 reset role;
 
--- The window plan.
+-- The window plan. The helper has no grant, so it and the statements the tables refuse run as the owner role.
+set local role provena_migrator;
 select is((select pg_catalog.array_agg(planned.window_number::text || ':' || planned.first_position::text || '-'
     || planned.last_position::text order by planned.window_number)
   from private.plan_context_extraction_windows(pg_temp.c(101)) as planned),
@@ -546,6 +553,7 @@ select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.job_runs (job_t
   'a processing extraction job run must hold a claim token');
 select is(pg_temp.try_sql(pg_catalog.format($sql$update app.context_items set content = content where id = %L$sql$, pg_temp.c(101))),
   'none', 'the fixture items can be changed by the owner, so the redaction cases below can run');
+reset role;
 -- The start door.
 set local role provena_worker;
 select is(private.start_context_item_extraction(null, pg_temp.c(301), 'run-a', pg_temp.c(900)),
@@ -1088,12 +1096,14 @@ select is(pg_temp.retry(20)->>'outcome', 'already_extracted', 'a later retry fin
 reset role;
 
 -- The sweep. Every other complete item is made recent, so only the cases built here are eligible.
+set local role provena_migrator;
 create function pg_temp.freshen() returns void language plpgsql security definer as $fn$
 begin
   update app.context_items set completed_at = pg_catalog.now() where status = 'complete' and id <> pg_temp.c(106);
 end
 $fn$;
 grant execute on function pg_temp.freshen() to public;
+reset role;
 select pg_temp.freshen();
 set local role provena_web;
 select pg_temp.keep('rt44', pg_temp.retry(44));
@@ -1145,6 +1155,7 @@ select is(pg_temp.sweep(100), '{"outcome":"requeued","queuedCount":0,"redispatch
 reset role;
 
 -- Structure that holds whatever the doors do.
+set local role provena_migrator;
 select is(pg_temp.try_sql(pg_catalog.format($sql$update app.context_facts set statement = statement where id = %L$sql$,
   (select fact_row.id from app.context_facts as fact_row where fact_row.item_id = pg_temp.c(101) limit 1))), '55000',
   'a stored fact cannot be updated');
@@ -1233,9 +1244,13 @@ select is((select pg_catalog.count(*)::integer from app.job_runs as job_row
   where job_row.job_type = 'extract-context-item-v1' and job_row.status = 'processing' and job_row.claim_token is null), 0,
   'no processing extraction job is without its token');
 
+reset role;
+
 -- With no active prompt the claim fails closed and says so.
+set local role provena_migrator;
 update app.ai_prompt_versions set retired_at = pg_catalog.now() where capability = 'context_item_extraction';
 select pg_temp.mkevent(50);
+reset role;
 set local role provena_worker;
 select is(pg_temp.start(50)->>'outcome', 'prompt_unavailable', 'a claim with no active prompt is refused');
 select is(pg_temp.state(50) || '|' || pg_temp.job_state(50), '1:extraction_failed:prompt_unavailable|failed:prompt_unavailable:false:-',
