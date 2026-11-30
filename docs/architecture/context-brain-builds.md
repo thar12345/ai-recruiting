@@ -10,7 +10,8 @@ A Context Brain build composes a new version of a Company's Brain, or of one Rol
 4. Steps `claim-context-brain-build-<n>` call `private.claim_context_brain_build`. While a Company-wide item of the Company is still extracting (for a Role build, also an item of its Role), or another run holds the Brain, the answer is `waiting` or `busy` with a retry time and the run sleeps until then. After `contextBrainBuildClaimAttemptsMaximum` checks the run throws and Inngest retries it.
 5. Step `compose-context-brain` runs `composeContextBrain` in `packages/application/src/context-brain-build.ts`. It opens the build with `private.begin_context_brain_composition`, calls the model, builds the draft in code and settles with `private.settle_context_brain_build`.
 6. The settle door publishes through `private.publish_context_brain_version` in the same transaction and ends the build `published`, `unchanged`, `superseded` or `failed`.
-7. After the retries are used, the failure handler calls `private.dead_letter_context_brain_build` under the failed run's id.
+7. When the build ended `published` or `unchanged`, step `plan-context-follow-up` plans the follow-up request for what the Brain still lacks, as [client-context-follow-ups.md](client-context-follow-ups.md#the-gap-follow-up) describes. The function result carries `followUpOutcome` and `followUpAskCount`.
+8. After the retries are used, the failure handler calls `private.dead_letter_context_brain_build` under the failed run's id.
 
 ## Components
 

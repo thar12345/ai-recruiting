@@ -92,12 +92,13 @@ The rule that keeps this deadlock-free is that a transaction locks every item it
 
 `private.delete_expired_context_records` deletes up to 1000 rows of each kind, skipping rows another session holds.
 
-| Rows                                                                                                   | Deleted when                                           |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| Items still `receiving`, with their parts                                                              | 24 hours after the first part.                         |
-| `app.context_item_refusals`, `app.client_connection_calls`                                             | 90 days after `occurred_at`.                           |
-| Idempotency records of `context_item.submit`, `context_item.member_add` and `context_deletion.request` | Past `expires_at`, so the key can be used again.       |
-| `app.mcp_oauth_authorization_requests` never consumed                                                  | 24 hours after they expired, when no grant names them. |
+| Rows                                                                                                   | Deleted when                                                |
+| ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Items still `receiving`, with their parts                                                              | 24 hours after the first part.                              |
+| `app.context_item_refusals`, `app.client_connection_calls`                                             | 90 days after `occurred_at`.                                |
+| Idempotency records of `context_item.submit`, `context_item.member_add` and `context_deletion.request` | Past `expires_at`, so the key can be used again.            |
+| `app.mcp_oauth_authorization_requests` never consumed                                                  | 24 hours after they expired, when no grant names them.      |
+| `app.context_request_asks.question_text` of a `member_question` ask                                    | Cleared, not deleted, 90 days after its request was queued. |
 
 ## Disconnect and backups
 
@@ -126,6 +127,6 @@ Redacted text is removed from the database, not from backups made before the red
 - Withdrawn Brain versions keep their item text after a deletion request or a Member removal. It is never shown or used. A version that cites a deleted item is withdrawn whole, so its other items go with it until the rebuild.
 - A Member removal of a Company-wide item queues only the Company Brain. A Role Brain that cites it is withdrawn at once and queued by the next tick of the sweep (every five minutes, within its limit of 200), and only while a fact of that Role is left: a Role with no fact left has nothing to build.
 - No screen calls `private.request_context_deletion`.
-- Dynamic OAuth clients and old context requests, asks and results are never deleted.
+- Dynamic OAuth clients and old context requests, asks and results are never deleted. Only the text of a Member question is cleared.
 - A busy Company row can be skipped on every tick. `hasMore` reports it.
 - Backups keep text from before a redaction.
