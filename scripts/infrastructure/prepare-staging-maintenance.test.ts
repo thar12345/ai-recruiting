@@ -201,7 +201,7 @@ function fixture(
             profile !== "sending" &&
             profile !== "submissions" &&
             profile !== "client_mailbox_staging" &&
-            profile !== "linkedin_staging";
+            profile !== "linkedin";
           data = {
             status: "ready",
             schemaRevision: sourceHead,
@@ -223,7 +223,7 @@ function fixture(
                         profile === "chat_sourcing_exa" ||
                         profile === "client_mailbox_staging" ||
                         profile === "client_mailbox_production" ||
-                        profile === "linkedin_staging"
+                        profile === "linkedin"
                       ? stagingMaintenanceSources[profile][
                           runtime === "worker" ? "workerMinimum" : "webMinimum"
                         ]
@@ -309,7 +309,7 @@ test("prepares each client-mailbox source with its recorded sending gate", async
 });
 
 test("prepares the exact LinkedIn staging source and rejects an enabled sending gate", async () => {
-  const profile = "linkedin_staging";
+  const profile = "linkedin";
   const accepted = fixture("", profile);
   await prepareStagingMaintenance(
     { ...request, sourceProfile: profile },

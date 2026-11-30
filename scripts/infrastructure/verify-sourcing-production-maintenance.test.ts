@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   verifySourcingProductionMaintenance,
+  verifyLinkedInProductionMaintenance,
   verifyOutreachProductionMaintenance,
 } from "./verify-sourcing-production-maintenance.js";
 import {
@@ -95,7 +96,7 @@ test("release requires a fresh successful backup, restore evidence and maintenan
     "utf8",
   );
   const preflight = workflow.indexOf(
-    "name: Verify exact Outreach maintenance boundary",
+    "name: Verify exact LinkedIn maintenance boundary",
   );
   assert.ok(
     preflight > 0 &&
@@ -103,8 +104,13 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   );
   assert.match(workflow, /SOURCING_MAINTENANCE_BACKUP_RUN_ID/u);
   assert.match(workflow, /SOURCING_MAINTENANCE_RESTORE_EVIDENCE/u);
-  assert.match(workflow, /--verify-outreach-contract-bridge/u);
-  assert.match(workflow, /--apply-outreach-contract-bridge/u);
+  assert.match(workflow, /--verify-linkedin-production-bridge/u);
+  assert.match(workflow, /--apply-linkedin-production-bridge/u);
+  assert.doesNotMatch(workflow, /--(verify|apply)-outreach-contract-bridge/u);
+  assert.match(
+    workflow,
+    /name: Verify exact LinkedIn maintenance boundary[\s\S]*?test "\$\{HEYREACH_DELIVERY_ENABLED\}" != "1"/u,
+  );
   assert.match(workflow, /fromdateiso8601/u);
   for (const name of [
     "prepare-production-sourcing-maintenance.yml",
@@ -178,6 +184,50 @@ test("client-mailbox maintenance refuses an unreviewed schema head", async () =>
           assert.fail("invalid maintenance must refuse before platform access");
         },
       ),
+    );
+  }
+});
+
+test("LinkedIn maintenance admits the pinned head and floor from the exact candidate only", async () => {
+  let calls = 0;
+  const candidate = {
+    ...environment,
+    APP_VERSION: "a".repeat(40),
+    GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
+  };
+  await verifyLinkedInProductionMaintenance(candidate, async () => {
+    calls++;
+  });
+  await verifyLinkedInProductionMaintenance(environment, async () => {
+    calls++;
+  });
+  assert.equal(calls, 2);
+  assert.equal(
+    stagingMaintenanceSourceFromLedger("20261127080900", "20261117030958"),
+    "linkedin",
+  );
+  for (const patch of [
+    { APP_ENV: "staging" },
+    { APP_VERSION: "b".repeat(40) },
+    { GITHUB_REF: "refs/heads/main" },
+    { SUPABASE_PROJECT_REF: "awlmdhtbmdygijyshhyp" },
+    { INNGEST_ENVIRONMENT: "staging" },
+    ...[
+      "SENDING_RELEASE_ENABLED",
+      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+      "SND06_INACTIVE_CAMPAIGN_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
+      "SLACK_CLIENT_APPROVAL_ENABLED",
+    ].map((name) => ({ [name]: "1" })),
+  ]) {
+    await assert.rejects(
+      verifyLinkedInProductionMaintenance(
+        { ...candidate, ...patch },
+        async () => {
+          assert.fail("invalid maintenance must refuse before platform access");
+        },
+      ),
+      /linkedin_production_maintenance_preflight_failed/u,
     );
   }
 });

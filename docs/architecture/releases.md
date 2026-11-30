@@ -85,8 +85,12 @@ A disposable local `local:setup` and `db:test`
 run precedes hosted provisioning. Slack secrets reach web only when the Slack gate
 is exactly `1`.
 
-The production `outreachContractBridge` request selects one project-pinned
-maintenance transition. Its read-only preflight requires closed provider gates,
+The production `linkedInProductionBridge` request selects one project-pinned
+maintenance transition: the LinkedIn schema floor raise from head
+`20261127080900` (floor `20261117030958`) to head `20261129093717` (floor
+`20261127081500`). It shares the `linkedin` source profile and the committed
+intermediate boundaries with the staging LinkedIn bridge. The retired
+`outreachContractBridge` key is accepted only as `false`. Its read-only preflight requires closed provider gates,
 archived workflow admission, canonical maintenance deployments, a fresh encrypted
 snapshot and restore evidence. The provisioner admits only the reviewed source,
 committed intermediate migration boundaries and exact target head/floor.
@@ -120,11 +124,11 @@ the source ledger and both serving runtime windows in
 `scripts/backup/staging-maintenance-source-profile.ts`.
 Historical source profiles remain available for snapshot validation.
 
-Outreach maintenance also accepts an immutable `release-candidate/<source-sha>`
+LinkedIn maintenance also accepts an immutable `release-candidate/<source-sha>`
 through explicit dispatch. Preparation, snapshot and deployment require the exact
 current main commit with successful CI and Database runs. The shared source check
 is `scripts/infrastructure/verify-production-maintenance-source.sh`.
-The deployment input `outreach_contract_bridge` is mutually exclusive with a
+The deployment input `linkedin_production_bridge` is mutually exclusive with a
 release batch and retains staging proof and all maintenance checks. Snapshot proof
 must match the dispatch branch and commit. This path uses the existing candidate
 environment policy; it does not grant production access to main or enable automatic

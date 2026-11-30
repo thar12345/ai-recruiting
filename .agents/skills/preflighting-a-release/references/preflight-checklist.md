@@ -130,7 +130,7 @@ grep -n 'checkedHead !==\|checkedFloor !==' scripts/database/provision-hosted-da
 grep -n 'reviewedEmptyStagingUpgrades\|reviewedStagingContractBridges\|isReviewed' scripts/database/provision-hosted-database.ts
 ```
 
-Each staging bridge input, the matching `--verify-*` and `--apply-*` provisioner mode, and the production `outreachContractBridge` key are pinned to one exact head and floor. Several also pin source readiness values and source deployment commits. Pass: a path exists for this head and floor, and its prerequisites hold (check 12). Fail: no path exists. The verdict is NO-GO and the next step is a reviewed bridge, which `raising-the-schema-floor` owns. Production has no empty-upgrade or staging-style bridge. Only the Outreach path is accepted. The retired `sourcingContractBridge` and `candidateReviewContractBridge` keys must be false.
+Each staging bridge input, the matching `--verify-*` and `--apply-*` provisioner mode, and the production `linkedInProductionBridge` key are pinned to one exact head and floor. Several also pin source readiness values and source deployment commits. Pass: a path exists for this head and floor, and its prerequisites hold (check 12). Fail: no path exists. The verdict is NO-GO and the next step is a reviewed bridge, which `raising-the-schema-floor` owns. Production has no empty-upgrade or staging-style bridge. Only the LinkedIn path is accepted. The retired `sourcingContractBridge`, `candidateReviewContractBridge` and `outreachContractBridge` keys must be false.
 
 ## 6. Inngest registry inventory
 
@@ -234,7 +234,7 @@ Only when a bridge or maintenance mode is selected. Each preparation workflow sh
 | Staging `scoped_sending_contract_bridge` | The above, plus Inngest `INNGEST_ENVIRONMENT=staging` with the app archived, and `INSTANTLY_PROVIDER_EXECUTION_ENABLED`, `SENDING_RELEASE_ENABLED`, `SND06_INACTIVE_CAMPAIGN_ENABLED`, `TRIAGE_REPLY_SEND_ENABLED` not `1`. |
 | Staging `slack_contract_bridge`          | The scoped list, plus `SLACK_CLIENT_APPROVAL_ENABLED` not `1`.                                                                                                                                                              |
 | Staging `empty_staging_contract_upgrade` | Closed Auth and an empty database, checked again inside the provisioner.                                                                                                                                                    |
-| Production `outreachContractBridge`      | `bootstrapFoundation: false`. Gates not `1`. Snapshot run, preparation run and the two variables below.                                                                                                                     |
+| Production `linkedInProductionBridge`    | `bootstrapFoundation: false`. Gates not `1`, including `HEYREACH_DELIVERY_ENABLED`. Snapshot run, preparation run and the two variables below.                                                                              |
 
 For staging bridges, also see `prepare-staging-maintenance.yml` and `backup-staging-maintenance.yml`. They need the confirmed project ref, the exact current canonical deployment ids, evidence and an attestation that workers are drained. The "archived app" check does not prove running steps stopped, so ask for the operator's drain evidence.
 
@@ -257,7 +257,7 @@ Restore the encrypted snapshot in the isolated recovery container and retain
 sanitized restore evidence before production apply.
 
 The production request holds `releaseSha`, `bootstrapFoundation: false` and
-`outreachContractBridge: true`. It must receive the normal second-person review
+`linkedInProductionBridge: true`. It must receive the normal second-person review
 and satisfy release-branch protection. The snapshot must be from that exact
 release-branch commit, so the initial push cannot pass its snapshot check until
 preparation, snapshot and restore evidence are available. Rerun that same release
@@ -303,4 +303,4 @@ jq --null-input --arg release_sha "<sha>" \
   > infrastructure/vercel/production-release.json
 ```
 
-For the Outreach bridge the file holds exactly `releaseSha`, `bootstrapFoundation: false` and `outreachContractBridge: true`. Any other key or type is refused. Commit only that file, open a PR targeting `production-release` using `.github/PULL_REQUEST_TEMPLATE.md`, and have a second person approve it. Merging it is what starts the release.
+For the LinkedIn bridge the file holds exactly `releaseSha`, `bootstrapFoundation: false` and `linkedInProductionBridge: true`. Any other key or type is refused. Commit only that file, open a PR targeting `production-release` using `.github/PULL_REQUEST_TEMPLATE.md`, and have a second person approve it. Merging it is what starts the release.
