@@ -1106,6 +1106,25 @@ export {
   type AutonomousSourcingPersonaCycleWriterState,
 } from "./autonomous-sourcing/persona-cycle.ts";
 export {
+  autonomousSourcingFitJudgeBeginOutcomes,
+  autonomousSourcingFitJudgeCapability,
+  autonomousSourcingFitJudgeCloseOutcomes,
+  autonomousSourcingFitJudgeMaximumAttempts,
+  autonomousSourcingFitJudgeMaximumTurns,
+  autonomousSourcingFitJudgePinOutcomes,
+  autonomousSourcingFitJudgePlanOutcomes,
+  autonomousSourcingFitJudgeSettleKinds,
+  autonomousSourcingFitJudgeSettleOutcomes,
+  autonomousSourcingFitJudgeStageOutcomes,
+  type AutonomousSourcingFitJudgeBeginOutcome,
+  type AutonomousSourcingFitJudgeCloseOutcome,
+  type AutonomousSourcingFitJudgePinOutcome,
+  type AutonomousSourcingFitJudgePlanOutcome,
+  type AutonomousSourcingFitJudgeSettleKind,
+  type AutonomousSourcingFitJudgeSettleOutcome,
+  type AutonomousSourcingFitJudgeStageOutcome,
+} from "./autonomous-sourcing/fit-judge.ts";
+export {
   autonomousSourcingEnrolOutcomes,
   autonomousSourcingMemberStartOutcomes,
   autonomousSourcingStartAttemptOutcomes,
