@@ -26,6 +26,7 @@ describe("toAutonomousSourcingReviewView", () => {
     expect(view.cards).toEqual([
       {
         antiPatterns: [],
+        compensationBudget: null,
         foundBy: {
           companyName: "Aurora Pay",
           group: "mentioned",

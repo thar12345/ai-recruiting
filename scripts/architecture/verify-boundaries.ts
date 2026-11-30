@@ -568,6 +568,17 @@ async function main() {
       },
       {
         allowed: false,
+        name: "compensation estimator outside the worker",
+        source: 'import "@provena/integrations/compensation/openai";',
+      },
+      {
+        allowed: false,
+        name: "dynamic compensation estimator outside the worker",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/compensation/openai");',
+      },
+      {
+        allowed: false,
         name: "dynamic market news research outside the worker",
         ruleId: "no-restricted-syntax",
         source: 'void import("@provena/integrations/market-news/openai");',

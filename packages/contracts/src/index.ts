@@ -1,6 +1,15 @@
 // Server-side schemas and data contracts are exported from this boundary.
 export {};
 export {
+  candidateCompensationModelOutputSchema,
+  candidateCompensationModelOutputJsonSchema,
+} from "./compensation-model.ts";
+export {
+  candidateCompensationRequestedEventName,
+  candidateCompensationRequestedEnvelopeSchema,
+} from "./outbox-events.ts";
+
+export {
   candidateCompensationSchema,
   compensationBudgetSchema,
   compensationComponentSchema,
@@ -972,3 +981,8 @@ export {
   landingSearchSubmissionSchema,
   type LandingSearchRequest,
 } from "./landing-search-request.ts";
+
+export {
+  sourcingCompensationPolicySchema,
+  type SourcingCompensationPolicy,
+} from "./sourcing-compensation.ts";

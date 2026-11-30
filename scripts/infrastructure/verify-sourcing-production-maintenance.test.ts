@@ -193,20 +193,22 @@ test("client-mailbox maintenance refuses an unreviewed schema head", async () =>
   }
 });
 
-test("LinkedIn maintenance admits the pinned head and floor from the exact candidate only", async () => {
+test("LinkedIn maintenance refuses after the checked head passes its pinned transition", async () => {
   let calls = 0;
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  await verifyLinkedInProductionMaintenance(candidate, async () => {
-    calls++;
-  });
-  await verifyLinkedInProductionMaintenance(environment, async () => {
-    calls++;
-  });
-  assert.equal(calls, 2);
+  for (const formerSource of [candidate, environment]) {
+    await assert.rejects(
+      verifyLinkedInProductionMaintenance(formerSource, async () => {
+        calls++;
+      }),
+      /linkedin_production_maintenance_preflight_failed/u,
+    );
+  }
+  assert.equal(calls, 0);
   assert.equal(
     stagingMaintenanceSourceFromLedger("20261127080900", "20261117030958"),
     "linkedin",

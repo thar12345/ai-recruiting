@@ -36,6 +36,9 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/client-mailbox.spec.ts 'connects a company inbox without starting outreach at 320px$|reuses, transfers and disconnects a company inbox at 320px$' 'Client mailbox connection and reuse'
     run_selected playwright.config.ts e2e/company-domain-sending.spec.ts 'two roles reuse one company domain and retain exclusive inboxes' 'Shared company domain'
     run_selected playwright.config.ts e2e/role-archive.spec.ts 'archives a Role after confirmation, frees its mailboxes and renders it archived' 'Role archive'
+    run_selected playwright.config.ts e2e/chat-sourcing-search.spec.ts 'confirms a compensation override for this search at (1280|390)px' 'Compensation proposal'
+    run_selected playwright.config.ts e2e/chat-pack-panel.spec.ts 'shows estimates and reveals above-budget candidates at (1440|390)px' 'Compensation review'
+    run_selected playwright.config.ts e2e/autonomous-sourcing-review.spec.ts 'refreshes a pending compensation estimate without withdrawing the current candidate at (1280|390)px' 'Autonomous compensation review'
     run_selected playwright.config.ts e2e/v2-shell.spec.ts 'v2 shell' 'UI refresh shell'
     ;;
   gates)

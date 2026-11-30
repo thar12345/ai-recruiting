@@ -2,6 +2,8 @@ import type { Route } from "next";
 import { z } from "zod";
 
 import { JOB_DESCRIPTION_RESOLUTION_ERROR_CODES } from "@provena/application";
+import type { SourcingCompensationPolicy } from "@provena/contracts";
+
 import {
   candidateDecisionBatchResultSchema,
   isToolResultKind,
@@ -408,6 +410,7 @@ export type SourcingRunProposalModel = Readonly<{
  * prompt has none, and the card draws the Role and the facts alone.
  */
 export type SourcingSearchProposalModel = Readonly<{
+  compensationPolicy?: SourcingCompensationPolicy | null;
   companyName: string;
   /** Dollars, from the cap in millionths the proposal was bound to. */
   costCapUsd: number;
@@ -426,6 +429,7 @@ export type SourcingSearchProposalModel = Readonly<{
  * keeps the old one's candidates and decisions, which the card says.
  */
 export type SourcingFindMoreProposalModel = Readonly<{
+  compensationPolicy?: SourcingCompensationPolicy | null;
   briefVersionNumber: number;
   companyName: string;
   /** Dollars, from the cap in millionths the proposal was bound to. */
@@ -1072,6 +1076,7 @@ function toSourcingFindMoreProposalModel(
   data: ToolResultData<"sourcing_find_more_proposal">,
 ): SourcingFindMoreProposalModel {
   return {
+    compensationPolicy: data.compensationPolicy,
     briefVersionNumber: data.briefVersionNumber,
     companyName: data.companyName,
     costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
@@ -1154,6 +1159,8 @@ function toSourcingSearchProposalModel(
   data: ToolResultData<"sourcing_search_proposal">,
 ): SourcingSearchProposalModel {
   return {
+    compensationPolicy:
+      "compensationPolicy" in data ? data.compensationPolicy : null,
     companyName: data.companyName,
     costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
     prompt:

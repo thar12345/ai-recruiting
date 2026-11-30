@@ -1174,7 +1174,10 @@ describe("schema compatibility", () => {
     // The company workspace link adds one operator-only door that no runtime
     // role calls, so every runtime minimum stays where it was.
     // Landing intake adds both runtime doors. Older deployments keep reading the additive schema.
-    expect(MAX_SCHEMA_REVISION).toBe("20261129093717");
+    // Compensation adds worker claims and budget-aware review doors for both runtimes.
+    // Activating the estimator can enqueue a new event, so older dispatchers
+    // must stop at the prompt revision. Both runtimes require the new doors.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130065732");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1347,9 +1350,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129093717");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129093717");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130065732");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130065732");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130063624");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

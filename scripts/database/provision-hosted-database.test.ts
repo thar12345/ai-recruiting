@@ -3342,6 +3342,36 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 507"]),
     version: "20261129093717",
   }),
+  Object.freeze({
+    filename: "20261130063105_candidate_compensation_estimates.sql",
+    name: "candidate_compensation_estimates",
+    statements: Object.freeze(["select 508"]),
+    version: "20261130063105",
+  }),
+  Object.freeze({
+    filename: "20261130063624_candidate_compensation_prompt_v1.sql",
+    name: "candidate_compensation_prompt_v1",
+    statements: Object.freeze(["select 509"]),
+    version: "20261130063624",
+  }),
+  Object.freeze({
+    filename: "20261130064041_sourcing_compensation_budgets.sql",
+    name: "sourcing_compensation_budgets",
+    statements: Object.freeze(["select 510"]),
+    version: "20261130064041",
+  }),
+  Object.freeze({
+    filename: "20261130064234_autonomous_compensation_review.sql",
+    name: "autonomous_compensation_review",
+    statements: Object.freeze(["select 511"]),
+    version: "20261130064234",
+  }),
+  Object.freeze({
+    filename: "20261130065732_role_compensation_clarifications.sql",
+    name: "role_compensation_clarifications",
+    statements: Object.freeze(["select 512"]),
+    version: "20261130065732",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5134,169 +5164,15 @@ test("client-mailbox maintenance admits all reviewed intermediate boundaries", (
   );
 });
 
-test("admits only the reviewed LinkedIn staging bridge and keeps older bridges closed", async () => {
-  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
-  let revision = "20261030235629";
-  let floor = "20261030202059";
-  let ledger = true;
-  let stateFunction = true;
-  const statements: string[] = [];
-  Object.defineProperties(Client.prototype, {
-    connect: { configurable: true, value: async () => undefined },
-    end: { configurable: true, value: async () => undefined },
-    query: {
-      configurable: true,
-      value: async (sql: string) => {
-        statements.push(sql);
-        if (sql.includes("to_regclass"))
-          return {
-            rows: [
-              {
-                has_migration_ledger: ledger,
-                has_revision_table: true,
-                has_state_function: stateFunction,
-              },
-            ],
-          };
-        if (sql.includes("private.current_schema_state"))
-          return {
-            rows: [
-              { current_revision: revision, minimum_runtime_revision: floor },
-            ],
-          };
-        return { rows: [] };
-      },
-    },
-  });
-  const staging = { ...config, projectRef: "awlmdhtbmdygijyshhyp" };
-  const production = {
-    ...config,
-    environment: "production" as const,
-    projectRef: "rnhlaavrhzcjalzhsomi",
-  };
-  const verifyProduction = (
-    target: HostedDatabaseProvisioningConfig = production,
-    migrations = inventory,
-  ) =>
-    verifyHostedReleaseCompatibility(
-      target,
-      migrations,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      true,
-    );
-  const verifyStaging = (target: HostedDatabaseProvisioningConfig = staging) =>
-    verifyHostedReleaseCompatibility(
-      target,
-      inventory,
-      false,
-      false,
-      false,
-      true,
-    );
-  const verifyLinkedInStaging = (
-    target: HostedDatabaseProvisioningConfig = staging,
-  ) =>
-    verifyHostedReleaseCompatibility(
-      target,
-      inventory,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      true,
-    );
-  const verifyLinkedInProduction = (
-    target: HostedDatabaseProvisioningConfig = production,
-  ) =>
-    verifyHostedReleaseCompatibility(
-      target,
-      inventory,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      true,
-    );
-  try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261129093717");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081500");
-    // Without a bridge the hosted floor must already equal the checked floor.
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(production, inventory),
-    );
-    for (const [head, minimum] of [
-      ["20261030235629", "20261030202059"],
-      ["20261031000100", "20261030202059"],
-      ["20261031000200", "20261030202059"],
-      ["20261031000300", "20261031000300"],
-      ["20261031000400", "20261031000300"],
-      ["20261031000500", "20261031000300"],
-      ["20261031085646", "20261031000300"],
-      ["20261031090000", "20261031000300"],
-      ["20261101021039", "20261031000300"],
-      ["20261101021043", "20261031000300"],
-    ] as const) {
-      revision = head;
-      floor = minimum;
-      await assert.rejects(verifyProduction());
-      await assert.rejects(verifyStaging());
-    }
-    revision = "20261116101100";
-    floor = "20261101021046";
-    await assert.rejects(verifyProduction());
-    await assert.rejects(verifyProduction(staging));
-    revision = "20261116181739";
-    await assert.rejects(verifyProduction(staging));
-    revision = MAX_SCHEMA_REVISION;
-    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
-    await assert.rejects(verifyProduction(staging));
-    await assert.rejects(verifyProduction());
-    await verifyHostedReleaseCompatibility(production, inventory);
-    await assert.rejects(verifyLinkedInStaging(production));
-    await assert.rejects(verifyLinkedInStaging({ ...staging, projectRef }));
-    for (const [head, minimum] of [
-      ["20261127080900", "20261117030958"],
-      ["20261127081000", "20261117030958"],
-      ["20261127081100", "20261117030958"],
-      ["20261127081200", "20261117030958"],
-      ["20261127081300", "20261127081300"],
-      ["20261127081400", "20261127081300"],
-      ["20261127081500", "20261127081500"],
-      ["20261127081600", "20261127081500"],
-      ["20261127081700", "20261127081500"],
-      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
-    ] as const) {
-      revision = head;
-      floor = minimum;
-      await verifyLinkedInStaging();
-      await verifyLinkedInProduction();
-      floor = "20261117094324";
-      await assert.rejects(verifyLinkedInStaging());
-      await assert.rejects(verifyLinkedInProduction());
-    }
-    // The production bridge is pinned to the production project and refuses
-    // staging, another project, and any bridge flag combined with it.
-    revision = "20261127080900";
-    floor = "20261117030958";
-    await assert.rejects(verifyLinkedInProduction(staging));
-    await assert.rejects(
-      verifyLinkedInProduction({ ...production, projectRef }),
-    );
+test("retires the reviewed LinkedIn bridges when the checked head advances", async () => {
+  assert.notEqual(MAX_SCHEMA_REVISION, "20261129093717");
+  for (const [environment, projectRef, stagingBridge, productionBridge] of [
+    ["staging", "awlmdhtbmdygijyshhyp", true, false],
+    ["production", "rnhlaavrhzcjalzhsomi", false, true],
+  ] as const) {
     await assert.rejects(
       verifyHostedReleaseCompatibility(
-        production,
+        { ...config, environment, projectRef },
         inventory,
         false,
         false,
@@ -5304,86 +5180,11 @@ test("admits only the reviewed LinkedIn staging bridge and keeps older bridges c
         false,
         false,
         false,
-        true,
         false,
-        true,
+        stagingBridge,
+        productionBridge,
       ),
     );
-    revision = "20261127071815";
-    await assert.rejects(verifyLinkedInProduction());
-    floor = "20261117030958";
-    await assert.rejects(verifyLinkedInStaging());
-    revision = "20261127080900";
-    await assert.rejects(verifyHostedReleaseCompatibility(staging, inventory));
-    ledger = false;
-    await assert.rejects(verifyLinkedInStaging());
-    ledger = true;
-    stateFunction = false;
-    await assert.rejects(verifyLinkedInStaging());
-    stateFunction = true;
-    assert.ok(
-      statements.some((sql) => sql.includes("private.current_schema_state")),
-    );
-    assert.ok(
-      !statements.some((sql) =>
-        /\b(insert|update|delete|alter|create)\b/iu.test(sql),
-      ),
-    );
-    // Earlier hosted sources and wrong floors are refused on both environments.
-    for (const [head, minimum] of [
-      ["20261028000544", "20261028000544"],
-      ["20261030175501", "20261030175501"],
-      ["20261030183436", "20261030175501"],
-      ["20261030202059", "20261030202059"],
-      ["20261030230042", "20261030202059"],
-      ["20261030230359", "20261030202059"],
-      ["20261030235629", "20261031000300"],
-      ["20261031000100", "20261031000300"],
-      ["20261031000300", "20261030202059"],
-      ["20261031000400", "20261030202059"],
-      [MAX_SCHEMA_REVISION, "20261030202059"],
-    ] as const) {
-      revision = head;
-      floor = minimum;
-      await assert.rejects(verifyProduction());
-      await assert.rejects(verifyStaging());
-    }
-    revision = "20261030235629";
-    floor = "20261030202059";
-    await assert.rejects(verifyProduction({ ...production, projectRef }));
-    await assert.rejects(
-      verifyProduction({ ...production, environment: "staging" }),
-    );
-    await assert.rejects(verifyStaging({ ...staging, projectRef }));
-    await assert.rejects(
-      verifyStaging({ ...production, environment: "production" }),
-    );
-    await assert.rejects(
-      verifyProduction(
-        production,
-        inventory.filter(({ version }) => version !== MAX_SCHEMA_REVISION),
-      ),
-    );
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(
-        production,
-        inventory,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
-        true,
-      ),
-    );
-    ledger = false;
-    await assert.rejects(verifyProduction());
-    ledger = true;
-    stateFunction = false;
-    await assert.rejects(verifyProduction());
-  } finally {
-    Object.defineProperties(Client.prototype, descriptors);
   }
 });
 

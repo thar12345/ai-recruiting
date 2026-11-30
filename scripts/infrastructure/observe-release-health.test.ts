@@ -28,7 +28,7 @@ const functions = [...source.matchAll(/\["([a-z0-9-]+)", ([0-9]+)\]/gu)].map(
     triggers: Array.from({ length: Number(match[2]) }, () => ({})),
   }),
 );
-assert.equal(functions.length, 100);
+assert.equal(functions.length, 102);
 
 const curlStub = [
   "#!" + process.execPath,
@@ -42,7 +42,10 @@ const curlStub = [
   ' body = { readyState:"READY", target:"production", projectId:app, name:"provena-"+app+"-staging", meta:{provenaReleaseSha:process.env.GITHUB_SHA} };',
   '} else if (url.endsWith("/api/health")) body={status:"ok"};',
   'else if (url.endsWith("/api/ready")) body={...fixtures.ready,runtimeMinimumSchemaRevision:url.includes("provena-web-") ? fixtures.webMinimum : fixtures.workerMinimum};',
-  'else if (url.includes("/functions?")) body={data:fixtures.functions,page:{hasMore:false}};',
+  'else if (url.endsWith("/functions")) {',
+  ' const secondPage=args.includes("cursor=page-two");',
+  ' body={data:fixtures.functions.slice(secondPage ? 100 : 0,secondPage ? undefined : 100),page:{limit:100,hasMore:!secondPage,cursor:secondPage ? null : "page-two"}};',
+  "}",
   'else if (url.endsWith("/apps/provena-workflows")) body=fixtures.app;',
   'else if (url.endsWith("/invoke")) {',
   ' const data=JSON.parse(args[args.indexOf("--data")+1]);',

@@ -31,6 +31,13 @@ const estimated = z.strictObject({
   status: z.literal("estimated"),
   range: compensationRangeSchema,
   confidence: compensationConfidenceSchema,
+  confidenceReason: z.enum([
+    "role_and_market_clear",
+    "limited_history",
+    "role_scope_unclear",
+    "location_unknown",
+    "component_assumptions",
+  ]),
 });
 export const compensationComponentSchema = z.discriminatedUnion("status", [
   estimated,

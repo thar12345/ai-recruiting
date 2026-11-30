@@ -17,6 +17,7 @@ export function packPanelTabModels(
   counts: PackPanelResponse["counts"],
 ): readonly PackPanelTabModel[] {
   const countOf: Readonly<Record<PackPanelTab, number>> = {
+    above_budget: counts.aboveBudget ?? 0,
     decided: counts.decided,
     matches: counts.matches,
     near_misses: counts.nearMisses,

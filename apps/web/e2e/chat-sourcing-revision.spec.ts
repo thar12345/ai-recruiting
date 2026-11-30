@@ -110,6 +110,7 @@ test.describe("revising a search from the Member's rejections", () => {
             toolCalls: [
               {
                 input: {
+                  compensationOverride: null,
                   preferences: [],
                   prompt: [
                     {

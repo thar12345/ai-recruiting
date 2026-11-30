@@ -480,3 +480,8 @@ if (
     process.exitCode = 1;
   });
 }
+
+export {
+  createWorld as createAutonomousRedactionFixtureWorld,
+  createDrawnResult as createAutonomousRedactionFixtureResult,
+};

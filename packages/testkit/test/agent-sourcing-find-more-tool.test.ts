@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   agentToolCatalogue,
@@ -11,6 +11,7 @@ import {
   emptySourcingBrief,
   toolResultDataSchemas,
   type SourcingBrief,
+  type SourcingCompensationPolicy,
 } from "@provena/contracts";
 
 import {
@@ -94,6 +95,7 @@ function findMore(
   input: unknown = request,
   scenario: AgentToolFakeProposalScenario = "created",
   gates: readonly RuntimeGate[] = runtimeGates,
+  compensationPolicy?: SourcingCompensationPolicy,
 ) {
   const ports = new FakeAgentToolPorts({
     runs: [...defaultAgentToolFakeRuns, pack],
@@ -103,6 +105,12 @@ function findMore(
   });
   const proposals = new FakeToolProposals(scenario);
   const context = agentToolContext({ ports, proposals, scope: focus });
+  if (compensationPolicy !== undefined) {
+    vi.spyOn(ports, "loadSourcingCompensationPolicy").mockResolvedValue({
+      outcome: "loaded",
+      policy: compensationPolicy,
+    });
+  }
   return {
     outcome: tool.execute(context, input, { openGates: gates }),
     ports,
@@ -134,10 +142,12 @@ describe("sourcing_find_more", () => {
       "loadAgentRoleBrief",
       "loadSourcingWorkspace",
       "loadAgentSourcingPacks",
+      "loadSourcingCompensationPolicy",
     ]);
     expect(ports.searchSaves).toEqual([]);
     expect(run.result).toEqual({
       data: {
+        compensationPolicy: null,
         briefVersionNumber: 1,
         companyName: "Northwind Synthetic",
         costCapMicroUsd: 2_500_000,
@@ -168,6 +178,7 @@ describe("sourcing_find_more", () => {
     const proposal = proposals.created[0]!;
     expect(proposal.tier).toBe("spend");
     expect(proposal.payload).toEqual({
+      compensationPolicy: null,
       batchSize: 100,
       briefId: testUuid(9601),
       briefVersionNumber: 1,
@@ -211,6 +222,47 @@ describe("sourcing_find_more", () => {
     );
     expect((await outcome).result.status).toBe("proposed");
     expect(proposals.created).toHaveLength(1);
+  });
+
+  it("shows the parent pack's confirmed compensation override on Find more", async () => {
+    const compensationPolicy: SourcingCompensationPolicy = {
+      budgets: [
+        {
+          basis: "total",
+          currency: "CAD",
+          min: null,
+          max: 300_000,
+          period: "annual",
+        },
+      ],
+      roleBrainVersionId: testUuid(9412),
+      source: "search_override",
+    };
+    const { outcome, ports, proposals } = findMore(
+      {},
+      request,
+      "created",
+      runtimeGates,
+      compensationPolicy,
+    );
+    const result = (await outcome).result;
+    expect(ports.loadSourcingCompensationPolicy).toHaveBeenCalledWith({
+      actorAuthUserId: ids.authUserId,
+      actorMemberId: ids.memberId,
+      roleId: ids.roleA1,
+      runId: pack.runId,
+    });
+    expect(result).toMatchObject({
+      status: "proposed",
+      data: { compensationPolicy },
+    });
+    expect(proposals.created[0]?.payload.compensationPolicy).toEqual(
+      compensationPolicy,
+    );
+    expect(proposals.created[0]?.display.compensationPolicy).toEqual(
+      compensationPolicy,
+    );
+    expect(ports.searchSaves).toEqual([]);
   });
 
   it("hands the model its proposal id and nothing else", async () => {

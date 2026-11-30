@@ -93,7 +93,7 @@ function conflict(reason: string): ToolResult<never> {
  */
 export const sourcingFindMore = defineAgentTool({
   description:
-    "Propose finding more people with the search this chat already ran, for a Role whose brief has not changed since: the next searches of its plan, as a new pack. packId null means the newest pack. Refusals say why not (brief_changed_since_search, plan_exhausted, search_not_approved, run_active). Nothing runs until the Member confirms the card: say you proposed it, never that it started.",
+    "Propose a search continuation. Null packId selects newest. Keep its confirmed pay limits. Member confirms before running.",
   gates: ["exa_search"],
   input,
   modelOutput,
@@ -197,8 +197,23 @@ export const sourcingFindMore = defineAgentTool({
       roleId: request.roleId,
     });
     if (!pack.ok) return failureResult(packFailures, pack.error.code);
+    const compensation = await ctx.ports.loadSourcingCompensationPolicy({
+      ...ctx.actor,
+      roleId: request.roleId,
+      runId: parent.id,
+    });
+    if (compensation.outcome !== "loaded")
+      return {
+        status: "refused",
+        code:
+          compensation.outcome === "actor_forbidden"
+            ? "actor_forbidden"
+            : "not_found",
+        reason: "compensation_policy_unavailable",
+      };
 
     const display = {
+      compensationPolicy: compensation.policy,
       briefVersionNumber: brief.versionNumber,
       companyName: identity.company.name,
       costCapMicroUsd: sourcingProposalRunSettings.costCapMicroUsd,
@@ -231,6 +246,7 @@ export const sourcingFindMore = defineAgentTool({
       ],
       display,
       payload: {
+        compensationPolicy: compensation.policy,
         batchSize: sourcingProposalRunSettings.batchSize,
         briefId: brief.briefId,
         briefVersionNumber: brief.versionNumber,

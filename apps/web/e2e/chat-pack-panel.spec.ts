@@ -11,6 +11,11 @@ import {
 import { createChatFixture, type ChatFixture } from "./chat-fixture";
 import { expectHydrated } from "./hydration";
 import {
+  seedCompensationReview,
+  clearCompensationReview,
+  markFirstCompensationPending,
+} from "./compensation-fixture";
+import {
   cardsJudgedRequirementLabel,
   cardsRequirementLabel,
   exaCardDefaultLocation,
@@ -34,6 +39,7 @@ import type { SyntheticSession } from "./synthetic-member-session";
 
 const copy = englishMessages.Product.Chat;
 const panelCopy = copy.packPanel;
+const compensationCopy = englishMessages.Product.Compensation;
 const shell = copy.shell;
 const rejection = englishMessages.Product.rejection;
 const why = englishMessages.Product.Role.sourcing.results.why;
@@ -1184,4 +1190,103 @@ test.describe("changing a decision in the pack panel", () => {
       state: "cpl_approved",
     });
   });
+});
+
+test.describe("compensation on sourced candidate cards", () => {
+  test.use({ video: "on" });
+  for (const viewport of [desktop, phone]) {
+    test(`shows estimates and reveals above-budget candidates at ${viewport.width}px`, async ({
+      chat,
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({
+        colorScheme: viewport.width === phone.width ? "dark" : "light",
+      });
+      const seeded = await seedPackChat(
+        chat,
+        syntheticSession,
+        exaCardRows("Comp Candidate", "match", 4),
+      );
+      try {
+        await seedCompensationReview(seeded.fixture.roleId, seeded.runId);
+        await markFirstCompensationPending(seeded.fixture.roleId, seeded.runId);
+        await openChat(page, seeded.chatId);
+        const region = await openPanel(page, viewport.width === desktop.width);
+        const matchesTab = panelCopy.tabs.matches.replace(
+          "{count, number}",
+          "3",
+        );
+        const aboveBudgetTab = panelCopy.tabs.aboveBudget.replace(
+          "{count, number}",
+          "1",
+        );
+        await expect(tab(region, matchesTab)).toBeVisible();
+        await expect(tab(region, aboveBudgetTab)).toBeVisible();
+        await candidateList(region)
+          .getByRole("button", { name: /Comp Candidate 1/u })
+          .click();
+        await expect(
+          region.getByRole("region", {
+            name: compensationCopy.title,
+          }),
+        ).toBeVisible();
+        await expect(region.getByText(compensationCopy.pending)).toBeVisible();
+        await seedCompensationReview(seeded.fixture.roleId, seeded.runId);
+        await region
+          .getByRole("button", { name: compensationCopy.refresh, exact: true })
+          .click();
+        await expect(
+          region.getByText(
+            compensationCopy.comparison.below_band.replace(
+              "{basis}",
+              compensationCopy.components.total,
+            ),
+          ),
+        ).toBeVisible();
+        await expect(
+          region
+            .getByText(
+              compensationCopy.range
+                .replace("{min}", "CAD 140,000")
+                .replace("{max}", "CAD 180,000"),
+            )
+            .first(),
+        ).toBeVisible();
+        await testInfo.attach(`compensation-${viewport.width}`, {
+          body: await page.screenshot({ fullPage: true }),
+          contentType: "image/png",
+        });
+        if (viewport.width !== desktop.width)
+          await region
+            .getByRole("button", { name: panelCopy.backToList })
+            .click();
+        await tab(region, aboveBudgetTab).click();
+        await candidateList(region)
+          .getByRole("button", { name: /Comp Candidate 3/u })
+          .click();
+        await expect(
+          region.getByText(
+            compensationCopy.comparison.above_budget.replace(
+              "{basis}",
+              compensationCopy.components.total,
+            ),
+          ),
+        ).toBeVisible();
+        await testInfo.attach(`above-budget-${viewport.width}`, {
+          body: await page.screenshot({ fullPage: true }),
+          contentType: "image/png",
+        });
+        await expectNoHorizontalOverflow(page);
+        await expectNoAccessibilityViolations({
+          attachmentName: `compensation-${viewport.width}-axe`,
+          page,
+          testInfo,
+        });
+      } finally {
+        await clearCompensationReview(seeded.fixture.roleId);
+      }
+    });
+  }
 });

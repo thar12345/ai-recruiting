@@ -93,6 +93,14 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/infrastructure/fetch-inngest-functions.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
+    "scripts/local/verify-candidate-compensation-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/operators/instantly-staging-rollover.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],

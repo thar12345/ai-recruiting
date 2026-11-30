@@ -276,6 +276,12 @@ minimum_runtime_revision)` gets exactly one row per migration. The minimum
   reviewed bridge flag applies. See
   [operations-and-infrastructure.md](operations-and-infrastructure.md).
 
+The active candidate-compensation prompt enables an outbox event that the
+dispatcher registry and estimate worker must both understand. Its schema floor
+covers that runtime contract. A build without the event and worker support is
+incompatible with the schema that activates the prompt. See
+[compensation.md](compensation.md).
+
 ## Migrations and verifiers
 
 New migrations come from `pnpm db:migration:new`

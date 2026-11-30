@@ -41,6 +41,7 @@ const actor = { actorAuthUserId: ids.user, actorMemberId: ids.member };
 const error = () => new Error("database unavailable");
 
 const summary = {
+  aboveBudgetCount: 0,
   inPipelineCount: 1,
   maybeCount: 0,
   rejectSampleCount: 0,
@@ -50,6 +51,7 @@ const summary = {
   waitingCount: 1,
 };
 const card = {
+  compensationPolicy: null,
   antiPatterns: [
     {
       evidence: "Changed employer every year.",
@@ -173,9 +175,10 @@ describe("autonomous sourcing review queue read", () => {
       ids.member,
       ids.user,
       ids.role,
+      false,
     ]);
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
-      "private.load_autonomous_sourcing_review_queue_v4(",
+      "private.load_autonomous_sourcing_review_queue_v5(",
     );
     expect(execute.mock.calls[0]?.[0].join("?")).not.toContain(
       "private.load_autonomous_sourcing_review_queue_v3(",
@@ -322,6 +325,7 @@ describe("autonomous sourcing review queue read", () => {
       ids.member,
       ids.user,
       ids.role,
+      false,
     ]);
     execute.mockClear();
     await expect(

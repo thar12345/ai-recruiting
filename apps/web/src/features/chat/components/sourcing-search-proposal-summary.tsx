@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import { ChatLink } from "@/features/chat/components/chat-link";
+import { CompensationBudgetSummary } from "@/features/roles/components/candidate-review/compensation-budget-summary";
 import type { SearchPromptChange } from "@/features/chat/search-prompt-changes";
 import {
   searchPromptSegments,
@@ -94,6 +95,7 @@ export function SourcingSearchProposalSummary({
           ),
         })}
       </p>
+      <CompensationBudgetSummary policy={model.compensationPolicy} />
       {prompt === null ? null : (
         <p
           className={cn("type-reading break-words", replaced && replacedStyle)}

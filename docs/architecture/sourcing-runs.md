@@ -605,6 +605,13 @@ spends nothing more once the step in flight ends.
 
 ## Candidate review and the Ready pool
 
+Review cards show the stored estimate of current annual compensation and its
+component confidence. A confirmed search pins its Role Brain default or an
+explicit search override. Above-budget grouping is applied before result paging
+and counts, and the chat panel offers a reversible Above budget tab. It preserves
+below-band, overlapping and uncertain candidates, and every decision stays a
+Member action. See [compensation.md](compensation.md).
+
 - Candidates are reviewed from the cards of the Sourcing chat (see
   [sourcing.md](sourcing.md)). The route
   `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only redirects.

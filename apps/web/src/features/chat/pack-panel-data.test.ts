@@ -337,7 +337,7 @@ describe("readPackPanel", () => {
       mocks.loadSourcingRunResultsPage.mock.calls.map(
         (call: unknown[]) => (call[1] as { band: string }).band,
       ),
-    ).toEqual(["match", "near_miss", "all"]);
+    ).toEqual(["match", "near_miss", "all", "all"]);
   });
 
   it("gives each row one verdict per requirement, Not confirmed when the evidence is silent", async () => {

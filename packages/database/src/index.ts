@@ -496,3 +496,7 @@ export {
   type LinkedInDeliveryDispatchClaimRow,
   type LinkedInDeliveryRepository,
 } from "./linkedin-delivery-repository.ts";
+
+export { createCompensationRepository } from "./compensation-repository.ts";
+
+export { createSourcingCompensationPolicyRepository } from "./sourcing-compensation-policy-repository.ts";

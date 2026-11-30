@@ -1,7 +1,9 @@
 import { sourcingRequirementVerdicts } from "@provena/contracts";
 import { z } from "zod";
+import { sourcingCompensationPolicySchema } from "@provena/contracts";
 
 import { sourcingCardsPageResponseSchema } from "@/features/roles/sourcing-cards-contract";
+import { candidateCompensationViewSchema } from "@/features/roles/compensation-contract";
 
 /**
  * What `GET /api/chat/conversations/[conversationId]/packs/[packId]` answers and
@@ -18,6 +20,7 @@ export const packPanelTabs = [
   "near_misses",
   "previously_seen",
   "decided",
+  "above_budget",
 ] as const;
 export type PackPanelTab = (typeof packPanelTabs)[number];
 
@@ -52,6 +55,7 @@ export type PackPanelDecisionSwitch = z.infer<
 
 export const packPanelRowSchema =
   sourcingCardsPageResponseSchema.shape.rows.element.extend({
+    compensation: candidateCompensationViewSchema.nullable().optional(),
     decisionSwitch: packPanelDecisionSwitchSchema.nullable(),
     /** One per pack requirement, in the pack's requirement order. */
     verdicts: z
@@ -82,12 +86,14 @@ export const packPanelRefusalSchema = z.strictObject({
 });
 
 export const packPanelResponseSchema = z.strictObject({
+  compensationPolicy: sourcingCompensationPolicySchema.nullable().optional(),
   /** Today's UTC calendar day, read once on the server, so a stint's length is
    * measured against one injected date and not a clock in the browser. */
   asOfUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
   /** Counts for the four disjoint groups in the pack. */
   counts: z.strictObject({
     decided: count,
+    aboveBudget: count.optional(),
     matches: count,
     nearMisses: count,
     previouslySeen: count,

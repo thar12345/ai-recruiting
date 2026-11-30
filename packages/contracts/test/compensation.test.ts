@@ -10,6 +10,7 @@ import {
 const component = {
   status: "estimated",
   confidence: 4,
+  confidenceReason: "role_and_market_clear",
   range: { min: 100_000, max: 150_000 },
 } as const;
 const unavailable = {

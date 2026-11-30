@@ -129,6 +129,7 @@ async function proposeWiderSearch(
         toolCalls: [
           {
             input: {
+              compensationOverride: null,
               preferences: [],
               prompt: [
                 {
@@ -357,6 +358,7 @@ test.describe("approving the search prompt", () => {
             toolCalls: [
               {
                 input: {
+                  compensationOverride: null,
                   preferences: [],
                   prompt: revisedProposedPrompt,
                   roleId: proposal.roleId,
@@ -527,4 +529,70 @@ test.describe("approving the search prompt", () => {
       card(page).first().getByText(search.badge.replaced),
     ).toBeVisible();
   });
+});
+
+test.describe("compensation on search proposals", () => {
+  test.use({ video: "on" });
+  for (const viewport of viewports) {
+    test(`confirms a compensation override for this search at ${viewport.width}px`, async ({
+      chat,
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      const proposal = await seedProposal(
+        chat,
+        syntheticSession.ids.memberId,
+        [],
+        {
+          compensationOverride: {
+            baseMax: null,
+            totalMax: 300_000,
+            currency: "CAD",
+            memberWords: "CAD 300k total",
+          },
+          memberMessage: "For this search use CAD 300k total",
+        },
+      );
+      const approve = await openCard(page, proposal);
+      const region = card(page);
+      await expect(
+        region.getByText(
+          englishMessages.Product.Compensation.budgetCap
+            .replace(
+              "{basis}",
+              englishMessages.Product.Compensation.components.total,
+            )
+            .replace("{amount}", "CAD 300,000"),
+        ),
+      ).toBeVisible();
+      await expect(
+        region.getByText(
+          englishMessages.Product.Compensation.sources.search_override,
+        ),
+      ).toBeVisible();
+      await testInfo.attach(`compensation-proposal-${viewport.width}`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+      await expectNoAccessibilityViolations({
+        attachmentName: `compensation-proposal-${viewport.width}-axe`,
+        page,
+        testInfo,
+      });
+      await approve.click();
+      await expect.poll(() => countSearchRuns(chat, proposal.roleId)).toBe(1);
+      const rows = await chat.queryOwner<{ policy: unknown }>(
+        "select compensation_policy_json as policy from app.sourcing_runs where role_id=$1::uuid",
+        [proposal.roleId],
+      );
+      expect(rows[0]?.policy).toMatchObject({
+        source: "search_override",
+        budgets: [
+          { basis: "total", currency: "CAD", period: "annual", max: 300_000 },
+        ],
+      });
+      await expectNoHorizontalOverflow(page);
+    });
+  }
 });

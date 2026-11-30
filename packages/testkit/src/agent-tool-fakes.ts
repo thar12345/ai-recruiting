@@ -1198,6 +1198,21 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     );
   }
 
+  readonly loadSourcingCompensationPolicy: AgentToolPorts["loadSourcingCompensationPolicy"] =
+    (command) => {
+      const scenario = this.#enter("loadSourcingCompensationPolicy");
+      if (scenario === "ok" && command.runId === null)
+        return Promise.resolve({ outcome: "loaded" as const, policy: null });
+      if (scenario === "actor_forbidden")
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      if (
+        scenario === "not_found" ||
+        this.#run(command.roleId, command.runId) === undefined
+      )
+        return Promise.resolve({ outcome: "not_found" as const });
+      return Promise.resolve({ outcome: "loaded" as const, policy: null });
+    };
+
   readonly loadSourcingRunResultsPage: AgentToolPorts["loadSourcingRunResultsPage"] =
     (command) => {
       const scenario = this.#enter("loadSourcingRunResultsPage");

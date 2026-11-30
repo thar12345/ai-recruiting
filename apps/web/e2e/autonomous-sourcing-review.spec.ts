@@ -20,6 +20,10 @@ import {
   readTargetProviderId,
 } from "./market-signals-fixture";
 import { archiveRole } from "./autonomous-sourcing-fixture";
+import {
+  clearCompensationReview,
+  seedAutonomousCompensationReview,
+} from "./compensation-fixture";
 
 const role = englishMessages.Product.AutonomousSourcing.role;
 const review = role.review;
@@ -96,6 +100,98 @@ async function attachScreenshot(
 
 const approved = (name: string) =>
   `${name} was approved and is in the Ready pool. Nothing was sent.`;
+
+test.describe("compensation on autonomous review cards", () => {
+  test.use({ video: "on" });
+  for (const width of [1280, 390]) {
+    test(`refreshes a pending compensation estimate without withdrawing the current candidate at ${width}px`, async ({
+      fixture,
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      const target = fixture.phoneRole;
+      const person = target.people[0];
+      if (person === undefined)
+        throw new Error("Compensation fixture person missing.");
+      const compensation = englishMessages.Product.Compensation;
+      try {
+        await seedAutonomousCompensationReview(
+          target.roleId,
+          person.resultId,
+          "queued",
+        );
+        const region = await openReview(page, target);
+        const heading = region.getByRole("heading", {
+          level: 3,
+          name: person.fullName,
+        });
+        await expect(heading).toBeVisible();
+        await expect(region.getByText(compensation.pending)).toBeVisible();
+        await seedAutonomousCompensationReview(
+          target.roleId,
+          person.resultId,
+          "completed",
+        );
+        const refresh = region.getByRole("button", {
+          name: compensation.refresh,
+          exact: true,
+        });
+        await expectHydrated(refresh);
+        await refresh.click();
+        await expect(
+          region.getByText(
+            compensation.comparison.above_budget.replace(
+              "{basis}",
+              compensation.components.total,
+            ),
+          ),
+        ).toBeVisible();
+        await expect(heading).toBeVisible();
+        await expect(
+          region.getByRole("button", { name: decision.approve, exact: true }),
+        ).toBeVisible();
+        await attachScreenshot(
+          page,
+          testInfo,
+          `autonomous-compensation-${width}`,
+        );
+        await expectNoOverflow(page);
+        await expectNoAccessibilityViolations({
+          page,
+          testInfo,
+          attachmentName: `autonomous-compensation-${width}-axe`,
+        });
+        await page.reload();
+        const reloaded = reviewRegion(page);
+        await expect(
+          reloaded.getByRole("heading", { level: 3, name: person.fullName }),
+        ).toHaveCount(0);
+        const include = page.getByRole("link", {
+          name: compensation.includeAboveBudget.replace("{count, number}", "1"),
+          exact: true,
+        });
+        await expect(include).toBeVisible();
+        await expectHydrated(include);
+        await include.click();
+        await expect(
+          reloaded.getByRole("heading", { level: 3, name: person.fullName }),
+        ).toBeVisible();
+        await button(reloaded, decision.approve).click();
+        await button(reloaded, decision.confirmApprove).click();
+        await expect(reloaded.getByRole("status")).toContainText(
+          approved(person.fullName),
+        );
+        expect(
+          (await readAutonomousSourcingReviewEvidence(target.roleId)).decisions,
+        ).toMatchObject([
+          { fullName: person.fullName, kind: "approved", hasCandidacy: true },
+        ]);
+      } finally {
+        await clearCompensationReview(target.roleId);
+      }
+    });
+  }
+});
 
 test.describe("reviewing the autonomous sourcing queue", () => {
   test("shows the strongest person first with the judge's reading and the saved profile", async ({
