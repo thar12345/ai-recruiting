@@ -21,6 +21,7 @@ const providerCall =
 const responsesAdapters = [
   "packages/integrations/src/autonomous-sourcing/openai-fit-judge.ts",
   "packages/integrations/src/autonomous-sourcing/openai-learning-agent.ts",
+  "packages/integrations/src/autonomous-sourcing/openai-move-reader.ts",
   "packages/integrations/src/autonomous-sourcing/openai-persona-agent.ts",
   "packages/integrations/src/autonomous-sourcing/openai-profile-judge.ts",
   "packages/integrations/src/autonomous-sourcing/openai-role-persona-writer.ts",

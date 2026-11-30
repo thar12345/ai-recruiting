@@ -8,6 +8,7 @@
     "./agent-chat/ai-sdk": "./src/agent-chat/ai-sdk-agent-model.ts",
     "./autonomous-sourcing/openai-fit-judge": "./src/autonomous-sourcing/openai-fit-judge.ts",
     "./autonomous-sourcing/openai-learning-agent": "./src/autonomous-sourcing/openai-learning-agent.ts",
+    "./autonomous-sourcing/openai-move-reader": "./src/autonomous-sourcing/openai-move-reader.ts",
     "./autonomous-sourcing/openai-persona-agent": "./src/autonomous-sourcing/openai-persona-agent.ts",
     "./autonomous-sourcing/openai-profile-judge": "./src/autonomous-sourcing/openai-profile-judge.ts",
     "./autonomous-sourcing/openai-role-persona-writer": "./src/autonomous-sourcing/openai-role-persona-writer.ts",
