@@ -309,6 +309,7 @@ See [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
 | `private.resolve_autonomous_sourcing_role_brain_suggestion` | `provena_web`    | Dismiss a suggestion or mark it done.                                            |
 | `private.load_autonomous_sourcing_activity`                 | `provena_web`    | A Role's cycles with their cost, and the month's spend by source.                |
 | `private.load_autonomous_sourcing_move_reads`               | `provena_web`    | The willingness reads of up to 200 reviewable results of a Role.                 |
+| `private.load_autonomous_sourcing_role_review_queue`        | `provena_web`    | A page of the review queue of a persona Role, with counts and recent decisions.  |
 | `private.set_autonomous_sourcing_monthly_cap`               | `provena_web`    | Set a Role's monthly cap, pausing or resuming it through the engine's rule.      |
 | `private.load_autonomous_sourcing_review_metrics`           | `provena_web`    | The review quality figures of a Role or of every Role, split by version.         |
 | `private.load_autonomous_sourcing_outcome_metrics`          | `provena_web`    | Cost per approved candidate and what came of approval, for a Role or every Role. |

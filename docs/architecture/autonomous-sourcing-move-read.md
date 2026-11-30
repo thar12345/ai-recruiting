@@ -111,6 +111,11 @@ reviewable now, with the facts its factors cite and no prompt, cost or run. With
 `enabled` false and no read. A read whose snapshot was redacted says `redacted`. The application wrapper is
 `loadAutonomousSourcingMoveReads` in `packages/application/src/autonomous-sourcing/move-read.ts`.
 
+The review queue door of a persona Role reads the table of reads in one more place: it orders each verdict group by the score, and
+it names the settled read of a card's judgement so a decision can post it back. It takes the content of a card's willingness from
+this door. The score orders inside a group and never filters, see
+[autonomous-sourcing-review-queue.md](autonomous-sourcing-review-queue.md).
+
 ## Caps and cost
 
 `begin` checks the cycle cap and the monthly Role cap, counting each open call at the reserve of
