@@ -395,7 +395,7 @@ describe("AutonomousSourcingExclusionSection", () => {
       expect(sentence).toHaveAttribute("id");
     });
 
-    it("marks the website invalid, and clears the mark on the next change", async () => {
+    it("marks the website invalid, and clears the mark after a corrected resubmission", async () => {
       mocks.excludeNamed
         .mockResolvedValueOnce({ code: "website_invalid", status: "error" })
         .mockResolvedValueOnce(stored());
@@ -411,8 +411,11 @@ describe("AutonomousSourcingExclusionSection", () => {
       expect(website()).toBeInvalid();
       expect(name()).toBeValid();
 
+      // The error can render before the action transition re-enables submission.
+      await waitFor(() => expect(submit()).toBeEnabled());
       fireEvent.change(website(), { target: { value: "quill.example.test" } });
       fireEvent.click(submit());
+      await waitFor(() => expect(mocks.excludeNamed).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(website()).toBeValid());
     });
 

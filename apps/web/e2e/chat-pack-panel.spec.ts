@@ -61,6 +61,8 @@ const test = authenticatedTest.extend<{ chat: ChatFixture }>({
   },
 });
 
+test.use({ video: "on" });
+
 // A fixture activates the one chat prompt itself when none is active, and the
 // panel's stories decide candidates of their own Role, so they run in turn.
 test.describe.configure({ mode: "serial" });
@@ -1193,7 +1195,6 @@ test.describe("changing a decision in the pack panel", () => {
 });
 
 test.describe("compensation on sourced candidate cards", () => {
-  test.use({ video: "on" });
   for (const viewport of [desktop, phone]) {
     test(`shows estimates and reveals above-budget candidates at ${viewport.width}px`, async ({
       chat,

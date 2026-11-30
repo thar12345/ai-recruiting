@@ -38,6 +38,8 @@ const test = authenticatedTest.extend<{ chat: ChatFixture }>({
   },
 });
 
+test.use({ video: "on" });
+
 // One chat prompt is active at a time, and a search holds the Role it runs for,
 // so these stories run one after another.
 test.describe.configure({ mode: "serial" });
@@ -532,7 +534,6 @@ test.describe("approving the search prompt", () => {
 });
 
 test.describe("compensation on search proposals", () => {
-  test.use({ video: "on" });
   for (const viewport of viewports) {
     test(`confirms a compensation override for this search at ${viewport.width}px`, async ({
       chat,

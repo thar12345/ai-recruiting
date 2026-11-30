@@ -52,6 +52,8 @@ const test = authenticatedTest.extend<{
   },
 });
 
+test.use({ video: "on" });
+
 const rolePath = (target: AutonomousSourcingReviewRole) =>
   `${listRoute}/${target.roleId}`;
 
@@ -102,7 +104,6 @@ const approved = (name: string) =>
   `${name} was approved and is in the Ready pool. Nothing was sent.`;
 
 test.describe("compensation on autonomous review cards", () => {
-  test.use({ video: "on" });
   for (const width of [1280, 390]) {
     test(`refreshes a pending compensation estimate without withdrawing the current candidate at ${width}px`, async ({
       fixture,
