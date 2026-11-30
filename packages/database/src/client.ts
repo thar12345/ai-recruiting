@@ -194,6 +194,8 @@ import type {
   AutonomousSourcingPersonaWritingWorkerPort,
   AutonomousSourcingRolePersonaStatsReadPort,
   AutonomousSourcingRolePersonaUpkeepPort,
+  AutonomousSourcingStartPort,
+  AutonomousSourcingStartWorkerPort,
   AutonomousSourcingPolicyPort,
   AutonomousSourcingPort,
   AutonomousSourcingRolePersonaEditPort,
@@ -382,6 +384,8 @@ import {
   createAutonomousSourcingRolePersonaRepository,
   createAutonomousSourcingRolePersonaStatsRepository,
   createAutonomousSourcingRolePersonaUpkeepRepository,
+  createAutonomousSourcingStartWebRepository,
+  createAutonomousSourcingStartWorkerRepository,
 } from "./autonomous-sourcing/index.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
@@ -646,6 +650,8 @@ export interface Database
     AutonomousSourcingPersonaWritingWorkerPort,
     AutonomousSourcingRolePersonaStatsReadPort,
     AutonomousSourcingRolePersonaUpkeepPort,
+    AutonomousSourcingStartWorkerPort,
+    AutonomousSourcingStartPort,
     AutonomousSourcingPolicyPort,
     AutonomousSourcingActivityPort,
     AutonomousSourcingReviewMetricsPort,
@@ -1315,6 +1321,15 @@ export function createDatabase(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
+  const autonomousSourcingStartWorker =
+    createAutonomousSourcingStartWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingStartWeb = createAutonomousSourcingStartWebRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const autonomousSourcingRolePersonaUpkeep =
     createAutonomousSourcingRolePersonaUpkeepRepository(
       executeMemberAccessQuery,
@@ -5764,6 +5779,78 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingCyclePanel.loadAutonomousSourcingCyclePanel(
+        ...arguments_,
+      );
+    },
+    listAutonomousSourcingRolesToEnrol: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStartWorkerPort["listAutonomousSourcingRolesToEnrol"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingStartWorker.listAutonomousSourcingRolesToEnrol(
+        ...arguments_,
+      );
+    },
+    enrolAutonomousSourcingRole: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStartWorkerPort["enrolAutonomousSourcingRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingStartWorker.enrolAutonomousSourcingRole(
+        ...arguments_,
+      );
+    },
+    listAutonomousSourcingRoleStartsToOpen: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStartWorkerPort["listAutonomousSourcingRoleStartsToOpen"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingStartWorker.listAutonomousSourcingRoleStartsToOpen(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingRoleStartAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStartWorkerPort["recordAutonomousSourcingRoleStartAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingStartWorker.recordAutonomousSourcingRoleStartAttempt(
+        ...arguments_,
+      );
+    },
+    startAutonomousSourcingRolePersonas: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStartPort["startAutonomousSourcingRolePersonas"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingStartWeb.startAutonomousSourcingRolePersonas(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingStartState: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingStartPort["loadAutonomousSourcingStartState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingStartWeb.loadAutonomousSourcingStartState(
         ...arguments_,
       );
     },
