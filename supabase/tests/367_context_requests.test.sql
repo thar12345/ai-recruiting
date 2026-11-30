@@ -484,12 +484,12 @@ select is(pg_temp.try_sql($sql$do $block$ begin
 end $block$$sql$), 'none', 'a closed refresh does not block a new open one');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, first_activity_at,
     superseded_at, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'in_progress', 'sweep', pg_catalog.now(), pg_catalog.now(),
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'in_progress', 'sweep', pg_catalog.now(), pg_catalog.now(),
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_superseded', 'only a fulfilled request can be superseded');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, first_activity_at,
     fulfilled_at, superseded_at, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'fulfilled', 'sweep', pg_catalog.now(), pg_catalog.now(),
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'fulfilled', 'sweep', pg_catalog.now(), pg_catalog.now(),
     pg_catalog.now(), pg_catalog.transaction_timestamp() + interval '14 days',
     '36700000-0000-4000-8000-000000000900')$sql$),
   'none', 'a fulfilled request can be superseded');

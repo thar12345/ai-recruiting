@@ -26,7 +26,7 @@ begin
     or pg_catalog.to_regprocedure('private.queue_context_request(uuid,uuid,text,text,uuid,uuid)') is null
     or pg_catalog.to_regprocedure('private.context_ask_codes(text)') is null
     or pg_catalog.to_regprocedure('private.context_brain_section_keys(text)') is null
-    or pg_catalog.to_regprocedure('private.context_request_answerable(text,timestamptz,timestamptz,timestamptz)') is null
+    or pg_catalog.to_regprocedure('private.context_request_answerable(text,timestamptz,timestamptz,timestamptz,timestamptz)') is null
     or pg_catalog.to_regprocedure('private.load_open_context_asks(uuid,uuid)') is null
     or pg_catalog.to_regprocedure('private.delete_expired_context_records(integer,uuid)') is null then
     raise exception 'context follow-up prerequisites are missing';
@@ -154,7 +154,8 @@ begin
             and ask_row.ask_code = code_row.ask_code
             and request_row.status in ('queued', 'in_progress')
             and private.context_request_answerable(
-              request_row.status, request_row.expires_at, request_row.fulfilled_at, now_at)
+              request_row.status, request_row.expires_at, request_row.fulfilled_at,
+              request_row.superseded_at, now_at)
             and not exists (select 1 from app.context_ask_results as result_row
               where result_row.ask_id = ask_row.id)),
         'lastFoundAt', outcome_row.found_at,
@@ -294,7 +295,8 @@ begin
           and ask_row.ask_code = ask_code_row.ask_code
           and request_row.status in ('queued', 'in_progress')
           and private.context_request_answerable(
-            request_row.status, request_row.expires_at, request_row.fulfilled_at, now_value)
+            request_row.status, request_row.expires_at, request_row.fulfilled_at,
+            request_row.superseded_at, now_value)
           and not exists (select 1 from app.context_ask_results as result_row
             where result_row.ask_id = ask_row.id))
       order by pg_catalog.array_position(
@@ -333,6 +335,14 @@ begin
   end if;
 
   if p_queued_by = 'brain_build' then
+    -- As private.queue_context_request does, so a connection that never reported on an earlier
+    -- fulfilled request sees an ask code once. A Member's question is never superseded this way:
+    -- its words are its own, whatever the catalogue asks.
+    update app.context_requests
+    set superseded_at = now_value
+    where company_id = p_company_id and role_id is not distinct from p_role_id
+      and status = 'fulfilled' and superseded_at is null and queued_by <> 'member'
+      and id <> new_request_id;
     insert into app.context_request_asks (request_id, company_id, ask_code, position)
     select new_request_id, p_company_id, ask_code_row.ask_code, ask_code_row.ask_position::smallint
     from pg_catalog.unnest(remaining_codes) with ordinality as ask_code_row(ask_code, ask_position);
@@ -357,7 +367,7 @@ begin
 end
 $function$;
 comment on function private.queue_context_follow_up(uuid, uuid, text, uuid, uuid, text[], text, uuid) is
-  'Internal helper, no runtime grant: the only writer of follow_up requests, beside private.queue_context_request, which writes every other kind. Takes the same advisory lock for the scope as that helper, so a follow-up and any other request of the scope never interleave. queued_by brain_build names the build and 1 to 9 catalogue codes of the scope and no Member or text; member names the Member and the question text and no codes. A Company that is not active and unarchived, or a Role of another Company or one that is not draft or active, is not_found. A Company with no active connection is no_active_connection and nothing is written. An open request past its window in the scope is first recorded as expired. A build that already has a follow-up answers already_queued with it; an open follow-up of the scope with the same queued_by answers already_open with it, so one gap follow-up and one Member question are open per scope. For brain_build, codes that are asks of a request that can still be answered and has no result yet are dropped, in catalogue order, and none left is nothing_to_ask. A queued request gets its asks and one ids-only provena/context-request.queued.v1 outbox row, the payload private.queue_context_request writes, in the same transaction. Raises only for a call that breaks the argument rules. Called by private.request_context_follow_up and private.ask_client_assistant.';
+  'Internal helper, no runtime grant: the only writer of follow_up requests, beside private.queue_context_request, which writes every other kind. Takes the same advisory lock for the scope as that helper, so a follow-up and any other request of the scope never interleave. queued_by brain_build names the build and 1 to 9 catalogue codes of the scope and no Member or text; member names the Member and the question text and no codes. A Company that is not active and unarchived, or a Role of another Company or one that is not draft or active, is not_found. A Company with no active connection is no_active_connection and nothing is written. An open request past its window in the scope is first recorded as expired. A build that already has a follow-up answers already_queued with it; an open follow-up of the scope with the same queued_by answers already_open with it, so one gap follow-up and one Member question are open per scope. For brain_build, codes that are asks of a request that can still be answered and has no result yet are dropped, in catalogue order, and none left is nothing_to_ask. A queued request gets its asks and one ids-only provena/context-request.queued.v1 outbox row, the payload private.queue_context_request writes, in the same transaction. A gap follow-up also ends the answer window of any earlier fulfilled request of the scope that no Member wrote, as that helper does; a Member question ends none. Raises only for a call that breaks the argument rules. Called by private.request_context_follow_up and private.ask_client_assistant.';
 
 create function private.load_context_follow_up_plan(p_build_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $function$
@@ -697,7 +707,7 @@ comment on function private.delete_expired_context_records(integer, uuid) is
   'Worker door the redaction function calls to delete what has outlived its purpose, up to p_limit (1 to 1000) rows of each kind, oldest first, skipping any row another session holds. Checks the shape (invalid_request). Deletes items still receiving 24 hours after their first part, with their parts; refusal rows and connector call-log rows older than 90 days; idempotency records of the context item, Member add and deletion request scopes past their expiry (a key can then be used again); and authorization requests that nobody consumed, 24 hours after they expired and when no grant names them. It also clears, rather than deletes, the text of Member questions 90 days after their request was queued: the text becomes null and question_cleared_at is set, and the ask, request and results stay. Returns the count of each kind and whether any kind hit the limit, never an identifier or text. Outcomes: deleted, invalid_request. Worker only.';
 
 comment on function private.queue_context_request(uuid, uuid, text, text, uuid, uuid) is
-  'Internal helper, no runtime grant: the writer of every context request but a follow_up, which private.queue_context_follow_up writes under the same scope lock and refuses here as an argument combination no caller sends. Takes an advisory lock for the scope (Company or Role), so racing callers queue one request. A Company that is not active and unarchived, or a Role of another Company or one that is not draft or active, is not_found. A Company with no active connection is no_active_connection and nothing is written. An open request past its window in the scope is first recorded as expired. A company_initial or role_initial is queued once per scope, ever: a later call answers already_queued with the first. A refresh answers already_open with any open company_initial, role_initial or refresh of the scope, so asks are never duplicated; otherwise it queues. A queued request gets one ask per catalogue code of its scope and one ids-only provena/context-request.queued.v1 outbox row in the same transaction. Raises only for a call that breaks the argument rules. Called by the accept door, the Member doors and the sweep.';
+  'Internal helper, no runtime grant: the writer of every context request but a follow_up, which private.queue_context_follow_up writes under the same scope lock and refuses here as an argument combination no caller sends. Takes an advisory lock for the scope (Company or Role), so racing callers queue one request. A Company that is not active and unarchived, or a Role of another Company or one that is not draft or active, is not_found. A Company with no active connection is no_active_connection and nothing is written. An open request past its window in the scope is first recorded as expired. A company_initial or role_initial is queued once per scope, ever: a later call answers already_queued with the first. A refresh answers already_open with any open company_initial, role_initial or refresh of the scope, so asks are never duplicated; otherwise it queues. A queued request gets one ask per catalogue code of its scope and one ids-only provena/context-request.queued.v1 outbox row in the same transaction, and ends the answer window of any earlier fulfilled request of the scope so each ask code is open once. Raises only for a call that breaks the argument rules. Called by the accept door, the Member doors and the sweep.';
 
 do $grants$
 declare f text;
