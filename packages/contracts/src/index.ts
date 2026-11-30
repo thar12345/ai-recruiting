@@ -937,6 +937,14 @@ export {
   type AutonomousSourcingFitJudgeOutput,
 } from "./autonomous-sourcing-fit-judge.ts";
 export {
+  autonomousSourcingMoveReadJsonSchema,
+  autonomousSourcingMoveReadLimits,
+  autonomousSourcingMoveReadOutputSchema,
+  resolveAutonomousSourcingMoveReadOutput,
+  type AutonomousSourcingMoveReadOutput,
+  type AutonomousSourcingMoveReadResolution,
+} from "./autonomous-sourcing-move-read.ts";
+export {
   autonomousSourcingLearningAgentJsonSchema,
   autonomousSourcingLearningAgentLimits,
   autonomousSourcingLearningAgentOutputSchema,
