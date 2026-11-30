@@ -6,15 +6,20 @@ import {
   autonomousSourcingPersonaCycleUpkeepNext,
   autonomousSourcingPersonaCycleWriterStop,
   checkAutonomousSourcingPersonaCycleWriter,
+  closeAutonomousSourcingFitJudgeStageStep,
   deadLetterAutonomousSourcingPersonaCycle,
   finalizeAutonomousSourcingPersonaCycleStep,
   handOverAutonomousSourcingPersonaCycleToJudging,
+  pinAutonomousSourcingFitJudgePrompt,
   planAutonomousSourcingPersonaCycleStep,
+  runAutonomousSourcingFitJudgeStep,
   runAutonomousSourcingPersonaCycleSearchRound,
   runAutonomousSourcingRolePersonaUpkeep,
   runAutonomousSourcingStageStep,
   runAutonomousSourcingTargetStep,
   type AutonomousSourcingCycleWorkerPort,
+  type AutonomousSourcingFitJudgePort,
+  type AutonomousSourcingFitJudgeWorkerPort,
   type AutonomousSourcingPersonaCycleWorkerPort,
   type AutonomousSourcingPersonaSearchPlanPort,
   type AutonomousSourcingPersonaSearchWorkerPort,
@@ -47,6 +52,7 @@ export const autonomousSourcingPersonaCycleRequestedEvent = eventType(
 type AutonomousSourcingPersonaCycleStore = AutonomousSourcingCycleWorkerPort &
   AutonomousSourcingStageWorkerPort &
   AutonomousSourcingPersonaCycleWorkerPort &
+  AutonomousSourcingFitJudgeWorkerPort &
   AutonomousSourcingPersonaSearchPlanPort &
   AutonomousSourcingPersonaSearchWorkerPort &
   Pick<
@@ -94,6 +100,14 @@ const maximumSearchRounds = 20;
  * before it stops with `sourcing_search_active`.
  */
 const maximumSearchWaits = 12;
+
+/**
+ * Each judge round is one step of up to about 450 seconds of single-profile calls, six profiles at a
+ * time, so the most profiles one round judges (the policy's limit of 200 at most 1,000) fit well
+ * inside sixty rounds. A round still unfinished after the last one ends with `judge_budget_exhausted`,
+ * and the batches left are settled as not reached and judged by the next round.
+ */
+const maximumFitJudgeRounds = 60;
 
 /**
  * How many times, a minute apart, the round asks whether the persona writer it waits for has ended.
@@ -154,12 +168,15 @@ function retryWhenBusy(retryAt: string | null): never {
  * Role's brief and wrote this function's event together with the cycle and its job run, so every pin
  * (policy, brief, Role Brain version, lessons version) was read before this function existed.
  *
- * The stages run in order: the gate is read once; the target list is refreshed and its companies are
+ * The stages run in order: the gate is read once and the fit judge's prompt is pinned (a round with no
+ * active fit prompt skips every stage and is closed, spending nothing); the target list is refreshed and its companies are
  * looked up, as in the per-company round, and their stage is resolved; the persona upkeep runs and,
  * when it asked for the persona writer, the round waits for that run (it is polled, since a step
  * cannot wait for another function's event); the plan saves every search before any is paid for; the
- * searches run; the employers of the people found are resolved; the round is handed to judging and is
- * closed. A stop (a cap, the Role paused, sourcing switched off, the provider down, a spent budget)
+ * searches run; the employers of the people found are resolved; the round is handed to judging; the fit
+ * judge ranks the results it may judge by title and judges the best ones up to the policy's limit, one
+ * profile a call; the judge stage is closed and the round is closed. A stop (a cap, the Role paused,
+ * sourcing switched off, the provider down, a spent budget, a fit judge prompt that is not active)
  * ends the round `completed` with that stop reason and keeps what was found; only a provider that
  * refuses the engine itself and exhausted retries fail it.
  *
@@ -182,6 +199,7 @@ export function createRunAutonomousSourcingPersonaCycle(
   peopleSearch: ExaSourcingRunSearchPort,
   companyGrowth: CompanyGrowthPort,
   rolePersonasEnabled: boolean,
+  fitJudge: AutonomousSourcingFitJudgePort,
 ) {
   return inngest.createFunction(
     {
@@ -224,8 +242,30 @@ export function createRunAutonomousSourcingPersonaCycle(
       const gate = await step.run("read-gate", () => ({
         enabled: rolePersonasEnabled,
       }));
-      const stagesMayRun = gate.enabled;
+      let stagesMayRun = gate.enabled;
       if (!gate.enabled) stopReason = "not_enabled";
+
+      // The fit judge's prompt is pinned now, before anything is spent, so every call of the round
+      // reads one version and a round that could not judge what it finds spends nothing on finding it.
+      if (gate.enabled) {
+        const pinned = await step.run("pin-fit-judge-prompt", async () => {
+          const outcome = await pinAutonomousSourcingFitJudgePrompt(database, {
+            cycleId,
+          });
+          workflowsLogger.info(
+            { cycle_id: cycleId, outcome },
+            "autonomous_sourcing_persona_cycle_fit_judge_gate",
+          );
+          return { outcome };
+        });
+        if (pinned.outcome === "stale" || pinned.outcome === "not_found") {
+          return { cycleId, outcome: pinned.outcome, stopReason: null };
+        }
+        if (pinned.outcome === "unavailable") {
+          stagesMayRun = false;
+          stopReason = "judge_prompt_unavailable";
+        }
+      }
 
       const targetDoors = autonomousSourcingPersonaCycleTargetDoors(database);
       const stageDoors = autonomousSourcingPersonaCycleStageDoors(database);
@@ -615,6 +655,89 @@ export function createRunAutonomousSourcingPersonaCycle(
           handedOver.outcome === "not_found"
         ) {
           return { cycleId, outcome: handedOver.outcome, stopReason: null };
+        }
+      }
+
+      // The profiles are paid for, so a switch-off or a cap does not stop them being judged: the begin
+      // door refuses a call a cap would not allow. A round whose Role is inactive, or whose prompt is
+      // not available, never reached judging.
+      let backoffs = 0;
+      for (let round = 0; handOverMayRun; round += 1) {
+        const judged = await step.run(`judge-fit-${round}`, async () => {
+          const attempt = await runAutonomousSourcingFitJudgeStep(
+            { doors: database, judge: fitJudge },
+            { cycleId },
+          );
+          if (attempt.outcome === "busy") retryWhenBusy(attempt.retryAt);
+          workflowsLogger.info(
+            {
+              calls: attempt.calls,
+              cycle_id: cycleId,
+              hidden: attempt.hidden,
+              invalid: attempt.invalid,
+              judged: attempt.judged,
+              not_judged: attempt.notJudged,
+              outcome: attempt.outcome,
+              pending: attempt.pending,
+              planned: attempt.planned,
+              queued: attempt.queued,
+              repair_turns: attempt.repairTurns,
+              round,
+              stop_reason: attempt.stopReason,
+            },
+            "autonomous_sourcing_persona_cycle_fit_judge_step",
+          );
+          return attempt;
+        });
+
+        if (judged.outcome === "stale" || judged.outcome === "not_found") {
+          return { cycleId, outcome: judged.outcome, stopReason: null };
+        }
+        if (judged.stopReason !== null) {
+          // A judge stop replaces a soft stop and never a hard one, which says why the round really
+          // ended.
+          if (stopReason === null || !hardEmployerStopReasons.has(stopReason)) {
+            stopReason = judged.stopReason;
+          }
+          break;
+        }
+        if (judged.outcome === "fit_done") break;
+        if (judged.outcome === "fit_backoff" && judged.retryAt !== null) {
+          backoffs += 1;
+          await step.sleepUntil(
+            `fit-judge-backoff-${String(backoffs)}`,
+            new Date(judged.retryAt),
+          );
+        }
+        if (round + 1 >= maximumFitJudgeRounds) {
+          if (stopReason === null || !hardEmployerStopReasons.has(stopReason)) {
+            stopReason = "judge_budget_exhausted";
+          }
+          break;
+        }
+      }
+
+      // What the round did not reach waits for the next round's plan.
+      if (handOverMayRun) {
+        const closed = await step.run("close-fit-judge-stage", async () => {
+          const attempt = await closeAutonomousSourcingFitJudgeStageStep(
+            database,
+            { cycleId },
+          );
+          if (attempt.outcome === "busy") retryWhenBusy(attempt.retryAt);
+          workflowsLogger.info(
+            {
+              cycle_id: cycleId,
+              not_reached:
+                "notReachedCount" in attempt ? attempt.notReachedCount : null,
+              outcome: attempt.outcome,
+            },
+            "autonomous_sourcing_persona_cycle_fit_judge_closed",
+          );
+          return attempt;
+        });
+        if (closed.outcome === "stale" || closed.outcome === "not_found") {
+          return { cycleId, outcome: closed.outcome, stopReason: null };
         }
       }
 

@@ -64,6 +64,10 @@ import {
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
 import {
+  createOpenAIAutonomousSourcingFitJudge,
+  unavailableAutonomousSourcingFitJudge,
+} from "@provena/integrations/autonomous-sourcing/openai-fit-judge";
+import {
   createOpenAIAutonomousSourcingPersonaAgent,
   unavailableAutonomousSourcingPersonaAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-persona-agent";
@@ -279,6 +283,12 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingProfileJudge
       : createOpenAIAutonomousSourcingProfileJudge(config.openAiApiKey);
+  // The fit judge prompt ships inactive, so a persona round ends as not available at its
+  // gate before this judge is ever called.
+  const autonomousSourcingFitJudge =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingFitJudge
+      : createOpenAIAutonomousSourcingFitJudge(config.openAiApiKey);
   // The target company prompt ships inactive, so a build ends as not available at
   // its begin door before this agent is ever called.
   const autonomousTargetCompanyAgent =
@@ -696,6 +706,7 @@ function createHandlers(config: WorkflowsConfig) {
           exaSourcing.peopleSearch,
           autonomousSourcingCompanyGrowth,
           config.autonomousSourcingRolePersonasEnabled,
+          autonomousSourcingFitJudge,
         ),
         createConfirmAutonomousSourcingTargetCompany(
           client,

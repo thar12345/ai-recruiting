@@ -36,6 +36,10 @@ import {
   unavailableAutonomousSourcingRolePersonaWriter,
 } from "@provena/integrations/autonomous-sourcing/openai-role-persona-writer";
 import {
+  createOpenAIAutonomousSourcingFitJudge,
+  unavailableAutonomousSourcingFitJudge,
+} from "@provena/integrations/autonomous-sourcing/openai-fit-judge";
+import {
   createOpenAIAutonomousSourcingProfileJudge,
   unavailableAutonomousSourcingProfileJudge,
 } from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
@@ -280,6 +284,11 @@ vi.mock("@provena/integrations/campaign-copy/openai", () => ({
 vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
   createOpenAISourcingChatAgent: vi.fn(),
   unavailableSourcingChatAgent: { respond: vi.fn() },
+}));
+
+vi.mock("@provena/integrations/autonomous-sourcing/openai-fit-judge", () => ({
+  createOpenAIAutonomousSourcingFitJudge: vi.fn(() => ({ judge: vi.fn() })),
+  unavailableAutonomousSourcingFitJudge: { judge: vi.fn() },
 }));
 
 vi.mock(
@@ -1048,6 +1057,38 @@ describe("Inngest serve route", () => {
     expect(
       vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![5],
     ).not.toBe(unavailableAutonomousSourcingProfileJudge);
+  });
+
+  it("gives the persona round the fit judge only with the shared key", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingFitJudge).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(createRunAutonomousSourcingPersonaCycle).mock.lastCall![6],
+    ).toBe(unavailableAutonomousSourcingFitJudge);
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingFitJudge).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createRunAutonomousSourcingPersonaCycle).mock.lastCall![6],
+    ).not.toBe(unavailableAutonomousSourcingFitJudge);
   });
 
   it("gives the autonomous sourcing cycle a growth read that fails closed without the Crustdata key", async () => {

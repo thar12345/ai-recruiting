@@ -24,8 +24,14 @@ vi.mock("@provena/application", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@provena/application")>();
   return {
     ...actual,
+    closeAutonomousSourcingFitJudgeStageStep: vi.fn(
+      actual.closeAutonomousSourcingFitJudgeStageStep,
+    ),
     planAutonomousSourcingPersonaCycleStep: vi.fn(
       actual.planAutonomousSourcingPersonaCycleStep,
+    ),
+    runAutonomousSourcingFitJudgeStep: vi.fn(
+      actual.runAutonomousSourcingFitJudgeStep,
     ),
     runAutonomousSourcingPersonaCycleSearchRound: vi.fn(
       actual.runAutonomousSourcingPersonaCycleSearchRound,
@@ -43,12 +49,16 @@ vi.mock("@provena/application", async (importOriginal) => {
 });
 
 import {
+  closeAutonomousSourcingFitJudgeStageStep,
   planAutonomousSourcingPersonaCycleStep,
+  runAutonomousSourcingFitJudgeStep,
   runAutonomousSourcingPersonaCycleSearchRound,
   runAutonomousSourcingRolePersonaUpkeep,
   runAutonomousSourcingStageStep,
   runAutonomousSourcingTargetStep,
   type AutonomousSourcingClaimedPersonaSearch,
+  type AutonomousSourcingFitJudgePort,
+  type AutonomousSourcingFitJudgeStepResult,
   type AutonomousSourcingPersonaCyclePlanStepResult,
   type AutonomousSourcingPersonaCycleSearchRoundResult,
   type AutonomousSourcingStageStepResult,
@@ -146,6 +156,12 @@ function database(calls: CallLog, overrides: Record<string, unknown> = {}) {
     claimAutonomousSourcingPersonaCycle: loose(
       record("claim", async () => claimed()),
     ),
+    closeAutonomousSourcingFitJudgeStage: loose(
+      record("fit-close", async () => ({
+        notReachedCount: 0,
+        outcome: "replayed" as const,
+      })),
+    ),
     claimAutonomousSourcingPersonaCycleStageLookups: loose(
       record("stage-claim", async () => ({
         claimToken: ids.claim,
@@ -195,6 +211,21 @@ function database(calls: CallLog, overrides: Record<string, unknown> = {}) {
           stored: 0,
         },
         outcome: "completed" as const,
+      })),
+    ),
+    loadAutonomousSourcingFitJudgeStage: loose(
+      record("fit-load", async () => ({
+        candidates: [],
+        limit: 200,
+        outcome: "loaded" as const,
+        pending: [],
+        planned: true,
+      })),
+    ),
+    pinAutonomousSourcingFitJudgePrompt: loose(
+      record("pin", async () => ({
+        outcome: "pinned" as const,
+        promptVersionId: ids.outbox,
       })),
     ),
     loadAutonomousSourcingPersonaCycleWriter: loose(
@@ -305,6 +336,13 @@ function event(data: Record<string, unknown> = {}) {
   };
 }
 
+/** A judge no test of the round may reach: the judge stage's own tests hold the calls. */
+const fitJudge: AutonomousSourcingFitJudgePort = {
+  judge: vi.fn(async () => {
+    throw new Error("the round's tests never call the fit judge");
+  }),
+};
+
 const company = (name: string): SourcingCompanyLookupCompany => ({
   description: null,
   foundedYear: null,
@@ -321,6 +359,7 @@ function workflow(
   db: ReturnType<typeof database>,
   options: {
     enabled?: boolean;
+    fitJudge?: AutonomousSourcingFitJudgePort;
     lookup?: FakeExaCompanySearch;
     people?: FakeExaPeopleSearch;
     sleeps?: readonly string[];
@@ -336,6 +375,7 @@ function workflow(
     options.people ?? new FakeExaPeopleSearch(),
     new FakeCompanyGrowth(),
     options.enabled ?? true,
+    options.fitJudge ?? fitJudge,
   );
   // The engine does not resolve a sleep on its own, so each sleep a test reaches is mocked as a step
   // that completes at once.
@@ -398,6 +438,23 @@ const planResult = (
   stopReason: null,
   ...overrides,
 });
+const fitResult = (
+  overrides: Partial<AutonomousSourcingFitJudgeStepResult> = {},
+): AutonomousSourcingFitJudgeStepResult => ({
+  calls: 0,
+  hidden: 0,
+  invalid: 0,
+  judged: 0,
+  notJudged: 0,
+  outcome: "fit_done",
+  pending: 0,
+  planned: 0,
+  queued: 0,
+  repairTurns: 0,
+  retryAt: null,
+  stopReason: null,
+  ...overrides,
+});
 const searchResult = (
   overrides: Partial<AutonomousSourcingPersonaCycleSearchRoundResult> = {},
 ): AutonomousSourcingPersonaCycleSearchRoundResult => ({
@@ -419,6 +476,14 @@ beforeEach(() => {
   db = database(calls);
   logged.length = 0;
   for (const [mocked, actual] of [
+    [
+      closeAutonomousSourcingFitJudgeStageStep,
+      actualApplication.closeAutonomousSourcingFitJudgeStageStep,
+    ],
+    [
+      runAutonomousSourcingFitJudgeStep,
+      actualApplication.runAutonomousSourcingFitJudgeStep,
+    ],
     [
       planAutonomousSourcingPersonaCycleStep,
       actualApplication.planAutonomousSourcingPersonaCycleStep,
@@ -468,6 +533,7 @@ describe("run autonomous sourcing persona cycle workflow", () => {
       new FakeExaPeopleSearch(),
       new FakeCompanyGrowth(),
       true,
+      fitJudge,
     );
     const options = (
       fn as unknown as {
@@ -496,6 +562,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
 
     expect(result.error).toBeUndefined();
     expect(calls).toEqual([
+      // the prompt of the fit judge, pinned before anything is spent
+      "pin",
       // the target list, and the stage of its companies
       "claim",
       "release",
@@ -512,12 +580,20 @@ describe("run autonomous sourcing persona cycle workflow", () => {
       "claim",
       "search-claim",
       "release",
-      // the employers of the people found, the hand-over and the close
+      // the employers of the people found and the hand-over
       "stage-claim",
       "release",
       "claim",
       "move",
       "release",
+      // the judge stage, with nothing waiting to judge, and its close
+      "claim",
+      "fit-load",
+      "release",
+      "claim",
+      "fit-close",
+      "release",
+      // the close of the round
       "claim",
       "finalize",
     ]);
@@ -644,6 +720,7 @@ describe("run autonomous sourcing persona cycle workflow", () => {
     const replayPeople = new FakeExaPeopleSearch();
     const stepIds = [
       "read-gate",
+      "pin-fit-judge-prompt",
       "build-target-list-0",
       "resolve-target-stage-0",
       "apply-persona-upkeep",
@@ -651,6 +728,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
       "run-persona-searches-0",
       "resolve-employer-stage-0",
       "hand-over-to-judging",
+      "judge-fit-0",
+      "close-fit-judge-stage",
       "finalize-cycle",
     ];
     const outputs = Object.values(first.state);
@@ -670,6 +749,7 @@ describe("run autonomous sourcing persona cycle workflow", () => {
         replayPeople,
         new FakeCompanyGrowth(),
         true,
+        fitJudge,
       ),
       steps: memoized,
     }).execute({ events: [event()] });
@@ -1254,6 +1334,321 @@ describe("run autonomous sourcing persona cycle workflow", () => {
     });
   });
 
+  describe("the fit judge stage", () => {
+    it("reads the prompt once before anything is spent", async () => {
+      await workflow(db).execute({ events: [event()] });
+      expect(
+        db.pinAutonomousSourcingFitJudgePrompt,
+      ).toHaveBeenCalledExactlyOnceWith(ids.cycle);
+      expect(calls[0]).toBe("pin");
+    });
+
+    it("skips every stage and closes the round when no fit prompt is active", async () => {
+      db.pinAutonomousSourcingFitJudgePrompt.mockResolvedValue({
+        outcome: "unavailable",
+      });
+      const lookup = new FakeExaCompanySearch();
+      const people = new FakeExaPeopleSearch();
+      const result = await workflow(db, { lookup, people }).execute({
+        events: [event()],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(calls).toEqual(["claim", "finalize"]);
+      expect(lookup.requests).toEqual([]);
+      expect(people.requests).toEqual([]);
+      expect(runAutonomousSourcingFitJudgeStep).not.toHaveBeenCalled();
+      expect(closeAutonomousSourcingFitJudgeStageStep).not.toHaveBeenCalled();
+      finalizedWith("judge_prompt_unavailable");
+      expect(result.result).toMatchObject({
+        outcome: "completed",
+        stopReason: "judge_prompt_unavailable",
+      });
+    });
+
+    it("does not pin a prompt for a round the gate switched off", async () => {
+      await workflow(db, { enabled: false }).execute({ events: [event()] });
+      expect(db.pinAutonomousSourcingFitJudgePrompt).not.toHaveBeenCalled();
+    });
+
+    it("ends the run for a round the prompt door finds gone or already ended", async () => {
+      for (const outcome of ["stale", "not_found"] as const) {
+        const local = database([]);
+        local.pinAutonomousSourcingFitJudgePrompt.mockResolvedValue({
+          outcome,
+        });
+        const result = await workflow(local).execute({ events: [event()] });
+        expect(result.error).toBeUndefined();
+        expect(result.result).toEqual({
+          cycleId: ids.cycle,
+          outcome,
+          stopReason: null,
+        });
+        expect(
+          local.claimAutonomousSourcingPersonaCycle,
+        ).not.toHaveBeenCalled();
+        expect(
+          local.finalizeAutonomousSourcingPersonaCycle,
+        ).not.toHaveBeenCalled();
+      }
+    });
+
+    it("judges between the hand-over and the close until the stage is done", async () => {
+      vi.mocked(runAutonomousSourcingFitJudgeStep)
+        .mockImplementationOnce(async () => {
+          calls.push("judge");
+          return fitResult({
+            calls: 12,
+            judged: 6,
+            outcome: "fit_yielded",
+            pending: 4,
+            planned: 10,
+            queued: 2,
+          });
+        })
+        .mockImplementationOnce(async () => {
+          calls.push("judge");
+          return fitResult({ calls: 8, judged: 4, queued: 1 });
+        });
+      const result = await workflow(db).execute({ events: [event()] });
+
+      expect(result.error).toBeUndefined();
+      expect(runAutonomousSourcingFitJudgeStep).toHaveBeenCalledTimes(2);
+      expect(runAutonomousSourcingFitJudgeStep).toHaveBeenCalledWith(
+        { doors: db, judge: fitJudge },
+        { cycleId: ids.cycle },
+      );
+      const handOver = calls.lastIndexOf("move");
+      expect(calls.slice(handOver)).toEqual([
+        "move",
+        "release",
+        "judge",
+        "judge",
+        "claim",
+        "fit-close",
+        "release",
+        "claim",
+        "finalize",
+      ]);
+      expect(
+        db.moveAutonomousSourcingPersonaCycleStage,
+      ).toHaveBeenLastCalledWith(
+        expect.objectContaining({ toStatus: "judging" }),
+      );
+      finalizedWith(null);
+      expect(
+        logged
+          .filter(
+            ({ message }) =>
+              message === "autonomous_sourcing_persona_cycle_fit_judge_step",
+          )
+          .map(({ fields }) => [fields.round, fields.judged, fields.queued]),
+      ).toEqual([
+        [0, 6, 2],
+        [1, 4, 1],
+      ]);
+    });
+
+    it("retries after the lease when the judge step finds the claim busy", async () => {
+      vi.mocked(runAutonomousSourcingFitJudgeStep).mockResolvedValue(
+        fitResult({ outcome: "busy", retryAt: leaseEnd }),
+      );
+      const result = await workflow(db).execute({ events: [event()] });
+      expect(result.error).toMatchObject({
+        message: "autonomous_sourcing_persona_cycle_claim_busy",
+      });
+      expect(closeAutonomousSourcingFitJudgeStageStep).not.toHaveBeenCalled();
+      expect(db.finalizeAutonomousSourcingPersonaCycle).not.toHaveBeenCalled();
+    });
+
+    it("ends the run when the judge step finds the round stale or gone", async () => {
+      for (const outcome of ["stale", "not_found"] as const) {
+        vi.mocked(runAutonomousSourcingFitJudgeStep).mockResolvedValue(
+          fitResult({ outcome }),
+        );
+        const local = database([]);
+        const result = await workflow(local).execute({ events: [event()] });
+        expect(result.result).toEqual({
+          cycleId: ids.cycle,
+          outcome,
+          stopReason: null,
+        });
+        expect(
+          local.finalizeAutonomousSourcingPersonaCycle,
+        ).not.toHaveBeenCalled();
+      }
+    });
+
+    it("sleeps until a rate-limited judge may be asked again, then goes on", async () => {
+      const retryAt = new Date(Date.now() + 30_000).toISOString();
+      vi.mocked(runAutonomousSourcingFitJudgeStep)
+        .mockResolvedValueOnce(
+          fitResult({ outcome: "fit_backoff", pending: 3, retryAt }),
+        )
+        .mockResolvedValueOnce(fitResult());
+      const result = await workflow(db, {
+        sleeps: ["fit-judge-backoff-1"],
+      }).execute({ events: [event()] });
+
+      expect(result.error).toBeUndefined();
+      expect(runAutonomousSourcingFitJudgeStep).toHaveBeenCalledTimes(2);
+      finalizedWith(null);
+    });
+
+    it("ends the stage with the stop reason a judge step gives, and still closes the stage", async () => {
+      vi.mocked(runAutonomousSourcingFitJudgeStep).mockResolvedValue(
+        fitResult({ stopReason: "judge_unavailable" }),
+      );
+      const result = await workflow(db).execute({ events: [event()] });
+
+      expect(runAutonomousSourcingFitJudgeStep).toHaveBeenCalledTimes(1);
+      expect(closeAutonomousSourcingFitJudgeStageStep).toHaveBeenCalledTimes(1);
+      finalizedWith("judge_unavailable");
+      expect(result.result).toMatchObject({ stopReason: "judge_unavailable" });
+    });
+
+    it("keeps a cap the round stopped at when the judge stops for another reason", async () => {
+      vi.mocked(runAutonomousSourcingPersonaCycleSearchRound).mockResolvedValue(
+        searchResult({ stopReason: "monthly_cap_reached" }),
+      );
+      vi.mocked(runAutonomousSourcingFitJudgeStep).mockResolvedValue(
+        fitResult({ stopReason: "cycle_cap_reached" }),
+      );
+      await workflow(db).execute({ events: [event()] });
+      finalizedWith("monthly_cap_reached");
+    });
+
+    it("still judges the profiles after a soft stop and lets the judge's stop replace it", async () => {
+      vi.mocked(runAutonomousSourcingPersonaCycleSearchRound).mockResolvedValue(
+        searchResult({ stopReason: "provider_unavailable" }),
+      );
+      vi.mocked(runAutonomousSourcingFitJudgeStep).mockResolvedValue(
+        fitResult({ stopReason: "judge_unavailable" }),
+      );
+      await workflow(db).execute({ events: [event()] });
+      expect(runAutonomousSourcingFitJudgeStep).toHaveBeenCalledTimes(1);
+      finalizedWith("judge_unavailable");
+    });
+
+    it("does not judge or close the stage of an inactive Role's round", async () => {
+      vi.mocked(runAutonomousSourcingPersonaCycleSearchRound).mockResolvedValue(
+        searchResult({ stopReason: "role_inactive" }),
+      );
+      await workflow(db).execute({ events: [event()] });
+      expect(runAutonomousSourcingFitJudgeStep).not.toHaveBeenCalled();
+      expect(closeAutonomousSourcingFitJudgeStageStep).not.toHaveBeenCalled();
+      finalizedWith("role_inactive");
+    });
+
+    it("ends the round after sixty judge rounds with the budget spent", async () => {
+      vi.mocked(runAutonomousSourcingFitJudgeStep).mockResolvedValue(
+        fitResult({ outcome: "fit_yielded", pending: 1 }),
+      );
+      const result = await workflow(db).execute({ events: [event()] });
+
+      expect(result.error).toBeUndefined();
+      expect(runAutonomousSourcingFitJudgeStep).toHaveBeenCalledTimes(60);
+      expect(closeAutonomousSourcingFitJudgeStageStep).toHaveBeenCalledTimes(1);
+      finalizedWith("judge_budget_exhausted");
+    });
+
+    it("retries when the close finds the lease busy", async () => {
+      vi.mocked(closeAutonomousSourcingFitJudgeStageStep).mockResolvedValue({
+        outcome: "busy",
+        retryAt: leaseEnd,
+      });
+      const result = await workflow(db).execute({ events: [event()] });
+      expect(result.error).toMatchObject({
+        message: "autonomous_sourcing_persona_cycle_claim_busy",
+      });
+      expect(db.finalizeAutonomousSourcingPersonaCycle).not.toHaveBeenCalled();
+    });
+
+    it("ends the run when the close finds the round stale or gone", async () => {
+      for (const outcome of ["stale", "not_found"] as const) {
+        vi.mocked(closeAutonomousSourcingFitJudgeStageStep).mockResolvedValue({
+          outcome,
+        });
+        const local = database([]);
+        const result = await workflow(local).execute({ events: [event()] });
+        expect(result.result).toEqual({
+          cycleId: ids.cycle,
+          outcome,
+          stopReason: null,
+        });
+        expect(
+          local.finalizeAutonomousSourcingPersonaCycle,
+        ).not.toHaveBeenCalled();
+      }
+    });
+
+    it("replays without a second judge call", async () => {
+      vi.mocked(runAutonomousSourcingFitJudgeStep).mockResolvedValue(
+        fitResult({ judged: 2, queued: 1 }),
+      );
+      const first = await workflow(db).execute({ events: [event()] });
+      expect(runAutonomousSourcingFitJudgeStep).toHaveBeenCalledTimes(1);
+
+      vi.mocked(runAutonomousSourcingFitJudgeStep).mockClear();
+      const stepIds = [
+        "read-gate",
+        "pin-fit-judge-prompt",
+        "build-target-list-0",
+        "resolve-target-stage-0",
+        "apply-persona-upkeep",
+        "plan-persona-searches",
+        "run-persona-searches-0",
+        "resolve-employer-stage-0",
+        "hand-over-to-judging",
+        "judge-fit-0",
+        "close-fit-judge-stage",
+        "finalize-cycle",
+      ];
+      const outputs = Object.values(first.state);
+      expect(outputs).toHaveLength(stepIds.length);
+      const replay = await new InngestTestEngine({
+        function: createRunAutonomousSourcingPersonaCycle(
+          new Inngest({
+            id: "run-autonomous-sourcing-persona-cycle-fit-replay",
+            isDev: true,
+          }),
+          database([]),
+          new FakeExaCompanySearch(),
+          new FakeExaPeopleSearch(),
+          new FakeCompanyGrowth(),
+          true,
+          fitJudge,
+        ),
+        steps: stepIds.map((id, index) => ({
+          handler: () => outputs[index],
+          id,
+        })),
+      }).execute({ events: [event()] });
+      expect(replay.error).toBeUndefined();
+      expect(runAutonomousSourcingFitJudgeStep).not.toHaveBeenCalled();
+      expect(replay.result).toEqual(first.result);
+    });
+
+    it("carries counts and codes only through the steps and the logs", async () => {
+      vi.mocked(runAutonomousSourcingFitJudgeStep).mockResolvedValue(
+        fitResult({ calls: 2, hidden: 1, judged: 2, queued: 1 }),
+      );
+      const result = await workflow(db).execute({ events: [event()] });
+      const surfaces = JSON.stringify([result.state, result.result, logged]);
+      expect(surfaces).not.toContain(ids.claim);
+      assertNoPersonalData(
+        "fit judge round durable state",
+        Object.values(result.state),
+      );
+      assertNoPersonalData("fit judge round log records", logged);
+      expect(
+        logged.every(({ message }) =>
+          message.startsWith("autonomous_sourcing_persona_cycle_"),
+        ),
+      ).toBe(true);
+    });
+  });
+
   describe("the dead letter", () => {
     const original = event().data;
     const failureOf = (
@@ -1297,6 +1692,7 @@ describe("run autonomous sourcing persona cycle workflow", () => {
         new FakeExaPeopleSearch(),
         new FakeCompanyGrowth(),
         true,
+        fitJudge,
       );
       const options = (fn as unknown as { opts: { onFailure: unknown } }).opts;
       expect(typeof options.onFailure).toBe("function");
