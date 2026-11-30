@@ -110,6 +110,9 @@ begin
 end
 $fn$;
 
+-- The helpers that read or change what a role without table privileges cannot are made and owned by the
+-- owner role, so every caller can use them.
+set local role provena_migrator;
 -- The build doors, with defaults for everything a case does not vary.
 create function pg_temp.bevent(p_n integer) returns uuid language sql stable security definer as $fn$
   select event_row.id from app.outbox_events as event_row
@@ -411,6 +414,7 @@ $fn$;
 create function pg_temp.request(p_company integer default 21) returns jsonb language sql as $fn$
   select private.request_context_brain_build(pg_temp.c(11), pg_temp.c(1), pg_temp.c(p_company), null, pg_temp.c(900));
 $fn$;
+reset role;
 
 select ok(exists(select 1 from app.schema_revisions where revision = '20261129212703'
   and minimum_runtime_revision = '20261127081500' and release_sha is null),
@@ -553,12 +557,14 @@ select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prom
 select is((select prompt_row.output_schema_json #>> '{required}'
     from app.ai_prompt_versions as prompt_row where prompt_row.capability = 'company_context_brain_composition'),
   '["sections", "conflicts"]', 'the stored schema asks for sections and conflicts');
+set local role provena_migrator;
 select is(pg_temp.try_sql($sql$insert into app.ai_prompt_versions (id, capability, version_number, provider, model_default,
     prompt_template, output_schema_json, schema_hash, reasoning_effort, activated_at)
   select pg_catalog.gen_random_uuid(), capability, version_number, provider, model_default, prompt_template,
     output_schema_json, schema_hash, reasoning_effort, null from app.ai_prompt_versions
   where capability = 'company_context_brain_composition'$sql$), 'ai_prompt_versions_capability_version_key',
   'a second version 1 of the capability is refused');
+reset role;
 
 -- Fixtures: two Members (one revoked) and seven Companies. Acme (21) has client items and research, Beta
 -- (22) client items only, Gamma (23) is archived, Delta (24) has research only, Epsilon (25) nothing, and
@@ -736,6 +742,7 @@ select is(pg_temp.res('x5') ->> 'outcome', 'recorded', 'item 5 has a recorded wi
 select pg_temp.redact(4);
 
 -- Events the cases below need: the removal of item 4, and a build request of the archived Company.
+set local role provena_migrator;
 create function pg_temp.brain_state(p_company integer) returns text language sql stable security definer as $fn$
   select brain_row.lock_version::text || ':' || coalesce(brain_row.current_version_id::text, '-')
   from app.context_brains as brain_row where brain_row.company_id = pg_temp.c(p_company) and brain_row.role_id is null;
@@ -743,7 +750,7 @@ $fn$;
 create function pg_temp.brain_count(p_company integer) returns integer language sql stable security definer as $fn$
   select pg_catalog.count(*)::integer from app.context_brains as brain_row where brain_row.company_id = pg_temp.c(p_company);
 $fn$;
-set local role provena_migrator;
+grant execute on function pg_temp.brain_state(integer), pg_temp.brain_count(integer) to public;
 select pg_temp.mkremoved(4, 401);
 insert into app.outbox_events (id, aggregate_type, aggregate_id, event_type, payload_json, payload_schema_version,
   idempotency_key, correlation_id)
@@ -753,7 +760,6 @@ values (pg_temp.c(402), 'context_item_extraction', pg_temp.c(402), 'provena/cont
     'recordId', pg_temp.c(402)),
   1, 'build-requested-gamma', pg_temp.c(900));
 reset role;
-grant execute on function pg_temp.brain_state(integer), pg_temp.brain_count(integer) to public;
 
 set local role provena_worker;
 -- The trigger door: shape, scope and event checks write nothing.
@@ -1223,6 +1229,7 @@ select is(pg_temp.live(21), '4:7:member_edit:no-build', 'and the live version st
 -- Failures: nothing grounded, a call that failed, a settlement by a run that lost the build, the
 -- failure handler, the cap on begins and the daily ceiling.
 reset role;
+set local role provena_migrator;
 create function pg_temp.call_total(p_company integer) returns integer language sql stable security definer as $fn$
   select coalesce((select counter_row.call_count from app.context_brain_composition_daily_counters as counter_row
     where counter_row.company_id = pg_temp.c(p_company)), 0);
@@ -1231,6 +1238,7 @@ create function pg_temp.event_of(p_build uuid) returns uuid language sql stable 
   select build_row.driver_outbox_event_id from app.context_brain_builds as build_row where build_row.id = p_build;
 $fn$;
 grant execute on function pg_temp.call_total(integer), pg_temp.event_of(uuid) to public;
+reset role;
 set local role provena_web;
 select pg_temp.keep('m12', pg_temp.request());
 reset role;
@@ -1479,6 +1487,7 @@ begin
   update app.company_brains set current_version_id = pg_temp.c(5100 + p_n), lock_version = 1 where id = pg_temp.c(5000 + p_n);
 end
 $fn$;
+set local role provena_migrator;
 create function pg_temp.driver_is_compose(p_build uuid) returns boolean language sql stable security definer as $fn$
   select exists (select 1 from app.context_brain_builds as build_row
     join app.outbox_events as event_row on event_row.id = build_row.driver_outbox_event_id
@@ -1629,8 +1638,10 @@ reset role;
 set local role provena_worker;
 select is(pg_temp.claim((pg_temp.res('cl36')->>'buildId')::uuid)->>'outcome', 'claimed', 'a build of Company 36 is claimed');
 reset role;
+set local role provena_migrator;
 insert into app.context_brain_composition_daily_counters (company_id, day_started_on, call_count, updated_at)
 values (pg_temp.c(36), pg_catalog.timezone('UTC', pg_catalog.now())::date, 40, pg_catalog.now());
+reset role;
 set local role provena_worker;
 select is(pg_temp.begin_b((pg_temp.res('cl36')->>'buildId')::uuid)->>'errorCode', 'spend_ceiling_reached', 'it stops at the ceiling');
 reset role;
