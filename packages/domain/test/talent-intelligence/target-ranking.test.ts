@@ -1191,6 +1191,7 @@ describe("the early-join cutoff", () => {
       "2023-07-01",
     ];
     let checked = 0;
+    const disagreements: string[] = [];
     for (const policyRank of [1, 5, 11]) {
       const ranked: CompanyAsOfSettings = {
         ...asOfSettings,
@@ -1221,10 +1222,12 @@ describe("the early-join cutoff", () => {
                 if (answered.status !== "answered")
                   throw new Error("untracked");
                 const yes = answered.roundPart.verdict === "yes";
-                if (cutoff.status === "known") {
-                  expect(start < cutoff.before).toBe(yes);
-                } else {
-                  expect(yes).toBe(false);
+                const expected =
+                  cutoff.status === "known" ? start < cutoff.before : false;
+                if (expected !== yes) {
+                  disagreements.push(
+                    `${policyRank} ${first} ${second} ${listed} ${firstDate} ${secondDate} ${start}`,
+                  );
                 }
                 checked += 1;
               }
@@ -1233,6 +1236,7 @@ describe("the early-join cutoff", () => {
         }
       }
     }
+    expect(disagreements).toEqual([]);
     expect(checked).toBeGreaterThan(10_000);
     expect(companyAsOfStages[rank - 1]).toBe("series_c");
   });
