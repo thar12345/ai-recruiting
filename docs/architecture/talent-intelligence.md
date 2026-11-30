@@ -69,6 +69,9 @@ The talent intelligence module has a policy a Member can change with a reason, a
 | Domain role openness         | `packages/domain/src/talent-intelligence/role-openness.ts`                   |
 | Domain company identity      | `packages/domain/src/talent-intelligence/company-identity.ts`                |
 | Domain company tracking      | `packages/domain/src/talent-intelligence/company-tracking.ts`                |
+| Domain outcome stats         | `packages/domain/src/talent-intelligence/outcome-stats.ts`                   |
+| Application outcome stats    | `packages/application/src/talent-intelligence/outcome-stats.ts`              |
+| Outcome stats adapter        | `packages/database/src/talent-intelligence/outcome-stats-repository.ts`      |
 | Gate helper                  | `apps/workflows/src/lib/talent-intelligence.ts`                              |
 | Catalogue test               | `scripts/database/talent-intelligence-policy-catalogue.test.ts`              |
 | Function test                | `scripts/database/talent-intelligence-role-function-catalogue.test.ts`       |
@@ -87,6 +90,7 @@ Each package exports the folder through one `export *` line in its main barrel. 
 | `app.talent_intelligence_spend_reservations` | One row per paid call, with a key that is unique for all time, a purpose, the held amount, the settled cost and the release time.   | `reserved`, `settled`, `not_sent`, `released` | `exported`            |
 
 | `app.talent_role_function_assignments` | One row per Role a Member corrected: the function key, null once the Member cleared it, the Member who set it and a lock version. The brief is never stored. | none | `exported` |
+| `app.talent_role_kinds` | One row per Role with a function and an approved seniority band: the function key and the seniority range. Written by the sweep. | none | `exported` |
 
 No table holds personal data except `change_reason`, which is free text a Member types, and the id of the Member on a correction. No runtime role holds a privilege on any of them. The backup role reads them through a `backup_select` policy.
 
@@ -196,6 +200,8 @@ Any active Member may save the policy or correct a Role's function. There is no 
 | `role_study_reserve_micro_usd_per_result`        | 9,000      | 1,000 to 100,000         | the next reservation |
 | `role_study_daily_limit_micro_usd`               | 15,000,000 | 0 to 500,000,000         | the next reservation |
 | `role_study_peer_tracking_count`                 | 5          | 0 to 25                  | the next run         |
+| `outcome_stats_window_months`                    | 18         | 3 to 60                  | the next read        |
+| `outcome_stats_minimum_sample`                   | 10         | 10 to 1,000              | the next read        |
 
 The four enrichment settings are the money one monthly Crustdata call holds, the price of a credit that turns the reported credits into money, the most enrichment may hold and spend in one UTC day (0 pauses it), and the days a company Crustdata does not know waits. A call fixes the reserve and the price on its fetch row when it is admitted. They are read as described in [market-company-enrichment.md](market-company-enrichment.md).
 
@@ -265,6 +271,8 @@ The list is closed. `packages/domain/src/talent-intelligence/role-function.ts` h
 | `other`            | none                         |
 
 The labels are the ones in `sourcingFunctionVocabulary` in `packages/contracts/src/sourcing-field-catalog.ts`, and a test in `packages/application/test/talent-intelligence/role-brief.test.ts` checks that each is mapped once. The keys are also listed in `private.talent_role_function_is_known`, which the correction table's check reads, and `scripts/database/talent-intelligence-role-function-catalogue.test.ts` fails when the two lists differ.
+
+The sweep reads each Role's function this way and its approved Role Brain seniority band, and records both as the Role's kind in `app.talent_role_kinds`, archived Roles included. The outcome stats read the kind in SQL, where the title rules do not exist. See [talent-intelligence-outcomes.md](talent-intelligence-outcomes.md).
 
 ### Fingerprint
 
