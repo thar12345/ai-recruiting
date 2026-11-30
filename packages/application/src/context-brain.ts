@@ -1,0 +1,426 @@
+import { contextBrainItemTextRefusal } from "@provena/contracts";
+import {
+  contextBrainSectionsFor,
+  contextBrainVersionListMaximum,
+  deriveContextBrainStableKey,
+  groundContextBrainDraft,
+  normalizeContextBrainItemText,
+  type ContextBrainCoverage,
+  type ContextBrainDraftItem,
+  type ContextBrainDropCounts,
+  type ContextBrainEvidenceRow,
+  type ContextBrainItemOrigin,
+  type ContextBrainScope,
+  type ContextBrainSection,
+  type ContextBrainSegmentTexts,
+  type ContextBrainVersionSource,
+  type GroundedContextBrainItem,
+  type RoleBrainSeniorityBand,
+} from "@provena/domain";
+
+import type { OutreachActor } from "./outreach-sending.ts";
+
+/** A section of a version and whether it holds an item. */
+export type ContextBrainSectionState = Readonly<{
+  sectionKey: ContextBrainSection;
+  coverage: ContextBrainCoverage;
+}>;
+
+/** Why a payload was not written. The store names the first item at fault, counted from 0. */
+export type ContextBrainInvalidVersionReason =
+  | "sections_incomplete"
+  | "coverage_mismatch"
+  | "item_invalid"
+  | "refused_content"
+  | "evidence_missing"
+  | "evidence_unresolved"
+  | "band_invalid"
+  | "restored_from_invalid";
+
+/** One item of a stored version, with the id it was given. */
+export type ContextBrainItemDocument = Readonly<{
+  id: string;
+  sectionKey: ContextBrainSection;
+  position: number;
+  text: string;
+  origin: ContextBrainItemOrigin;
+  stableKey: string;
+  pinned: boolean;
+  evidence: readonly ContextBrainEvidenceRow[];
+}>;
+
+/** A stored version as the reads return it. Item text and quotes are personal data. */
+export type ContextBrainVersionDocument = Readonly<{
+  id: string;
+  versionNumber: number;
+  source: ContextBrainVersionSource;
+  aiRunId: string | null;
+  buildId: string | null;
+  replacesVersionId: string | null;
+  restoredFromVersionId: string | null;
+  createdByMemberId: string | null;
+  createdAt: string;
+  withdrawn: boolean;
+  seniorityBand: RoleBrainSeniorityBand | null;
+  sections: readonly ContextBrainSectionState[];
+  items: readonly ContextBrainItemDocument[];
+}>;
+
+export type ContextBrainSummary = Readonly<{
+  id: string;
+  scope: ContextBrainScope;
+  companyId: string;
+  roleId: string | null;
+  lockVersion: number;
+}>;
+
+export type ContextBrainVersionEntry = Readonly<{
+  id: string;
+  versionNumber: number;
+  source: ContextBrainVersionSource;
+  createdAt: string;
+  createdByMemberId: string | null;
+  aiRunId: string | null;
+  buildId: string | null;
+  replacesVersionId: string | null;
+  restoredFromVersionId: string | null;
+  withdrawn: boolean;
+  current: boolean;
+  itemCount: number;
+  coveredSectionCount: number;
+}>;
+
+export type ContextBrainPublishPortCommand = Readonly<{
+  companyId: string;
+  /** The Role whose Brain is published, or null for the Company Brain. */
+  roleId: string | null;
+  /** The Brain's lock version as the build read it, 0 before the first version. */
+  expectedLockVersion: number;
+  aiRunId: string | null;
+  buildId: string;
+  seniorityBand: RoleBrainSeniorityBand | null;
+  sections: readonly ContextBrainSectionState[];
+  items: readonly GroundedContextBrainItem[];
+  correlationId: string;
+}>;
+
+/** What the publish door answers. Nothing here carries text. */
+export type ContextBrainPublishPortResult =
+  | Readonly<{
+      outcome: "published";
+      brainId: string;
+      versionId: string;
+      versionNumber: number;
+      lockVersion: number;
+    }>
+  | Readonly<{
+      /** The content is the current version's, so nothing was written. */
+      outcome: "unchanged";
+      versionId: string;
+      versionNumber: number;
+      lockVersion: number;
+    }>
+  | Readonly<{
+      /** This build already made a version. */
+      outcome: "replayed";
+      versionId: string;
+      versionNumber: number;
+    }>
+  | Readonly<{
+      /** The Brain moved since the build read it. */
+      outcome: "stale";
+      lockVersion: number;
+    }>
+  | Readonly<{
+      outcome: "invalid_version";
+      reason: ContextBrainInvalidVersionReason;
+      itemIndex: number | null;
+    }>
+  | Readonly<{
+      outcome:
+        "not_found" | "company_archived" | "role_archived" | "invalid_request";
+    }>;
+
+export type LoadContextBrainResult =
+  | Readonly<{
+      outcome: "found";
+      brain: ContextBrainSummary;
+      version: ContextBrainVersionDocument;
+      /** The newest earlier version that is not withdrawn, or null when there is none. */
+      comparedWithVersionId: string | null;
+      /** Stable keys of the current items the compared version does not hold. */
+      newStableKeys: readonly string[];
+    }>
+  | Readonly<{
+      outcome:
+        "not_built" | "not_found" | "invalid_request" | "actor_forbidden";
+    }>;
+
+export type ListContextBrainVersionsResult =
+  | Readonly<{
+      outcome: "listed";
+      versions: readonly ContextBrainVersionEntry[];
+      hasMore: boolean;
+    }>
+  | Readonly<{
+      outcome:
+        "not_built" | "not_found" | "invalid_request" | "actor_forbidden";
+    }>;
+
+export type LoadContextBrainForBuildResult =
+  | Readonly<{
+      outcome: "found";
+      brain: ContextBrainSummary;
+      version: ContextBrainVersionDocument;
+    }>
+  | Readonly<{
+      /** Nothing is current. Publish against this lock version. */
+      outcome: "not_built";
+      lockVersion: number;
+    }>
+  | Readonly<{ outcome: "not_found" | "invalid_request" }>;
+
+export type ContextBrainScopeCommand = Readonly<{
+  companyId: string;
+  roleId: string | null;
+}>;
+
+export interface ContextBrainPort {
+  publishContextBrainVersion(
+    command: ContextBrainPublishPortCommand,
+  ): Promise<ContextBrainPublishPortResult>;
+  loadContextBrainForBuild(
+    command: ContextBrainScopeCommand,
+  ): Promise<LoadContextBrainForBuildResult>;
+  loadContextBrain(
+    actor: OutreachActor,
+    command: ContextBrainScopeCommand,
+  ): Promise<LoadContextBrainResult>;
+  listContextBrainVersions(
+    actor: OutreachActor,
+    command: ContextBrainScopeCommand &
+      Readonly<{ limit: number; beforeVersionNumber: number | null }>,
+  ): Promise<ListContextBrainVersionsResult>;
+}
+
+/** How many items one composition may propose, before any is dropped. */
+export const contextBrainDraftItemsMaximum = 1_000;
+
+const invalidRequest = Object.freeze({ outcome: "invalid_request" as const });
+const uuidPattern =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && uuidPattern.test(value);
+}
+
+function isActor(actor: OutreachActor): boolean {
+  return isUuid(actor.actorMemberId) && isUuid(actor.actorAuthUserId);
+}
+
+function isScope(command: {
+  companyId: unknown;
+  roleId: unknown;
+}): command is ContextBrainScopeCommand {
+  return (
+    isUuid(command.companyId) &&
+    (command.roleId === null || isUuid(command.roleId))
+  );
+}
+
+/** What a composition proposes for one item. A missing stable key is derived. */
+export type ComposedContextBrainItem = Omit<
+  ContextBrainDraftItem,
+  "stableKey"
+> &
+  Readonly<{ stableKey?: string | null }>;
+
+export type ContextBrainDroppedCounts = ContextBrainDropCounts &
+  Readonly<{
+    /** Items whose text mentions age or gender or holds contact details. */
+    refused: number;
+  }>;
+
+export type PublishComposedContextBrainCommand = Readonly<{
+  companyId: unknown;
+  /** The Role whose Brain this is, or null for the Company Brain. */
+  roleId: unknown;
+  expectedLockVersion: unknown;
+  aiRunId: unknown;
+  buildId: unknown;
+  correlationId: unknown;
+  items: readonly ComposedContextBrainItem[];
+  /** Anything the composition returned for a seniority band. */
+  seniorityBand: unknown;
+  /**
+   * The text of every segment the Brain may cite, by `contextBrainSegmentKey`,
+   * null where the item was removed. An item missing here cannot ground a quote.
+   */
+  segments: ContextBrainSegmentTexts;
+}>;
+
+export type PublishComposedContextBrainResult =
+  | (ContextBrainPublishPortResult &
+      Readonly<{ dropped: ContextBrainDroppedCounts }>)
+  | Readonly<{
+      /** Nothing grounded was left, so the port was not called. */
+      outcome: "nothing_to_publish";
+      dropped: ContextBrainDroppedCounts;
+    }>
+  | Readonly<{ outcome: "invalid_request" }>;
+
+async function withStableKey(
+  scope: ContextBrainScope,
+  item: ComposedContextBrainItem,
+): Promise<ContextBrainDraftItem> {
+  if (typeof item.stableKey === "string")
+    return { ...item, stableKey: item.stableKey };
+  const derivable =
+    typeof item.text === "string" &&
+    (contextBrainSectionsFor(scope) as readonly unknown[]).includes(
+      item.sectionKey,
+    );
+  return {
+    ...item,
+    stableKey: derivable
+      ? await deriveContextBrainStableKey(item.sectionKey, item.text)
+      : "",
+  };
+}
+
+/**
+ * Publish what a build composed, after taking out everything the store would
+ * refuse. Ids and shape that are wrong are refused without calling the port.
+ * Each item then loses a missing stable key (derived from its section and text),
+ * is dropped when its text mentions age or gender or holds contact details, and
+ * is grounded: only an item with evidence that is really in the cited segments
+ * stays. When nothing is left the answer is `nothing_to_publish`; otherwise the
+ * port gets the normalized text, keys and positions and its answer comes back
+ * with the counts of what was dropped. The answer never carries text.
+ */
+export async function publishComposedContextBrainVersion(
+  port: Pick<ContextBrainPort, "publishContextBrainVersion">,
+  command: PublishComposedContextBrainCommand,
+): Promise<PublishComposedContextBrainResult> {
+  if (
+    !isScope(command) ||
+    typeof command.expectedLockVersion !== "number" ||
+    !Number.isSafeInteger(command.expectedLockVersion) ||
+    command.expectedLockVersion < 0 ||
+    (command.aiRunId !== null && !isUuid(command.aiRunId)) ||
+    !isUuid(command.buildId) ||
+    !isUuid(command.correlationId) ||
+    !Array.isArray(command.items) ||
+    command.items.length > contextBrainDraftItemsMaximum ||
+    !(command.segments instanceof Map)
+  )
+    return invalidRequest;
+
+  const scope: ContextBrainScope = command.roleId === null ? "company" : "role";
+  let refused = 0;
+  const allowed: ContextBrainDraftItem[] = [];
+  for (const proposed of command.items) {
+    if (
+      typeof proposed.text === "string" &&
+      contextBrainItemTextRefusal(
+        normalizeContextBrainItemText(proposed.text),
+      ) !== null
+    ) {
+      refused += 1;
+      continue;
+    }
+    allowed.push(await withStableKey(scope, proposed));
+  }
+
+  const grounded = groundContextBrainDraft(
+    { scope, items: allowed, seniorityBand: command.seniorityBand },
+    command.segments,
+  );
+  const dropped = Object.freeze({ ...grounded.dropped, refused });
+  if (grounded.items.length === 0)
+    return Object.freeze({ outcome: "nothing_to_publish" as const, dropped });
+
+  const answer = await port.publishContextBrainVersion({
+    companyId: command.companyId,
+    roleId: command.roleId,
+    expectedLockVersion: command.expectedLockVersion,
+    aiRunId: command.aiRunId,
+    buildId: command.buildId,
+    seniorityBand: grounded.seniorityBand,
+    sections: grounded.sections,
+    items: grounded.items,
+    correlationId: command.correlationId,
+  });
+  return Object.freeze({ ...answer, dropped });
+}
+
+export type LoadContextBrainForMemberCommand = Readonly<{
+  actor: OutreachActor;
+  companyId: unknown;
+  roleId: unknown;
+}>;
+
+/** The current Brain version of a Company or Role with the keys new since the previous one. */
+export function loadContextBrainForMember(
+  port: Pick<ContextBrainPort, "loadContextBrain">,
+  command: LoadContextBrainForMemberCommand,
+): Promise<LoadContextBrainResult> {
+  if (!isActor(command.actor) || !isScope(command))
+    return Promise.resolve(invalidRequest);
+  return port.loadContextBrain(command.actor, {
+    companyId: command.companyId,
+    roleId: command.roleId,
+  });
+}
+
+export type ListContextBrainVersionsForMemberCommand = Readonly<{
+  actor: OutreachActor;
+  companyId: unknown;
+  roleId: unknown;
+  limit: unknown;
+  /** Lists only versions older than this number, so a caller pages by the last one it saw. */
+  beforeVersionNumber: unknown;
+}>;
+
+/** One page of a Brain's versions, newest first. */
+export function listContextBrainVersionsForMember(
+  port: Pick<ContextBrainPort, "listContextBrainVersions">,
+  command: ListContextBrainVersionsForMemberCommand,
+): Promise<ListContextBrainVersionsResult> {
+  if (
+    !isActor(command.actor) ||
+    !isScope(command) ||
+    typeof command.limit !== "number" ||
+    !Number.isInteger(command.limit) ||
+    command.limit < 1 ||
+    command.limit > contextBrainVersionListMaximum ||
+    (command.beforeVersionNumber !== null &&
+      (typeof command.beforeVersionNumber !== "number" ||
+        !Number.isSafeInteger(command.beforeVersionNumber) ||
+        command.beforeVersionNumber < 1))
+  )
+    return Promise.resolve(invalidRequest);
+  return port.listContextBrainVersions(command.actor, {
+    companyId: command.companyId,
+    roleId: command.roleId,
+    limit: command.limit,
+    beforeVersionNumber: command.beforeVersionNumber,
+  });
+}
+
+export type LoadContextBrainForBuildCommand = Readonly<{
+  companyId: unknown;
+  roleId: unknown;
+}>;
+
+/** The current version a build composes the next one from, and the lock version to publish against. */
+export function loadContextBrainForBuild(
+  port: Pick<ContextBrainPort, "loadContextBrainForBuild">,
+  command: LoadContextBrainForBuildCommand,
+): Promise<LoadContextBrainForBuildResult> {
+  if (!isScope(command)) return Promise.resolve(invalidRequest);
+  return port.loadContextBrainForBuild({
+    companyId: command.companyId,
+    roleId: command.roleId,
+  });
+}

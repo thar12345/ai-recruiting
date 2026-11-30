@@ -326,6 +326,7 @@ function groundedEvidence(
     webPublisher: null,
     memberId: null,
   };
+  if (typeof evidence !== "object" || evidence === null) return null;
   if (evidence.kind === "context_segment") {
     if (
       !uuidPattern.test(evidence.contextItemId) ||
@@ -444,6 +445,7 @@ export function groundContextBrainDraft(
       !contextBrainItemOrigins.includes(item.origin) ||
       !isContextBrainStableKey(item.stableKey) ||
       typeof item.pinned !== "boolean" ||
+      !Array.isArray(item.evidence) ||
       !itemTextIsUsable(text)
     ) {
       invalid += 1;

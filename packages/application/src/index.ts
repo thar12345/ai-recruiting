@@ -4262,6 +4262,34 @@ export {
 } from "./client-context-manual.ts";
 
 export {
+  contextBrainDraftItemsMaximum,
+  listContextBrainVersionsForMember,
+  loadContextBrainForBuild,
+  loadContextBrainForMember,
+  publishComposedContextBrainVersion,
+  type ComposedContextBrainItem,
+  type ContextBrainDroppedCounts,
+  type ContextBrainInvalidVersionReason,
+  type ContextBrainItemDocument,
+  type ContextBrainPort,
+  type ContextBrainPublishPortCommand,
+  type ContextBrainPublishPortResult,
+  type ContextBrainScopeCommand,
+  type ContextBrainSectionState,
+  type ContextBrainSummary,
+  type ContextBrainVersionDocument,
+  type ContextBrainVersionEntry,
+  type ListContextBrainVersionsForMemberCommand,
+  type ListContextBrainVersionsResult,
+  type LoadContextBrainForBuildCommand,
+  type LoadContextBrainForBuildResult,
+  type LoadContextBrainForMemberCommand,
+  type LoadContextBrainResult,
+  type PublishComposedContextBrainCommand,
+  type PublishComposedContextBrainResult,
+} from "./context-brain.ts";
+
+export {
   acceptClientContextItemPart,
   contextItemAskStatuses,
   type AcceptClientContextItemPartInput,
