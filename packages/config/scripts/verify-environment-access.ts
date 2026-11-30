@@ -634,6 +634,10 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     "packages/domain/src/talent-intelligence/role-brief.ts",
     new Set(["crypto"]),
   ],
+  [
+    "packages/domain/src/talent-intelligence/target-ranking.ts",
+    new Set(["crypto"]),
+  ],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],
   ["packages/config/src/internal/web-public-env.ts", new Set(["atob"])],
 ]);

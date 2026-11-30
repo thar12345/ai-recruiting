@@ -75,6 +75,17 @@ describe("talent intelligence policy catalogue", () => {
       "talent_pool_not_now_revisit_months",
       "talent_pool_recent_contact_days",
       "talent_pool_unusable_profile_days",
+      "role_target_list_limit",
+      "role_target_named_weight",
+      "role_target_study_share_weight",
+      "role_target_openness_weight",
+      "role_target_outcomes_weight",
+      "role_target_early_joiner_weight",
+      "role_target_openness_full_points",
+      "role_target_openness_change_points",
+      "role_target_industry_candidate_limit",
+      "role_target_move_places",
+      "role_target_hint_feeder_count",
     ]);
   });
 
@@ -88,7 +99,7 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C, and a tenure baseline of at least 10 stays at a company or 30 in a size band from the last 6 years, read as typical from 75%, longer from 125% and much longer from 200% of the usual stay, and a profile refresh of a profile older than 120 days, at most once in 30 days, 90 days after a person was not found, held at $0.60 under a $10 daily share, and a role study of at most 300 people, flagged thin under 30, that is repeated after 60 days, keeps a feeder of at least 3 people and a title of at least 3, compares at least 10 companies at 34 to 300 percent of the client's size, holds $0.009 for each person sampled under a $15 daily share and tracks 5 feeders", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C, and a tenure baseline of at least 10 stays at a company or 30 in a size band from the last 6 years, read as typical from 75%, longer from 125% and much longer from 200% of the usual stay, and a profile refresh of a profile older than 120 days, at most once in 30 days, 90 days after a person was not found, held at $0.60 under a $10 daily share, and a role study of at most 300 people, flagged thin under 30, that is repeated after 60 days, keeps a feeder of at least 3 people and a title of at least 3, compares at least 10 companies at 34 to 300 percent of the client's size, holds $0.009 for each person sampled under a $15 daily share tracks 5 feeders, and ranks at most 50 target companies by weights of 3000, 3000, 2000, 1500 and 500 points a full part, counting openness in full at 60 points and a change of 10 as material, drawing 100 industry companies, calling a move more than 5 places and hinting at 10 feeders", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
@@ -146,6 +157,25 @@ describe("talent intelligence policy catalogue", () => {
       talent_pool_not_now_revisit_months: 6,
       talent_pool_recent_contact_days: 90,
       talent_pool_unusable_profile_days: 730,
+      role_target_list_limit: 50,
+      role_target_named_weight: 3000,
+      role_target_study_share_weight: 3000,
+      role_target_openness_weight: 2000,
+      role_target_outcomes_weight: 1500,
+      role_target_early_joiner_weight: 500,
+      role_target_openness_full_points: 60,
+      role_target_openness_change_points: 10,
+      role_target_industry_candidate_limit: 100,
+      role_target_move_places: 5,
+      role_target_hint_feeder_count: 10,
+    });
+    expect(
+      findTalentIntelligencePolicySetting("role_target_move_places"),
+    ).toMatchObject({
+      appliesAt: "next_read",
+      minimum: 1,
+      maximum: 50,
+      unit: "places",
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -304,6 +334,17 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "talent_pool_not_now_revisit_months",
         "talent_pool_recent_contact_days",
         "talent_pool_unusable_profile_days",
+        "role_target_list_limit",
+        "role_target_named_weight",
+        "role_target_study_share_weight",
+        "role_target_openness_weight",
+        "role_target_outcomes_weight",
+        "role_target_early_joiner_weight",
+        "role_target_openness_full_points",
+        "role_target_openness_change_points",
+        "role_target_industry_candidate_limit",
+        "role_target_move_places",
+        "role_target_hint_feeder_count",
       ].map((setting) => ({
         setting,
         code: "missing_setting",
