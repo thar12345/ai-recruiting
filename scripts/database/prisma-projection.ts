@@ -62,6 +62,11 @@ const inferredManyRelationCorrections = Object.freeze([
     "candidate_evaluations",
   ],
   [
+    "context_brain_versions",
+    "context_brains_context_brains_current_version_id_idTocontext_brain_versions",
+    "context_brains",
+  ],
+  [
     "role_brain_versions",
     "role_brains_role_brains_current_version_id_idTorole_brain_versions",
     "role_brains",

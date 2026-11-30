@@ -326,6 +326,7 @@ model ai_runs {
   campaign_versions                          campaign_versions[]
   candidate_evaluations                      candidate_evaluations[]
   company_brain_versions                     company_brain_versions?
+  context_brain_versions                     context_brain_versions[]
   interested_reply_notifications             interested_reply_notifications[]
   market_companies                           market_companies[]
   market_news_tasks                          market_news_tasks?
@@ -1972,6 +1973,7 @@ model companies {
   company_suppressions                                                                      company_suppressions[]
   contact_safety_checks                                                                     contact_safety_checks[]
   contact_safety_subjects                                                                   contact_safety_subjects[]
+  context_brains                                                                            context_brains[]
   context_items                                                                             context_items[]
   context_requests                                                                          context_requests?
   conversations                                                                             conversations[]
@@ -2303,6 +2305,122 @@ model context_ask_results {
   @@schema("app")
 }
 
+model context_brain_item_evidence {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  item_id               String                 @db.Uuid
+  company_id            String                 @db.Uuid
+  position              Int                    @db.SmallInt
+  kind                  String
+  context_item_id       String?                @db.Uuid
+  segment_position      Int?
+  quote                 String?
+  web_url               String?
+  web_title             String?
+  web_publisher         String?
+  member_id             String?                @db.Uuid
+  context_items         context_items?         @relation(fields: [context_item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_brain_item_evidence_context_item_fkey")
+  context_brain_items   context_brain_items    @relation(fields: [item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_brain_item_evidence_item_fkey")
+  members               members?               @relation(fields: [member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_item_evidence_member_fkey")
+  context_item_segments context_item_segments? @relation(fields: [context_item_id, segment_position], references: [item_id, position], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_item_evidence_segment_fkey")
+
+  @@unique([item_id, position], map: "context_brain_item_evidence_position_key")
+  @@index([context_item_id, segment_position], map: "context_brain_item_evidence_segment_idx", where: raw("(context_item_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model context_brain_items {
+  id                          String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_id                  String                        @db.Uuid
+  company_id                  String                        @db.Uuid
+  section_key                 String
+  position                    Int                           @db.SmallInt
+  text                        String
+  origin                      String
+  stable_key                  String
+  pinned                      Boolean                       @default(false)
+  context_brain_item_evidence context_brain_item_evidence[]
+  context_brain_sections      context_brain_sections        @relation(fields: [version_id, section_key], references: [version_id, section_key], onUpdate: NoAction, map: "context_brain_items_section_fkey")
+  context_brain_versions      context_brain_versions        @relation(fields: [version_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_brain_items_version_fkey")
+
+  @@unique([id, company_id], map: "context_brain_items_id_company_key")
+  @@unique([version_id, section_key, position], map: "context_brain_items_position_key")
+  @@unique([version_id, stable_key], map: "context_brain_items_stable_key_key")
+  @@schema("app")
+}
+
+model context_brain_sections {
+  version_id             String                 @db.Uuid
+  company_id             String                 @db.Uuid
+  scope                  String
+  section_key            String
+  coverage               String
+  context_brain_items    context_brain_items[]
+  context_brain_versions context_brain_versions @relation(fields: [version_id, company_id, scope], references: [id, company_id, scope], onUpdate: NoAction, map: "context_brain_sections_version_fkey")
+
+  @@id([version_id, section_key])
+  @@schema("app")
+}
+
+model context_brain_versions {
+  id                                                                                                            String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  brain_id                                                                                                      String                   @db.Uuid
+  company_id                                                                                                    String                   @db.Uuid
+  role_id                                                                                                       String?                  @db.Uuid
+  scope                                                                                                         String
+  version_number                                                                                                Int
+  source                                                                                                        String
+  ai_run_id                                                                                                     String?                  @db.Uuid
+  build_id                                                                                                      String?                  @unique(map: "context_brain_versions_build_key", where: raw("(build_id IS NOT NULL)")) @db.Uuid
+  replaces_version_id                                                                                           String?                  @db.Uuid
+  restored_from_version_id                                                                                      String?                  @db.Uuid
+  created_by_member_id                                                                                          String?                  @db.Uuid
+  seniority_band_json                                                                                           Json?
+  content_checksum                                                                                              String
+  item_count                                                                                                    Int
+  withdrawn_at                                                                                                  DateTime?                @db.Timestamptz(6)
+  created_at                                                                                                    DateTime                 @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  correlation_id                                                                                                String                   @db.Uuid
+  context_brain_items                                                                                           context_brain_items[]
+  context_brain_sections                                                                                        context_brain_sections[]
+  ai_runs                                                                                                       ai_runs?                 @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_versions_ai_run_fkey")
+  context_brains_context_brain_versions_brain_id_company_id_scopeTocontext_brains                               context_brains           @relation("context_brain_versions_brain_id_company_id_scopeTocontext_brains", fields: [brain_id, company_id, scope], references: [id, company_id, scope], onUpdate: NoAction, map: "context_brain_versions_brain_fkey")
+  context_brains_context_brain_versions_brain_id_role_idTocontext_brains                                        context_brains?          @relation("context_brain_versions_brain_id_role_idTocontext_brains", fields: [brain_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "context_brain_versions_brain_role_fkey")
+  members                                                                                                       members?                 @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_versions_member_fkey")
+  context_brain_versions_context_brain_versions_replaces_version_id_brain_idTocontext_brain_versions            context_brain_versions?  @relation("context_brain_versions_replaces_version_id_brain_idTocontext_brain_versions", fields: [replaces_version_id, brain_id], references: [id, brain_id], onUpdate: NoAction, map: "context_brain_versions_replaces_fkey")
+  other_context_brain_versions_context_brain_versions_replaces_version_id_brain_idTocontext_brain_versions      context_brain_versions[] @relation("context_brain_versions_replaces_version_id_brain_idTocontext_brain_versions")
+  context_brain_versions_context_brain_versions_restored_from_version_id_brain_idTocontext_brain_versions       context_brain_versions?  @relation("context_brain_versions_restored_from_version_id_brain_idTocontext_brain_versions", fields: [restored_from_version_id, brain_id], references: [id, brain_id], onUpdate: NoAction, map: "context_brain_versions_restored_fkey")
+  other_context_brain_versions_context_brain_versions_restored_from_version_id_brain_idTocontext_brain_versions context_brain_versions[] @relation("context_brain_versions_restored_from_version_id_brain_idTocontext_brain_versions")
+  context_brains_context_brains_current_version_id_idTocontext_brain_versions                                   context_brains[]         @relation("context_brains_current_version_id_idTocontext_brain_versions")
+
+  @@unique([id, brain_id], map: "context_brain_versions_id_brain_key")
+  @@unique([id, company_id], map: "context_brain_versions_id_company_key")
+  @@unique([id, company_id, scope], map: "context_brain_versions_id_company_scope_key")
+  @@unique([brain_id, version_number], map: "context_brain_versions_number_key")
+  @@index([brain_id, version_number(sort: Desc)], map: "context_brain_versions_live_idx", where: raw("(withdrawn_at IS NULL)"))
+  @@schema("app")
+}
+
+model context_brains {
+  id                                                                                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                                                                              String                   @db.Uuid
+  role_id                                                                                 String?                  @db.Uuid
+  scope                                                                                   String
+  current_version_id                                                                      String?                  @db.Uuid
+  lock_version                                                                            BigInt                   @default(0)
+  created_at                                                                              DateTime                 @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                              DateTime                 @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  context_brain_versions_context_brain_versions_brain_id_company_id_scopeTocontext_brains context_brain_versions[] @relation("context_brain_versions_brain_id_company_id_scopeTocontext_brains")
+  context_brain_versions_context_brain_versions_brain_id_role_idTocontext_brains          context_brain_versions[] @relation("context_brain_versions_brain_id_role_idTocontext_brains")
+  companies                                                                               companies                @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_brains_company_fkey")
+  context_brain_versions_context_brains_current_version_id_idTocontext_brain_versions     context_brain_versions?  @relation("context_brains_current_version_id_idTocontext_brain_versions", fields: [current_version_id, id], references: [id, brain_id], onUpdate: NoAction, map: "context_brains_current_version_fkey")
+  roles                                                                                   roles?                   @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_brains_role_fkey")
+
+  @@unique([id, company_id, scope], map: "context_brains_id_company_scope_key")
+  @@unique([id, role_id], map: "context_brains_id_role_key")
+  @@unique([company_id, role_id], map: "context_brains_scope_key")
+  @@schema("app")
+}
+
 model context_item_daily_counters {
   connection_id      String             @id @db.Uuid
   day_started_on     DateTime           @db.Date
@@ -2360,57 +2478,59 @@ model context_item_refusals {
 }
 
 model context_item_segments {
-  item_id       String        @db.Uuid
-  position      Int
-  text          String?
-  context_items context_items @relation(fields: [item_id], references: [id], onUpdate: NoAction, map: "context_item_segments_item_fkey")
+  item_id                     String                        @db.Uuid
+  position                    Int
+  text                        String?
+  context_items               context_items                 @relation(fields: [item_id], references: [id], onUpdate: NoAction, map: "context_item_segments_item_fkey")
+  context_brain_item_evidence context_brain_item_evidence[]
 
   @@id([item_id, position])
   @@schema("app")
 }
 
 model context_items {
-  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id            String                  @db.Uuid
-  role_id               String?                 @db.Uuid
-  connection_id         String?                 @db.Uuid
-  added_by_member_id    String?                 @db.Uuid
-  provenance            String
-  kind                  String
-  source_group          String
-  origin_label          String
-  title                 String
-  source_url            String?
-  source_dated_on       DateTime?               @db.Date
-  item_key_hash         String?
-  part_count            Int
-  content               String?
-  content_sha256        String?
-  byte_length           Int?
-  segment_count         Int?
-  part_digests          String[]
-  status                String                  @default("receiving")
-  refusal_reason        String?
-  duplicate_of_item_id  String?                 @db.Uuid
-  received_at           DateTime                @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
-  receiving_expires_at  DateTime                @db.Timestamptz(6)
-  completed_at          DateTime?               @db.Timestamptz(6)
-  refused_at            DateTime?               @db.Timestamptz(6)
-  retention_expires_at  DateTime?               @db.Timestamptz(6)
-  redacted_at           DateTime?               @db.Timestamptz(6)
-  correlation_id        String                  @db.Uuid
-  ask_id                String?                 @db.Uuid
-  ask_linked            Boolean?
-  context_item_imports  context_item_imports[]
-  context_item_parts    context_item_parts[]
-  context_item_segments context_item_segments[]
-  context_request_asks  context_request_asks?   @relation(fields: [ask_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_ask_fkey")
-  companies             companies               @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_items_company_fkey")
-  client_connections    client_connections?     @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_connection_fkey")
-  context_items         context_items?          @relation("context_itemsTocontext_items", fields: [duplicate_of_item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_duplicate_fkey")
-  other_context_items   context_items[]         @relation("context_itemsTocontext_items")
-  members               members?                @relation(fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_items_member_fkey")
-  roles                 roles?                  @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_items_role_fkey")
+  id                          String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                  String                        @db.Uuid
+  role_id                     String?                       @db.Uuid
+  connection_id               String?                       @db.Uuid
+  added_by_member_id          String?                       @db.Uuid
+  provenance                  String
+  kind                        String
+  source_group                String
+  origin_label                String
+  title                       String
+  source_url                  String?
+  source_dated_on             DateTime?                     @db.Date
+  item_key_hash               String?
+  part_count                  Int
+  content                     String?
+  content_sha256              String?
+  byte_length                 Int?
+  segment_count               Int?
+  part_digests                String[]
+  status                      String                        @default("receiving")
+  refusal_reason              String?
+  duplicate_of_item_id        String?                       @db.Uuid
+  received_at                 DateTime                      @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(6)
+  receiving_expires_at        DateTime                      @db.Timestamptz(6)
+  completed_at                DateTime?                     @db.Timestamptz(6)
+  refused_at                  DateTime?                     @db.Timestamptz(6)
+  retention_expires_at        DateTime?                     @db.Timestamptz(6)
+  redacted_at                 DateTime?                     @db.Timestamptz(6)
+  correlation_id              String                        @db.Uuid
+  ask_id                      String?                       @db.Uuid
+  ask_linked                  Boolean?
+  context_brain_item_evidence context_brain_item_evidence[]
+  context_item_imports        context_item_imports[]
+  context_item_parts          context_item_parts[]
+  context_item_segments       context_item_segments[]
+  context_request_asks        context_request_asks?         @relation(fields: [ask_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_ask_fkey")
+  companies                   companies                     @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_items_company_fkey")
+  client_connections          client_connections?           @relation(fields: [connection_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_connection_fkey")
+  context_items               context_items?                @relation("context_itemsTocontext_items", fields: [duplicate_of_item_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_items_duplicate_fkey")
+  other_context_items         context_items[]               @relation("context_itemsTocontext_items")
+  members                     members?                      @relation(fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_items_member_fkey")
+  roles                       roles?                        @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_items_role_fkey")
 
   @@unique([company_id, role_id, content_sha256], map: "context_items_content_key", where: raw("(status = 'complete'::text)"))
   @@unique([id, company_id], map: "context_items_id_company_key")
@@ -3824,6 +3944,8 @@ model members {
   company_suppressions_company_suppressions_created_by_member_idTomembers                                 company_suppressions[]                        @relation("company_suppressions_created_by_member_idTomembers")
   company_suppressions_company_suppressions_revoked_by_member_idTomembers                                 company_suppressions[]                        @relation("company_suppressions_revoked_by_member_idTomembers")
   contact_safety_checks                                                                                   contact_safety_checks[]
+  context_brain_item_evidence                                                                             context_brain_item_evidence[]
+  context_brain_versions                                                                                  context_brain_versions[]
   context_items                                                                                           context_items[]
   context_requests                                                                                        context_requests[]
   conversations_conversations_first_opened_by_member_idTomembers                                          conversations[]                               @relation("conversations_first_opened_by_member_idTomembers")
@@ -4897,6 +5019,7 @@ model roles {
   client_mailbox_assignments                                                             client_mailbox_assignments[]
   client_mailbox_invitations                                                             client_mailbox_invitations[]
   contact_safety_checks                                                                  contact_safety_checks[]
+  context_brains                                                                         context_brains?
   context_item_imports                                                                   context_item_imports[]
   context_items                                                                          context_items[]
   context_requests                                                                       context_requests?
