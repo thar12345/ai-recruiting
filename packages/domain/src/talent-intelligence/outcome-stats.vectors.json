@@ -1,0 +1,113 @@
+{
+  "rates": [
+    {
+      "continued": 0,
+      "previousReached": 0,
+      "minimumSample": 10,
+      "expected": null
+    },
+    {
+      "continued": 9,
+      "previousReached": 9,
+      "minimumSample": 10,
+      "expected": null
+    },
+    {
+      "continued": 10,
+      "previousReached": 10,
+      "minimumSample": 10,
+      "expected": 10000
+    },
+    {
+      "continued": 3,
+      "previousReached": 10,
+      "minimumSample": 10,
+      "expected": 3000
+    },
+    {
+      "continued": 0,
+      "previousReached": 10,
+      "minimumSample": 10,
+      "expected": 0
+    },
+    {
+      "continued": 1,
+      "previousReached": 3,
+      "minimumSample": 1,
+      "expected": 3333
+    },
+    {
+      "continued": 2,
+      "previousReached": 3,
+      "minimumSample": 1,
+      "expected": 6666
+    },
+    {
+      "continued": 7,
+      "previousReached": 11,
+      "minimumSample": 10,
+      "expected": 6363
+    },
+    {
+      "continued": 6,
+      "previousReached": 6,
+      "minimumSample": 10,
+      "expected": null
+    },
+    {
+      "continued": 0,
+      "previousReached": 0,
+      "minimumSample": 0,
+      "expected": null
+    }
+  ],
+  "overlaps": [
+    {
+      "a": { "min": "senior", "max": "lead" },
+      "b": { "min": "lead", "max": "manager" },
+      "expected": true
+    },
+    {
+      "a": { "min": "junior", "max": "mid" },
+      "b": { "min": "senior", "max": "lead" },
+      "expected": false
+    },
+    {
+      "a": { "min": "senior", "max": "senior" },
+      "b": { "min": "senior", "max": "senior" },
+      "expected": true
+    },
+    {
+      "a": { "min": "junior", "max": "executive" },
+      "b": { "min": "manager", "max": "manager" },
+      "expected": true
+    },
+    {
+      "a": { "min": "director", "max": "executive" },
+      "b": { "min": "junior", "max": "manager" },
+      "expected": false
+    },
+    {
+      "a": { "min": "mid", "max": "senior" },
+      "b": { "min": "senior", "max": "lead" },
+      "expected": true
+    }
+  ],
+  "reasonCodes": [
+    { "code": "too_senior", "expected": "too_senior" },
+    {
+      "code": "brain:3f1e2d4c-0000-4000-8000-000000000001",
+      "expected": "role_brain_item"
+    },
+    { "code": "brain:anything", "expected": "role_brain_item" },
+    {
+      "code": "3f1e2d4c-0000-4000-8000-000000000001",
+      "expected": "role_brain_item"
+    },
+    {
+      "code": "role_brain_anti_pattern",
+      "expected": "role_brain_anti_pattern"
+    },
+    { "code": "already_known", "expected": "already_known" }
+  ]
+}
