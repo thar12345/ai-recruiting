@@ -391,7 +391,7 @@ test.describe("the Market signals screen under Beta", () => {
   test("says in words that a team signal names its team and counts for that team only, on a desktop and on a phone", async ({
     market,
     page,
-  }) => {
+  }, testInfo) => {
     const target = await company(market, "Team", { score: 9_960 });
     await insertMarketSignal(target.marketCompanyId, {
       daysAgo: 4,
@@ -422,6 +422,12 @@ test.describe("the Market signals screen under Beta", () => {
         hasText: copy.kinds.layoffs,
       });
       await expect(companyWide).not.toContainText(copy.item.teamOnly);
+      await attachScreenshot(
+        page,
+        testInfo,
+        `market-team-signal-${width}`,
+        true,
+      );
     }
   });
 
