@@ -376,8 +376,8 @@ select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal::text || '
   '54:talent_pool_not_now_revisit_months:integer:1:36,55:talent_pool_recent_contact_days:integer:30:365,'
   || '56:talent_pool_unusable_profile_days:integer:180:1825',
   'the limits end with the three settings of this ticket');
-select is(pg_temp.q('select pg_catalog.count(*) from private.talent_intelligence_policy_limits()'), '56',
-  'the limits hold fifty-six settings');
+select is(pg_temp.q('select pg_catalog.count(*) from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal <= 56'), '56',
+  'the limits hold fifty-six settings up to this ticket');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.talent_intelligence_policy_versions'::pg_catalog.regclass
     and constraint_row.conname like 'talent\_intelligence\_policy\_versions\_pool\_%'), 3,

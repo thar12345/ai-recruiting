@@ -330,7 +330,7 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_attribute as a
       or attribute_row.attname like '%email%' or attribute_row.attname like '%linkedin%')), 0,
   'no column of the four tables is named like a person field');
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261130143747' and revision.minimum_runtime_revision = '20261127081500'
+  where revision.revision = '20261130143747' and revision.minimum_runtime_revision = '20261129184629'
     and revision.release_sha is null),
   'the ledger records the revision and keeps the floor of the head before it');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
