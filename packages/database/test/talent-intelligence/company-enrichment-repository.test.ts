@@ -317,6 +317,46 @@ describe("beginning a call", () => {
     ]);
   });
 
+  it("reads every name and domain the table can hold: 300 code points after the padding, 253 in the domain", async () => {
+    const name = `  ${"\u{1F3ED}".repeat(300)}  `;
+    const domain = `${"\u{1F3ED}".repeat(253)}`;
+    expect(name.length).toBeGreaterThan(300);
+    expect(domain.length).toBeGreaterThan(253);
+    const { port } = repository([
+      begunNothing("admitted", { companyDomain: domain, companyName: name }),
+    ]);
+    expect(
+      await port.beginMarketCompanyEnrichment({
+        crustCompanyId: null,
+        marketCompanyId: ids.company,
+        stage: "identify",
+      }),
+    ).toMatchObject({ companyDomain: domain, companyName: name });
+  });
+
+  it.each([
+    ["a name of 301 code points", `${"\u{1F3ED}".repeat(301)}`, null],
+    ["a name of spaces only", "   ", null],
+    ["a domain of 254 code points", "Acme", "\u{1F3ED}".repeat(254)],
+    ["a domain of spaces only", "Acme", "  "],
+  ])(
+    "refuses %s, which the table would not hold",
+    async (_label, name, domain) => {
+      await expect(
+        repository([
+          begunNothing("admitted", {
+            companyDomain: domain,
+            companyName: name,
+          }),
+        ]).port.beginMarketCompanyEnrichment({
+          crustCompanyId: null,
+          marketCompanyId: ids.company,
+          stage: "identify",
+        }),
+      ).rejects.toThrow("database unavailable");
+    },
+  );
+
   it("reads the time the pacing asks the caller to wait until", async () => {
     const until = new Date("2026-11-29T10:00:04.000Z");
     const { port } = repository([
@@ -828,259 +868,7 @@ describe("recording a paid call", () => {
   });
 });
 
-const view = (overrides: Record<string, unknown> = {}) => ({
-  fundingRounds: [
-    {
-      amountUsd: 5_500_000,
-      announcedOn: "2025-06-01",
-      leadInvestors: ["Firm One"],
-      observedAt: "2026-11-29T10:00:00.123456+00:00",
-      roundKey: "2025-06-01:series_a",
-      roundType: "series_a",
-    },
-    {
-      amountUsd: null,
-      announcedOn: "2026-01-02",
-      leadInvestors: null,
-      observedAt: "2026-11-29T10:00:00.123456+00:00",
-      roundKey: "2026-01-02:seed",
-      roundType: "seed",
-    },
-  ],
-  functionHeadcount: [
-    {
-      functionKey: "sales",
-      headcount: 12,
-      observedAt: "2026-11-29T10:00:00.123456+00:00",
-      observedOn: "2026-10-26",
-      periodMonth: "2026-10-01",
-      providerLabel: "Sales",
-    },
-  ],
-  lastCompletedAt: "2026-11-29T10:00:00.123456+00:00",
-  lastFetch: {
-    periodMonth: "2026-11-01",
-    resultCode: null,
-    settledAt: "2026-11-29T10:00:00.123456+00:00",
-    stage: "enrich",
-    status: "completed",
-  },
-  openJobs: [
-    {
-      observedAt: "2026-11-29T10:00:00.123456+00:00",
-      observedOn: "2026-09-12",
-      openJobs: 14,
-      periodMonth: "2026-09-01",
-    },
-  ],
-  ...overrides,
-});
-
-describe("reading what is stored", () => {
-  it("reads the latest observation of every key", async () => {
-    const { execute, port } = repository([
-      { enrichmentJson: view(), outcome: "loaded" },
-    ]);
-    const read = await port.readMarketCompanyEnrichment(ids.company);
-    expect(door(execute)).toBe("private.read_market_company_enrichment");
-    expect(read).toMatchObject({ outcome: "loaded" });
-    if (read.outcome !== "loaded") throw new Error("not loaded");
-    expect(
-      read.enrichment.fundingRounds.map((round) => round.leadInvestors),
-    ).toEqual([["Firm One"], null]);
-    expect(read.enrichment.fundingRounds[0]!.observedAt).toEqual(
-      new Date("2026-11-29T10:00:00.123Z"),
-    );
-    expect(read.enrichment.functionHeadcount[0]).toMatchObject({
-      functionKey: "sales",
-      headcount: 12,
-      providerLabel: "Sales",
-    });
-    expect(read.enrichment.openJobs[0]).toMatchObject({ openJobs: 14 });
-    expect(read.enrichment.lastFetch).toMatchObject({
-      periodMonth: "2026-11-01",
-      stage: "enrich",
-      status: "completed",
-    });
-    expect(read.enrichment.lastCompletedAt).toEqual(
-      new Date("2026-11-29T10:00:00.123Z"),
-    );
-  });
-
-  it("reads a company with nothing stored, and one that is not found", async () => {
-    const empty = await repository([
-      {
-        enrichmentJson: view({
-          fundingRounds: [],
-          functionHeadcount: [],
-          lastCompletedAt: null,
-          lastFetch: null,
-          openJobs: [],
-        }),
-        outcome: "loaded",
-      },
-    ]).port.readMarketCompanyEnrichment(ids.company);
-    expect(empty).toMatchObject({
-      enrichment: { lastCompletedAt: null, lastFetch: null },
-      outcome: "loaded",
-    });
-    expect(
-      await repository([
-        { enrichmentJson: null, outcome: "not_found" },
-      ]).port.readMarketCompanyEnrichment(ids.company),
-    ).toEqual({ outcome: "not_found" });
-  });
-
-  it("refuses a company that is not a uuid before it asks", async () => {
-    const { execute, port } = repository([
-      { enrichmentJson: null, outcome: "not_found" },
-    ]);
-    await expect(port.readMarketCompanyEnrichment("x")).rejects.toThrow(
-      "database unavailable",
-    );
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  const round = (overrides: Record<string, unknown>) => ({
-    ...view().fundingRounds[0]!,
-    ...overrides,
-  });
-  it.each([
-    ["an extra key in the document", view({ extra: [] })],
-    [
-      "a missing key",
-      Object.fromEntries(
-        Object.entries(view()).filter(([key]) => key !== "openJobs"),
-      ),
-    ],
-    [
-      "a round with an extra key",
-      view({ fundingRounds: [round({ valuation: 1 })] }),
-    ],
-    [
-      "a round key that is not its day and type",
-      view({ fundingRounds: [round({ roundKey: "2025-06-02:series_a" })] }),
-    ],
-    [
-      "a round day that is not a day",
-      view({
-        fundingRounds: [
-          round({ announcedOn: "2025-02-30", roundKey: "2025-02-30:series_a" }),
-        ],
-      }),
-    ],
-    [
-      "a round type of capitals",
-      view({
-        fundingRounds: [
-          round({ roundType: "Series A", roundKey: "2025-06-01:Series A" }),
-        ],
-      }),
-    ],
-    ["a negative amount", view({ fundingRounds: [round({ amountUsd: -1 })] })],
-    [
-      "an amount over 10^13",
-      view({ fundingRounds: [round({ amountUsd: 10_000_000_000_001 })] }),
-    ],
-    [
-      "a lead investor that is not text",
-      view({ fundingRounds: [round({ leadInvestors: [1] })] }),
-    ],
-    [
-      "an untrimmed lead investor",
-      view({ fundingRounds: [round({ leadInvestors: [" Firm"] })] }),
-    ],
-    [
-      "eleven lead investors",
-      view({
-        fundingRounds: [
-          round({
-            leadInvestors: Array.from({ length: 11 }, (_, i) => `Firm ${i}`),
-          }),
-        ],
-      }),
-    ],
-    [
-      "a function that is not on the list",
-      view({
-        functionHeadcount: [
-          { ...view().functionHeadcount[0]!, functionKey: "astrology" },
-        ],
-      }),
-    ],
-    [
-      "an untrimmed label",
-      view({
-        functionHeadcount: [
-          { ...view().functionHeadcount[0]!, providerLabel: " Sales" },
-        ],
-      }),
-    ],
-    [
-      "a headcount over ten million",
-      view({
-        functionHeadcount: [
-          { ...view().functionHeadcount[0]!, headcount: 10_000_001 },
-        ],
-      }),
-    ],
-    [
-      "a time that is not a time",
-      view({ openJobs: [{ ...view().openJobs[0]!, observedAt: "later" }] }),
-    ],
-    [
-      "a last fetch with a status the ledger does not hold",
-      view({ lastFetch: { ...view().lastFetch, status: "done" } }),
-    ],
-    [
-      "a dispatching last fetch that is settled",
-      view({ lastFetch: { ...view().lastFetch, status: "dispatching" } }),
-    ],
-    [
-      "a settled last fetch with no time",
-      view({ lastFetch: { ...view().lastFetch, settledAt: null } }),
-    ],
-    [
-      "a last fetch with a result code outside the closed list",
-      view({ lastFetch: { ...view().lastFetch, resultCode: "made_up" } }),
-    ],
-    ["arrays that are not arrays", view({ fundingRounds: {} })],
-  ])("refuses %s", async (_label, enrichmentJson) => {
-    await expect(
-      repository([
-        { enrichmentJson, outcome: "loaded" },
-      ]).port.readMarketCompanyEnrichment(ids.company),
-    ).rejects.toThrow("database unavailable");
-  });
-
-  it("refuses a not-found answer that carries a document, and a loaded one that carries none", async () => {
-    await expect(
-      repository([
-        { enrichmentJson: view(), outcome: "not_found" },
-      ]).port.readMarketCompanyEnrichment(ids.company),
-    ).rejects.toThrow("database unavailable");
-    await expect(
-      repository([
-        { enrichmentJson: null, outcome: "loaded" },
-      ]).port.readMarketCompanyEnrichment(ids.company),
-    ).rejects.toThrow("database unavailable");
-  });
-
-  it("answers an error of the executor with the repository's own error, carrying nothing of it", async () => {
-    const execute = vi
-      .fn<MarketCompanyEnrichmentQueryExecutor>()
-      .mockRejectedValue(new Error("connection to 10.0.0.1 refused"));
-    const port = createMarketCompanyEnrichmentRepository(
-      execute,
-      () => new Error("database unavailable"),
-    );
-    await expect(port.readMarketCompanyEnrichment(ids.company)).rejects.toThrow(
-      "database unavailable",
-    );
-  });
-});
-
-describe("the five doors", () => {
+describe("the four doors", () => {
   beforeEach(() => {
     prisma.query.mockReset();
     prisma.disconnect.mockClear();
@@ -1124,7 +912,6 @@ describe("the five doors", () => {
           fetchId: ids.fetch,
           outcome: "not_sent",
         }),
-      () => database.readMarketCompanyEnrichment(ids.company),
     ];
     for (const call of calls(worker)) {
       await expect(call()).rejects.toBeInstanceOf(RuntimeDatabaseError);

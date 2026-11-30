@@ -324,7 +324,7 @@ $function$;
 
 -- What the evaluation reads of the stored company enrichment: the day each series was last stored (the UTC day
 -- of the newest completed answer whose status for that series was stored) and the newest observation of each
--- key inside the window the rules can reach. Rounds announced up to a day ago are kept for 37 months (the
+-- key inside the window the rules can reach. Rounds announced by today are kept for 37 months (the
 -- recent raise policy is at most 36), the newest 100. Team and open jobs months are kept for 38 months: 24
 -- months of comparison and up to 12 months between the newest stored month and today before a series is too
 -- old to judge, and one to spare. The newest 4800 team points are kept, the most one answer may store, so a

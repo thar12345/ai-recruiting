@@ -1039,13 +1039,15 @@ $function$;
 -- Admits a call for one company: a free identify or the paid call. Under the company's advisory key it
 -- answers, in order, not_found (no such company), not_eligible (dormant, already fetched this month, or
 -- not found less than the retry days ago) and identity_changed (an identify for a company that has an id, or
--- a paid call whose id is not the one the company holds). Then the account's Crustdata pacing: waiting
--- gives the time the next call may be admitted. An identify is admitted with the company's name and
--- domain and nothing is written.
+-- a paid call whose id is not the one the company holds). A paid call that the money would refuse takes
+-- no pacing slot: a read that takes no lock (the gate comes before the day row in every path that holds
+-- both) answers daily_limit_reached or cap_reached first, counting the holds the reserve would release as
+-- stale as free. Then the account's Crustdata pacing: waiting gives the time the next call may be
+-- admitted. An identify is admitted with the company's name and domain and nothing is written.
 --
--- A paid call then needs room. Under the day's row lock, what enrichment holds and has spent today, plus
--- the reserve, over the policy's daily limit answers daily_limit_reached, and the reserve over the room the
--- cap leaves answers cap_reached; neither writes anything. Otherwise the reservation (key
+-- A paid call then needs room, decided under the day's row lock. What enrichment holds and has spent
+-- today, plus the reserve, over the policy's daily limit answers daily_limit_reached, and the reserve over
+-- the room the cap leaves answers cap_reached; neither writes anything. Otherwise the reservation (key
 -- market-company-enrichment:<fetch id>, the purpose company_enrichment) and the dispatching fetch row, with
 -- the reserve and the credit price fixed, are written in this transaction, before the call.
 -- Outcomes: admitted, waiting, cap_reached, daily_limit_reached, not_eligible, identity_changed, not_found,
@@ -1078,6 +1080,7 @@ declare
   admission jsonb;
   day_record app.talent_intelligence_spend_days%rowtype;
   used_micro_usd bigint;
+  stale_micro_usd bigint;
   reserved record;
   new_fetch_id uuid := pg_catalog.gen_random_uuid();
 begin
@@ -1119,6 +1122,48 @@ begin
     return query select 'identity_changed'::text, null::uuid, null::text, null::text,
       null::text, null::timestamptz;
     return;
+  end if;
+
+  -- A paid call that the money would refuse anyway takes no pacing slot. This read takes no lock, because
+  -- the gate comes before the day row in every path that holds both and the day row must not be taken
+  -- first, and it creates nothing: a day with no row yet is read against the policy's cap. It counts the
+  -- holds that the reserve would release as stale as free. The checks under the day's lock below decide.
+  if p_stage = 'enrich' then
+    select day_row.* into day_record
+    from app.talent_intelligence_spend_days as day_row
+    where day_row.spend_date = today;
+    if day_record.id is null then
+      used_micro_usd := 0;
+      stale_micro_usd := 0;
+    else
+      select coalesce(pg_catalog.sum(case reservation_row.status
+          when 'reserved' then reservation_row.reserved_micro_usd
+          when 'settled' then reservation_row.settled_micro_usd
+          else 0 end) filter (where reservation_row.purpose = 'company_enrichment'), 0)::bigint,
+        coalesce(pg_catalog.sum(reservation_row.reserved_micro_usd) filter (
+          where reservation_row.status = 'reserved'
+            and reservation_row.release_after <= pg_catalog.transaction_timestamp()), 0)::bigint
+      into used_micro_usd, stale_micro_usd
+      from app.talent_intelligence_spend_reservations as reservation_row
+      where reservation_row.spend_day_id = day_record.id;
+    end if;
+    if used_micro_usd + policy_record.company_enrichment_reserve_micro_usd
+      > policy_record.company_enrichment_daily_limit_micro_usd
+    then
+      return query select 'daily_limit_reached'::text, null::uuid, null::text, null::text,
+        null::text, null::timestamptz;
+      return;
+    end if;
+    if (case when day_record.id is null then 0::bigint
+        else day_record.spent_micro_usd + day_record.held_micro_usd - stale_micro_usd end)
+        + policy_record.company_enrichment_reserve_micro_usd
+      > coalesce(day_record.daily_cap_micro_usd, policy_record.daily_cap_micro_usd)
+    then
+      return query select 'cap_reached'::text, null::uuid, null::text, null::text,
+        null::text, null::timestamptz;
+      return;
+    end if;
+    day_record := null;
   end if;
 
   admission := private.admit_crust_token_rate(
@@ -1709,7 +1754,7 @@ comment on function private.market_company_enrichment_payload_is_valid(jsonb, ti
 comment on function private.claim_market_company_enrichments(integer, uuid[]) is
   'PRO-754. Worker only. Settles the paid calls a crash left dispatching for 15 minutes (interrupted, charged the reserve), then names up to p_limit companies to enrich in band order, as ids and bands only. Closed outcomes: claimed, empty, invalid_request.';
 comment on function private.begin_market_company_enrichment(uuid, text, text) is
-  'PRO-754. Worker only. Admits a free identify or a paid enrichment call for one company: eligibility, identity, the account''s Crustdata pacing and, for the paid call, the daily share and the cap, then writes the reservation and the dispatching fetch row before the call. Closed outcomes: admitted, waiting, cap_reached, daily_limit_reached, not_eligible, identity_changed, not_found, invalid_request.';
+  'PRO-754. Worker only. Admits a free identify or a paid enrichment call for one company: eligibility, identity and, for the paid call, the daily share and the cap (read without a lock first, so a refused call takes no pacing slot, and decided under the day''s lock), the account''s Crustdata pacing, then writes the reservation and the dispatching fetch row before the call. Closed outcomes: admitted, waiting, cap_reached, daily_limit_reached, not_eligible, identity_changed, not_found, invalid_request.';
 comment on function private.record_market_company_enrichment_identity(uuid, text, text, numeric, text[], text) is
   'PRO-754. Worker only. Records what the free identify found: the id, confidence and industries on the company, or an identify row for no match, an uncertain match, an id another company holds or ids that disagree. Closed outcomes: identified, conflict, duplicate, recorded, not_eligible, not_found, invalid_request.';
 comment on function private.record_market_company_enrichment(uuid, text, text, bigint, bigint, jsonb) is
