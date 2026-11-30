@@ -76,6 +76,8 @@ const sourcingRunIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-run-integration.ts";
 const autonomousSourcingPersonaCycleIntegrationModule =
   "./apps/workflows/testkit/verify-autonomous-sourcing-persona-cycle-integration.ts";
+const autonomousSourcingAutoStartIntegrationModule =
+  "./apps/workflows/testkit/verify-autonomous-sourcing-auto-start-integration.ts";
 const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const enrollmentControlIntegrationModule =
@@ -1423,6 +1425,18 @@ async function verifyAutonomousSourcingPersonaCycle(): Promise<void> {
   );
 }
 
+/** Start a Role by itself from the go-live date, through the cron function, the real dispatcher and
+ * doors, and open its first persona round with fake providers. */
+async function verifyAutonomousSourcingAutoStart(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "autonomous-sourcing-auto-start",
+    integrationModuleArguments(
+      autonomousSourcingAutoStartIntegrationModule,
+      "verifyAutonomousSourcingAutoStartIntegration",
+    ),
+  );
+}
+
 /** Only the child verifier's fixed diagnostic labels may leave its stderr. */
 export function parseEnrichmentIntegrationFailureStage(
   stderr: string,
@@ -1690,6 +1704,8 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     // After verifySourcingRun, which also removes the shared Exa connection and gate row: this check
     // creates and removes the same two.
     await verifyAutonomousSourcingPersonaCycle();
+    // After the persona round check, which removes the same shared Exa connection and gate row.
+    await verifyAutonomousSourcingAutoStart();
     const reconcileFixture = await runWorkflowRuntimeCheck(
       "provider-reconcile-preflight",
       openProviderReconcileFixture,
