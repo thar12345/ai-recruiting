@@ -290,7 +290,7 @@ on conflict (kind, value) do nothing;
 create temporary table pr_conn (id uuid not null) on commit drop;
 insert into pr_conn (id) select private.ensure_global_provider_connection_id('crust');
 grant select on pr_conn to public;
-set local role postgres;
+set local role provena_migrator;
 
 -- A person with a current snapshot of the given provider and age and, when asked, a LinkedIn URL.
 create function pg_temp.mkp(p_n integer, p_provider text, p_schema integer, p_profile jsonb,
@@ -417,17 +417,17 @@ grant execute on function pg_temp.rq(integer, integer, text), pg_temp.rid_of(jso
 -- The five settings and their limits
 -- ---------------------------------------------------------------------------
 
-select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
   from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal between 37 and 41),
+  where limit_row.ordinal between 37 and 41$q$),
   '37:profile_refresh_stale_after_days:30:730,38:profile_refresh_min_interval_days:7:365,'
   || '39:profile_refresh_not_found_retry_days:30:365,40:profile_refresh_reserve_micro_usd:100000:5000000,'
   || '41:profile_refresh_daily_limit_micro_usd:0:500000000',
   'the five limits are rows 37 to 41, each equal to its column''s limit');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 41,
+select is(pg_temp.n($q$select pg_catalog.count(*) from private.talent_intelligence_policy_limits()$q$), 41,
   'forty-one settings can be changed');
-select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
+select is(pg_temp.q($q$select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
     ->> 'profile_refresh_stale_after_days'
     || ':' || (private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
       ->> 'profile_refresh_min_interval_days')
@@ -437,7 +437,7 @@ select is((select private.talent_intelligence_policy_settings(policy_row)::pg_ca
       ->> 'profile_refresh_reserve_micro_usd')
     || ':' || (private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
       ->> 'profile_refresh_daily_limit_micro_usd')
-  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
+  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1$q$),
   '120:30:90:600000:10000000', 'version 1 reads 120, 30 and 90 days, a $0.60 reserve and a $10 daily share');
 select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_catalog.format(
       $q$insert into app.talent_intelligence_policy_versions (version_number, origin, %I)
@@ -1797,7 +1797,7 @@ select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*) from app.per
   pg_temp.tid(70))), '1', 'and only one');
 select is((select element.value ->> 'reason' || '/' || (element.value ->> 'action')
   from pg_catalog.jsonb_array_elements(pg_temp.wj(pg_catalog.format(
-    'select * from private.claim_people_for_career_facts(200, 1, %L::date, %L::uuid[])', pg_temp.mo(), pg_temp.pre()))
+    'select * from private.claim_people_for_career_facts(200, 10000, 1, %L::date, null)', pg_temp.mo()))
     -> 'people') as element (value)
   where element.value ->> 'personId' = pg_temp.tid(70)::text), 'snapshot_changed/build',
   'the career facts claim now names the person as snapshot_changed, so facts are rebuilt');
@@ -2091,11 +2091,13 @@ insert into app.strategy_versions (id, strategy_id, version_number, source, role
 values (pg_temp.tid(7004), pg_temp.tid(7003), 1, 'human_edit'::app.strategy_version_source, pg_temp.tid(7002),
   '{"filters":[{"field":"current_title","mode":"include","values":["Engineer"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[],"sort":"stable"}'::jsonb,
   'Current title includes Engineer', 'No ranking criteria yet', 'Parity fixture', pg_temp.tid(13));
-set local role postgres;
+set local role provena_web;
 
 select outcome from private.request_sourcing_run(pg_temp.tid(13), pg_temp.tid(3), pg_temp.rid(21), pg_temp.tid(7004),
   0, 300, null, 'r-parity', pg_catalog.gen_random_uuid()) \gset parity_request_
+set local role provena_migrator;
 select job_run_id from app.sourcing_runs where role_id = pg_temp.rid(21) \gset parity_run_
+set local role provena_worker;
 select claim_token from private.claim_sourcing_run(:'parity_run_job_run_id'::uuid) \gset parity_claim_
 
 -- One answer, written for a person X by the persist door and for a twin Y by the refresh.
@@ -2111,6 +2113,7 @@ grant execute on function pg_temp.parity_row(text, text) to public;
 select persisted_count from private.persist_sourcing_run_chunk(:'parity_run_job_run_id'::uuid,
   :'parity_claim_claim_token'::uuid, pg_catalog.jsonb_build_array(
     pg_temp.parity_row('par-x', 'https://www.linkedin.com/in/par-x'))) \gset parity_chunk_
+set local role provena_migrator;
 select is(:'parity_chunk_persisted_count'::integer, 1, 'the persist door stored the row for a new person');
 
 insert into app.people (id, full_name) values (pg_temp.tid(95), 'Parity Person');
