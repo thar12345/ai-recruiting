@@ -4,17 +4,23 @@ import test from "node:test";
 
 import {
   autonomousJudgeReplayUsageMessage,
+  parseAutonomousFitJudgeReplayRequest,
   parseAutonomousJudgeReplayArguments,
   parseAutonomousJudgeReplayReportRequest,
   parseAutonomousJudgeReplayRequest,
   parseAutonomousLearningReplayRequest,
+  readAutonomousFitJudgeReplayReceipt,
+  readAutonomousFitJudgeReplayReport,
   readAutonomousJudgeReplayReceipt,
   readAutonomousJudgeReplayReport,
   readAutonomousJudgeReplayReportFromDatabase,
   readAutonomousLearningReplayReceipt,
+  requestAutonomousFitJudgeReplay,
   requestAutonomousJudgeReplay,
   requestAutonomousLearningReplay,
   runAutonomousJudgeReplayCli,
+  type AutonomousFitJudgeReplayReceipt,
+  type AutonomousFitJudgeReplayRequest,
   type AutonomousJudgeReplayReceipt,
   type AutonomousJudgeReplayRequest,
   type AutonomousLearningReplayReceipt,
@@ -470,6 +476,7 @@ test("the arguments are an action, an environment and a request file, each once"
 function cli(options: {
   config?: () => never;
   file?: string | (() => never);
+  fitReceipt?: AutonomousFitJudgeReplayReceipt | Error;
   learningReceipt?: AutonomousLearningReplayReceipt | Error;
   receipt?: AutonomousJudgeReplayReceipt | Error;
   report?: unknown;
@@ -488,8 +495,12 @@ function cli(options: {
           calls.push(["config", environment]);
           return config;
         },
-        readReport: async (_config, replayId) => {
-          calls.push(["report", replayId]);
+        readReport: async (_config, replayId, compareWithReplayId) => {
+          calls.push(
+            compareWithReplayId === null
+              ? ["report", replayId]
+              : ["report", replayId, compareWithReplayId],
+          );
           return options.report as never;
         },
         readTextFile: async () => {
@@ -502,6 +513,14 @@ function cli(options: {
           return (
             options.receipt ??
             readAutonomousJudgeReplayReceipt(estimatedRow, request)
+          );
+        },
+        requestFit: async (_config, action, parsed) => {
+          calls.push(["requestFit", action, parsed]);
+          if (options.fitReceipt instanceof Error) throw options.fitReceipt;
+          return (
+            options.fitReceipt ??
+            readAutonomousFitJudgeReplayReceipt(fitEstimatedRow, fitRequest)
           );
         },
         requestLearning: async (_config, action, parsed) => {
@@ -1644,5 +1663,765 @@ test("a report prints no line, example or note of a learning replay", () => {
     "learningsJson",
   ]) {
     assert.ok(!printed.includes(forbidden), forbidden);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// PRO-794. A fit judge replay
+// ---------------------------------------------------------------------------
+
+const fitRequest: AutonomousFitJudgeReplayRequest = {
+  acceptedMaxModelCalls: 32,
+  actorAuthUserId: id(2),
+  actorMemberId: id(1),
+  correlationId: id(6),
+  costCapMicroUsd: 8_000_000,
+  idempotencyKey: id(5),
+  maxDecisions: 100,
+  promptVersionId: id(3),
+  roleId: id(4),
+};
+const fitFile = { ...fitRequest, kind: "fit" };
+// Eight decisions selected: eight batches of one profile, four calls each and the reserve of 200,000 each.
+const fitEstimatedRow = {
+  estimatedBatchCount: 8,
+  estimatedMaxCostMicroUsd: "6400000",
+  estimatedMaxModelCalls: 32,
+  excludedConsentCount: 1,
+  outboxEventId: null,
+  outcome: "estimated",
+  replayId: null,
+  scopeCount: 12,
+  selectedCount: 8,
+  skippedRedactedCount: 1,
+  skippedSuppressedCount: 2,
+  wasReplayed: false,
+};
+const fitRequestedRow = {
+  ...fitEstimatedRow,
+  outboxEventId: id(8),
+  outcome: "requested",
+  replayId: id(7),
+};
+const fitReplayedRow = {
+  ...fitRequestedRow,
+  outcome: "replayed",
+  wasReplayed: true,
+};
+const fitRefusalRow = (outcome: string) => ({
+  ...fitEstimatedRow,
+  estimatedBatchCount: null,
+  estimatedMaxCostMicroUsd: null,
+  estimatedMaxModelCalls: null,
+  excludedConsentCount: null,
+  outcome,
+  scopeCount: null,
+  selectedCount: null,
+  skippedRedactedCount: null,
+  skippedSuppressedCount: null,
+});
+const fitCountsOnly = (outcome: string, selected = 8) => ({
+  ...fitRefusalRow(outcome),
+  excludedConsentCount: 1,
+  scopeCount: 12,
+  selectedCount: selected,
+  skippedRedactedCount: 1,
+  skippedSuppressedCount: 2,
+});
+
+test("a fit request file has the exact keys, one Role and an accepted maximum that is a number or null", () => {
+  assert.deepEqual(parseAutonomousFitJudgeReplayRequest(fitFile), fitRequest);
+  assert.deepEqual(
+    parseAutonomousFitJudgeReplayRequest({
+      ...fitFile,
+      acceptedMaxModelCalls: null,
+    }),
+    { ...fitRequest, acceptedMaxModelCalls: null },
+  );
+  const bad = (change: Record<string, unknown>) =>
+    assert.equal(
+      parseAutonomousFitJudgeReplayRequest({ ...fitFile, ...change }),
+      null,
+      JSON.stringify(change),
+    );
+  bad({ kind: "prompt" });
+  bad({ kind: undefined });
+  bad({ extra: 1 });
+  bad({ roleId: null });
+  bad({ roleId: "x" });
+  bad({ promptVersionId: "x" });
+  bad({ acceptedMaxModelCalls: 0 });
+  bad({ acceptedMaxModelCalls: 1.5 });
+  bad({ acceptedMaxModelCalls: "32" });
+  bad({ maxDecisions: 0 });
+  bad({ maxDecisions: 1001 });
+  bad({ costCapMicroUsd: 199_999 });
+  bad({ costCapMicroUsd: 50_000_001 });
+  assert.equal(parseAutonomousFitJudgeReplayRequest(null), null);
+  assert.equal(parseAutonomousFitJudgeReplayRequest(fitRequest), null);
+  // The batch judge's and the learning parsers refuse a fit file, and this one refuses theirs.
+  assert.equal(parseAutonomousJudgeReplayRequest(fitFile), null);
+  assert.equal(parseAutonomousLearningReplayRequest(fitFile), null);
+  assert.equal(
+    parseAutonomousFitJudgeReplayRequest({
+      ...learningRequest,
+      kind: "learning",
+    }),
+    null,
+  );
+});
+
+test("a fit estimate runs the dry run in a read only transaction, rolls it back and shows the call estimate", async () => {
+  const run = fixture(fitEstimatedRow);
+  const receipt = await requestAutonomousFitJudgeReplay(
+    config,
+    "estimate",
+    { ...fitRequest, acceptedMaxModelCalls: null },
+    () => run.client,
+  );
+  assert.equal(receipt.outcome, "estimated");
+  assert.equal(receipt.estimatedBatchCount, 8);
+  assert.equal(receipt.estimatedMaxModelCalls, 32);
+  assert.equal(receipt.estimatedMaxCostMicroUsd, 6_400_000);
+  assert.equal(run.statements[1], "begin read only");
+  assert.ok(run.statements.includes("set local role provena_release_operator"));
+  assert.equal(run.statements.at(-2), "rollback");
+  assert.equal(run.statements.at(-1), "end");
+  assert.ok(!run.statements.includes("commit"));
+  assert.ok(
+    run.statements.some((sql) =>
+      sql.includes("private.request_autonomous_sourcing_fit_judge_replay("),
+    ),
+  );
+  assert.deepEqual(run.parameters[0], [
+    fitRequest.actorMemberId,
+    fitRequest.actorAuthUserId,
+    fitRequest.promptVersionId,
+    fitRequest.roleId,
+    100,
+    8_000_000,
+    null,
+    fitRequest.idempotencyKey,
+    fitRequest.correlationId,
+    true,
+  ]);
+});
+
+test("a fit request commits with the accepted maximum and returns the replay and event ids", async () => {
+  const run = fixture(fitRequestedRow);
+  const receipt = await requestAutonomousFitJudgeReplay(
+    config,
+    "request",
+    fitRequest,
+    () => run.client,
+  );
+  assert.equal(receipt.outcome, "requested");
+  assert.equal(receipt.replayId, id(7));
+  assert.equal(receipt.outboxEventId, id(8));
+  assert.equal(run.statements[1], "begin");
+  assert.equal(run.statements.at(-2), "commit");
+  assert.equal(run.parameters[0]![6], 32);
+  assert.equal(run.parameters[0]!.at(-1), false);
+  const replayed = await requestAutonomousFitJudgeReplay(
+    config,
+    "request",
+    fitRequest,
+    () => fixture(fitReplayedRow).client,
+  );
+  assert.equal(replayed.outcome, "replayed");
+  assert.equal(replayed.wasReplayed, true);
+});
+
+test("a fit request without an accepted maximum never reaches the database", async () => {
+  const run = fixture(fitRequestedRow);
+  await assert.rejects(
+    requestAutonomousFitJudgeReplay(
+      config,
+      "request",
+      { ...fitRequest, acceptedMaxModelCalls: null },
+      () => run.client,
+    ),
+    /failed/u,
+  );
+  assert.deepEqual(run.statements, []);
+});
+
+test("every outcome of the fit door is a receipt in the shape the door answers it", () => {
+  const read = (row: unknown, from = fitRequest) =>
+    readAutonomousFitJudgeReplayReceipt(row, from);
+  for (const outcome of [
+    "actor_forbidden",
+    "invalid_request",
+    "cost_cap_too_low",
+    "prompt_not_found",
+    "prompt_retired",
+    "prompt_schema_unsupported",
+    "role_not_found",
+    "brief_not_ready",
+    "idempotency_conflict",
+    "replay_active",
+    "nothing_to_replay",
+    "estimate_exceeded",
+  ]) {
+    const receipt = read(fitRefusalRow(outcome));
+    assert.equal(receipt.outcome, outcome);
+    assert.equal(receipt.replayId, null);
+    assert.equal(receipt.estimatedMaxModelCalls, null);
+  }
+  assert.equal(read(fitCountsOnly("nothing_to_replay", 0)).selectedCount, 0);
+  // A request that lost the race for the one active replay carries what it had worked out.
+  assert.equal(read(fitEstimatedRow_as("replay_active")).replayId, null);
+  assert.equal(
+    read(fitEstimatedRow_as("estimate_exceeded"), {
+      ...fitRequest,
+      acceptedMaxModelCalls: 31,
+    }).estimatedMaxModelCalls,
+    32,
+  );
+  assert.equal(read(fitReplayedRow).wasReplayed, true);
+  assert.equal(read(fitRequestedRow).estimatedMaxCostMicroUsd, 6_400_000);
+  assert.equal(
+    read(fitEstimatedRow, { ...fitRequest, acceptedMaxModelCalls: null })
+      .outcome,
+    "estimated",
+  );
+});
+
+function fitEstimatedRow_as(outcome: string) {
+  return { ...fitEstimatedRow, outcome };
+}
+
+test("a fit receipt that is not what the door could produce is refused", () => {
+  const bad = (row: unknown, from = fitRequest) =>
+    assert.throws(
+      () => readAutonomousFitJudgeReplayReceipt(row, from),
+      /failed/u,
+      JSON.stringify(row),
+    );
+  bad(null);
+  bad({ ...fitEstimatedRow, extra: 1 });
+  bad({ ...fitEstimatedRow, outcome: "elsewhere" });
+  bad({ ...fitEstimatedRow, wasReplayed: "no" });
+  bad({ ...fitEstimatedRow, wasReplayed: true });
+  bad({ ...fitReplayedRow, wasReplayed: false });
+  // A group is all or nothing.
+  bad({ ...fitEstimatedRow, excludedConsentCount: null });
+  bad({ ...fitEstimatedRow, estimatedMaxModelCalls: null });
+  bad({ ...fitRequestedRow, outboxEventId: null });
+  // The estimate is the domain's arithmetic: one batch each, four calls each, the reserve for every call.
+  bad({ ...fitEstimatedRow, estimatedBatchCount: 7 });
+  bad({ ...fitEstimatedRow, estimatedMaxModelCalls: 31 });
+  bad({ ...fitEstimatedRow, estimatedMaxCostMicroUsd: "6400001" });
+  bad({ ...fitEstimatedRow, estimatedMaxCostMicroUsd: "6.4" });
+  // Counts that do not add up, or pass the request's limit.
+  bad({ ...fitEstimatedRow, scopeCount: 11 });
+  bad({ ...fitEstimatedRow, selectedCount: 101, scopeCount: 200 });
+  bad({ ...fitEstimatedRow, selectedCount: -1 });
+  // Shapes the door never answers.
+  bad({ ...fitEstimatedRow, replayId: id(7), outboxEventId: id(8) });
+  bad({ ...fitRequestedRow, replayId: "x" });
+  bad({ ...fitRefusalRow("prompt_retired"), scopeCount: 12 });
+  bad({ ...fitEstimatedRow_as("prompt_retired") });
+  bad({ ...fitEstimatedRow_as("actor_forbidden") });
+  bad(fitCountsOnly("estimated"));
+  bad(fitCountsOnly("nothing_to_replay"));
+  bad({ ...fitEstimatedRow_as("nothing_to_replay") });
+  bad(fitCountsOnly("requested"));
+  bad({ ...fitReplayedRow, estimatedBatchCount: null });
+  // An accepted maximum under the most calls is never a written replay, and is the refusal it is named.
+  bad(fitRequestedRow, { ...fitRequest, acceptedMaxModelCalls: 31 });
+  bad(fitReplayedRow, { ...fitRequest, acceptedMaxModelCalls: 31 });
+  bad(fitEstimatedRow_as("estimate_exceeded"), fitRequest);
+  bad(fitEstimatedRow_as("estimate_exceeded"), {
+    ...fitRequest,
+    acceptedMaxModelCalls: null,
+  });
+  bad(fitRefusalRow("estimate_exceeded"), {
+    ...fitRequest,
+    acceptedMaxModelCalls: null,
+  });
+});
+
+test("a fit estimate that answers a replay, and a fit request that answers an estimate, are refused and rolled back", async () => {
+  const estimate = fixture(fitRequestedRow);
+  await assert.rejects(
+    requestAutonomousFitJudgeReplay(
+      config,
+      "estimate",
+      fitRequest,
+      () => estimate.client,
+    ),
+    /failed/u,
+  );
+  assert.equal(estimate.statements.at(-2), "rollback");
+  assert.equal(estimate.statements.at(-1), "end");
+  const live = fixture(fitEstimatedRow);
+  await assert.rejects(
+    requestAutonomousFitJudgeReplay(
+      config,
+      "request",
+      fitRequest,
+      () => live.client,
+    ),
+    /failed/u,
+  );
+  assert.ok(!live.statements.includes("commit"));
+  assert.equal(live.statements.at(-2), "rollback");
+});
+
+test("a fit door that throws rolls back and closes the client without saying why", async () => {
+  const run = fixture(fitRequestedRow, true);
+  await assert.rejects(
+    requestAutonomousFitJudgeReplay(
+      config,
+      "request",
+      fitRequest,
+      () => run.client,
+    ),
+    /secret detail/u,
+  );
+  assert.equal(run.statements.at(-2), "rollback");
+  assert.equal(run.statements.at(-1), "end");
+});
+
+test("the command prints a fit receipt as JSON and exits 0 only for a successful outcome", async () => {
+  const estimate = cli({ file: JSON.stringify(fitFile) });
+  assert.equal(
+    await estimate.run([
+      "estimate",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    0,
+  );
+  assert.equal(JSON.parse(estimate.out[0]!).outcome, "estimated");
+  assert.equal(JSON.parse(estimate.out[0]!).estimatedMaxModelCalls, 32);
+  assert.deepEqual(estimate.calls, [
+    ["config", "local"],
+    ["requestFit", "estimate", fitRequest],
+  ]);
+  for (const [outcome, row] of [
+    ["requested", fitRequestedRow],
+    ["replayed", fitReplayedRow],
+  ] as const) {
+    const done = cli({
+      file: JSON.stringify(fitFile),
+      fitReceipt: readAutonomousFitJudgeReplayReceipt(row, fitRequest),
+    });
+    assert.equal(
+      await done.run([
+        "request",
+        "--environment",
+        "staging",
+        "--request-file",
+        "a",
+      ]),
+      0,
+    );
+    assert.equal(JSON.parse(done.out[0]!).outcome, outcome);
+  }
+  const refused = cli({
+    file: JSON.stringify(fitFile),
+    fitReceipt: readAutonomousFitJudgeReplayReceipt(
+      fitRefusalRow("brief_not_ready"),
+      fitRequest,
+    ),
+  });
+  assert.equal(
+    await refused.run([
+      "request",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    1,
+  );
+  assert.equal(JSON.parse(refused.out[0]!).outcome, "brief_not_ready");
+});
+
+test("the command refuses a fit request without an accepted maximum before any database call", async () => {
+  const run = cli({
+    file: JSON.stringify({ ...fitFile, acceptedMaxModelCalls: null }),
+  });
+  assert.equal(
+    await run.run([
+      "request",
+      "--environment",
+      "production",
+      "--request-file",
+      "a",
+    ]),
+    2,
+  );
+  assert.deepEqual(run.calls, []);
+  assert.deepEqual(run.err, [autonomousJudgeReplayUsageMessage]);
+  // The same file is a fine estimate.
+  const estimate = cli({
+    file: JSON.stringify({ ...fitFile, acceptedMaxModelCalls: null }),
+  });
+  assert.equal(
+    await estimate.run([
+      "estimate",
+      "--environment",
+      "production",
+      "--request-file",
+      "a",
+    ]),
+    0,
+  );
+  const bad = cli({ file: JSON.stringify({ ...fitFile, roleId: null }) });
+  assert.equal(
+    await bad.run([
+      "estimate",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    2,
+  );
+  assert.deepEqual(bad.calls, []);
+});
+
+test("a fit failure prints one generic line and nothing the database said", async () => {
+  const run = cli({
+    file: JSON.stringify(fitFile),
+    fitReceipt: new Error("secret detail"),
+  });
+  assert.equal(
+    await run.run(["request", "--environment", "local", "--request-file", "a"]),
+    1,
+  );
+  assert.deepEqual(run.out, []);
+  assert.deepEqual(run.err, ["Autonomous judge replay command failed."]);
+});
+
+// The cube of the batch judge's report, and a fit block that agrees with it: twelve strong answers a Member
+// approved, and two no answers a Member rejected, fourteen answers in all.
+const fitReportRow = {
+  ...reportRow,
+  replayJson: {
+    ...reportRow.replayJson,
+    costMicroUsd: 90_000,
+    kind: "fit",
+    roleId: id(4),
+    stopReason: null,
+  },
+};
+const fitBlockJson = {
+  brainChanged: 0,
+  briefId: id(20),
+  briefRoleBrainVersionId: id(21),
+  cost: {
+    averageMicroUsd: 6_428,
+    calls: 16,
+    cycleCapMicroUsd: 5_000_000,
+    judgedPerCycleMax: 30,
+    maxMicroUsd: 9_500,
+    p90MicroUsd: 9_000,
+    profiles: 14,
+    totalMicroUsd: 90_000,
+    unpricedCalls: 0,
+  },
+  inferred: [
+    {
+      count: 2,
+      human: "rejected",
+      inferredReadings: 1,
+      mustHaveReadings: 4,
+      replay: "no",
+      withInferred: 1,
+      withInferredMet: false,
+    },
+    {
+      count: 12,
+      human: "approved",
+      inferredReadings: 0,
+      mustHaveReadings: 24,
+      replay: "strong",
+      withInferred: 0,
+      withInferredMet: false,
+    },
+  ],
+  invalid: { approved: 0, byReason: [], rejected: 0 },
+  turns: { one: 12, two: 2 },
+};
+const fitDoorRow = {
+  comparisonJson: null,
+  fitJson: fitBlockJson,
+  outcome: "loaded",
+};
+const comparisonJson = [
+  {
+    count: 10,
+    fit: "strong",
+    human: "approved",
+    population: "queue",
+    prompt: "strong",
+  },
+  {
+    count: 2,
+    fit: "strong",
+    human: "approved",
+    population: "queue",
+    prompt: "maybe",
+  },
+  {
+    count: 2,
+    fit: "no",
+    human: "rejected",
+    population: "queue",
+    prompt: "strong",
+  },
+];
+
+test("a fit report adds the fit judge's figures and the pass marks to the batch judge's scores", () => {
+  const view = readAutonomousFitJudgeReplayReport(
+    fitReportRow,
+    fitDoorRow,
+    id(7),
+    null,
+  );
+  assert.equal(view.replay.kind, "fit");
+  assert.equal(view.replay.learning, null);
+  assert.equal(view.score.all.all.judged, 14);
+  assert.equal(view.fit.brief.briefId, id(20));
+  assert.deepEqual(view.fit.repair, {
+    answers: 14,
+    rate: { denominator: 14, kind: "rate", numerator: 2 },
+    twoTurn: 2,
+  });
+  assert.deepEqual(view.fit.approvalsRejected.rate, {
+    denominator: 12,
+    kind: "rate",
+    numerator: 0,
+  });
+  assert.equal(view.fit.comparison, null);
+  assert.deepEqual(
+    view.passMarks.map((entry) => [entry.mark, entry.status]),
+    [
+      ["approvals_rejected", "pass"],
+      ["strong_over_maybe", "too_few"],
+      ["replay_decisions", "too_few"],
+    ],
+  );
+  const compared = readAutonomousFitJudgeReplayReport(
+    fitReportRow,
+    { ...fitDoorRow, comparisonJson },
+    id(7),
+    id(9),
+  );
+  assert.equal(compared.fit.comparison?.all.all.judged, 14);
+});
+
+test("a fit report that is not what the doors could produce is refused", () => {
+  const bad = (
+    change: Record<string, unknown>,
+    compare: string | null = null,
+    base: unknown = fitReportRow,
+  ) =>
+    assert.throws(
+      () =>
+        readAutonomousFitJudgeReplayReport(
+          base,
+          { ...fitDoorRow, ...change },
+          id(7),
+          compare,
+        ),
+      /failed/u,
+      JSON.stringify(change),
+    );
+  const block = (change: Record<string, unknown>) => ({
+    fitJson: { ...fitBlockJson, ...change },
+  });
+  bad({ outcome: "not_found" });
+  bad({ outcome: "compare_not_found" });
+  bad({ extra: 1 });
+  bad({ fitJson: null });
+  bad(block({ extra: 1 }));
+  bad(block({ reason: "A reason that is text" }));
+  bad(block({ turns: { one: 12, two: 3 } }));
+  bad(block({ turns: { one: 12, two: 2, extra: 1 } }));
+  bad(block({ briefId: "x" }));
+  bad(block({ brainChanged: 15 }));
+  bad(block({ brainChanged: -1 }));
+  bad(block({ inferred: null }));
+  bad(block({ inferred: [{ ...fitBlockJson.inferred[0]!, extra: 1 }] }));
+  bad(block({ inferred: [{ ...fitBlockJson.inferred[0]!, replay: "great" }] }));
+  bad(block({ inferred: [fitBlockJson.inferred[1]!] }));
+  bad(
+    block({
+      inferred: [
+        { ...fitBlockJson.inferred[0]!, count: 3 },
+        fitBlockJson.inferred[1]!,
+      ],
+    }),
+  );
+  bad(
+    block({
+      invalid: {
+        approved: 1,
+        byReason: [{ count: 1, reason: "made_up" }],
+        rejected: 0,
+      },
+    }),
+  );
+  bad(block({ invalid: { approved: 1, byReason: [], rejected: 0 } }));
+  bad(block({ cost: { ...fitBlockJson.cost, extra: 1 } }));
+  bad(block({ cost: { ...fitBlockJson.cost, profiles: 13 } }));
+  bad(block({ cost: { ...fitBlockJson.cost, unpricedCalls: 17 } }));
+  bad(block({ cost: { ...fitBlockJson.cost, p90MicroUsd: 10_000 } }));
+  bad(block({ cost: { ...fitBlockJson.cost, averageMicroUsd: 1.5 } }));
+  // A comparison is answered exactly when it was asked for, and is held to its own shape.
+  bad({ comparisonJson }, null);
+  bad({}, id(9));
+  bad({ comparisonJson: {} }, id(9));
+  bad({ comparisonJson: [{ ...comparisonJson[0]!, extra: 1 }] }, id(9));
+  bad({ comparisonJson: [{ ...comparisonJson[0]!, fit: "great" }] }, id(9));
+  bad(
+    { comparisonJson: [{ ...comparisonJson[0]!, population: "all" }] },
+    id(9),
+  );
+  // The batch judge's documents are held to their own rules, and the replay must be a fit replay.
+  bad({}, null, reportRow);
+  bad({}, null, {
+    ...fitReportRow,
+    replayJson: { ...fitReportRow.replayJson, learning: learningBlock },
+  });
+  bad({}, null, {
+    ...fitReportRow,
+    replayJson: { ...fitReportRow.replayJson, stopReason: "tired" },
+  });
+});
+
+test("a fit report reads both doors in one read only transaction that is rolled back", async () => {
+  const statements: string[] = [];
+  const parameters: (readonly unknown[] | undefined)[] = [];
+  const client = {
+    connect: async () => undefined,
+    end: async () => undefined,
+    query: async (
+      sql: string,
+      values?: readonly unknown[],
+    ): Promise<{ rows: Record<string, unknown>[] }> => {
+      statements.push(sql);
+      parameters.push(values);
+      if (sql.includes("read_autonomous_sourcing_fit_judge_replay_report")) {
+        return { rows: [{ ...fitDoorRow, comparisonJson }] };
+      }
+      return { rows: sql.includes("from private.") ? [fitReportRow] : [] };
+    },
+  };
+  const view = await readAutonomousJudgeReplayReportFromDatabase(
+    config,
+    id(7),
+    () => client,
+    id(9),
+  );
+  assert.ok("fit" in view);
+  assert.equal(statements[0], "begin read only");
+  assert.ok(statements.includes("set local role provena_release_operator"));
+  assert.equal(statements.at(-1), "rollback");
+  assert.ok(!statements.includes("commit"));
+  const fitCall = statements.findIndex((sql) =>
+    sql.includes("read_autonomous_sourcing_fit_judge_replay_report"),
+  );
+  assert.deepEqual(parameters[fitCall], [id(7), id(9)]);
+
+  // A batch judge replay reads the one door, and never asks the fit door.
+  const asked: string[] = [];
+  const prompt = await readAutonomousJudgeReplayReportFromDatabase(
+    config,
+    id(7),
+    () => ({
+      ...client,
+      query: async (sql: string) => {
+        asked.push(sql);
+        return { rows: sql.includes("from private.") ? [reportRow] : [] };
+      },
+    }),
+  );
+  assert.ok(!("fit" in prompt));
+  assert.ok(!asked.some((sql) => sql.includes("fit_judge_replay_report")));
+});
+
+test("a report file may name a replay to compare with, and the command refuses a comparison of another kind", async () => {
+  assert.deepEqual(
+    parseAutonomousJudgeReplayReportRequest({
+      compareWithReplayId: id(9),
+      replayId: id(7),
+    }),
+    { compareWithReplayId: id(9), replayId: id(7) },
+  );
+  for (const value of [
+    { compareWithReplayId: "x", replayId: id(7) },
+    { compareWithReplayId: id(9) },
+    { compareWithReplayId: null, replayId: id(7) },
+    { compareWithReplayId: id(9), extra: 1, replayId: id(7) },
+  ]) {
+    assert.equal(parseAutonomousJudgeReplayReportRequest(value), null);
+  }
+  const fit = readAutonomousFitJudgeReplayReport(
+    fitReportRow,
+    { ...fitDoorRow, comparisonJson },
+    id(7),
+    id(9),
+  );
+  const compared = cli({
+    file: JSON.stringify({ compareWithReplayId: id(9), replayId: id(7) }),
+    report: fit,
+  });
+  assert.equal(
+    await compared.run([
+      "report",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    0,
+  );
+  assert.deepEqual(compared.calls.at(-1), ["report", id(7), id(9)]);
+  const printed = JSON.parse(compared.out[0]!);
+  assert.equal(printed.fit.comparison.all.all.judged, 14);
+  assert.equal(printed.passMarks.length, 3);
+
+  const batch = readAutonomousJudgeReplayReport(reportRow, id(7));
+  const refused = cli({
+    file: JSON.stringify({ compareWithReplayId: id(9), replayId: id(7) }),
+    report: batch,
+  });
+  assert.equal(
+    await refused.run([
+      "report",
+      "--environment",
+      "local",
+      "--request-file",
+      "a",
+    ]),
+    2,
+  );
+  assert.deepEqual(refused.out, []);
+});
+
+test("a fit report prints no profile, reason, quote or reading", () => {
+  const view = readAutonomousFitJudgeReplayReport(
+    fitReportRow,
+    fitDoorRow,
+    id(7),
+    null,
+  );
+  const printed = JSON.stringify(view);
+  for (const word of [
+    "reason",
+    "quote",
+    "profileText",
+    "fullName",
+    "stillToCheck",
+  ]) {
+    assert.ok(!printed.includes(word), `${word} is not printed`);
   }
 });
