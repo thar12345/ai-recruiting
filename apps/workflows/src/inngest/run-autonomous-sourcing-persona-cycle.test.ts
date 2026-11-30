@@ -27,11 +27,17 @@ vi.mock("@provena/application", async (importOriginal) => {
     closeAutonomousSourcingFitJudgeStageStep: vi.fn(
       actual.closeAutonomousSourcingFitJudgeStageStep,
     ),
+    closeAutonomousSourcingMoveReadStageStep: vi.fn(
+      actual.closeAutonomousSourcingMoveReadStageStep,
+    ),
     planAutonomousSourcingPersonaCycleStep: vi.fn(
       actual.planAutonomousSourcingPersonaCycleStep,
     ),
     runAutonomousSourcingFitJudgeStep: vi.fn(
       actual.runAutonomousSourcingFitJudgeStep,
+    ),
+    runAutonomousSourcingMoveReadStep: vi.fn(
+      actual.runAutonomousSourcingMoveReadStep,
     ),
     runAutonomousSourcingPersonaCycleSearchRound: vi.fn(
       actual.runAutonomousSourcingPersonaCycleSearchRound,
@@ -50,8 +56,10 @@ vi.mock("@provena/application", async (importOriginal) => {
 
 import {
   closeAutonomousSourcingFitJudgeStageStep,
+  closeAutonomousSourcingMoveReadStageStep,
   planAutonomousSourcingPersonaCycleStep,
   runAutonomousSourcingFitJudgeStep,
+  runAutonomousSourcingMoveReadStep,
   runAutonomousSourcingPersonaCycleSearchRound,
   runAutonomousSourcingRolePersonaUpkeep,
   runAutonomousSourcingStageStep,
@@ -59,6 +67,9 @@ import {
   type AutonomousSourcingClaimedPersonaSearch,
   type AutonomousSourcingFitJudgePort,
   type AutonomousSourcingFitJudgeStepResult,
+  type AutonomousSourcingMoveReaderPort,
+  type AutonomousSourcingMoveReadStepResult,
+  type AutonomousSourcingMoveSignalSource,
   type AutonomousSourcingPersonaCyclePlanStepResult,
   type AutonomousSourcingPersonaCycleSearchRoundResult,
   type AutonomousSourcingStageStepResult,
@@ -213,6 +224,20 @@ function database(calls: CallLog, overrides: Record<string, unknown> = {}) {
         outcome: "completed" as const,
       })),
     ),
+    closeAutonomousSourcingMoveReadStage: loose(
+      record("move-close", async () => ({
+        outcome: "closed" as const,
+        skippedCount: 0,
+      })),
+    ),
+    loadAutonomousSourcingMoveReadStage: loose(
+      record("move-load", async () => ({
+        outcome: "loaded" as const,
+        pending: [],
+        promptVersionId: ids.outbox,
+        remaining: 0,
+      })),
+    ),
     loadAutonomousSourcingFitJudgeStage: loose(
       record("fit-load", async () => ({
         candidates: [],
@@ -343,6 +368,18 @@ const fitJudge: AutonomousSourcingFitJudgePort = {
   }),
 };
 
+/** A reader and a signal source no test of the round may reach: the willingness step's own tests hold them. */
+const moveReader: AutonomousSourcingMoveReaderPort = {
+  read: vi.fn(async () => {
+    throw new Error("the round's tests never call the willingness reader");
+  }),
+};
+const moveSignals: AutonomousSourcingMoveSignalSource = {
+  readAutonomousSourcingMoveSignals: vi.fn(async () => {
+    throw new Error("the round's tests never read the market for a person");
+  }),
+};
+
 const company = (name: string): SourcingCompanyLookupCompany => ({
   description: null,
   foundedYear: null,
@@ -376,6 +413,8 @@ function workflow(
     new FakeCompanyGrowth(),
     options.enabled ?? true,
     options.fitJudge ?? fitJudge,
+    moveReader,
+    moveSignals,
   );
   // The engine does not resolve a sleep on its own, so each sleep a test reaches is mocked as a step
   // that completes at once.
@@ -455,6 +494,20 @@ const fitResult = (
   stopReason: null,
   ...overrides,
 });
+const moveResult = (
+  overrides: Partial<AutonomousSourcingMoveReadStepResult> = {},
+): AutonomousSourcingMoveReadStepResult => ({
+  calls: 0,
+  invalid: 0,
+  notEnoughData: 0,
+  outcome: "moves_done",
+  remaining: 0,
+  retryAt: null,
+  scored: 0,
+  skipped: 0,
+  stopReason: null,
+  ...overrides,
+});
 const searchResult = (
   overrides: Partial<AutonomousSourcingPersonaCycleSearchRoundResult> = {},
 ): AutonomousSourcingPersonaCycleSearchRoundResult => ({
@@ -483,6 +536,14 @@ beforeEach(() => {
     [
       runAutonomousSourcingFitJudgeStep,
       actualApplication.runAutonomousSourcingFitJudgeStep,
+    ],
+    [
+      closeAutonomousSourcingMoveReadStageStep,
+      actualApplication.closeAutonomousSourcingMoveReadStageStep,
+    ],
+    [
+      runAutonomousSourcingMoveReadStep,
+      actualApplication.runAutonomousSourcingMoveReadStep,
     ],
     [
       planAutonomousSourcingPersonaCycleStep,
@@ -534,6 +595,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
       new FakeCompanyGrowth(),
       true,
       fitJudge,
+      moveReader,
+      moveSignals,
     );
     const options = (
       fn as unknown as {
@@ -592,6 +655,13 @@ describe("run autonomous sourcing persona cycle workflow", () => {
       "release",
       "claim",
       "fit-close",
+      "release",
+      // the willingness read, with nothing waiting to read, and its close
+      "claim",
+      "move-load",
+      "release",
+      "claim",
+      "move-close",
       "release",
       // the close of the round
       "claim",
@@ -730,6 +800,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
       "hand-over-to-judging",
       "judge-fit-0",
       "close-fit-judge-stage",
+      "read-moves-0",
+      "close-move-read-stage",
       "finalize-cycle",
     ];
     const outputs = Object.values(first.state);
@@ -750,6 +822,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
         new FakeCompanyGrowth(),
         true,
         fitJudge,
+        moveReader,
+        moveSignals,
       ),
       steps: memoized,
     }).execute({ events: [event()] });
@@ -1428,6 +1502,12 @@ describe("run autonomous sourcing persona cycle workflow", () => {
         "fit-close",
         "release",
         "claim",
+        "move-load",
+        "release",
+        "claim",
+        "move-close",
+        "release",
+        "claim",
         "finalize",
       ]);
       expect(
@@ -1537,6 +1617,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
       await workflow(db).execute({ events: [event()] });
       expect(runAutonomousSourcingFitJudgeStep).not.toHaveBeenCalled();
       expect(closeAutonomousSourcingFitJudgeStageStep).not.toHaveBeenCalled();
+      expect(runAutonomousSourcingMoveReadStep).not.toHaveBeenCalled();
+      expect(closeAutonomousSourcingMoveReadStageStep).not.toHaveBeenCalled();
       finalizedWith("role_inactive");
     });
 
@@ -1602,6 +1684,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
         "hand-over-to-judging",
         "judge-fit-0",
         "close-fit-judge-stage",
+        "read-moves-0",
+        "close-move-read-stage",
         "finalize-cycle",
       ];
       const outputs = Object.values(first.state);
@@ -1618,6 +1702,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
           new FakeCompanyGrowth(),
           true,
           fitJudge,
+          moveReader,
+          moveSignals,
         ),
         steps: stepIds.map((id, index) => ({
           handler: () => outputs[index],
@@ -1645,6 +1731,287 @@ describe("run autonomous sourcing persona cycle workflow", () => {
         logged.every(({ message }) =>
           message.startsWith("autonomous_sourcing_persona_cycle_"),
         ),
+      ).toBe(true);
+    });
+  });
+
+  describe("the willingness stage", () => {
+    it("reads between the fit stage's close and the round's close, until the stage is done", async () => {
+      vi.mocked(runAutonomousSourcingMoveReadStep)
+        .mockImplementationOnce(async () => {
+          calls.push("moves");
+          return moveResult({
+            calls: 8,
+            outcome: "moves_yielded",
+            remaining: 3,
+            scored: 6,
+          });
+        })
+        .mockImplementationOnce(async () => {
+          calls.push("moves");
+          return moveResult({
+            calls: 4,
+            invalid: 1,
+            notEnoughData: 2,
+            scored: 1,
+          });
+        });
+      const result = await workflow(db).execute({ events: [event()] });
+
+      expect(result.error).toBeUndefined();
+      expect(runAutonomousSourcingMoveReadStep).toHaveBeenCalledTimes(2);
+      expect(runAutonomousSourcingMoveReadStep).toHaveBeenCalledWith(
+        { doors: db, reader: moveReader, signals: moveSignals },
+        { cycleId: ids.cycle },
+      );
+      expect(calls.slice(calls.lastIndexOf("fit-close"))).toEqual([
+        "fit-close",
+        "release",
+        "moves",
+        "moves",
+        "claim",
+        "move-close",
+        "release",
+        "claim",
+        "finalize",
+      ]);
+      expect(closeAutonomousSourcingMoveReadStageStep).toHaveBeenCalledWith(
+        db,
+        { cycleId: ids.cycle, skipReason: null },
+      );
+      finalizedWith(null);
+      expect(
+        logged
+          .filter(
+            ({ message }) =>
+              message === "autonomous_sourcing_persona_cycle_move_read_step",
+          )
+          .map(({ fields }) => [fields.round, fields.scored, fields.remaining]),
+      ).toEqual([
+        [0, 6, 3],
+        [1, 1, 0],
+      ]);
+    });
+
+    it("still reads when the round stopped at a cap, and never changes the round's stop reason", async () => {
+      vi.mocked(runAutonomousSourcingPersonaCycleSearchRound).mockResolvedValue(
+        searchResult({ stopReason: "cycle_cap_reached" }),
+      );
+      vi.mocked(runAutonomousSourcingMoveReadStep).mockResolvedValue(
+        moveResult({ stopReason: "monthly_cap_reached" }),
+      );
+      await workflow(db).execute({ events: [event()] });
+      expect(runAutonomousSourcingMoveReadStep).toHaveBeenCalledTimes(1);
+      expect(closeAutonomousSourcingMoveReadStageStep).toHaveBeenCalledWith(
+        db,
+        { cycleId: ids.cycle, skipReason: "monthly_cap_reached" },
+      );
+      finalizedWith("cycle_cap_reached");
+    });
+
+    it("hands each reason a step stops for to the close and keeps no stop for the round", async () => {
+      for (const stopReason of [
+        "cycle_cap_reached",
+        "monthly_cap_reached",
+        "prompt_unavailable",
+        "reader_unavailable",
+        "role_inactive",
+      ] as const) {
+        vi.mocked(closeAutonomousSourcingMoveReadStageStep).mockClear();
+        vi.mocked(runAutonomousSourcingMoveReadStep).mockResolvedValue(
+          moveResult({ remaining: 2, stopReason }),
+        );
+        const local = database([]);
+        await workflow(local).execute({ events: [event()] });
+        expect(closeAutonomousSourcingMoveReadStageStep).toHaveBeenCalledWith(
+          local,
+          { cycleId: ids.cycle, skipReason: stopReason },
+        );
+        expect(
+          local.finalizeAutonomousSourcingPersonaCycle,
+        ).toHaveBeenCalledWith(expect.objectContaining({ stopReason: null }));
+      }
+    });
+
+    it("closes with no reason when the policy switched the read off, since the close writes no row then", async () => {
+      vi.mocked(runAutonomousSourcingMoveReadStep).mockResolvedValue(
+        moveResult({ stopReason: "disabled" }),
+      );
+      await workflow(db).execute({ events: [event()] });
+      expect(closeAutonomousSourcingMoveReadStageStep).toHaveBeenCalledWith(
+        db,
+        { cycleId: ids.cycle, skipReason: null },
+      );
+    });
+
+    it("retries after the lease when the step finds the claim busy and reaches no reader", async () => {
+      vi.mocked(runAutonomousSourcingMoveReadStep).mockResolvedValue(
+        moveResult({ outcome: "busy", retryAt: leaseEnd }),
+      );
+      const result = await workflow(db).execute({ events: [event()] });
+      expect(result.error).toMatchObject({
+        message: "autonomous_sourcing_persona_cycle_claim_busy",
+      });
+      expect(moveReader.read).not.toHaveBeenCalled();
+      expect(db.finalizeAutonomousSourcingPersonaCycle).not.toHaveBeenCalled();
+    });
+
+    it("ends the run when the step finds the round stale or gone", async () => {
+      for (const outcome of ["stale", "not_found"] as const) {
+        vi.mocked(runAutonomousSourcingMoveReadStep).mockResolvedValue(
+          moveResult({ outcome }),
+        );
+        const local = database([]);
+        const result = await workflow(local).execute({ events: [event()] });
+        expect(result.result).toEqual({
+          cycleId: ids.cycle,
+          outcome,
+          stopReason: null,
+        });
+        expect(
+          local.finalizeAutonomousSourcingPersonaCycle,
+        ).not.toHaveBeenCalled();
+      }
+    });
+
+    it("sleeps until a rate-limited reader may be asked again, then goes on", async () => {
+      const retryAt = "2026-11-29T12:00:30.000Z";
+      vi.mocked(runAutonomousSourcingMoveReadStep)
+        .mockResolvedValueOnce(
+          moveResult({ outcome: "moves_backoff", remaining: 3, retryAt }),
+        )
+        .mockResolvedValueOnce(moveResult());
+      const result = await workflow(db, {
+        sleeps: ["move-read-backoff-1"],
+      }).execute({ events: [event()] });
+      expect(result.error).toBeUndefined();
+      expect(runAutonomousSourcingMoveReadStep).toHaveBeenCalledTimes(2);
+      finalizedWith(null);
+    });
+
+    it("closes with budget_exhausted after thirty rounds with results left", async () => {
+      vi.mocked(runAutonomousSourcingMoveReadStep).mockResolvedValue(
+        moveResult({ outcome: "moves_yielded", remaining: 1 }),
+      );
+      const result = await workflow(db).execute({ events: [event()] });
+      expect(result.error).toBeUndefined();
+      expect(runAutonomousSourcingMoveReadStep).toHaveBeenCalledTimes(30);
+      expect(closeAutonomousSourcingMoveReadStageStep).toHaveBeenCalledWith(
+        db,
+        { cycleId: ids.cycle, skipReason: "budget_exhausted" },
+      );
+      finalizedWith(null);
+    });
+
+    it("retries when the close finds the lease busy", async () => {
+      vi.mocked(closeAutonomousSourcingMoveReadStageStep).mockResolvedValue({
+        outcome: "busy",
+        retryAt: leaseEnd,
+      });
+      const result = await workflow(db).execute({ events: [event()] });
+      expect(result.error).toMatchObject({
+        message: "autonomous_sourcing_persona_cycle_claim_busy",
+      });
+      expect(db.finalizeAutonomousSourcingPersonaCycle).not.toHaveBeenCalled();
+    });
+
+    it("ends the run when the close finds the round stale or gone", async () => {
+      for (const outcome of ["stale", "not_found"] as const) {
+        vi.mocked(closeAutonomousSourcingMoveReadStageStep).mockResolvedValue({
+          outcome,
+        });
+        const local = database([]);
+        const result = await workflow(local).execute({ events: [event()] });
+        expect(result.result).toEqual({
+          cycleId: ids.cycle,
+          outcome,
+          stopReason: null,
+        });
+        expect(
+          local.finalizeAutonomousSourcingPersonaCycle,
+        ).not.toHaveBeenCalled();
+      }
+    });
+
+    it("replays without a second read or close", async () => {
+      vi.mocked(runAutonomousSourcingMoveReadStep).mockResolvedValue(
+        moveResult({ calls: 3, scored: 2 }),
+      );
+      const first = await workflow(db).execute({ events: [event()] });
+      expect(runAutonomousSourcingMoveReadStep).toHaveBeenCalledTimes(1);
+      expect(closeAutonomousSourcingMoveReadStageStep).toHaveBeenCalledTimes(1);
+
+      vi.mocked(runAutonomousSourcingMoveReadStep).mockClear();
+      vi.mocked(closeAutonomousSourcingMoveReadStageStep).mockClear();
+      const stepIds = [
+        "read-gate",
+        "pin-fit-judge-prompt",
+        "build-target-list-0",
+        "resolve-target-stage-0",
+        "apply-persona-upkeep",
+        "plan-persona-searches",
+        "run-persona-searches-0",
+        "resolve-employer-stage-0",
+        "hand-over-to-judging",
+        "judge-fit-0",
+        "close-fit-judge-stage",
+        "read-moves-0",
+        "close-move-read-stage",
+        "finalize-cycle",
+      ];
+      const outputs = Object.values(first.state);
+      expect(outputs).toHaveLength(stepIds.length);
+      const replayDb = database([]);
+      const replay = await new InngestTestEngine({
+        function: createRunAutonomousSourcingPersonaCycle(
+          new Inngest({
+            id: "run-autonomous-sourcing-persona-cycle-move-replay",
+            isDev: true,
+          }),
+          replayDb,
+          new FakeExaCompanySearch(),
+          new FakeExaPeopleSearch(),
+          new FakeCompanyGrowth(),
+          true,
+          fitJudge,
+          moveReader,
+          moveSignals,
+        ),
+        steps: stepIds.map((id, index) => ({
+          handler: () => outputs[index],
+          id,
+        })),
+      }).execute({ events: [event()] });
+      expect(replay.error).toBeUndefined();
+      expect(runAutonomousSourcingMoveReadStep).not.toHaveBeenCalled();
+      expect(closeAutonomousSourcingMoveReadStageStep).not.toHaveBeenCalled();
+      expect(moveReader.read).not.toHaveBeenCalled();
+      expect(replay.result).toEqual(first.result);
+    });
+
+    it("carries counts and codes only through the steps and the logs", async () => {
+      vi.mocked(runAutonomousSourcingMoveReadStep).mockResolvedValue(
+        moveResult({ calls: 4, invalid: 1, notEnoughData: 1, scored: 2 }),
+      );
+      const result = await workflow(db).execute({ events: [event()] });
+      const surfaces = JSON.stringify([result.state, result.result, logged]);
+      expect(surfaces).not.toContain(ids.claim);
+      assertNoPersonalData(
+        "willingness round durable state",
+        Object.values(result.state),
+      );
+      assertNoPersonalData("willingness round log records", logged);
+      expect(
+        logged
+          .filter(({ message }) => message.includes("move_read"))
+          .every(({ fields }) =>
+            Object.values(fields).every(
+              (value) =>
+                value === null ||
+                typeof value === "number" ||
+                typeof value === "string",
+            ),
+          ),
       ).toBe(true);
     });
   });
@@ -1693,6 +2060,8 @@ describe("run autonomous sourcing persona cycle workflow", () => {
         new FakeCompanyGrowth(),
         true,
         fitJudge,
+        moveReader,
+        moveSignals,
       );
       const options = (fn as unknown as { opts: { onFailure: unknown } }).opts;
       expect(typeof options.onFailure).toBe("function");

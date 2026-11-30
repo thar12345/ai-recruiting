@@ -40,6 +40,10 @@ import {
   unavailableAutonomousSourcingFitJudge,
 } from "@provena/integrations/autonomous-sourcing/openai-fit-judge";
 import {
+  createOpenAIAutonomousSourcingMoveReader,
+  unavailableAutonomousSourcingMoveReader,
+} from "@provena/integrations/autonomous-sourcing/openai-move-reader";
+import {
   createOpenAIAutonomousSourcingProfileJudge,
   unavailableAutonomousSourcingProfileJudge,
 } from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
@@ -292,6 +296,11 @@ vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
 vi.mock("@provena/integrations/autonomous-sourcing/openai-fit-judge", () => ({
   createOpenAIAutonomousSourcingFitJudge: vi.fn(() => ({ judge: vi.fn() })),
   unavailableAutonomousSourcingFitJudge: { judge: vi.fn() },
+}));
+
+vi.mock("@provena/integrations/autonomous-sourcing/openai-move-reader", () => ({
+  createOpenAIAutonomousSourcingMoveReader: vi.fn(() => ({ read: vi.fn() })),
+  unavailableAutonomousSourcingMoveReader: { read: vi.fn() },
 }));
 
 vi.mock(
@@ -1109,6 +1118,39 @@ describe("Inngest serve route", () => {
     expect(
       vi.mocked(createRunAutonomousSourcingPersonaCycle).mock.lastCall![6],
     ).not.toBe(unavailableAutonomousSourcingFitJudge);
+  });
+
+  it("gives the persona round the willingness reader only with the shared key, and the database as its signal source", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingMoveReader).not.toHaveBeenCalled();
+    const keylessCall = vi.mocked(createRunAutonomousSourcingPersonaCycle).mock
+      .lastCall!;
+    expect(keylessCall[7]).toBe(unavailableAutonomousSourcingMoveReader);
+    expect(keylessCall[8]).toBe(keylessCall[1]);
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingMoveReader).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createRunAutonomousSourcingPersonaCycle).mock.lastCall![7],
+    ).not.toBe(unavailableAutonomousSourcingMoveReader);
   });
 
   it("gives the autonomous sourcing cycle a growth read that fails closed without the Crustdata key", async () => {

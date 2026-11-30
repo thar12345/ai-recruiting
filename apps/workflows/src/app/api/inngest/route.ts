@@ -68,6 +68,10 @@ import {
   unavailableAutonomousSourcingFitJudge,
 } from "@provena/integrations/autonomous-sourcing/openai-fit-judge";
 import {
+  createOpenAIAutonomousSourcingMoveReader,
+  unavailableAutonomousSourcingMoveReader,
+} from "@provena/integrations/autonomous-sourcing/openai-move-reader";
+import {
   createOpenAIAutonomousSourcingPersonaAgent,
   unavailableAutonomousSourcingPersonaAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-persona-agent";
@@ -290,6 +294,12 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingFitJudge
       : createOpenAIAutonomousSourcingFitJudge(config.openAiApiKey);
+  // The willingness prompt ships inactive, so a persona round writes a skipped read for each result
+  // at its stage before this reader is ever called.
+  const autonomousSourcingMoveReader =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingMoveReader
+      : createOpenAIAutonomousSourcingMoveReader(config.openAiApiKey);
   // The target company prompt ships inactive, so a build ends as not available at
   // its begin door before this agent is ever called.
   const autonomousTargetCompanyAgent =
@@ -708,6 +718,8 @@ function createHandlers(config: WorkflowsConfig) {
           autonomousSourcingCompanyGrowth,
           config.autonomousSourcingRolePersonasEnabled,
           autonomousSourcingFitJudge,
+          autonomousSourcingMoveReader,
+          database,
         ),
         createConfirmAutonomousSourcingTargetCompany(
           client,

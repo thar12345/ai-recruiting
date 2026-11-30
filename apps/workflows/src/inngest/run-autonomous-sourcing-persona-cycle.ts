@@ -7,12 +7,14 @@ import {
   autonomousSourcingPersonaCycleWriterStop,
   checkAutonomousSourcingPersonaCycleWriter,
   closeAutonomousSourcingFitJudgeStageStep,
+  closeAutonomousSourcingMoveReadStageStep,
   deadLetterAutonomousSourcingPersonaCycle,
   finalizeAutonomousSourcingPersonaCycleStep,
   handOverAutonomousSourcingPersonaCycleToJudging,
   pinAutonomousSourcingFitJudgePrompt,
   planAutonomousSourcingPersonaCycleStep,
   runAutonomousSourcingFitJudgeStep,
+  runAutonomousSourcingMoveReadStep,
   runAutonomousSourcingPersonaCycleSearchRound,
   runAutonomousSourcingRolePersonaUpkeep,
   runAutonomousSourcingStageStep,
@@ -20,6 +22,9 @@ import {
   type AutonomousSourcingCycleWorkerPort,
   type AutonomousSourcingFitJudgePort,
   type AutonomousSourcingFitJudgeWorkerPort,
+  type AutonomousSourcingMoveReaderPort,
+  type AutonomousSourcingMoveReadWorkerPort,
+  type AutonomousSourcingMoveSignalSource,
   type AutonomousSourcingPersonaCycleWorkerPort,
   type AutonomousSourcingPersonaSearchPlanPort,
   type AutonomousSourcingPersonaSearchWorkerPort,
@@ -38,6 +43,8 @@ import {
   autonomousSourcingSearchQueryMentionsProtectedAttribute,
 } from "@provena/contracts";
 
+import type { AutonomousSourcingMoveReadSkipReason } from "@provena/domain";
+
 import { workflowsLogger } from "../observability";
 import { settleAutonomousSourcingCycleFailure } from "./run-autonomous-sourcing-cycle";
 
@@ -53,6 +60,7 @@ type AutonomousSourcingPersonaCycleStore = AutonomousSourcingCycleWorkerPort &
   AutonomousSourcingStageWorkerPort &
   AutonomousSourcingPersonaCycleWorkerPort &
   AutonomousSourcingFitJudgeWorkerPort &
+  AutonomousSourcingMoveReadWorkerPort &
   AutonomousSourcingPersonaSearchPlanPort &
   AutonomousSourcingPersonaSearchWorkerPort &
   Pick<
@@ -108,6 +116,14 @@ const maximumSearchWaits = 12;
  * and the batches left are settled as not reached and judged by the next round.
  */
 const maximumFitJudgeRounds = 60;
+
+/**
+ * Each willingness round is one step of up to about 450 seconds of reads, eight results at a time, so
+ * the most results one round reads (at most 1,000) fit well inside thirty rounds. A round still
+ * unfinished after the last one closes the stage with `budget_exhausted`, and the results left get a
+ * skipped read.
+ */
+const maximumMoveReadRounds = 30;
 
 /**
  * How many times, a minute apart, the round asks whether the persona writer it waits for has ended.
@@ -175,14 +191,18 @@ function retryWhenBusy(retryAt: string | null): never {
  * cannot wait for another function's event); the plan saves every search before any is paid for; the
  * searches run; the employers of the people found are resolved; the round is handed to judging; the fit
  * judge ranks the results it may judge by title and judges the best ones up to the policy's limit, one
- * profile a call; the judge stage is closed and the round is closed. A stop (a cap, the Role paused,
+ * profile a call; the judge stage is closed; the willingness read scores how likely each result that
+ * goes to the review queue is to move, as an extra signal that never changes a verdict (it runs only
+ * after every judgement is final, so the rejections the reject sample will draw are known); its stage
+ * is closed, writing a skipped read for what a cap or the budget left; and the round is closed. A stop (a cap, the Role paused,
  * sourcing switched off, the provider down, a spent budget, a fit judge prompt that is not active)
  * ends the round `completed` with that stop reason and keeps what was found; only a provider that
  * refuses the engine itself and exhausted retries fail it.
  *
  * Retries are 3 and cover crashes only. Every paid lookup and search is fenced in PostgreSQL: the
  * intent is written before the provider is called, so a re-run step never sends one twice, and one a
- * crash left behind is settled as interrupted by the next claim. Concurrency is one round per Role,
+ * crash left behind is settled as interrupted by the next claim (a willingness read left open is
+ * settled as interrupted, and charged, by the next begin of its result or the stage's close). Concurrency is one round per Role,
  * with two rounds at a time overall because each holds a provider gate slot, the per-company round's
  * own limits; the shared Exa admission gate throttles the provider calls of both functions.
  *
@@ -200,6 +220,8 @@ export function createRunAutonomousSourcingPersonaCycle(
   companyGrowth: CompanyGrowthPort,
   rolePersonasEnabled: boolean,
   fitJudge: AutonomousSourcingFitJudgePort,
+  moveReader: AutonomousSourcingMoveReaderPort,
+  moveSignals: AutonomousSourcingMoveSignalSource,
 ) {
   return inngest.createFunction(
     {
@@ -733,6 +755,84 @@ export function createRunAutonomousSourcingPersonaCycle(
               outcome: attempt.outcome,
             },
             "autonomous_sourcing_persona_cycle_fit_judge_closed",
+          );
+          return attempt;
+        });
+        if (closed.outcome === "stale" || closed.outcome === "not_found") {
+          return { cycleId, outcome: closed.outcome, stopReason: null };
+        }
+      }
+
+      // The willingness read runs once the fit judgements are final: every result that goes to the
+      // review queue has its verdict and the rejections the reject sample will draw are known. It is
+      // an extra signal for the Client Placement Lead and never changes a verdict or the round's stop
+      // reason: a cap or a spent budget here only leaves the rest of the reads skipped.
+      let moveSkipReason: AutonomousSourcingMoveReadSkipReason | null = null;
+      let moveBackoffs = 0;
+      for (let round = 0; handOverMayRun; round += 1) {
+        const moved = await step.run(`read-moves-${round}`, async () => {
+          const attempt = await runAutonomousSourcingMoveReadStep(
+            { doors: database, reader: moveReader, signals: moveSignals },
+            { cycleId },
+          );
+          if (attempt.outcome === "busy") retryWhenBusy(attempt.retryAt);
+          workflowsLogger.info(
+            {
+              calls: attempt.calls,
+              cycle_id: cycleId,
+              invalid: attempt.invalid,
+              not_enough_data: attempt.notEnoughData,
+              outcome: attempt.outcome,
+              remaining: attempt.remaining,
+              round,
+              scored: attempt.scored,
+              skipped: attempt.skipped,
+              stop_reason: attempt.stopReason,
+            },
+            "autonomous_sourcing_persona_cycle_move_read_step",
+          );
+          return attempt;
+        });
+
+        if (moved.outcome === "stale" || moved.outcome === "not_found") {
+          return { cycleId, outcome: moved.outcome, stopReason: null };
+        }
+        if (moved.stopReason !== null) {
+          moveSkipReason =
+            moved.stopReason === "disabled" ? null : moved.stopReason;
+          break;
+        }
+        if (moved.outcome === "moves_done") break;
+        if (moved.outcome === "moves_backoff" && moved.retryAt !== null) {
+          moveBackoffs += 1;
+          await step.sleepUntil(
+            `move-read-backoff-${String(moveBackoffs)}`,
+            new Date(moved.retryAt),
+          );
+        }
+        if (round + 1 >= maximumMoveReadRounds) {
+          moveSkipReason = "budget_exhausted";
+          break;
+        }
+      }
+
+      // What the stage did not reach is written as skipped, so the card can say the score is not
+      // available.
+      if (handOverMayRun) {
+        const closed = await step.run("close-move-read-stage", async () => {
+          const attempt = await closeAutonomousSourcingMoveReadStageStep(
+            database,
+            { cycleId, skipReason: moveSkipReason },
+          );
+          if (attempt.outcome === "busy") retryWhenBusy(attempt.retryAt);
+          workflowsLogger.info(
+            {
+              cycle_id: cycleId,
+              outcome: attempt.outcome,
+              skip_reason: moveSkipReason,
+              skipped: "skippedCount" in attempt ? attempt.skippedCount : null,
+            },
+            "autonomous_sourcing_persona_cycle_move_read_closed",
           );
           return attempt;
         });
