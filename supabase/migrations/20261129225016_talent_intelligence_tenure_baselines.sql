@@ -27,7 +27,7 @@ set search_path = '';
 -- returns, for each group that is due, the histogram of months and its md5 fingerprint. The domain computes
 -- the median, whether the sample reaches its minimum and which level answers a read. The write door stores
 -- what the worker computed after checking it is consistent with the current policy. A group is due when it
--- has no row, its fingerprint, policy version or rule version differs from the row, or the row has no spans
+-- has no row, its fingerprint, run settings or rule version differ from the row's, or the row has no spans
 -- left (then it is deleted). A row written under a newer rule version is never due and never overwritten.
 --
 -- Doors, all worker only, none of which raises for a business refusal:
@@ -36,8 +36,9 @@ set search_path = '';
 --   private.load_tenure_baselines          the stored baselines of up to 1000 (company, team) pairs
 --
 -- Bias, stated plainly. The people are those Provena sourced, who were findable and in a role, so very short
--- stays are under-counted; and only completed stays count, so people who are still there pull nothing up and
--- the median under-states the usual stay. A figure is never stored or returned without the number of stays
+-- stays are under-counted; and only completed stays count, so people who are still there are left out and the
+-- median leans short. A person who left and came back is one span, so the time away counts as tenure, which
+-- leans the other way. A figure is never stored or returned without the number of stays
 -- behind it, and below the policy's minimum (at least 10) no figure is stored at all.
 --
 -- Lock order. Claim and load take no lock: MVCC reads of the stints, facts, people, market companies and
@@ -271,6 +272,7 @@ create table app.tenure_baselines (
   median_months smallint,
   stint_count integer not null,
   input_fingerprint text not null,
+  settings_digest text not null,
   rule_version smallint not null,
   policy_version integer not null,
   computed_on date not null,
@@ -293,13 +295,14 @@ create table app.tenure_baselines (
   constraint tenure_baselines_median_range_check check (median_months between 1 and 1200),
   constraint tenure_baselines_count_check check (stint_count between 1 and 10000000),
   constraint tenure_baselines_fingerprint_check check (input_fingerprint ~ '^[0-9a-f]{32}$'),
+  constraint tenure_baselines_digest_check check (settings_digest ~ '^[0-9a-f]{32}$'),
   constraint tenure_baselines_rule_check check (rule_version between 1 and 32767),
   constraint tenure_baselines_policy_check check (policy_version > 0),
   constraint tenure_baselines_computed_on_check check (computed_on >= date '2026-11-01')
 );
 
 comment on table app.tenure_baselines is
-  'PRO-761. How long people usually stay at one employer: for a tracked company and team, or for the companies of a size band and a team, the median of completed employer stays in whole months with the number of stays behind it. Aggregates only: no person, title or employer name. Written only by private.write_tenure_baselines, which stores what the weekly job computed; rebuildable from app.person_employment_stints. A row below the policy minimum is insufficient and holds no median. The people are those Provena sourced, who were findable and in a role, so very short stays are under-counted, and only completed stays count, so the median under-states the usual stay.';
+  'PRO-761. How long people usually stay at one employer: for a tracked company and team, or for the companies of a size band and a team, the median of completed employer stays in whole months with the number of stays behind it. Aggregates only: no person, title or employer name. Written only by private.write_tenure_baselines, which stores what the weekly job computed; rebuildable from app.person_employment_stints. A row below the policy minimum is insufficient and holds no median. The people are those Provena sourced, who were findable and in a role, so very short stays are under-counted, and only completed stays count, so people who are still there are left out and the median leans short, while a person who left and came back is one span whose time away counts as tenure.';
 comment on column app.tenure_baselines.level is
   'company when the row is one tracked company and team, size_band when it is the companies of one size band and a team.';
 comment on column app.tenure_baselines.median_months is
@@ -308,10 +311,12 @@ comment on column app.tenure_baselines.stint_count is
   'How many completed employer stays the median is of. Always at least 1; a group with no eligible stay has no row.';
 comment on column app.tenure_baselines.input_fingerprint is
   'The md5 of the histogram of months the row was computed from. The next claim recomputes the group only when it differs.';
+comment on column app.tenure_baselines.settings_digest is
+  'The md5 of the three settings a run reads, the two minimums and the age limit, as the write door read them from the current policy. The next claim recomputes the group only when it differs, so a save of an unrelated setting makes nothing due.';
 comment on column app.tenure_baselines.rule_version is
   'The version of the rule that picked and counted the stays. A write never lowers it.';
 comment on column app.tenure_baselines.policy_version is
-  'The number of the policy version the row was computed under. The policy version table is recreated by migrations, so this is a number, not a reference.';
+  'The number of the policy version the row was computed under, for the record. The policy version table is recreated by migrations, so this is a number, not a reference. Whether a row is due for a changed policy is decided by settings_digest.';
 comment on column app.tenure_baselines.computed_on is
   'The UTC day the row was written.';
 
@@ -362,7 +367,8 @@ $tables$;
 -- limit gives from p_figures_as_of. They are grouped by company and team and by size band and team.
 --
 -- A group is due when it has a histogram and no row (missing), when its row has a lower rule version than
--- p_rule_version (rule_changed), another policy version (policy_changed) or another fingerprint
+-- p_rule_version (rule_changed), other run settings (policy_changed: the two minimums and the age limit, not
+-- the policy version, so an unrelated save makes nothing due) or another fingerprint
 -- (inputs_changed), and when a row has no histogram left (empty, to be deleted). A row with a higher rule
 -- version is never due. Order: empty, then the reasons in the order above, then the key. p_excluded holds
 -- the keys this run could not settle, so a run always ends.
@@ -396,6 +402,7 @@ declare
   policy_record app.talent_intelligence_policy_versions%rowtype;
   cutoff date;
   chosen jsonb;
+  digest text;
 begin
   if p_limit is null or p_limit not between 1 and 500
     or p_rule_version is null or p_rule_version not between 1 and 32767
@@ -416,6 +423,10 @@ begin
   policy_record := private.current_talent_intelligence_policy();
   cutoff := (p_figures_as_of
     - pg_catalog.make_interval(years => policy_record.tenure_baseline_max_age_years))::date;
+  digest := pg_catalog.md5(
+    policy_record.tenure_baseline_min_company_stints::text || ':'
+    || policy_record.tenure_baseline_min_size_band_stints::text || ':'
+    || policy_record.tenure_baseline_max_age_years::text);
 
   with last_jobs as (
     -- The span columns are equal on every job of a span, so the cheap necessary conditions of the span rule
@@ -489,7 +500,7 @@ begin
       end as key,
       stored_row.level, stored_row.market_company_id, stored_row.size_band,
       stored_row.function_key, stored_row.input_fingerprint, stored_row.rule_version,
-      stored_row.policy_version
+      stored_row.settings_digest
     from app.tenure_baselines as stored_row),
   joined as (
     select coalesce(computed_row.key, stored_row.key) as key,
@@ -503,7 +514,7 @@ begin
         when computed_row.key is null then 'empty'
         when stored_row.key is null then 'missing'
         when stored_row.rule_version < p_rule_version then 'rule_changed'
-        when stored_row.policy_version <> policy_record.version_number then 'policy_changed'
+        when stored_row.settings_digest <> digest then 'policy_changed'
         when stored_row.input_fingerprint <> computed_row.fingerprint then 'inputs_changed'
       end as reason
     from computed_keyed as computed_row
@@ -580,6 +591,7 @@ declare
   deleted_count integer := 0;
   skipped jsonb := '[]'::jsonb;
   touched_id uuid;
+  digest text;
   today date := pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp()));
 begin
   if p_rule_version is null or p_rule_version not between 1 and 32767
@@ -654,12 +666,17 @@ begin
     return;
   end if;
 
+  digest := pg_catalog.md5(
+    policy_record.tenure_baseline_min_company_stints::text || ':'
+    || policy_record.tenure_baseline_min_size_band_stints::text || ':'
+    || policy_record.tenure_baseline_max_age_years::text);
+
   if exists (
     select 1
     from pg_catalog.jsonb_array_elements(p_baselines) as element_row (value)
     where element_row.value ->> 'action' = 'upsert'
       and (element_row.value ->> 'status' = 'usable')
-        is distinct from ((element_row.value ->> 'stintCount')::integer >=
+        is distinct from ((element_row.value ->> 'stintCount')::numeric::integer >=
           case element_row.value ->> 'level'
             when 'company' then policy_record.tenure_baseline_min_company_stints
             else policy_record.tenure_baseline_min_size_band_stints end))
@@ -686,22 +703,32 @@ begin
 
     touched_id := null;
     if element.body ->> 'action' = 'delete' then
-      delete from app.tenure_baselines as stored_row
-      where stored_row.level = element.body ->> 'level'
-        and stored_row.market_company_id is not distinct from
-          (element.body ->> 'marketCompanyId')::uuid
-        and stored_row.size_band is not distinct from (element.body ->> 'sizeBand')
-        and stored_row.function_key = element.body ->> 'functionKey'
-        and stored_row.rule_version <= p_rule_version
-      returning stored_row.id into touched_id;
+      if element.body ->> 'level' = 'company' then
+        delete from app.tenure_baselines as stored_row
+        where stored_row.level = 'company'
+          and stored_row.market_company_id = (element.body ->> 'marketCompanyId')::uuid
+          and stored_row.function_key = element.body ->> 'functionKey'
+          and stored_row.rule_version <= p_rule_version
+        returning stored_row.id into touched_id;
+      else
+        delete from app.tenure_baselines as stored_row
+        where stored_row.level = 'size_band'
+          and stored_row.size_band = element.body ->> 'sizeBand'
+          and stored_row.function_key = element.body ->> 'functionKey'
+          and stored_row.rule_version <= p_rule_version
+        returning stored_row.id into touched_id;
+      end if;
       if touched_id is not null then
         deleted_count := deleted_count + 1;
-      elsif exists (
+      elsif element.body ->> 'level' = 'company' and exists (
         select 1 from app.tenure_baselines as stored_row
-        where stored_row.level = element.body ->> 'level'
-          and stored_row.market_company_id is not distinct from
-            (element.body ->> 'marketCompanyId')::uuid
-          and stored_row.size_band is not distinct from (element.body ->> 'sizeBand')
+        where stored_row.level = 'company'
+          and stored_row.market_company_id = (element.body ->> 'marketCompanyId')::uuid
+          and stored_row.function_key = element.body ->> 'functionKey')
+        or element.body ->> 'level' = 'size_band' and exists (
+        select 1 from app.tenure_baselines as stored_row
+        where stored_row.level = 'size_band'
+          and stored_row.size_band = element.body ->> 'sizeBand'
           and stored_row.function_key = element.body ->> 'functionKey')
       then
         skipped := skipped || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
@@ -710,15 +737,16 @@ begin
     elsif element.body ->> 'level' = 'company' then
       insert into app.tenure_baselines as stored_row (
         level, market_company_id, size_band, function_key, status, median_months, stint_count,
-        input_fingerprint, rule_version, policy_version, computed_on, computed_at)
+        input_fingerprint, settings_digest, rule_version, policy_version, computed_on, computed_at)
       values (
         'company', (element.body ->> 'marketCompanyId')::uuid, null, element.body ->> 'functionKey',
-        element.body ->> 'status', (element.body ->> 'medianMonths')::smallint,
-        (element.body ->> 'stintCount')::integer, element.body ->> 'fingerprint',
-        p_rule_version, p_policy_version, today, pg_catalog.transaction_timestamp())
+        element.body ->> 'status', (element.body ->> 'medianMonths')::numeric::smallint,
+        (element.body ->> 'stintCount')::numeric::integer, element.body ->> 'fingerprint',
+        digest, p_rule_version, p_policy_version, today, pg_catalog.transaction_timestamp())
       on conflict (market_company_id, function_key) where level = 'company' do update set
         status = excluded.status, median_months = excluded.median_months,
         stint_count = excluded.stint_count, input_fingerprint = excluded.input_fingerprint,
+        settings_digest = excluded.settings_digest,
         rule_version = excluded.rule_version, policy_version = excluded.policy_version,
         computed_on = excluded.computed_on, computed_at = excluded.computed_at
       where stored_row.rule_version <= excluded.rule_version
@@ -732,15 +760,16 @@ begin
     else
       insert into app.tenure_baselines as stored_row (
         level, market_company_id, size_band, function_key, status, median_months, stint_count,
-        input_fingerprint, rule_version, policy_version, computed_on, computed_at)
+        input_fingerprint, settings_digest, rule_version, policy_version, computed_on, computed_at)
       values (
         'size_band', null, element.body ->> 'sizeBand', element.body ->> 'functionKey',
-        element.body ->> 'status', (element.body ->> 'medianMonths')::smallint,
-        (element.body ->> 'stintCount')::integer, element.body ->> 'fingerprint',
-        p_rule_version, p_policy_version, today, pg_catalog.transaction_timestamp())
+        element.body ->> 'status', (element.body ->> 'medianMonths')::numeric::smallint,
+        (element.body ->> 'stintCount')::numeric::integer, element.body ->> 'fingerprint',
+        digest, p_rule_version, p_policy_version, today, pg_catalog.transaction_timestamp())
       on conflict (size_band, function_key) where level = 'size_band' do update set
         status = excluded.status, median_months = excluded.median_months,
         stint_count = excluded.stint_count, input_fingerprint = excluded.input_fingerprint,
+        settings_digest = excluded.settings_digest,
         rule_version = excluded.rule_version, policy_version = excluded.policy_version,
         computed_on = excluded.computed_on, computed_at = excluded.computed_at
       where stored_row.rule_version <= excluded.rule_version

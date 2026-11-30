@@ -6066,6 +6066,7 @@ model tenure_baselines {
   median_months     Int?              @db.SmallInt
   stint_count       Int
   input_fingerprint String
+  settings_digest   String
   rule_version      Int               @db.SmallInt
   policy_version    Int
   computed_on       DateTime          @db.Date
