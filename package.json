@@ -36,6 +36,7 @@
     "dataset:production:verify": "tsx scripts/dataset/verify-training-dataset.ts",
     "local:setup": "pnpm db:generate && tsx scripts/local/setup.ts",
     "local:health": "pnpm db:generate && tsx scripts/local/health.ts",
+    "local:client-connect:simulate": "node --conditions=react-server --import tsx scripts/client-connect/simulate-assistant.ts",
     "local:ai:status": "tsx scripts/local/ai-status.ts",
     "local:ai:configure": "tsx scripts/local/ai-config.ts",
     "local:ai:prompts": "tsx scripts/local/ai-prompts.ts",
