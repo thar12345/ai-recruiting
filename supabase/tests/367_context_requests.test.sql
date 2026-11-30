@@ -424,9 +424,11 @@ select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kin
   values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'robot',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_queued_by_check', 'an unknown queueing source is refused');
-select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, role_id, kind, queued_by, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000021', '36700000-0000-4000-8000-000000000055', 'role_initial', 'sweep',
-    pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
+select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, role_id, kind, queued_by, requested_by_member_id,
+    expires_at, correlation_id)
+  values ('36700000-0000-4000-8000-000000000021', '36700000-0000-4000-8000-000000000055', 'follow_up', 'member',
+    '36700000-0000-4000-8000-000000000011', pg_catalog.transaction_timestamp() + interval '14 days',
+    '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_role_fkey', 'a request cannot pair a Company with another Company''s Role');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, queued_by, requested_by_member_id,
     expires_at, correlation_id)
