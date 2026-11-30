@@ -5,10 +5,10 @@
 -- the count of unlinked employers. The suite makes no provider call and builds the payloads the way the worker's
 -- builder writes them.
 --
--- The whole suite is one transaction, so every row it writes is undone with it. People that existed before the
--- suite are excluded from each claim, so the claim's answers are about this suite's people only.
+-- The whole suite is one transaction, so every row it writes is undone with it. Each claim starts after the
+-- lowest id this suite uses, and the answers a claim is read for name this suite's people only.
 begin;
-select plan(237);
+select plan(303);
 
 create temporary table cf_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -27,20 +27,19 @@ insert into cf_objects (signature, runtime_role, volatility) values
   ('private.career_facts_json_month(jsonb, jsonb)', null, 'i'),
   ('private.person_career_facts_payload_is_valid(text, jsonb)', null, 's'),
   ('private.delete_redacted_person_career_facts()', null, 'v'),
-  ('private.claim_people_for_career_facts(integer, integer, date, uuid[])', 'provena_worker', 's'),
+  ('private.claim_people_for_career_facts(integer, integer, integer, date, uuid)', 'provena_worker', 's'),
   ('private.write_person_career_facts(uuid, uuid, integer, date, jsonb)', 'provena_worker', 'v'),
   ('private.delete_person_career_facts(uuid)', 'provena_worker', 'v'),
-  ('private.relink_person_employment_stints(integer)', 'provena_worker', 'v'),
-  ('private.read_unlinked_employer_counts(integer, integer)', 'provena_worker', 's');
+  ('private.relink_person_employment_stints(integer, uuid)', 'provena_worker', 'v'),
+  ('private.read_unlinked_employer_counts(integer, integer)', 'provena_worker', 's'),
+  ('private.read_career_facts_walk(text)', 'provena_worker', 's'),
+  ('private.advance_career_facts_walk(text, uuid, uuid)', 'provena_worker', 'v');
 grant select on cf_objects to public;
 
 create temporary table cf_tables (name text primary key) on commit drop;
-insert into cf_tables (name) values ('person_career_facts'), ('person_employment_stints');
+insert into cf_tables (name) values ('person_career_facts'), ('person_employment_stints'), ('career_facts_walks');
 grant select on cf_tables to public;
 
-create temporary table cf_pre_people (id uuid primary key) on commit drop;
-insert into cf_pre_people (id) select person_row.id from app.people as person_row;
-grant select on cf_pre_people to public;
 
 -- ---------------------------------------------------------------------------
 -- Objects, ledger and grants
@@ -53,22 +52,26 @@ select is((select pg_catalog.count(*)::integer from app.schema_revisions as revi
   'the ledger records the revision and keeps the floor');
 select is((select pg_catalog.count(*)::integer from cf_objects as object_row
   where pg_catalog.to_regprocedure(object_row.signature) is not null),
-  19, 'the fourteen helpers and the five doors exist');
+  21, 'the fourteen helpers and the seven doors exist');
 select has_function('private', 'claim_people_for_career_facts',
-  array['integer', 'integer', 'date', 'uuid[]'], 'the claim door exists');
+  array['integer', 'integer', 'integer', 'date', 'uuid'], 'the claim door exists');
 select has_function('private', 'write_person_career_facts',
   array['uuid', 'uuid', 'integer', 'date', 'jsonb'], 'the write door exists');
 select has_function('private', 'delete_person_career_facts', array['uuid'], 'the delete door exists');
-select has_function('private', 'relink_person_employment_stints', array['integer'],
+select has_function('private', 'relink_person_employment_stints', array['integer', 'uuid'],
   'the relink door exists');
 select has_function('private', 'read_unlinked_employer_counts', array['integer', 'integer'],
   'the unlinked employer read exists');
+select has_function('private', 'read_career_facts_walk', array['text'], 'the walk cursor read exists');
+select has_function('private', 'advance_career_facts_walk', array['text', 'uuid', 'uuid'],
+  'the walk cursor advance exists');
 select is((select pg_catalog.string_agg(proc_row.proname || ':' || proc_row.provolatile::text
     || ':' || proc_row.prosecdef::text || ':' || (proc_row.proconfig = array['search_path=""'])::text,
     ',' order by proc_row.proname collate "C")
   from pg_catalog.pg_proc as proc_row
   join cf_objects as object_row on proc_row.oid = object_row.signature::pg_catalog.regprocedure),
-  'career_facts_json_integer:i:true:true,career_facts_json_keys_are:i:true:true,'
+  'advance_career_facts_walk:v:true:true,'
+  || 'career_facts_json_integer:i:true:true,career_facts_json_keys_are:i:true:true,'
   || 'career_facts_json_month:i:true:true,career_facts_json_text:i:true:true,'
   || 'career_history_entries:i:true:true,career_history_of_snapshot:i:true:true,'
   || 'career_history_scalar:i:true:true,claim_people_for_career_facts:s:true:true,'
@@ -77,6 +80,7 @@ select is((select pg_catalog.string_agg(proc_row.proname || ':' || proc_row.prov
   || 'person_career_facts_payload_is_valid:s:true:true,'
   || 'person_career_facts_snapshot_is_usable:i:true:true,person_career_month_is_valid:i:true:true,'
   || 'person_employment_seniority_is_known:i:true:true,person_employment_stint_link:s:true:true,'
+  || 'read_career_facts_walk:s:true:true,'
   || 'read_unlinked_employer_counts:s:true:true,relink_person_employment_stints:v:true:true,'
   || 'write_person_career_facts:v:true:true',
   'the claim, the reads and the pure helpers are stable or immutable, the doors that write volatile, each security definer with an empty search path');
@@ -95,29 +99,29 @@ select function_privs_are('private', 'write_person_career_facts',
   array['uuid', 'uuid', 'integer', 'date', 'jsonb'], 'provena_web', array[]::text[],
   'the web runtime cannot');
 select function_privs_are('private', 'claim_people_for_career_facts',
-  array['integer', 'integer', 'date', 'uuid[]'], 'provena_dataset_reader', array[]::text[],
+  array['integer', 'integer', 'integer', 'date', 'uuid'], 'provena_dataset_reader', array[]::text[],
   'the dataset reader cannot claim');
 select function_privs_are('private', 'person_employment_stint_link', array['text', 'text', 'text'],
   'provena_worker', array[]::text[], 'the worker runtime cannot run the link helper directly');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-759.%'),
-  19, 'nineteen functions carry a comment of this ticket');
+  21, 'twenty-one functions carry a comment of this ticket');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   join cf_objects as object_row on proc_row.oid = object_row.signature::pg_catalog.regprocedure
   where object_row.runtime_role is not null
     and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like '%Closed outcomes:%'),
-  4, 'each door that answers an outcome states its closed outcomes');
+  6, 'each door that answers an outcome states its closed outcomes');
 
 -- ---------------------------------------------------------------------------
 -- The tables
 -- ---------------------------------------------------------------------------
 
 select is((select pg_catalog.count(*)::integer from cf_tables as table_row
-  where pg_catalog.to_regclass('app.' || table_row.name) is not null), 2, 'the two tables exist');
+  where pg_catalog.to_regclass('app.' || table_row.name) is not null), 3, 'the three tables exist');
 select is((select pg_catalog.count(*)::integer from cf_tables as table_row
   join pg_catalog.pg_class as class_row on class_row.oid = ('app.' || table_row.name)::pg_catalog.regclass
-  where class_row.relrowsecurity), 2, 'each has row-level security');
+  where class_row.relrowsecurity), 3, 'each has row-level security');
 select is((select pg_catalog.count(*)::integer
   from cf_tables as table_row
   cross join (values ('provena_web'), ('provena_worker'), ('provena_release_operator'),
@@ -125,15 +129,15 @@ select is((select pg_catalog.count(*)::integer
   cross join (values ('select'), ('insert'), ('update'), ('delete')) as privilege(privilege_name)
   where pg_catalog.has_table_privilege(runtime_role.role_name, 'app.' || table_row.name,
     privilege.privilege_name)),
-  0, 'no runtime role and not the dataset reader holds a privilege on either');
+  0, 'no runtime role and not the dataset reader holds a privilege on any of them');
 select is((select pg_catalog.string_agg(table_row.name || '=' || policy_row.polname, ',' order by table_row.name collate "C")
   from cf_tables as table_row
   join pg_catalog.pg_policy as policy_row
     on policy_row.polrelid = ('app.' || table_row.name)::pg_catalog.regclass),
-  'person_career_facts=backup_select,person_employment_stints=backup_select',
+  'career_facts_walks=backup_select,person_career_facts=backup_select,person_employment_stints=backup_select',
   'the backup role reads each through one policy');
 select is((select pg_catalog.count(*)::integer from cf_tables as table_row
-  where pg_catalog.has_table_privilege('provena_backup', 'app.' || table_row.name, 'select')), 2,
+  where pg_catalog.has_table_privilege('provena_backup', 'app.' || table_row.name, 'select')), 3,
   'and holds select on each');
 select is((select pg_catalog.max(named.length) < 63
   from (select pg_catalog.char_length(conname::text) as length from pg_catalog.pg_constraint
@@ -147,18 +151,17 @@ select is((select pg_catalog.max(named.length) < 63
 select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_row.indexname collate "C")
   from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'person_employment_stints'),
-  'person_employment_stints_company_idx,person_employment_stints_linked_idx,'
-  || 'person_employment_stints_ordinal_key,person_employment_stints_pkey,'
-  || 'person_employment_stints_source_key,person_employment_stints_span_key,'
-  || 'person_employment_stints_unlinked_domain_idx,person_employment_stints_unlinked_provider_idx',
-  'the stints have their lookup indexes and keys');
-select ok((select pg_catalog.pg_get_indexdef('app.person_employment_stints_unlinked_provider_idx'::pg_catalog.regclass))
-  like '%(provider, provider_company_id)%link_status <> ''linked''%provider_company_id IS NOT NULL%',
-  'the unlinked provider index is partial over what is not linked');
+  'person_employment_stints_company_idx,person_employment_stints_ordinal_key,'
+  || 'person_employment_stints_pkey,person_employment_stints_source_key,person_employment_stints_span_key',
+  'the stints keep the index their company foreign key needs and their keys, and the relink reads them through the primary key');
+select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_row.indexname collate "C")
+  from pg_catalog.pg_indexes as index_row
+  where index_row.schemaname = 'app' and index_row.tablename = 'career_facts_walks'),
+  'career_facts_walks_pkey', 'a walk cursor is found by its key and needs nothing else');
 select is((select pg_catalog.string_agg(trigger_row.tgname, ',' order by trigger_row.tgname collate "C")
   from pg_catalog.pg_trigger as trigger_row
   where trigger_row.tgrelid in (select pg_catalog.to_regclass('app.' || name) from cf_tables)
-    and not trigger_row.tgisinternal), null, 'neither table has a trigger');
+    and not trigger_row.tgisinternal), null, 'no table has a trigger');
 select ok((select pg_catalog.pg_get_triggerdef(trigger_row.oid)
   from pg_catalog.pg_trigger as trigger_row
   where trigger_row.tgrelid = 'app.person_profile_snapshots'::pg_catalog.regclass
@@ -252,27 +255,27 @@ begin
   return outcome;
 end
 $function$;
-create function pg_temp.pre() returns uuid[] language sql as $function$
-  select coalesce(pg_catalog.array_agg(pre_row.id), '{}'::uuid[]) from cf_pre_people as pre_row
-$function$;
 grant execute on function pg_temp.tid(integer), pg_temp.mo(), pg_temp.pmo(), pg_temp.q(text),
-  pg_temp.x(text), pg_temp.n(text), pg_temp.wj(text), pg_temp.wja(text), pg_temp.trap(text),
-  pg_temp.pre() to public;
+  pg_temp.x(text), pg_temp.n(text), pg_temp.wj(text), pg_temp.wja(text), pg_temp.trap(text) to public;
 
--- The claim door as the worker, never seeing a person that existed before the suite.
+-- The claim door as the worker, looking at up to p_scan people after p_after, which starts below every id this
+-- suite uses.
 create function pg_temp.claim(p_limit integer, p_rule integer, p_month date,
-  p_excluded uuid[] default '{}'::uuid[]) returns jsonb language sql as $function$
+  p_after uuid default pg_temp.tid(0), p_scan integer default 10000) returns jsonb language sql
+as $function$
   select pg_temp.wj(pg_catalog.format(
-    $q$select * from private.claim_people_for_career_facts(%L, %L, %L, %L::uuid[])$q$,
-    p_limit, p_rule, p_month, p_excluded || pg_temp.pre()))
+    $q$select * from private.claim_people_for_career_facts(%L, %L, %L, %L, %L::uuid)$q$,
+    p_limit, p_scan, p_rule, p_month, p_after))
 $function$;
--- A claim answer as "person:action:reason" in order, the person being the fixture number.
+-- A claim answer as "person:action:reason" in order, the person being the fixture number. A person this
+-- suite did not make is left out.
 create function pg_temp.brief(p_answer jsonb) returns text language sql as $function$
   select pg_catalog.string_agg(
     (pg_catalog.right(element.value ->> 'personId', 4)::integer)::text || ':'
       || (element.value ->> 'action') || ':' || (element.value ->> 'reason'),
     ',' order by element.position)
   from pg_catalog.jsonb_array_elements(p_answer -> 'people') with ordinality as element(value, position)
+  where (element.value ->> 'personId') like '00000000-0000-4000-8000-00000367%'
 $function$;
 create function pg_temp.write(p_person integer, p_snapshot integer, p_rule integer, p_month date,
   p_facts jsonb) returns jsonb language sql as $function$
@@ -288,7 +291,7 @@ begin
   null;
 end
 $function$;
-grant execute on function pg_temp.claim(integer, integer, date, uuid[]) to public;
+grant execute on function pg_temp.claim(integer, integer, date, uuid, integer) to public;
 grant execute on function pg_temp.brief(jsonb), pg_temp.write(integer, integer, integer, date, jsonb),
   pg_temp.outcome(jsonb), pg_temp.ign(jsonb) to public;
 
@@ -654,17 +657,46 @@ select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo())), '1:build:missing,2:
 select is(pg_temp.claim(50, 1, pg_temp.mo()) ->> 'outcome', 'claimed', 'a claim with work answers claimed');
 select is(pg_temp.brief(pg_temp.claim(3, 1, pg_temp.mo())), '1:build:missing,2:build:missing,3:build:missing',
   'the limit cuts the answer');
-select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo(),
-    array[pg_temp.tid(1), pg_temp.tid(2), pg_temp.tid(3)])),
+select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo(), pg_temp.tid(3))),
   '6:build:missing,8:build:missing,9:build:missing,10:build:missing,11:build:missing,'
   || '12:build:missing,13:build:missing,14:build:missing,15:build:missing',
-  'an excluded person is not named');
-select is(pg_temp.claim(50, 1, pg_temp.mo(), (select pg_catalog.array_agg(pg_temp.tid(n))
-    from pg_catalog.generate_series(1, 15) as person_number(n))) ->> 'outcome', 'empty',
-  'a claim with everyone excluded answers empty');
-select is(pg_temp.claim(50, 1, pg_temp.mo(), (select pg_catalog.array_agg(pg_temp.tid(n))
-    from pg_catalog.generate_series(1, 15) as person_number(n))) -> 'people', '[]'::jsonb,
-  'and names no one');
+  'a claim starts after the cursor and names no one before it');
+select is(pg_temp.claim(3, 1, pg_temp.mo()) ->> 'last_id', pg_temp.tid(3)::text,
+  'when the limit is reached the cursor is the last person named');
+select is(pg_temp.brief(pg_temp.claim(3, 1, pg_temp.mo(), pg_temp.tid(3))),
+  '6:build:missing,8:build:missing,9:build:missing',
+  'and the next claim from that cursor names the next three, so nobody due is passed over');
+select is(pg_temp.claim(50, 1, pg_temp.mo(), pg_temp.tid(0), 5) ->> 'scanned_count', '5',
+  'a claim looks at no more people than its scan limit');
+select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo(), pg_temp.tid(0), 5)),
+  '1:build:missing,2:build:missing,3:build:missing',
+  'and names only those it looked at: the import and the redacted person are not due');
+select is(pg_temp.claim(50, 1, pg_temp.mo(), pg_temp.tid(0), 5) ->> 'last_id', pg_temp.tid(5)::text,
+  'its cursor is the last person it looked at when fewer than the limit were named');
+select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo(), pg_temp.tid(5), 5)),
+  '6:build:missing,8:build:missing,9:build:missing,10:build:missing',
+  'and the next claim from it resumes at the sixth person');
+select is(pg_temp.claim(50, 1, pg_temp.mo(), pg_temp.tid(3), 1) ->> 'outcome', 'none_due',
+  'a window with nobody due answers none_due');
+select is(pg_temp.claim(50, 1, pg_temp.mo(), pg_temp.tid(3), 1) ->> 'last_id', pg_temp.tid(4)::text,
+  'and its cursor still moves past the person it looked at');
+select is(pg_temp.claim(50, 1, pg_temp.mo(), 'ffffffff-ffff-4fff-bfff-ffffffffffff') ->> 'outcome', 'done',
+  'a claim after the last person answers done');
+select is(pg_temp.claim(50, 1, pg_temp.mo(), 'ffffffff-ffff-4fff-bfff-ffffffffffff') ->> 'scanned_count', '0',
+  'having looked at no one');
+select is(pg_temp.claim(50, 1, pg_temp.mo(), 'ffffffff-ffff-4fff-bfff-ffffffffffff') -> 'people', '[]'::jsonb,
+  'and named no one');
+select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
+  where proc_row.proname = 'claim_people_for_career_facts'
+    and proc_row.prosrc like '%scan_window as materialized%' and proc_row.prosrc like '%limit p_scan_limit%'
+    and proc_row.prosrc like '%limit p_limit%'
+    and proc_row.prosrc like '%person_row.id > coalesce(p_after, ''00000000-0000-0000-0000-000000000000''::uuid)%'
+    and proc_row.prosrc not like '%p_after is null%'), 1,
+  'the claim reads its people through a window of at most the scan limit, on a range of the key that holds under a generic plan');
+select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo(), null)),
+  pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo())), 'a claim with no cursor starts at the first person');
+select is(pg_temp.claim(50, 1, pg_temp.mo(), null, 5) ->> 'scanned_count', '5',
+  'and is bounded like any other');
 
 select is(pg_temp.claim(50, 1, pg_temp.mo()) -> 'people' -> 0 ->> 'profileSnapshotId',
   pg_temp.tid(101)::text, 'a build names the snapshot to build from');
@@ -723,6 +755,10 @@ select is(pg_temp.claim(50, 1, pg_temp.mo()) -> 'people' -> 2 -> 'history' -> 'c
 select is(pg_temp.claim(50, 1, pg_temp.mo())::text ~ 'PRIVATE_', false,
   'no private sentinel is in what a claim answers');
 
+select is(pg_temp.claim(10, 1, pg_temp.mo(), pg_temp.tid(0), 0) ->> 'outcome', 'invalid_request',
+  'a scan limit of zero is refused');
+select is(pg_temp.claim(10, 1, pg_temp.mo(), pg_temp.tid(0), 10001) ->> 'outcome', 'invalid_request',
+  'a scan limit above 10000 is refused');
 select is(pg_temp.claim(0, 1, pg_temp.mo()) ->> 'outcome', 'invalid_request', 'a limit of zero is refused');
 select is(pg_temp.claim(201, 1, pg_temp.mo()) ->> 'outcome', 'invalid_request', 'a limit above 200 is refused');
 select is(pg_temp.claim(10, 0, pg_temp.mo()) ->> 'outcome', 'invalid_request', 'a rule version of zero is refused');
@@ -734,15 +770,10 @@ select is(pg_temp.claim(10, 1, (pg_temp.mo() - interval '2 months')::date) ->> '
   'a figures month two months back is refused');
 select is(pg_temp.claim(10, 1, (pg_temp.mo() + interval '1 month')::date) ->> 'outcome', 'invalid_request',
   'a figures month in the future is refused');
-select is(pg_temp.wj($q$select * from private.claim_people_for_career_facts(10, 1, null,
-    '{}'::uuid[])$q$) ->> 'outcome', 'invalid_request', 'a missing figures date is refused');
-select is(pg_temp.wj(pg_catalog.format($q$select * from private.claim_people_for_career_facts(10, 1,
-    %L, array[null]::uuid[])$q$, pg_temp.mo())) ->> 'outcome', 'invalid_request',
-  'an excluded list with a null id is refused');
-select is(pg_temp.wj(pg_catalog.format($q$select * from private.claim_people_for_career_facts(10, 1,
-    %L, (select pg_catalog.array_agg(pg_catalog.gen_random_uuid())
-      from pg_catalog.generate_series(1, 2001)))$q$, pg_temp.mo())) ->> 'outcome', 'invalid_request',
-  'more than 2000 excluded ids are refused');
+select is(pg_temp.wj($q$select * from private.claim_people_for_career_facts(10, 5, 1, null,
+    null)$q$) ->> 'outcome', 'invalid_request', 'a missing figures date is refused');
+select is(pg_temp.wj(pg_catalog.format($q$select * from private.claim_people_for_career_facts(null, 5, 1,
+    %L, null)$q$, pg_temp.mo())) ->> 'outcome', 'invalid_request', 'a missing limit is refused');
 select is(pg_temp.claim(10, 1, pg_temp.pmo()) ->> 'outcome', 'claimed',
   'the previous month is an allowed figures month');
 
@@ -808,9 +839,7 @@ select is(pg_temp.write(3, 103, 1, pg_temp.pmo(), pg_temp.facts(pg_catalog.jsonb
   'an Exa history is written for the previous month');
 select is(pg_temp.q($q$select link_status || ':' || link_kind from app.person_employment_stints
   where person_id = pg_temp.tid(3)$q$), 'linked:exa_id', 'and an Exa company id links as an Exa id');
-select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo(), array[pg_temp.tid(6), pg_temp.tid(8), pg_temp.tid(9),
-    pg_temp.tid(10), pg_temp.tid(11), pg_temp.tid(12), pg_temp.tid(13), pg_temp.tid(14),
-    pg_temp.tid(15)])),
+select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo(), pg_temp.tid(2), 1)),
   '3:build:month_changed', 'a person whose figures are of an earlier month is due as month_changed');
 select is(pg_temp.write(3, 103, 1, pg_temp.mo(), pg_temp.facts(pg_catalog.jsonb_build_array(
     pg_temp.stint(1, 'current', 0, 1, 1, pg_catalog.jsonb_build_object(
@@ -991,7 +1020,7 @@ select is(pg_temp.n($q$select count(*) from app.person_career_facts where person
   0, 'and gets no facts');
 
 -- ---------------------------------------------------------------------------
--- The claim's other bands, and the order
+-- The claim's other reasons, and the order
 -- ---------------------------------------------------------------------------
 
 -- Person 6 is merged after facts were written; person 9 gets a snapshot an import wrote.
@@ -1005,19 +1034,19 @@ select pg_temp.x($q$update app.person_career_facts set figures_as_of = pg_temp.p
   where person_id = pg_temp.tid(12)$q$);
 
 select is(pg_temp.brief(pg_temp.claim(50, 1, pg_temp.mo())),
-  '6:delete:merged,9:delete:snapshot_unusable,1:build:snapshot_changed,12:build:month_changed',
-  'delete comes first, then a changed snapshot and a changed month, each by person');
-select is(pg_temp.claim(50, 1, pg_temp.mo()) -> 'people' -> 0 -> 'history', 'null'::jsonb,
+  '1:build:snapshot_changed,6:delete:merged,9:delete:snapshot_unusable,12:build:month_changed',
+  'a changed snapshot, a merged person, an unusable snapshot and a changed month are named in person order');
+select is(pg_temp.claim(50, 1, pg_temp.mo()) -> 'people' -> 1 -> 'history', 'null'::jsonb,
   'a delete carries no history');
-select is(pg_temp.claim(50, 1, pg_temp.mo()) -> 'people' -> 0 -> 'profileSnapshotId', 'null'::jsonb,
+select is(pg_temp.claim(50, 1, pg_temp.mo()) -> 'people' -> 1 -> 'profileSnapshotId', 'null'::jsonb,
   'and no snapshot');
-select is(pg_temp.claim(50, 1, pg_temp.mo()) -> 'people' -> 2 ->> 'profileSnapshotId',
+select is(pg_temp.claim(50, 1, pg_temp.mo()) -> 'people' -> 0 ->> 'profileSnapshotId',
   pg_temp.tid(201)::text, 'a changed snapshot names the new one');
 select is(pg_temp.brief(pg_temp.claim(50, 2, pg_temp.mo())),
-  '6:delete:merged,9:delete:snapshot_unusable,1:build:snapshot_changed,'
-  || '3:build:rule_changed,8:build:rule_changed,11:build:rule_changed,'
-  || '12:build:rule_changed,13:build:rule_changed,15:build:rule_changed',
-  'a higher rule version makes every older row due, after a changed snapshot');
+  '1:build:snapshot_changed,3:build:rule_changed,6:delete:merged,8:build:rule_changed,'
+  || '9:delete:snapshot_unusable,11:build:rule_changed,12:build:rule_changed,'
+  || '13:build:rule_changed,15:build:rule_changed',
+  'a higher rule version makes every older row due, and a changed snapshot keeps its own reason');
 select is(pg_temp.brief(pg_temp.claim(50, 2, pg_temp.mo())) like '%10:build%', false,
   'and not a row already built under it');
 
@@ -1087,26 +1116,59 @@ select is(pg_temp.n($q$select count(*) from app.person_career_facts where person
 -- Relink
 -- ---------------------------------------------------------------------------
 
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(0)$q$) ->> 'outcome',
-  'invalid_request', 'a relink limit of zero is refused');
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(2001)$q$) ->> 'outcome',
-  'invalid_request', 'a relink limit above 2000 is refused');
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(null)$q$) ->> 'outcome',
+create function pg_temp.relink(p_limit integer default 5000, p_after uuid default null)
+returns jsonb language sql as $function$
+  select pg_temp.wj(pg_catalog.format(
+    $q$select * from private.relink_person_employment_stints(%L, %L::uuid)$q$, p_limit, p_after))
+$function$;
+-- Walks the stints with the cursor, p_limit at a time, until a call finds none; how it went in json.
+create function pg_temp.walk(p_limit integer) returns jsonb language plpgsql as $function$
+declare
+  cursor_id uuid;
+  answer jsonb;
+  rounds integer := 0;
+  scanned integer := 0;
+  most integer := 0;
+  relinked integer := 0;
+begin
+  loop
+    answer := pg_temp.relink(p_limit, cursor_id);
+    exit when answer ->> 'outcome' = 'empty' or rounds >= 200;
+    rounds := rounds + 1;
+    scanned := scanned + (answer ->> 'scanned_count')::integer;
+    if (answer ->> 'scanned_count')::integer > most then
+      most := (answer ->> 'scanned_count')::integer;
+    end if;
+    relinked := relinked + (answer ->> 'relinked_count')::integer;
+    cursor_id := (answer ->> 'last_id')::uuid;
+  end loop;
+  return pg_catalog.jsonb_build_object(
+    'rounds', rounds, 'scanned', scanned, 'most', most, 'relinked', relinked);
+end
+$function$;
+grant execute on function pg_temp.relink(integer, uuid), pg_temp.walk(integer) to public;
+
+select is(pg_temp.relink(0) ->> 'outcome', 'invalid_request', 'a relink limit of zero is refused');
+select is(pg_temp.relink(10001) ->> 'outcome', 'invalid_request', 'a relink limit above 10000 is refused');
+select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(null, null)$q$) ->> 'outcome',
   'invalid_request', 'a missing relink limit is refused');
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(10)$q$),
-  '{"outcome": "empty", "relinked_count": 0}'::jsonb, 'with no identifier changed nothing is relinked');
+select is(pg_temp.relink() ->> 'outcome', 'unchanged', 'with no identifier changed nothing is relinked');
+select is((pg_temp.relink() ->> 'scanned_count')::integer,
+  pg_temp.n($q$select count(*) from app.person_employment_stints$q$),
+  'the window holds every stint when the limit is larger than the table');
+select is(pg_temp.relink() ->> 'relinked_count', '0', 'and none is updated');
+select is(pg_temp.relink() ->> 'skipped_count', '0', 'and none was held by another transaction');
 select pg_temp.x($q$insert into app.market_company_identifiers (market_company_id, kind, value, source)
   values (pg_temp.tid(9003), 'crust_id', '424242', 'member')$q$);
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(10)$q$),
-  '{"outcome": "relinked", "relinked_count": 1}'::jsonb,
+select is(pg_temp.relink() - 'last_id' - 'scanned_count',
+  '{"outcome": "relinked", "relinked_count": 1, "skipped_count": 0}'::jsonb,
   'an identifier attached after the write links the stint it names');
 select is(pg_temp.q($q$select link_status || ':' || link_kind || ':' || (market_company_id = pg_temp.tid(9003))
   from app.person_employment_stints where person_id = pg_temp.tid(1) and ordinal = 1$q$),
   'linked:crust_id:true', 'to that company');
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(10)$q$) ->> 'outcome', 'empty',
-  'a replay finds nothing to change');
+select is(pg_temp.relink() ->> 'outcome', 'unchanged', 'a replay finds nothing to change');
 select pg_temp.x($q$delete from app.market_company_identifiers where kind = 'crust_id' and value = '424242'$q$);
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(10)$q$) ->> 'relinked_count',
+select is(pg_temp.relink() ->> 'relinked_count',
   '1', 'an identifier that is gone unlinks the stint');
 select is(pg_temp.q($q$select link_status || ':' || coalesce(link_kind, '-') from app.person_employment_stints
   where person_id = pg_temp.tid(1) and ordinal = 1$q$), 'unlinked:-', 'back to unlinked');
@@ -1118,22 +1180,216 @@ select is(pg_temp.q($q$select link_status || ':' || link_kind || ':' || (market_
   'a stint whose id nobody holds links by its domain');
 select pg_temp.x($q$insert into app.market_company_identifiers (market_company_id, kind, value, source)
   values (pg_temp.tid(9002), 'crust_id', '777', 'member')$q$);
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(10)$q$),
-  '{"outcome": "relinked", "relinked_count": 1}'::jsonb,
+select is(pg_temp.relink() ->> 'relinked_count', '1',
   'a second company taking the id makes the stint a conflict');
 select is(pg_temp.q($q$select link_status || ':' || coalesce(link_kind, '-') || ':'
   || coalesce(market_company_id::text, '-') from app.person_employment_stints
   where person_id = pg_temp.tid(12)$q$), 'conflict:-:-', 'which links to neither');
 select pg_temp.x($q$delete from app.market_company_identifiers where kind = 'crust_id' and value = '777'$q$);
-select is(pg_temp.wj($q$select * from private.relink_person_employment_stints(10)$q$) ->> 'relinked_count',
+select is(pg_temp.relink() ->> 'relinked_count',
   '1', 'and the conflict clears when the second holder goes');
 select is(pg_temp.q($q$select link_kind from app.person_employment_stints
   where person_id = pg_temp.tid(12)$q$), 'domain', 'to the domain link again');
+
+-- The window is the next stints by key, whatever they are, and the walk resumes from the cursor.
+create function pg_temp.nth_stint(p_n integer) returns uuid language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select id::text from app.person_employment_stints
+    order by id offset %s limit 1$q$, p_n - 1))::uuid
+$function$;
+grant execute on function pg_temp.nth_stint(integer) to public;
+select is(pg_temp.relink(2) ->> 'scanned_count', '2', 'a relink looks at no more stints than its limit');
+select is(pg_temp.relink(2) ->> 'last_id', pg_temp.nth_stint(2)::text,
+  'its cursor is the second stint in id order');
+select is(pg_temp.relink(1) ->> 'last_id', pg_temp.nth_stint(1)::text,
+  'a window of one holds the first stint by id, a candidate or not');
+select is(pg_temp.relink(1) ->> 'outcome', 'unchanged',
+  'so a window of stints that no identifier matches changes nothing and still moves on');
+select is(pg_temp.relink(2, pg_temp.nth_stint(2)) ->> 'last_id', pg_temp.nth_stint(4)::text,
+  'and the next call resumes after it, at the third and fourth');
+select is(pg_temp.relink(2, pg_temp.nth_stint(2)) ->> 'scanned_count', '2',
+  'looking at two stints more');
+select is(pg_temp.relink(5000, (select id from app.person_employment_stints order by id desc limit 1)) ->> 'outcome',
+  'empty', 'a window after the last stint is empty');
+select is(pg_temp.relink(5000, (select id from app.person_employment_stints order by id desc limit 1)) ->> 'last_id',
+  null, 'and has no cursor');
+select is(pg_temp.relink(5000, null) ->> 'scanned_count', pg_temp.relink() ->> 'scanned_count',
+  'a missing cursor and none given start at the first stint');
+select pg_temp.x($q$insert into app.market_company_identifiers (market_company_id, kind, value, source)
+  values (pg_temp.tid(9003), 'crust_id', '424242', 'member')$q$);
+create temporary table cf_walk (answer jsonb, stints integer) on commit drop;
+grant all on cf_walk to public;
+insert into cf_walk (answer, stints)
+  select pg_temp.walk(2),
+    pg_temp.n($q$select count(*) from app.person_employment_stints$q$);
+select is((select (answer ->> 'most')::integer from cf_walk), 2,
+  'a walk of many calls never looks at more stints in one call than the limit');
+select is((select (answer ->> 'scanned')::integer from cf_walk), (select stints from cf_walk),
+  'and looks at every stint once, an unlinked one an identifier now matches among them');
+select is((select (answer ->> 'relinked')::integer from cf_walk), 1, 'and relinks the one that changed');
+select is((select (answer ->> 'rounds')::integer > 2 from cf_walk), true, 'in more than two calls');
+select pg_temp.x($q$delete from app.market_company_identifiers where kind = 'crust_id' and value = '424242'$q$);
+select is(pg_temp.walk(5000) ->> 'relinked', '1', 'a walk with a large limit puts it back in one call');
 select is(pg_temp.n($q$select count(*) from pg_catalog.pg_proc as proc_row
   where proc_row.proname = 'relink_person_employment_stints'
+    and proc_row.prosrc like '%stint_window as materialized%'
+    and proc_row.prosrc like '%order by window_row.id%limit p_limit%'
+    and proc_row.prosrc like '%window_row.id > coalesce(p_after, ''00000000-0000-0000-0000-000000000000''::uuid)%'
     and proc_row.prosrc like '%for update of stint_row skip locked%'
-    and proc_row.prosrc like '%limit p_limit%'$q$), 1,
-  'the relink locks the stints it changes, skipping a locked one, and is bounded by its limit');
+    and proc_row.prosrc not like '%p_after is null%'$q$), 1,
+  'the relink takes its window of stints by key before it reads an identifier, and locks the stints it changes, skipping a locked one');
+
+-- The cursor conditions are ranges of the key under a generic plan, which a pooled session reaches after five calls.
+create function pg_temp.generic_plan(p_sql text) returns text language plpgsql as $function$
+declare plan_line text; plan_text text := '';
+begin
+  set local plan_cache_mode = force_generic_plan;
+  set local enable_seqscan = off;
+  execute p_sql;
+  for plan_line in execute 'explain execute cf_window(null, 3)' loop
+    plan_text := plan_text || plan_line || E'\n';
+  end loop;
+  deallocate cf_window;
+  reset enable_seqscan;
+  reset plan_cache_mode;
+  return plan_text;
+end
+$function$;
+grant execute on function pg_temp.generic_plan(text) to public;
+select ok(pg_temp.generic_plan($q$prepare cf_window(uuid, integer) as
+  select person_row.id from app.people as person_row
+  where person_row.id > coalesce($1, '00000000-0000-0000-0000-000000000000'::uuid)
+  order by person_row.id limit $2$q$)
+  like '%Index Cond: (id > COALESCE($1,%', 'the claim''s window is an index range of the people key under a generic plan');
+select ok(pg_temp.generic_plan($q$prepare cf_window(uuid, integer) as
+  select window_row.id from app.person_employment_stints as window_row
+  where window_row.id > coalesce($1, '00000000-0000-0000-0000-000000000000'::uuid)
+  order by window_row.id limit $2$q$)
+  like '%Index Cond: (id > COALESCE($1,%', 'and the relink''s is an index range of the stints key');
+select ok(pg_temp.generic_plan($q$prepare cf_window(uuid, integer) as
+  select person_row.id from app.people as person_row
+  where $1 is null or person_row.id > $1
+  order by person_row.id limit $2$q$)
+  not like '%Index Cond: (id > $1)%', 'while an or-null condition is not, the form this replaces');
+
+-- The walk cursors: kept in the database, moved forward from the cursor a step started at, reset when a walk ends.
+select pg_temp.x($q$delete from app.career_facts_walks$q$);
+create function pg_temp.read_walk(p_walk text) returns jsonb language sql as $function$
+  select pg_temp.wj(pg_catalog.format($q$select * from private.read_career_facts_walk(%L)$q$, p_walk))
+$function$;
+create function pg_temp.advance(p_walk text, p_from uuid, p_to uuid) returns jsonb language sql as $function$
+  select pg_temp.wj(pg_catalog.format(
+    $q$select * from private.advance_career_facts_walk(%L, %L::uuid, %L::uuid)$q$, p_walk, p_from, p_to))
+$function$;
+grant execute on function pg_temp.read_walk(text), pg_temp.advance(text, uuid, uuid) to public;
+
+select is(pg_temp.read_walk('career_facts_derive'), '{"outcome": "read", "after_id": null}'::jsonb,
+  'a walk with no row is at its start');
+select is(pg_temp.read_walk('nonsense') ->> 'outcome', 'invalid_request', 'an unknown walk cannot be read');
+select is(pg_temp.read_walk(null) ->> 'outcome', 'invalid_request', 'nor a missing one');
+select is(pg_temp.advance('nonsense', null, pg_temp.tid(5)) ->> 'outcome', 'invalid_request',
+  'or advanced');
+select is(pg_temp.n($q$select count(*) from app.career_facts_walks$q$), 0, 'and neither made a row');
+select is(pg_temp.advance('career_facts_derive', null, pg_temp.tid(5)),
+  pg_catalog.jsonb_build_object('outcome', 'advanced', 'after_id', pg_temp.tid(5)),
+  'a walk at its start advances to the last id a door answered');
+select is(pg_temp.read_walk('career_facts_derive') ->> 'after_id', pg_temp.tid(5)::text,
+  'and the next run reads that cursor');
+select is(pg_temp.advance('career_facts_derive', null, pg_temp.tid(7)),
+  pg_catalog.jsonb_build_object('outcome', 'stale', 'after_id', pg_temp.tid(5)),
+  'a retried step that started from the start finds the cursor moved, and changes nothing');
+select is(pg_temp.advance('career_facts_derive', pg_temp.tid(5), pg_temp.tid(5)) ->> 'outcome', 'invalid_request',
+  'a cursor does not stay where it is when it is called an advance');
+select is(pg_temp.advance('career_facts_derive', pg_temp.tid(5), pg_temp.tid(3)) ->> 'outcome', 'invalid_request',
+  'and never moves backward');
+select is(pg_temp.read_walk('career_facts_derive') ->> 'after_id', pg_temp.tid(5)::text,
+  'so a refused call leaves the cursor where it was');
+select is(pg_temp.advance('career_facts_derive', pg_temp.tid(2), pg_temp.tid(9)) ->> 'outcome', 'stale',
+  'a step that started from another cursor is stale even when it would move forward');
+select is(pg_temp.advance('career_facts_derive', pg_temp.tid(5), pg_temp.tid(9)) ->> 'outcome', 'advanced',
+  'a step that started from the cursor moves it on');
+select is(pg_temp.advance('stint_relink', null, pg_temp.tid(2)) ->> 'outcome', 'advanced',
+  'the other walk moves on its own');
+select is(pg_temp.read_walk('career_facts_derive') ->> 'after_id', pg_temp.tid(9)::text,
+  'and does not move the first');
+select is(pg_temp.advance('career_facts_derive', pg_temp.tid(5), null) ->> 'outcome', 'stale',
+  'a walk that ended, reported by a step that started behind the cursor, does not reset it');
+select is(pg_temp.advance('career_facts_derive', pg_temp.tid(9), null),
+  '{"outcome": "finished", "after_id": null}'::jsonb, 'a walk that ended resets to the start');
+select is(pg_temp.read_walk('career_facts_derive') ->> 'after_id', null, 'which the next run reads');
+select is(pg_temp.advance('career_facts_derive', pg_temp.tid(9), null) ->> 'outcome', 'stale',
+  'a retried reset changes nothing');
+select is(pg_temp.advance('career_facts_derive', null, null) ->> 'outcome', 'finished',
+  'and a reset at the start is quietly the same');
+select is(pg_temp.read_walk('stint_relink') ->> 'after_id', pg_temp.tid(2)::text, 'the other walk is where it was');
+select is(pg_temp.n($q$select count(*) from app.career_facts_walks where updated_at is not null$q$), 2,
+  'each walk has one row, stamped');
+
+-- A run of rounds over the doors resumes where the last stopped and starts over after the end.
+create function pg_temp.derive_round(p_scan integer) returns jsonb language plpgsql as $function$
+declare cursor_id uuid; answer jsonb; moved jsonb;
+begin
+  cursor_id := (pg_temp.read_walk('career_facts_derive') ->> 'after_id')::uuid;
+  answer := pg_temp.claim(200, 1, pg_temp.mo(), cursor_id, p_scan);
+  moved := pg_temp.advance('career_facts_derive', cursor_id,
+    case when answer ->> 'outcome' = 'done' then null else (answer ->> 'last_id')::uuid end);
+  return pg_catalog.jsonb_build_object('outcome', answer ->> 'outcome',
+    'scanned', (answer ->> 'scanned_count')::integer, 'walk', moved ->> 'outcome', 'from', cursor_id);
+end
+$function$;
+create function pg_temp.relink_round(p_limit integer) returns jsonb language plpgsql as $function$
+declare cursor_id uuid; answer jsonb; moved jsonb;
+begin
+  cursor_id := (pg_temp.read_walk('stint_relink') ->> 'after_id')::uuid;
+  answer := pg_temp.relink(p_limit, cursor_id);
+  moved := pg_temp.advance('stint_relink', cursor_id,
+    case when answer ->> 'outcome' = 'empty' then null else (answer ->> 'last_id')::uuid end);
+  return pg_catalog.jsonb_build_object('outcome', answer ->> 'outcome',
+    'scanned', (answer ->> 'scanned_count')::integer, 'walk', moved ->> 'outcome', 'from', cursor_id);
+end
+$function$;
+grant execute on function pg_temp.derive_round(integer), pg_temp.relink_round(integer) to public;
+select pg_temp.x($q$delete from app.career_facts_walks$q$);
+create temporary table cf_rounds (kind text, round integer, answer jsonb) on commit drop;
+grant all on cf_rounds to public;
+do $rounds$
+declare answer jsonb; round integer := 0;
+begin
+  loop
+    round := round + 1;
+    answer := pg_temp.derive_round(7);
+    insert into cf_rounds values ('derive', round, answer);
+    exit when answer ->> 'outcome' = 'done' or round >= 200;
+  end loop;
+  round := 0;
+  loop
+    round := round + 1;
+    answer := pg_temp.relink_round(3);
+    insert into cf_rounds values ('relink', round, answer);
+    exit when answer ->> 'outcome' = 'empty' or round >= 200;
+  end loop;
+end
+$rounds$;
+select is((select pg_catalog.sum((answer ->> 'scanned')::integer)::integer from cf_rounds where kind = 'derive'),
+  pg_temp.n($q$select count(*) from app.people$q$),
+  'rounds that each read the cursor, claim and advance look at every person exactly once');
+select is((select pg_catalog.max((answer ->> 'scanned')::integer) from cf_rounds where kind = 'derive'), 7,
+  'none of them looking at more than the scan limit');
+select is((select pg_catalog.count(*)::integer from cf_rounds
+  where kind = 'derive' and answer ->> 'walk' not in ('advanced', 'finished')), 0,
+  'every step moved the cursor it started from');
+select is((select answer ->> 'walk' from cf_rounds where kind = 'derive' order by round desc limit 1), 'finished',
+  'and the last, which found nobody left, reset the walk');
+select is((select answer -> 'from' from cf_rounds where kind = 'derive' and round = 2),
+  (select to_jsonb(pg_temp.q($q$select (select id from (select id from app.people order by id limit 7) as first_window
+    order by id desc limit 1)::text$q$))), 'each round after the first started where the one before stopped');
+select is(pg_temp.read_walk('career_facts_derive') ->> 'after_id', null, 'so the next run starts at the first person');
+select is((select pg_catalog.sum((answer ->> 'scanned')::integer)::integer from cf_rounds where kind = 'relink'),
+  pg_temp.n($q$select count(*) from app.person_employment_stints$q$),
+  'the stint walk looks at every stint exactly once');
+select is((select pg_catalog.count(*)::integer from cf_rounds
+  where kind = 'relink' and answer ->> 'walk' not in ('advanced', 'finished')), 0,
+  'with every step moving its cursor');
+select is(pg_temp.read_walk('stint_relink') ->> 'after_id', null, 'and the walk ending at its start');
 
 select is(pg_temp.trap(pg_catalog.format($q$delete from app.market_companies where id = %L$q$,
     pg_temp.tid(9001))), 'person_employment_stints_company_fkey',
@@ -1196,7 +1452,7 @@ select is(pg_temp.wja($q$select employer_key from private.read_unlinked_employer
   where employer_key = 'exa:exa-a'$q$), '[]'::jsonb, 'an employer a tracked company holds is not unlinked');
 select pg_temp.x($q$insert into app.market_company_identifiers (market_company_id, kind, value, source)
   values (pg_temp.tid(9002), 'crust_id', '777', 'member')$q$);
-select pg_temp.ign(pg_temp.wj($q$select * from private.relink_person_employment_stints(10)$q$));
+select pg_temp.ign(pg_temp.relink());
 select is(pg_temp.wja($q$select has_conflict from private.read_unlinked_employer_counts(10, 1)
   where employer_key = 'crust:777'$q$), '[{"has_conflict": true}]'::jsonb,
   'a group with a stint in conflict says so');

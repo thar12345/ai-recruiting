@@ -10,7 +10,7 @@
 -- The whole suite is one transaction, so every row it writes has one creation time and is undone with it.
 -- Observation rows carry the clock's instant, so a later record is a newer observation.
 begin;
-select plan(349);
+select plan(351);
 
 create temporary table ce_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -1064,6 +1064,8 @@ select pg_temp.x($q$update app.talent_intelligence_spend_days as day_row
 select is(pg_temp.admit('exa-366-e6', 'enrich', '366206') ->> 'outcome', 'cap_reached',
   'a call that does not fit under the day''s cap answers cap_reached');
 select is(pg_temp.fcount('exa-366-e6'), 0, 'and writes no fetch row');
+select is(pg_temp.q($q$select next_allowed_at::text from app.crust_token_rate_gate where singleton$q$),
+  '-infinity', 'and takes no pacing slot, which the open pacing still shows');
 select is((select pg_catalog.count(*)::integer from app.talent_intelligence_spend_reservations
     where idempotency_key like 'market-company-enrichment:%'
       and idempotency_key not in (select 'market-company-enrichment:' || id::text
@@ -1087,6 +1089,8 @@ select is(pg_temp.save('{"company_enrichment_daily_limit_micro_usd": 0}'), 'chan
 select is(pg_temp.admit('exa-366-s1', 'enrich', '366301') ->> 'outcome', 'daily_limit_reached',
   'and a call answers daily_limit_reached');
 select is(pg_temp.fcount('exa-366-s1'), 0, 'writing nothing');
+select is(pg_temp.q($q$select next_allowed_at::text from app.crust_token_rate_gate where singleton$q$),
+  '-infinity', 'and takes no pacing slot');
 select is(pg_temp.save('{"company_enrichment_daily_limit_micro_usd": 99999999999}'), 'invalid_request',
   'a limit is held to its bound');
 create function pg_temp.share() returns bigint language sql as $function$

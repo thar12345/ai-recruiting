@@ -660,13 +660,35 @@ describe("runMarketCompanyEnrichmentStep", () => {
           ? { outcome: "invalid_request", rowsAdded: null }
           : { outcome: "recorded", rowsAdded: null },
     });
-    const result = await step(doors, provider());
+    const result = await step(
+      doors,
+      provider({ fetch: () => accepted(emptyAnswer, 1750) }),
+    );
     expect(
       doors.recordMarketCompanyEnrichment.mock.calls.map(
         ([command]) => command.outcome,
       ),
     ).toEqual(["completed", "ambiguous"]);
     expect(result.counts).toMatchObject({ ambiguous: 1, fetched: 0 });
+    // The credits the provider reported for the paid answer stay on the fallback, so the charge is the
+    // reported one and not the reserve.
+    expect(doors.recordMarketCompanyEnrichment.mock.calls[1]![0]).toMatchObject(
+      { creditsUsedMilli: 1750, outcome: "ambiguous" },
+    );
+  });
+
+  it("keeps an unreported charge unreported on the fallback", async () => {
+    const doors = makeDoors({
+      claims: [claimed([known(1)])],
+      record: (command) =>
+        command.outcome === "completed"
+          ? { outcome: "invalid_request", rowsAdded: null }
+          : { outcome: "recorded", rowsAdded: null },
+    });
+    await step(doors, provider({ fetch: () => accepted(emptyAnswer, null) }));
+    expect(doors.recordMarketCompanyEnrichment.mock.calls[1]![0]).toMatchObject(
+      { creditsUsedMilli: null, outcome: "ambiguous" },
+    );
   });
 
   it("throws when even the fallback is refused, and when the fetch has gone missing", async () => {

@@ -21,16 +21,22 @@ set search_path = '';
 -- facts come only from the survivor's own current snapshot.
 --
 -- Doors, all worker only, none of which raises for a business refusal:
---   private.claim_people_for_career_facts      names the people whose facts are missing or disagree with their state
+--   private.claim_people_for_career_facts      names, in id order after a cursor, the people whose facts are missing or stale
 --   private.write_person_career_facts          replaces a person's facts and stints from one built payload
 --   private.delete_person_career_facts         deletes the facts of a person who is merged or has no usable snapshot
---   private.relink_person_employment_stints    re-reads the exact identifiers for the stints whose link would change
+--   private.relink_person_employment_stints    re-reads the exact identifiers of the next stints after a cursor
 --   private.read_unlinked_employer_counts      the employers most people list that no tracked company holds
+--   private.read_career_facts_walk             where a walk of the people or the stints last stopped
+--   private.advance_career_facts_walk          moves that cursor forward, or resets it when the walk ended
+--
+-- The claim and the relink read a bounded window after a cursor, so one run of a cron covers a bounded number of
+-- rows. Each walk's cursor is kept in app.career_facts_walks, so the next run resumes where the last stopped
+-- and the whole table is covered over successive runs instead of its first rows being read again each time.
 --
 -- Lock order. write: the snapshot row for share, then the person's facts row, then its stints; the people row
 -- is read without a lock. Redaction (the existing doors): the snapshot row for update, skipping a locked one,
 -- then the trigger deletes the facts row and its stints. Delete: the facts row for update. Relink: the stint
--- rows for update, skipping a locked one, and nothing else. A stint takes a key share of its market company
+-- rows for update, skipping a locked one, and nothing else. Advance: the one row of its walk. A stint takes a key share of its market company
 -- when its link is set; no market door waits on a career row, so the order has no cycle. A write that holds
 -- the snapshot share makes a concurrent redaction skip that snapshot until its next run, and a redaction
 -- that holds the snapshot makes the write wait and then answer snapshot_redacted.
@@ -66,6 +72,7 @@ begin
   end if;
   if pg_catalog.to_regclass('app.person_career_facts') is not null
     or pg_catalog.to_regclass('app.person_employment_stints') is not null
+    or pg_catalog.to_regclass('app.career_facts_walks') is not null
     or exists (
       select 1 from pg_catalog.pg_trigger as trigger_row
       where trigger_row.tgname = 'person_profile_snapshots_career_facts_redaction')
@@ -77,6 +84,7 @@ begin
           or proc_row.proname like '%person\_employment%'
           or proc_row.proname like 'career\_facts\_%'
           or proc_row.proname like 'career\_history\_%'
+          or proc_row.proname like '%career\_facts\_walk%'
           or proc_row.proname in (
             'claim_people_for_career_facts', 'read_unlinked_employer_counts',
             'delete_redacted_person_career_facts')))
@@ -347,15 +355,23 @@ comment on column app.person_employment_stints.span_end_month is
 create index person_employment_stints_company_idx
   on app.person_employment_stints (market_company_id)
   where market_company_id is not null;
-create index person_employment_stints_unlinked_provider_idx
-  on app.person_employment_stints (provider, provider_company_id)
-  where link_status <> 'linked' and provider_company_id is not null;
-create index person_employment_stints_unlinked_domain_idx
-  on app.person_employment_stints (employer_domain)
-  where link_status <> 'linked' and employer_domain is not null;
-create index person_employment_stints_linked_idx
-  on app.person_employment_stints (id)
-  where link_status = 'linked';
+
+create table app.career_facts_walks (
+  walk text not null,
+  after_id uuid,
+  updated_at timestamptz not null default transaction_timestamp(),
+  constraint career_facts_walks_pkey primary key (walk),
+  constraint career_facts_walks_walk_check check (walk in ('career_facts_derive', 'stint_relink'))
+);
+
+comment on table app.career_facts_walks is
+  'PRO-759. One row per walk over a table the career facts crons read in id order, holding where the last run stopped, so the next run resumes there instead of reading the first rows again. A cursor only: it names no person and no stint is read through it. Written only by private.advance_career_facts_walk. A missing row is the start of the walk. Not part of the training dataset.';
+comment on column app.career_facts_walks.walk is
+  'career_facts_derive walks app.people for the derive cron, stint_relink walks app.person_employment_stints for the sweep.';
+comment on column app.career_facts_walks.after_id is
+  'The id the next window starts after, a person for career_facts_derive and a stint for stint_relink. Null at the start of a walk. It only moves forward, and returns to null when a window found no row after it. No foreign key: the row it names may be deleted and the walk simply continues past it.';
+comment on column app.career_facts_walks.updated_at is
+  'When the cursor last moved, or was reset.';
 
 -- ---------------------------------------------------------------------------
 -- 3. Row level security: the backup role reads, no runtime holds a table privilege
@@ -364,7 +380,7 @@ create index person_employment_stints_linked_idx
 do $tables$
 declare table_name text;
 begin
-  foreach table_name in array array['person_career_facts', 'person_employment_stints'] loop
+  foreach table_name in array array['person_career_facts', 'person_employment_stints', 'career_facts_walks'] loop
     execute pg_catalog.format(
       'alter table app.%I enable row level security', table_name
     );
@@ -829,29 +845,35 @@ create trigger person_profile_snapshots_career_facts_redaction
 -- 5. Worker doors
 -- ---------------------------------------------------------------------------
 
--- Names up to p_limit people whose facts are missing or disagree with their state, serving a person who must
--- lose their facts first. It holds no lock and no lease: one derive run works at a time and every write is a
--- compare-and-set, so a claim is only a suggestion of who is due.
+-- Looks at the next p_scan_limit people after p_after, in person id order, and names up to p_limit of them
+-- whose facts are missing or disagree with their state. A call reads at most p_scan_limit people however many
+-- there are, so a run walks the table in steps that each stay well inside a statement timeout, with the
+-- cursor the caller carries from one call to the next. It holds no lock and no lease: one derive run works at
+-- a time and every write is a compare-and-set, so a claim is only a suggestion of who is due.
 --
 -- delete: the person has facts and is merged (reason merged), or has no current snapshot or one that is no
 -- longer usable (snapshot_unusable). build: the person is not merged, their current snapshot is usable and
 -- their facts are missing (missing), name another snapshot (snapshot_changed), were built by an older rule
--- version (rule_changed) or count figures to an earlier month (month_changed). Order: delete, then those
--- reasons in that order, then person id. p_excluded holds the people this run could not settle, so a run
--- always ends.
+-- version (rule_changed) or count figures to an earlier month (month_changed).
 --
 -- people is [{personId, action, reason, profileSnapshotId, history}]. history is null for a delete, and for
 -- a build is private.career_history_of_snapshot: the provider, the schema version, the collection evidence
--- and the jobs, with no name, school, location, text, link or contact detail. p_limit is 1 to 200,
--- p_rule_version 1 to 32767, p_figures_as_of the first day of the current UTC month or the one before, and
--- p_excluded at most 2000 ids with none null, else invalid_request. Outcomes: claimed, empty, invalid_request.
+-- and the jobs, with no name, school, location, text, link or contact detail. last_id is where the next call
+-- starts: the last person named when p_limit people were named, else the last person looked at, so nobody
+-- due is passed over. The window is the next p_scan_limit people by primary key, taken before anything else is
+-- read, so a call looks at that many people however many are already built. A null p_after is read as the
+-- smallest uuid, so the condition is a plain range on the key and stays one under a cached generic plan. scanned_count is how many people were looked at. p_limit is 1 to 200, p_scan_limit 1 to
+-- 10000, p_rule_version 1 to 32767 and p_figures_as_of the first day of the current UTC month or the one
+-- before, else invalid_request. Outcomes: claimed (people were named), none_due (people were looked at and
+-- none is due), done (nobody is left after p_after), invalid_request.
 create function private.claim_people_for_career_facts(
   p_limit integer,
+  p_scan_limit integer,
   p_rule_version integer,
   p_figures_as_of date,
-  p_excluded uuid[]
+  p_after uuid
 )
-returns table (outcome text, people jsonb)
+returns table (outcome text, people jsonb, scanned_count integer, last_id uuid)
 language plpgsql
 stable
 security definer
@@ -859,21 +881,29 @@ set search_path = ''
 as $function$
 #variable_conflict use_column
 declare
-  excluded_ids uuid[] := coalesce(p_excluded, '{}'::uuid[]);
   chosen jsonb;
+  scanned integer;
+  last_scanned uuid;
+  last_picked uuid;
+  picked_total integer;
 begin
   if p_limit is null or p_limit not between 1 and 200
+    or p_scan_limit is null or p_scan_limit not between 1 and 10000
     or p_rule_version is null or p_rule_version not between 1 and 32767
     or not private.person_career_facts_figures_month_is_valid(p_figures_as_of)
-    or pg_catalog.cardinality(excluded_ids) > 2000
-    or exists (select 1 from pg_catalog.unnest(excluded_ids) as excluded_row(id)
-      where excluded_row.id is null)
   then
-    return query select 'invalid_request'::text, null::jsonb;
+    return query select 'invalid_request'::text, null::jsonb, null::integer, null::uuid;
     return;
   end if;
 
-  with state as (
+  with scan_window as materialized (
+    select person_row.id
+    from app.people as person_row
+    where person_row.id > coalesce(p_after, '00000000-0000-0000-0000-000000000000'::uuid)
+    order by person_row.id
+    limit p_scan_limit
+  ),
+  state as (
     select person_row.id as person_id,
       person_row.merged_into_person_id is not null as is_merged,
       snapshot_row.id as snapshot_id,
@@ -888,25 +918,24 @@ begin
       facts_row.profile_snapshot_id as facts_snapshot_id,
       facts_row.rule_version as facts_rule_version,
       facts_row.figures_as_of as facts_figures_as_of
-    from app.people as person_row
+    from scan_window
+    join app.people as person_row on person_row.id = scan_window.id
     left join app.person_profile_snapshots as snapshot_row
       on snapshot_row.id = person_row.current_profile_snapshot_id
     left join app.person_career_facts as facts_row on facts_row.person_id = person_row.id
-    where not (person_row.id = any (excluded_ids))
   ),
   due as (
     select state_row.*,
       case
-        when state_row.has_facts and state_row.is_merged then 'delete'
-        when state_row.has_facts and not state_row.is_usable then 'delete'
+        when state_row.has_facts and (state_row.is_merged or not state_row.is_usable) then 'delete'
         else 'build' end as action,
       case
-        when state_row.has_facts and state_row.is_merged then 0
-        when state_row.has_facts and not state_row.is_usable then 0
-        when not state_row.has_facts then 1
-        when state_row.facts_snapshot_id <> state_row.snapshot_id then 2
-        when state_row.facts_rule_version < p_rule_version then 3
-        else 4 end as band
+        when state_row.has_facts and state_row.is_merged then 'merged'
+        when state_row.has_facts and not state_row.is_usable then 'snapshot_unusable'
+        when not state_row.has_facts then 'missing'
+        when state_row.facts_snapshot_id <> state_row.snapshot_id then 'snapshot_changed'
+        when state_row.facts_rule_version < p_rule_version then 'rule_changed'
+        else 'month_changed' end as reason
     from state as state_row
     where (state_row.has_facts and (state_row.is_merged or not state_row.is_usable))
       or (not state_row.is_merged and state_row.is_usable
@@ -918,30 +947,33 @@ begin
   picked as (
     select due_row.*
     from due as due_row
-    order by due_row.band, due_row.person_id
+    order by due_row.person_id
     limit p_limit
   )
-  select coalesce(pg_catalog.jsonb_agg(
-    pg_catalog.jsonb_build_object(
-      'personId', picked_row.person_id,
-      'action', picked_row.action,
-      'reason', case picked_row.band
-        when 0 then case when picked_row.is_merged then 'merged' else 'snapshot_unusable' end
-        when 1 then 'missing'
-        when 2 then 'snapshot_changed'
-        when 3 then 'rule_changed'
-        else 'month_changed' end,
-      'profileSnapshotId', case picked_row.action when 'build' then picked_row.snapshot_id end,
-      'history', case picked_row.action
-        when 'build' then private.career_history_of_snapshot(
-          picked_row.provider, picked_row.schema_version, picked_row.profile_json)
-        else 'null'::jsonb end)
-    order by picked_row.band, picked_row.person_id), '[]'::jsonb)
-  into chosen
-  from picked as picked_row;
+  select
+    (select pg_catalog.count(*) from scan_window),
+    (select last_window.id from scan_window as last_window order by last_window.id desc limit 1),
+    (select last_picked_row.person_id from picked as last_picked_row
+      order by last_picked_row.person_id desc limit 1),
+    (select pg_catalog.count(*) from picked as picked_row),
+    coalesce((select pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object(
+        'personId', picked_row.person_id,
+        'action', picked_row.action,
+        'reason', picked_row.reason,
+        'profileSnapshotId', case picked_row.action when 'build' then picked_row.snapshot_id end,
+        'history', case picked_row.action
+          when 'build' then private.career_history_of_snapshot(
+            picked_row.provider, picked_row.schema_version, picked_row.profile_json)
+          else 'null'::jsonb end)
+      order by picked_row.person_id)
+      from picked as picked_row), '[]'::jsonb)
+  into scanned, last_scanned, last_picked, picked_total, chosen;
 
   return query select
-    case when pg_catalog.jsonb_array_length(chosen) = 0 then 'empty' else 'claimed' end, chosen;
+    case when scanned = 0 then 'done' when picked_total = 0 then 'none_due' else 'claimed' end,
+    chosen, scanned,
+    case when picked_total = p_limit then last_picked else last_scanned end;
 end
 $function$;
 
@@ -1196,13 +1228,27 @@ begin
 end
 $function$;
 
--- Re-reads the exact identifiers for up to p_limit stints whose link would change: a stint that is linked,
--- or that an identifier now matches, and whose private.person_employment_stint_link answer differs from what
--- it stores. Candidates are found through the identifier and the partial indexes, taken in id order, and
--- locked skipping a row another transaction holds; it takes no facts or snapshot lock. p_limit is 1 to 2000,
--- else invalid_request. Outcomes: relinked (relinked_count stints were updated), empty, invalid_request.
-create function private.relink_person_employment_stints(p_limit integer)
-returns table (outcome text, relinked_count integer)
+-- Re-reads the exact identifiers of the next p_limit stints after p_after and updates the ones whose
+-- private.person_employment_stint_link answer differs from what they store. The window is the next p_limit
+-- stints by primary key, taken first and before anything else is read, so a call looks at p_limit stints
+-- however many are linked or unlinked. Inside the window a stint is a candidate when it is linked or in
+-- conflict, or when an exact identifier of its provider company id or domain now exists; the link function
+-- runs for the candidates and no others. The caller carries last_id, the last stint of the window, to the next
+-- call, so a walk covers the table in steps that each stay inside a statement timeout. Rows another
+-- transaction holds are locked skipping: they are counted in skipped_count, the cursor passes them and the
+-- next walk reads them again. It takes no facts or snapshot lock. A null p_after is read as the smallest
+-- uuid so the condition is a plain range on the key and stays one under a cached generic plan. p_limit is
+-- 1 to 10000, else invalid_request. Outcomes: relinked (relinked_count stints were updated), unchanged (none
+-- was updated; skipped_count says how many that needed updating were held), empty (no stint is left after
+-- p_after), invalid_request. scanned_count is how many stints the window held.
+create function private.relink_person_employment_stints(p_limit integer, p_after uuid)
+returns table (
+  outcome text,
+  scanned_count integer,
+  relinked_count integer,
+  skipped_count integer,
+  last_id uuid
+)
 language plpgsql
 volatile
 security definer
@@ -1210,52 +1256,134 @@ set search_path = ''
 as $function$
 #variable_conflict use_column
 declare
+  scanned integer;
+  last_scanned uuid;
+  differing integer;
   updated_count integer;
 begin
-  if p_limit is null or p_limit not between 1 and 2000 then
-    return query select 'invalid_request'::text, null::integer;
+  if p_limit is null or p_limit not between 1 and 10000 then
+    return query select 'invalid_request'::text, null::integer, null::integer, null::integer, null::uuid;
     return;
   end if;
 
-  with candidate_ids as (
-    select linked_row.id
-    from app.person_employment_stints as linked_row
-    where linked_row.link_status = 'linked'
-    union
-    select open_row.id
-    from app.person_employment_stints as open_row
-    join app.market_company_identifiers as identifier_row
-      on identifier_row.kind = case open_row.provider when 'crust' then 'crust_id' else 'exa_id' end
-      and identifier_row.value = open_row.provider_company_id
-    where open_row.link_status <> 'linked'
-    union
-    select open_row.id
-    from app.person_employment_stints as open_row
-    join app.market_company_identifiers as identifier_row
-      on identifier_row.kind = 'domain' and identifier_row.value = open_row.employer_domain
-    where open_row.link_status <> 'linked'
+  with stint_window as materialized (
+    select window_row.id, window_row.provider, window_row.provider_company_id,
+      window_row.employer_domain, window_row.link_status, window_row.market_company_id,
+      window_row.link_kind
+    from app.person_employment_stints as window_row
+    where window_row.id > coalesce(p_after, '00000000-0000-0000-0000-000000000000'::uuid)
+    order by window_row.id
+    limit p_limit
   ),
-  changed as (
+  differing_stints as materialized (
     select stint_row.id, link.link_status, link.market_company_id as company_id, link.link_kind
-    from app.person_employment_stints as stint_row
-    join candidate_ids as candidate_row on candidate_row.id = stint_row.id
+    from stint_window as stint_row
     cross join lateral private.person_employment_stint_link(
       stint_row.provider, stint_row.provider_company_id, stint_row.employer_domain) as link
-    where (link.link_status, link.market_company_id, link.link_kind)
-      is distinct from (stint_row.link_status, stint_row.market_company_id, stint_row.link_kind)
+    where (stint_row.link_status <> 'unlinked'
+        or exists (
+          select 1 from app.market_company_identifiers as identifier_row
+          where identifier_row.kind = case stint_row.provider
+              when 'crust' then 'crust_id' else 'exa_id' end
+            and identifier_row.value = stint_row.provider_company_id)
+        or exists (
+          select 1 from app.market_company_identifiers as identifier_row
+          where identifier_row.kind = 'domain'
+            and identifier_row.value = stint_row.employer_domain))
+      and (link.link_status, link.market_company_id, link.link_kind)
+        is distinct from (stint_row.link_status, stint_row.market_company_id, stint_row.link_kind)
+  ),
+  held as materialized (
+    select stint_row.id
+    from app.person_employment_stints as stint_row
+    where stint_row.id in (select differing_row.id from differing_stints as differing_row)
     order by stint_row.id
-    limit p_limit
     for update of stint_row skip locked
+  ),
+  updated as (
+    update app.person_employment_stints as stint_row set
+      link_status = differing_row.link_status,
+      market_company_id = differing_row.company_id,
+      link_kind = differing_row.link_kind
+    from differing_stints as differing_row
+    join held as held_row on held_row.id = differing_row.id
+    where stint_row.id = differing_row.id
+    returning stint_row.id
   )
-  update app.person_employment_stints as stint_row set
-    link_status = changed.link_status,
-    market_company_id = changed.company_id,
-    link_kind = changed.link_kind
-  from changed
-  where stint_row.id = changed.id;
-  get diagnostics updated_count = row_count;
+  select
+    (select pg_catalog.count(*) from stint_window),
+    (select last_window.id from stint_window as last_window order by last_window.id desc limit 1),
+    (select pg_catalog.count(*) from differing_stints),
+    (select pg_catalog.count(*) from updated)
+  into scanned, last_scanned, differing, updated_count;
 
-  return query select case when updated_count = 0 then 'empty' else 'relinked' end, updated_count;
+  if scanned = 0 then
+    return query select 'empty'::text, 0, 0, 0, null::uuid;
+    return;
+  end if;
+  return query select case when updated_count = 0 then 'unchanged' else 'relinked' end,
+    scanned, updated_count, differing - updated_count, last_scanned;
+end
+$function$;
+
+-- Where a walk stopped. p_walk is career_facts_derive or stint_relink, else invalid_request. The cursor is
+-- null when the walk has not started, has just ended, or has no row yet. Outcomes: read, invalid_request.
+create function private.read_career_facts_walk(p_walk text)
+returns table (outcome text, after_id uuid)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+#variable_conflict use_column
+begin
+  if p_walk is null or p_walk not in ('career_facts_derive', 'stint_relink') then
+    return query select 'invalid_request'::text, null::uuid;
+    return;
+  end if;
+  return query select 'read'::text,
+    (select walk_row.after_id from app.career_facts_walks as walk_row where walk_row.walk = p_walk);
+end
+$function$;
+
+-- Moves a walk's cursor from p_from, the cursor the caller's step started at, to p_to, the last id the
+-- door's answer reported, or resets it to null when p_to is null, because the walk found no row left. It is
+-- a compare-and-set: nothing moves unless the stored cursor is still p_from, so a retried step, or a second
+-- run, answers stale and changes nothing, and a cursor can only move forward: p_to must sort after p_from.
+-- The row is created on the first call. Outcomes: advanced, finished (reset to null), stale (the stored
+-- cursor was not p_from, nothing changed), invalid_request (an unknown walk, or p_to not after p_from).
+-- after_id is the cursor stored after the call.
+create function private.advance_career_facts_walk(p_walk text, p_from uuid, p_to uuid)
+returns table (outcome text, after_id uuid)
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+#variable_conflict use_column
+declare
+  changed integer;
+  stored uuid;
+begin
+  if p_walk is null or p_walk not in ('career_facts_derive', 'stint_relink')
+    or (p_to is not null and p_from is not null and p_to <= p_from)
+  then
+    return query select 'invalid_request'::text, null::uuid;
+    return;
+  end if;
+
+  insert into app.career_facts_walks (walk) values (p_walk) on conflict (walk) do nothing;
+  update app.career_facts_walks as walk_row set
+    after_id = p_to,
+    updated_at = pg_catalog.transaction_timestamp()
+  where walk_row.walk = p_walk and walk_row.after_id is not distinct from p_from;
+  get diagnostics changed = row_count;
+
+  select walk_row.after_id into stored
+  from app.career_facts_walks as walk_row where walk_row.walk = p_walk;
+  return query select
+    case when changed = 0 then 'stale' when p_to is null then 'finished' else 'advanced' end,
+    stored;
 end
 $function$;
 
@@ -1349,14 +1477,18 @@ comment on function private.person_career_facts_payload_is_valid(text, jsonb) is
   'PRO-759. Whether a built career facts payload may be stored for a snapshot of the given provider: exact keys, ranges, ordinals, span consistency and figure rules. Helper, granted to no runtime.';
 comment on function private.delete_redacted_person_career_facts() is
   'PRO-759. Trigger function: deletes the career facts of a snapshot just redacted, and of its person when it is their current snapshot, in the redaction''s transaction. Granted to no runtime.';
-comment on function private.claim_people_for_career_facts(integer, integer, date, uuid[]) is
-  'PRO-759. Names the people whose career facts are missing or disagree with their state, deletes first, with the history of the snapshot to build from (no name, school, location, text, link or contact detail). Takes no lock. Closed outcomes: claimed, empty, invalid_request. Worker only.';
+comment on function private.claim_people_for_career_facts(integer, integer, integer, date, uuid) is
+  'PRO-759. Looks at the next batch of people after a cursor in id order and names those whose career facts are missing or disagree with their state, with the history of the snapshot to build from (no name, school, location, text, link or contact detail). Reads at most its scan limit of people and takes no lock. Closed outcomes: claimed, none_due, done, invalid_request. Worker only.';
 comment on function private.write_person_career_facts(uuid, uuid, integer, date, jsonb) is
   'PRO-759. Replaces a person''s career facts and stints from a built payload, linking each stint by exact identifier. Never raises for a business refusal. Closed outcomes: written, unchanged, stale_snapshot, merged, snapshot_redacted, older_rule, not_found, invalid_request. Worker only.';
 comment on function private.delete_person_career_facts(uuid) is
   'PRO-759. Deletes the career facts of a person who is merged or has no usable current snapshot; keeps them otherwise. Closed outcomes: deleted, kept, not_found. Worker only.';
-comment on function private.relink_person_employment_stints(integer) is
-  'PRO-759. Re-reads the exact identifiers for up to a limit of stints whose link would change, skipping rows another transaction holds. Closed outcomes: relinked, empty, invalid_request. Worker only.';
+comment on function private.relink_person_employment_stints(integer, uuid) is
+  'PRO-759. Re-reads the exact identifiers of the next window of stints after a cursor in id order, taken by primary key and no larger than its limit, and updates the linked, conflicting or now-matching ones that differ, skipping rows another transaction holds and counting them. Closed outcomes: relinked, unchanged, empty, invalid_request. Worker only.';
+comment on function private.read_career_facts_walk(text) is
+  'PRO-759. Where a walk over the people or the stints last stopped; null at its start. Closed outcomes: read, invalid_request. Worker only.';
+comment on function private.advance_career_facts_walk(text, uuid, uuid) is
+  'PRO-759. Compare-and-set of a walk cursor: moves it forward from the cursor a step started at, or resets it when the walk ended. A retried step changes nothing. Closed outcomes: advanced, finished, stale, invalid_request. Worker only.';
 comment on function private.read_unlinked_employer_counts(integer, integer) is
   'PRO-759. The employers listed by at least a minimum number of people that no tracked company holds, with a person count and whether any stint is in conflict. Counts and employer names only. No rows for a limit outside 1 to 200 or a minimum outside 1 to 1000. Worker only.';
 
@@ -1375,20 +1507,24 @@ revoke all privileges on function
   private.career_facts_json_month(jsonb, jsonb),
   private.person_career_facts_payload_is_valid(text, jsonb),
   private.delete_redacted_person_career_facts(),
-  private.claim_people_for_career_facts(integer, integer, date, uuid[]),
+  private.claim_people_for_career_facts(integer, integer, integer, date, uuid),
   private.write_person_career_facts(uuid, uuid, integer, date, jsonb),
   private.delete_person_career_facts(uuid),
-  private.relink_person_employment_stints(integer),
-  private.read_unlinked_employer_counts(integer, integer)
+  private.relink_person_employment_stints(integer, uuid),
+  private.read_unlinked_employer_counts(integer, integer),
+  private.read_career_facts_walk(text),
+  private.advance_career_facts_walk(text, uuid, uuid)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_release_operator, provena_backup, provena_dataset_reader;
 
 grant execute on function
-  private.claim_people_for_career_facts(integer, integer, date, uuid[]),
+  private.claim_people_for_career_facts(integer, integer, integer, date, uuid),
   private.write_person_career_facts(uuid, uuid, integer, date, jsonb),
   private.delete_person_career_facts(uuid),
-  private.relink_person_employment_stints(integer),
-  private.read_unlinked_employer_counts(integer, integer)
+  private.relink_person_employment_stints(integer, uuid),
+  private.read_unlinked_employer_counts(integer, integer),
+  private.read_career_facts_walk(text),
+  private.advance_career_facts_walk(text, uuid, uuid)
 to provena_worker;
 
 -- ---------------------------------------------------------------------------
@@ -1401,7 +1537,7 @@ declare
   role_name text;
   table_name text;
 begin
-  foreach table_name in array array['person_career_facts', 'person_employment_stints'] loop
+  foreach table_name in array array['person_career_facts', 'person_employment_stints', 'career_facts_walks'] loop
     if not (select class_row.relrowsecurity from pg_catalog.pg_class as class_row
         where class_row.oid = pg_catalog.to_regclass('app.' || table_name))
       or (select pg_catalog.count(*) from pg_catalog.pg_policy as policy_row
@@ -1446,6 +1582,7 @@ begin
         or proc_row.proname like '%person\_employment%'
         or proc_row.proname like 'career\_facts\_%'
         or proc_row.proname like 'career\_history\_%'
+        or proc_row.proname like '%career\_facts\_walk%'
         or proc_row.proname in (
           'claim_people_for_career_facts', 'read_unlinked_employer_counts',
           'delete_redacted_person_career_facts'))
@@ -1458,7 +1595,8 @@ begin
         role_name = 'provena_worker' and function_signature.function_name in (
           'claim_people_for_career_facts', 'write_person_career_facts',
           'delete_person_career_facts', 'relink_person_employment_stints',
-          'read_unlinked_employer_counts'))
+          'read_unlinked_employer_counts', 'read_career_facts_walk',
+          'advance_career_facts_walk'))
       then
         raise exception 'A career facts function grant is wrong: % for %',
           function_signature.signature, role_name;
@@ -1472,7 +1610,8 @@ begin
         and proc_row.proname in (
           'claim_people_for_career_facts', 'write_person_career_facts',
           'delete_person_career_facts', 'relink_person_employment_stints',
-          'read_unlinked_employer_counts')) <> 5
+          'read_unlinked_employer_counts', 'read_career_facts_walk',
+          'advance_career_facts_walk')) <> 7
   then
     raise exception 'A career facts door is missing.';
   end if;
@@ -1501,8 +1640,8 @@ begin
 end
 $check$;
 
--- Purely additive for a deployed build: two new tables, a trigger that acts only when a snapshot is
--- redacted, helpers and five doors that only this release's worker calls. A deployed worker never calls
+-- Purely additive for a deployed build: three new tables, a trigger that acts only when a snapshot is
+-- redacted, helpers and seven doors that only this release's worker calls. A deployed worker never calls
 -- them, but the worker of this release does and would fail on an older database, so the worker's minimum
 -- moves to this revision. The ledger's floor and the web minimum stay where the previous head left them.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
