@@ -958,6 +958,7 @@ describe("runRoleTalentStudyStep: the sample", () => {
       outcome: "ran",
       peerTrackingCount: 5,
       resultCode: null,
+      roleId,
       status: "thin",
       studyId,
     });
