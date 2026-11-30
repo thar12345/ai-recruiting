@@ -200,7 +200,8 @@ function fixture(
           const sendingReleaseEnabled =
             profile !== "sending" &&
             profile !== "submissions" &&
-            profile !== "client_mailbox_staging";
+            profile !== "client_mailbox_staging" &&
+            profile !== "linkedin_staging";
           data = {
             status: "ready",
             schemaRevision: sourceHead,
@@ -221,7 +222,8 @@ function fixture(
                         profile === "company_brain" ||
                         profile === "chat_sourcing_exa" ||
                         profile === "client_mailbox_staging" ||
-                        profile === "client_mailbox_production"
+                        profile === "client_mailbox_production" ||
+                        profile === "linkedin_staging"
                       ? stagingMaintenanceSources[profile][
                           runtime === "worker" ? "workerMinimum" : "webMinimum"
                         ]
@@ -304,6 +306,28 @@ test("prepares each client-mailbox source with its recorded sending gate", async
     );
     assert.deepEqual(changedGate.posts, []);
   }
+});
+
+test("prepares the exact LinkedIn staging source and rejects an enabled sending gate", async () => {
+  const profile = "linkedin_staging";
+  const accepted = fixture("", profile);
+  await prepareStagingMaintenance(
+    { ...request, sourceProfile: profile },
+    env,
+    accepted.ports,
+  );
+  assert.equal(accepted.posts.length, 2);
+
+  const refused = fixture("source_gate", profile);
+  await assert.rejects(
+    prepareStagingMaintenance(
+      { ...request, sourceProfile: profile },
+      env,
+      refused.ports,
+    ),
+    /source_readiness_sending_release/u,
+  );
+  assert.deepEqual(refused.posts, []);
 });
 test("prepares only the exact Slack current-main source with the hosted Slack gate off", async () => {
   const f = fixture("", "slack");

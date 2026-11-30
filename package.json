@@ -60,7 +60,7 @@
     "lint:migration-authority": "tsx scripts/database/verify-migration-authority.ts",
     "lint:pg-catalog-names": "tsx scripts/database/verify-pg-catalog-names.ts",
     "lint:schema-compatibility": "tsx scripts/database/verify-schema-revision.ts",
-    "typecheck": "pnpm db:generate && pnpm typecheck:scripts && pnpm --recursive --if-present run typecheck",
+    "typecheck": "pnpm db:generate && pnpm typecheck:scripts && pnpm --recursive --workspace-concurrency=1 --if-present run typecheck",
     "typecheck:scripts": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --max-old-space-size=4096\" tsc --project tsconfig.scripts.json --noEmit",
     "test": "pnpm db:generate && pnpm test:scripts && pnpm --recursive --workspace-concurrency=1 --if-present run test",
     "test:auth-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-auth-member-access.ts",
