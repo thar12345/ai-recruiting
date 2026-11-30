@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "nextEligibleAt": [
+    {
+      "name": "nothing holds the person back",
+      "freshAt": null,
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": null,
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": null
+    },
+    {
+      "name": "a profile that was never checked waits the interval from its date",
+      "freshAt": "2026-01-01T00:00:00.000Z",
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": null,
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-01-31T00:00:00.000Z"
+    },
+    {
+      "name": "a profile dated at noon is eligible at noon thirty days later",
+      "freshAt": "2026-03-01T12:00:00.000Z",
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": null,
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-03-31T12:00:00.000Z"
+    },
+    {
+      "name": "a profile dated one minute before midnight is eligible one minute before midnight thirty days later",
+      "freshAt": "2026-06-01T23:59:00.000Z",
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": null,
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-07-01T23:59:00.000Z"
+    },
+    {
+      "name": "the interval is whole days across a month end",
+      "freshAt": "2026-01-31T00:00:00.000Z",
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": null,
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-03-02T00:00:00.000Z"
+    },
+    {
+      "name": "a failed dispatch later than the profile holds the person for the interval from the dispatch",
+      "freshAt": "2026-01-01T00:00:00.000Z",
+      "lastFailedDispatchAt": "2026-02-10T08:30:00.000Z",
+      "lastNotFoundAt": null,
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-03-12T08:30:00.000Z"
+    },
+    {
+      "name": "a failed dispatch earlier than the profile is overtaken by the profile",
+      "freshAt": "2026-03-01T00:00:00.000Z",
+      "lastFailedDispatchAt": "2026-01-05T00:00:00.000Z",
+      "lastNotFoundAt": null,
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-03-31T00:00:00.000Z"
+    },
+    {
+      "name": "a failed dispatch alone",
+      "freshAt": null,
+      "lastFailedDispatchAt": "2026-04-15T10:00:00.000Z",
+      "lastNotFoundAt": null,
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-05-15T10:00:00.000Z"
+    },
+    {
+      "name": "a person not found waits ninety days from the check, not the interval",
+      "freshAt": "2026-01-01T00:00:00.000Z",
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": "2026-02-01T00:00:00.000Z",
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-05-02T00:00:00.000Z"
+    },
+    {
+      "name": "a not found with no profile date waits ninety days from the check",
+      "freshAt": null,
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": "2026-03-01T00:00:00.000Z",
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-05-30T00:00:00.000Z"
+    },
+    {
+      "name": "a not found older than the profile plus interval is overtaken by it",
+      "freshAt": "2026-06-01T00:00:00.000Z",
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": "2026-01-01T00:00:00.000Z",
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-07-01T00:00:00.000Z"
+    },
+    {
+      "name": "a not found newer than the profile governs for ninety days",
+      "freshAt": "2026-01-01T00:00:00.000Z",
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": "2026-05-01T06:00:00.000Z",
+      "minIntervalDays": 30,
+      "notFoundRetryDays": 90,
+      "expected": "2026-07-30T06:00:00.000Z"
+    },
+    {
+      "name": "non default settings: a week, and a half year wait",
+      "freshAt": "2026-01-01T00:00:00.000Z",
+      "lastFailedDispatchAt": "2026-01-03T00:00:00.000Z",
+      "lastNotFoundAt": "2026-01-02T00:00:00.000Z",
+      "minIntervalDays": 7,
+      "notFoundRetryDays": 180,
+      "expected": "2026-07-01T00:00:00.000Z"
+    },
+    {
+      "name": "non default settings: a year between checks",
+      "freshAt": "2025-02-28T00:00:00.000Z",
+      "lastFailedDispatchAt": null,
+      "lastNotFoundAt": null,
+      "minIntervalDays": 365,
+      "notFoundRetryDays": 365,
+      "expected": "2026-02-28T00:00:00.000Z"
+    }
+  ]
+}

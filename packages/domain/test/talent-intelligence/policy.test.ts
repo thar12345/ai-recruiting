@@ -55,6 +55,11 @@ describe("talent intelligence policy catalogue", () => {
       "tenure_typical_from_percent",
       "tenure_longer_from_percent",
       "tenure_much_longer_from_percent",
+      "profile_refresh_stale_after_days",
+      "profile_refresh_min_interval_days",
+      "profile_refresh_not_found_retry_days",
+      "profile_refresh_reserve_micro_usd",
+      "profile_refresh_daily_limit_micro_usd",
     ]);
   });
 
@@ -68,7 +73,7 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C, and a tenure baseline of at least 10 stays at a company or 30 in a size band from the last 6 years, read as typical from 75%, longer from 125% and much longer from 200% of the usual stay", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C, and a tenure baseline of at least 10 stays at a company or 30 in a size band from the last 6 years, read as typical from 75%, longer from 125% and much longer from 200% of the usual stay, and a profile refresh of a profile older than 120 days, at most once in 30 days, 90 days after a person was not found, held at $0.60 under a $10 daily share", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
@@ -106,6 +111,11 @@ describe("talent intelligence policy catalogue", () => {
       tenure_typical_from_percent: 75,
       tenure_longer_from_percent: 125,
       tenure_much_longer_from_percent: 200,
+      profile_refresh_stale_after_days: 120,
+      profile_refresh_min_interval_days: 30,
+      profile_refresh_not_found_retry_days: 90,
+      profile_refresh_reserve_micro_usd: 600_000,
+      profile_refresh_daily_limit_micro_usd: 10_000_000,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -244,6 +254,11 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "tenure_typical_from_percent",
         "tenure_longer_from_percent",
         "tenure_much_longer_from_percent",
+        "profile_refresh_stale_after_days",
+        "profile_refresh_min_interval_days",
+        "profile_refresh_not_found_retry_days",
+        "profile_refresh_reserve_micro_usd",
+        "profile_refresh_daily_limit_micro_usd",
       ].map((setting) => ({
         setting,
         code: "missing_setting",
