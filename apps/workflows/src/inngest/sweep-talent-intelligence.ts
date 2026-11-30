@@ -34,9 +34,11 @@ const unlinkedEmployerMinimumPeople = 10;
  *
  * Then it records each Role's kind of job (its function and seniority range), because the outcome stats keep
  * their figures inside one kind of role and only TypeScript's title rules know a Role's function. Roles are
- * read in pages of 500 by key, from the first, until a page is not full or the round limit: twenty rounds
- * cover ten thousand Roles, every one each run, and the answer says when they did not. A Role whose kind
- * changed or went is written again or removed; one that did not change is left as it is.
+ * read in pages of 500 by key from a cursor the database keeps, so a run that stops at its round limit (twenty
+ * rounds, ten thousand Roles) is continued by the next one and every Role is reached whatever their number.
+ * A run ends when a page is short, which finishes a lap, or when another run holds the cursor, which is
+ * reported as busy. A Role whose kind changed or went is written again or removed; one that did not change is
+ * left as it is.
  *
  * All three steps are idempotent database work and compute only: no provider, no spend, so it runs without
  * `TALENT_INTELLIGENCE_ENABLED`. One run at a time. Retries are 8: it is cheap, and an hour is a long wait
@@ -112,7 +114,8 @@ export function createSweepTalentIntelligence(
       });
 
       const roleKinds = {
-        complete: false,
+        busy: false,
+        lapFinished: false,
         missing: 0,
         read: 0,
         recorded: 0,
@@ -120,18 +123,22 @@ export function createSweepTalentIntelligence(
         rounds: 0,
         unchanged: 0,
       };
-      let afterRoleId: string | null = null;
       for (let round = 0; round < talentRoleKindRoundsPerSweep; round += 1) {
         const page = await step.run(`record-role-kinds-${round}`, async () => {
-          const result = await recordTalentRoleKindsPage(
-            { doors: database },
-            { afterRoleId },
-          );
+          const result = await recordTalentRoleKindsPage({ doors: database });
           if (result.outcome === "invalid_request") {
             throw new Error("The role kind page was refused.");
           }
+          if (result.outcome === "busy") {
+            workflowsLogger.info(
+              { outcome: result.outcome, round },
+              "talent_intelligence_sweep_role_kinds",
+            );
+            return result;
+          }
           workflowsLogger.info(
             {
+              lap_finished: result.lapFinished,
               missing: result.missingCount,
               outcome: result.outcome,
               read: result.readCount,
@@ -145,14 +152,17 @@ export function createSweepTalentIntelligence(
           return result;
         });
         roleKinds.rounds = round + 1;
+        if (page.outcome === "busy") {
+          roleKinds.busy = true;
+          break;
+        }
         roleKinds.read += page.readCount;
         roleKinds.recorded += page.recordedCount;
         roleKinds.removed += page.removedCount;
         roleKinds.unchanged += page.unchangedCount;
         roleKinds.missing += page.missingCount;
-        afterRoleId = page.nextAfterRoleId;
-        if (!page.pageFull) {
-          roleKinds.complete = true;
+        if (page.lapFinished) {
+          roleKinds.lapFinished = true;
           break;
         }
       }

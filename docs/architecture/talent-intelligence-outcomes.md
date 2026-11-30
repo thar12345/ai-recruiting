@@ -112,7 +112,9 @@ Said versus did uses the client's own events only. A person found through a targ
 
 ### The kind of role
 
-`app.talent_role_kinds` has one row for each Role that has a function and an approved Role Brain seniority band, archived Roles included. The function is the Member's correction, else the title rule of `packages/domain/src/talent-intelligence/role-function.ts`, which only TypeScript has. `sweep-talent-intelligence-v1` reads a page of Roles with `private.load_talent_role_kind_inputs`, decides each with `decideTalentRoleKind` and writes the page with `private.record_talent_role_kinds`. A Role whose function or band is missing has its row removed. A new Role or a corrected function reaches the stats at the next sweep.
+`app.talent_role_kinds` has one row for each Role that has a function and an approved Role Brain seniority band, archived Roles included. The function is the Member's correction, else the title rule of `packages/domain/src/talent-intelligence/role-function.ts`, which only TypeScript has. `sweep-talent-intelligence-v1` reads a page of Roles with `private.load_talent_role_kind_inputs`, decides each with `decideTalentRoleKind` and writes the page with `private.record_talent_role_kinds`. A Role whose function or band is missing has its row removed.
+
+The walk over the Roles spans runs. The door takes the one row of `app.talent_role_kind_cursors` with skip locked (another run holding it answers `busy`), reads the next Roles after its key, by primary key and before any join, moves the cursor to the last key read in the same call, and wraps it to null when a page is shorter than asked, which completes a lap. A run stops after 20 pages of 500 or at the end of a lap, and the next run continues from the stored cursor, so a table of more than 10,000 Roles is reached whole over several hourly runs. A page whose write fails is already behind the cursor and is read again one lap later. A new Role or a corrected function reaches the stats when the walk next reaches it.
 
 ### The ranking's port
 
@@ -144,6 +146,7 @@ Said versus did uses the client's own events only. A person found through a targ
 | `app.outcome_events`             | One event per source row, unique on `(source_kind, source_id)`. `person_id`, `role_id` and `company_id` are foreign keys. Personal data.             |
 | `app.outcome_projection_cursors` | One row per walk: the nine sources, `employer_restamp` and `training_use_restamp`, with the last key read and the laps completed.                    |
 | `app.talent_role_kinds`          | One row for each Role with a function and an approved seniority band: `role_id`, `function_key`, `seniority_min`, `seniority_max`. No personal data. |
+| `app.talent_role_kind_cursors`   | One row, seeded by the migration: the walk over the Roles, with the last Role key read and the laps completed. No personal data.                     |
 
 Two partial indexes serve the reads: `outcome_events_role_unit_idx` on `(role_id, person_id, occurred_at)` for current attached events, and `outcome_events_company_policy_idx` on `(company_id, occurred_at)` for current events stamped `allowed`. The other ids of an event, the source row, the candidacy, the market company and the search, are plain uuids, so the projection never blocks or orders against a write or a restore of a source. The guard `private.protect_outcome_event` refuses a delete and any change after insert except the supersede link once, the person detach once, the employer stamp from `no_career_facts` and the flag. Row level security is on, no runtime role holds a table privilege, and the backup role can read both tables. The backup classification marks the three tables `exported`, and none is in the training dataset. `app.talent_role_kinds` is written only by `private.record_talent_role_kinds`.
 
@@ -157,7 +160,7 @@ Two partial indexes serve the reads: `outcome_events_role_unit_idx` on `(role_id
 | `private.load_outcome_funnel_for_role`, `private.load_company_outcomes_for_role`, `private.load_reject_reasons_for_role` | `provena_worker` | `loaded`, `pooled_unavailable`, `invalid_request`, `role_not_found`. |
 | `private.load_client_said_versus_did`                                                                                    | `provena_worker` | `loaded`, `invalid_request`, `role_not_found`.                       |
 | The same four with `_for_member`                                                                                         | `provena_web`    | The same, and `actor_forbidden` first.                               |
-| `private.load_talent_role_kind_inputs`                                                                                   | `provena_worker` | `loaded`, `invalid_request`.                                         |
+| `private.load_talent_role_kind_inputs`                                                                                   | `provena_worker` | `loaded`, `busy`, `invalid_request`.                                 |
 | `private.record_talent_role_kinds`                                                                                       | `provena_worker` | `recorded` with four counts, `invalid_request`.                      |
 
 A window is 1 to 2000 rows for a source and 1 to 5000 for a restamp. The adapter reads every answer with exact keys and refuses a count the request could not have produced. The helpers and the guard have no grant, and no function that existed before this change reads the new table.
@@ -183,7 +186,7 @@ The function runs without `TALENT_INTELLIGENCE_ENABLED` because it calls no prov
 - A client's own events always count for its Roles. An event of another client counts only under the pooled scope and only when the stamp and the policy in force at its time both say `allowed`.
 - No door takes a client, and no answer names a client, a person, a Role's title or another client's Role.
 - A rate is returned only when at least the minimum sample of people reached the step before it, and the minimum is never below 10.
-- The read doors take no lock and write nothing. `private.record_talent_role_kinds` locks the rows of `app.talent_role_kinds` it changes in Role order, and each insert there takes `FOR KEY SHARE` on its `app.roles` row through `talent_role_kinds_role_fkey`. That conflicts only with a delete of the Role or a change of its key, and neither happens. No door waits on `app.talent_role_kinds` while holding a lock on `app.roles`, so there is no cycle. The foreign key stays because Roles are never deleted.
+- The read doors take no lock and write nothing. `private.load_talent_role_kind_inputs` takes the cursor row and skips it when held. `private.record_talent_role_kinds` locks the rows of `app.talent_role_kinds` it changes in Role order, and each insert there takes `FOR KEY SHARE` on its `app.roles` row through `talent_role_kinds_role_fkey`. That conflicts only with a delete of the Role or a change of its key, and neither happens. No door waits on `app.talent_role_kinds` while holding a lock on `app.roles`, so there is no cycle. The foreign key stays because Roles are never deleted.
 
 ## Known gaps
 

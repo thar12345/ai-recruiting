@@ -1242,6 +1242,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.talent_role_kind_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.talent_role_kinds",
       "disposition": "exported"
     },

@@ -90,6 +90,7 @@ Each package exports the folder through one `export *` line in its main barrel. 
 | `app.talent_intelligence_spend_reservations` | One row per paid call, with a key that is unique for all time, a purpose, the held amount, the settled cost and the release time.   | `reserved`, `settled`, `not_sent`, `released` | `exported`            |
 
 | `app.talent_role_function_assignments` | One row per Role a Member corrected: the function key, null once the Member cleared it, the Member who set it and a lock version. The brief is never stored. | none | `exported` |
+| `app.talent_role_kind_cursors` | One row, seeded by the migration: the place of the sweep's walk over the Roles. | none | `migration-recreated` |
 | `app.talent_role_kinds` | One row per Role with a function and an approved seniority band: the function key and the seniority range. Written by the sweep. | none | `exported` |
 
 No table holds personal data except `change_reason`, which is free text a Member types, and the id of the Member on a correction. No runtime role holds a privilege on any of them. The backup role reads them through a `backup_select` policy.

@@ -82,6 +82,10 @@ test("loads the checked production classification", () => {
       disposition: "migration-recreated",
       name: "app.talent_intelligence_policy_versions",
     },
+    {
+      disposition: "migration-recreated",
+      name: "app.talent_role_kind_cursors",
+    },
   ]);
   assert.equal(exported.length, 310);
   for (const name of [

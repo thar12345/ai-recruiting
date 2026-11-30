@@ -406,6 +406,15 @@ test("the bounds are the domain's", () => {
   assert.ok(
     kinds.includes(`p_limit not between 1 and ${talentRoleKindPageMaximum}`),
   );
+  // The walk spans runs: its place is a row, taken for update, and the window is by key before any join.
+  assert.ok(kinds.includes("from app.talent_role_kind_cursors as cursor_row"));
+  assert.ok(kinds.includes("for update skip locked"));
+  assert.ok(
+    kinds.includes(
+      "role_row.id > coalesce(cursor_after, '00000000-0000-0000-0000-000000000000'::uuid)",
+    ),
+  );
+  assert.ok(kinds.includes("update app.talent_role_kind_cursors"));
   const record = functionBody(migration, "record_talent_role_kinds");
   assert.ok(record.includes(`not between 1 and ${talentRoleKindPageMaximum}`));
 });
@@ -435,7 +444,7 @@ test("every door names the outcomes the domain lists", () => {
     ]);
   }
   assert.deepEqual(
-    commentedOutcomes(migration, "load_talent_role_kind_inputs(uuid, integer)"),
+    commentedOutcomes(migration, "load_talent_role_kind_inputs(integer)"),
     [...talentRoleKindInputOutcomes],
   );
   assert.deepEqual(
@@ -458,6 +467,7 @@ test("every door names the outcomes the domain lists", () => {
       .filter((word) =>
         [
           "actor_forbidden",
+          "busy",
           "invalid_request",
           "loaded",
           "pooled_unavailable",

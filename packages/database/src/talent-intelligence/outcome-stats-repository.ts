@@ -129,7 +129,7 @@ const saidKeys = [
 ] as const;
 const saidGroupKeys = ["group", "steps"] as const;
 const shareKeys = ["named", "total", "shareBasisPoints"] as const;
-const kindsLoadKeys = ["outcome", "rolesJson"] as const;
+const kindsLoadKeys = ["outcome", "rolesJson", "lapFinished"] as const;
 const kindInputKeys = [
   "roleId",
   "roleTitle",
@@ -587,16 +587,15 @@ function readSaidVersusDid(
 
 function readKindInputs(
   value: unknown,
-  afterRoleId: string | null,
   limit: number,
 ): readonly TalentRoleKindInput[] {
   if (!Array.isArray(value) || value.length > limit) fail();
-  let previous = afterRoleId;
+  let previous: string | null = null;
   return Object.freeze(
     value.map((entry) => {
       const record = readRecord(entry, kindInputKeys);
       const roleId = readUuid(record.roleId);
-      // By key, after the cursor, each Role once.
+      // By key, each Role once.
       if (previous !== null && roleId <= previous) fail();
       previous = roleId;
       const roleTitle = readString(record.roleTitle);
@@ -925,32 +924,30 @@ export function createOutcomeStatsRepository(
         ) as OutcomeSaidVersusDidMemberResult;
       }),
 
-    loadTalentRoleKindInputs: (
-      query: Readonly<{ afterRoleId: string | null; limit: number }>,
-    ) =>
+    loadTalentRoleKindInputs: (query: Readonly<{ limit: number }>) =>
       run(async (): Promise<TalentRoleKindInputsPortResult> => {
-        const afterRoleId =
-          query.afterRoleId === null
-            ? null
-            : normalizeUuidInput(query.afterRoleId);
-        if (query.afterRoleId !== null && afterRoleId === null) {
-          throw new Error();
-        }
         const limit = readInteger(query.limit, 1, talentRoleKindPageMaximum);
         const rows = await execute`
-          select answer.outcome, answer.roles_json as "rolesJson"
+          select answer.outcome, answer.roles_json as "rolesJson",
+            answer.lap_finished as "lapFinished"
           from private.load_talent_role_kind_inputs(
-            ${afterRoleId}::pg_catalog.uuid, ${limit}::pg_catalog.int4) as answer
+            ${limit}::pg_catalog.int4) as answer
         `;
         const row = readSingleRow(rows, kindsLoadKeys);
-        if (row.outcome === "invalid_request") {
+        if (row.outcome === "invalid_request" || row.outcome === "busy") {
           readNull(row.rolesJson);
-          return Object.freeze({ outcome: "invalid_request" as const });
+          readNull(row.lapFinished);
+          return Object.freeze({ outcome: row.outcome });
         }
         if (row.outcome !== "loaded") fail();
+        const roles = readKindInputs(row.rolesJson, limit);
+        // The lap ends exactly when a page is short of what was asked.
+        const lapFinished = roles.length < limit;
+        if (row.lapFinished !== lapFinished) fail();
         return Object.freeze({
+          lapFinished,
           outcome: "loaded" as const,
-          roles: readKindInputs(row.rolesJson, afterRoleId, limit),
+          roles,
         });
       }),
 

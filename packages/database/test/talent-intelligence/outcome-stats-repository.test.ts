@@ -894,9 +894,10 @@ describe("the kind doors", () => {
     ...overrides,
   });
 
-  it("send the cursor and the page size and read the Roles in key order", async () => {
+  it("send the page size only, the cursor being the database's, and read the Roles in key order", async () => {
     const { execute, loadTalentRoleKindInputs } = repository([
       {
+        lapFinished: true,
         outcome: "loaded",
         rolesJson: [
           role(1),
@@ -904,15 +905,12 @@ describe("the kind doors", () => {
         ],
       },
     ]);
-    const cursor = "33333333-3333-4333-8333-333333333300";
-    const answer = await loadTalentRoleKindInputs({
-      afterRoleId: cursor.toUpperCase(),
-      limit: 500,
-    });
+    const answer = await loadTalentRoleKindInputs({ limit: 500 });
     expect(door(execute)).toBe("private.load_talent_role_kind_inputs");
-    expect(sent(execute)).toEqual([cursor, 500]);
-    expect(casts(execute)).toEqual(["uuid", "int4"]);
+    expect(sent(execute)).toEqual([500]);
+    expect(casts(execute)).toEqual(["int4"]);
     expect(answer).toEqual({
+      lapFinished: true,
       outcome: "loaded",
       roles: [
         {
@@ -929,17 +927,40 @@ describe("the kind doors", () => {
         },
       ],
     });
-    const first = repository([{ outcome: "loaded", rolesJson: [] }]);
-    await first.loadTalentRoleKindInputs({ afterRoleId: null, limit: 1 });
-    expect(sent(first.execute)).toEqual([null, 1]);
   });
 
-  it("refuse Roles out of key order, before the cursor, more than the page, and anything that is not a Role of this door", async () => {
-    const cursor = "33333333-3333-4333-8333-333333333303";
+  it("read a full page as an open lap, and refuse a lap flag that does not match the page", async () => {
+    const full = repository([
+      {
+        lapFinished: false,
+        outcome: "loaded",
+        rolesJson: [role(1), role(2)],
+      },
+    ]);
+    await expect(
+      full.loadTalentRoleKindInputs({ limit: 2 }),
+    ).resolves.toMatchObject({ lapFinished: false, outcome: "loaded" });
+    const cases: readonly [unknown, number, unknown][] = [
+      // A short page that says the lap goes on, and a full one that says it ended.
+      [[role(1)], 2, false],
+      [[role(1), role(2)], 2, true],
+      [[], 2, false],
+      [[role(1)], 2, null],
+    ];
+    for (const [rolesJson, limit, lapFinished] of cases) {
+      const { loadTalentRoleKindInputs } = repository([
+        { lapFinished, outcome: "loaded", rolesJson },
+      ]);
+      await expect(loadTalentRoleKindInputs({ limit })).rejects.toThrow(
+        "database unavailable",
+      );
+    }
+  });
+
+  it("refuse Roles out of key order, more than the page, and anything that is not a Role of this door", async () => {
     const cases: readonly [unknown, number][] = [
       [[role(2), role(1)], 500],
       [[role(2), role(2)], 500],
-      [[role(2)], 500],
       [[role(4), role(5)], 1],
       [[role(4, { roleTitle: "   " })], 500],
       [[role(4, { roleTitle: "" })], 500],
@@ -953,26 +974,35 @@ describe("the kind doors", () => {
     ];
     for (const [rolesJson, limit] of cases) {
       const { loadTalentRoleKindInputs } = repository([
-        { outcome: "loaded", rolesJson },
+        { lapFinished: false, outcome: "loaded", rolesJson },
       ]);
-      await expect(
-        loadTalentRoleKindInputs({ afterRoleId: cursor, limit }),
-      ).rejects.toThrow("database unavailable");
+      await expect(loadTalentRoleKindInputs({ limit })).rejects.toThrow(
+        "database unavailable",
+      );
     }
   });
 
-  it("read the refusal and refuse a page size or cursor it would not send", async () => {
-    const { loadTalentRoleKindInputs } = repository([
-      { outcome: "invalid_request", rolesJson: null },
-    ]);
-    await expect(
-      loadTalentRoleKindInputs({ afterRoleId: null, limit: 5 }),
-    ).resolves.toEqual({ outcome: "invalid_request" });
-    for (const bad of [
-      { afterRoleId: null, limit: 0 },
-      { afterRoleId: null, limit: 1001 },
-      { afterRoleId: "nope", limit: 5 },
+  it("read the refusal and a cursor another run holds, and refuse a page size it would not send", async () => {
+    for (const outcome of ["invalid_request", "busy"] as const) {
+      const { loadTalentRoleKindInputs } = repository([
+        { lapFinished: null, outcome, rolesJson: null },
+      ]);
+      await expect(loadTalentRoleKindInputs({ limit: 5 })).resolves.toEqual({
+        outcome,
+      });
+    }
+    // A refusal that carries a page, or a busy answer that reports a lap, is not what the door says.
+    for (const row of [
+      { lapFinished: null, outcome: "busy", rolesJson: [] },
+      { lapFinished: true, outcome: "busy", rolesJson: null },
+      { lapFinished: false, outcome: "invalid_request", rolesJson: null },
     ]) {
+      const { loadTalentRoleKindInputs } = repository([row]);
+      await expect(loadTalentRoleKindInputs({ limit: 5 })).rejects.toThrow(
+        "database unavailable",
+      );
+    }
+    for (const bad of [{ limit: 0 }, { limit: 1001 }]) {
       const { execute, loadTalentRoleKindInputs: load } = repository([]);
       await expect(load(bad)).rejects.toThrow("database unavailable");
       expect(execute).not.toHaveBeenCalled();
@@ -1150,7 +1180,7 @@ describe("the database client", () => {
           scope: "this_client",
         }),
       () => asWorker.loadClientSaidVersusDid({ roleId: ids.role }),
-      () => asWorker.loadTalentRoleKindInputs({ afterRoleId: null, limit: 1 }),
+      () => asWorker.loadTalentRoleKindInputs({ limit: 1 }),
       () => asWorker.recordTalentRoleKinds({ kinds: [] }),
     ]) {
       await expect(call()).rejects.toBeInstanceOf(RuntimeDatabaseError);

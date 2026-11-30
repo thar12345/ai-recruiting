@@ -14,7 +14,7 @@
 -- suite 372 stores its rows, because the projection is PRO-766's and is tested there. The whole suite is one
 -- transaction, so every row it writes is undone with it.
 begin;
-select plan(205);
+select plan(220);
 
 create temporary table ot_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -36,7 +36,7 @@ insert into ot_objects (signature, runtime_role, volatility) values
   ('private.load_company_outcomes_for_role(uuid, text, uuid[])', 'provena_worker', 's'),
   ('private.load_reject_reasons_for_role(uuid, text)', 'provena_worker', 's'),
   ('private.load_client_said_versus_did(uuid)', 'provena_worker', 's'),
-  ('private.load_talent_role_kind_inputs(uuid, integer)', 'provena_worker', 's'),
+  ('private.load_talent_role_kind_inputs(integer)', 'provena_worker', 'v'),
   ('private.record_talent_role_kinds(jsonb)', 'provena_worker', 'v'),
   ('private.load_outcome_funnel_for_role_for_member(uuid, uuid, uuid, text, text)', 'provena_web', 's'),
   ('private.load_company_outcomes_for_role_for_member(uuid, uuid, uuid, text, uuid[])', 'provena_web', 's'),
@@ -203,6 +203,32 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
   where constraint_row.conrelid = 'app.talent_role_kinds'::pg_catalog.regclass and constraint_row.contype = 'f'
     and constraint_row.confrelid = 'app.roles'::pg_catalog.regclass and constraint_row.confdeltype = 'r'), 1,
   'a kind belongs to a Role that cannot be deleted under it');
+-- the cursor the kind sweep keeps
+select is((select pg_catalog.string_agg(attribute_row.attname::text, ',' order by attribute_row.attnum)
+  from pg_catalog.pg_attribute as attribute_row
+  where attribute_row.attrelid = 'app.talent_role_kind_cursors'::pg_catalog.regclass
+    and attribute_row.attnum > 0 and not attribute_row.attisdropped),
+  'walk,after_role_id,laps_completed,last_lap_completed_at,scanned_total,updated_at',
+  'the cursor table holds a walk, a Role key, counts and times, and nothing that could hold a person');
+select is((select pg_catalog.count(*)::integer from app.talent_role_kind_cursors
+  where walk = 'kind_sweep' and after_role_id is null and laps_completed = 0 and scanned_total = 0), 1,
+  'the migration seeds the one cursor row, at the start');
+select is(pg_temp.trap($q$insert into app.talent_role_kind_cursors (walk) values ('other')$q$),
+  'talent_role_kind_cursors_walk_check', 'the cursor table knows one walk');
+select is((select pg_catalog.string_agg(class_row.relname::text || '=' || class_row.relrowsecurity::text || '=' || policy.polname::text, ',')
+  from pg_catalog.pg_class as class_row
+  join pg_catalog.pg_policy as policy on policy.polrelid = class_row.oid
+  where class_row.oid = 'app.talent_role_kind_cursors'::pg_catalog.regclass),
+  'talent_role_kind_cursors=true=backup_select', 'the cursor table has row level security and only the backup read policy');
+select is((select pg_catalog.count(*)::integer
+  from (values ('provena_web'), ('provena_worker'), ('provena_release_operator'), ('provena_dataset_reader'),
+    ('anon'), ('authenticated'), ('service_role'), ('authenticator'), ('supabase_auth_admin'), ('public'))
+    as runtime_role (role_name)
+  cross join (values ('select'), ('insert'), ('update'), ('delete'), ('truncate'), ('references'), ('trigger'))
+    as privilege (privilege_name)
+  where pg_catalog.has_table_privilege(runtime_role.role_name, 'app.talent_role_kind_cursors', privilege.privilege_name))
+  + (case when pg_catalog.has_table_privilege('provena_backup', 'app.talent_role_kind_cursors', 'select') then 0 else 1 end), 0,
+  'no runtime role and not the dataset reader holds a privilege on the cursor table, and the backup role reads it');
 select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_row.indexname)
   from pg_catalog.pg_indexes as index_row
   where index_row.schemaname = 'app' and index_row.tablename = 'talent_role_kinds'),
@@ -1369,21 +1395,53 @@ select pg_temp.mk_version(46, 1, '{"levelMin": "mid", "levelMax": "mid", "yearsM
 reset role;
 set local session_replication_role = origin;
 
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750040'', 6)') -> 'roles_json', '[{"roleId":"00000000-0000-4000-8000-000003750041","roleTitle":"Account Executive","functionCorrection":null,"seniorityBand":{"levelMin":"senior","levelMax":"lead","yearsMin":5,"yearsMax":12}},{"roleId":"00000000-0000-4000-8000-000003750042","roleTitle":"Staff Engineer","functionCorrection":null,"seniorityBand":null},{"roleId":"00000000-0000-4000-8000-000003750043","roleTitle":"Archived Engineer","functionCorrection":null,"seniorityBand":{"levelMin":"mid","levelMax":"senior","yearsMin":2,"yearsMax":8}},{"roleId":"00000000-0000-4000-8000-000003750044","roleTitle":"Engineer At Archived Co","functionCorrection":null,"seniorityBand":{"levelMin":"lead","levelMax":"manager","yearsMin":8,"yearsMax":20}},{"roleId":"00000000-0000-4000-8000-000003750045","roleTitle":"Head of Quasar Wrangling","functionCorrection":"design","seniorityBand":{"levelMin":"senior","levelMax":"senior","yearsMin":4,"yearsMax":9}},{"roleId":"00000000-0000-4000-8000-000003750046","roleTitle":"Designer","functionCorrection":null,"seniorityBand":null}]'::pg_catalog.jsonb,
-  'a page lists every Role after the cursor in key order, archived or in an archived Company, with the title, the Member''s correction and the band of the latest approved version, never a draft''s, and null without an approved version');
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750040'', 2)') -> 'roles_json', '[{"roleId":"00000000-0000-4000-8000-000003750041","roleTitle":"Account Executive","functionCorrection":null,"seniorityBand":{"levelMin":"senior","levelMax":"lead","yearsMin":5,"yearsMax":12}},{"roleId":"00000000-0000-4000-8000-000003750042","roleTitle":"Staff Engineer","functionCorrection":null,"seniorityBand":null}]'::pg_catalog.jsonb, 'the first page of two');
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750042'', 2)') -> 'roles_json', '[{"roleId":"00000000-0000-4000-8000-000003750043","roleTitle":"Archived Engineer","functionCorrection":null,"seniorityBand":{"levelMin":"mid","levelMax":"senior","yearsMin":2,"yearsMax":8}},{"roleId":"00000000-0000-4000-8000-000003750044","roleTitle":"Engineer At Archived Co","functionCorrection":null,"seniorityBand":{"levelMin":"lead","levelMax":"manager","yearsMin":8,"yearsMax":20}}]'::pg_catalog.jsonb, 'the next page starts after the last Role of the page before');
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750044'', 2)') -> 'roles_json', '[{"roleId":"00000000-0000-4000-8000-000003750045","roleTitle":"Head of Quasar Wrangling","functionCorrection":"design","seniorityBand":{"levelMin":"senior","levelMax":"senior","yearsMin":4,"yearsMax":9}},{"roleId":"00000000-0000-4000-8000-000003750046","roleTitle":"Designer","functionCorrection":null,"seniorityBand":null}]'::pg_catalog.jsonb, 'and the page after it ends the list');
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750046'', 5)') -> 'roles_json', '[]'::pg_catalog.jsonb, 'a cursor past the last Role gives an empty page');
+-- The walk keeps its place in app.talent_role_kind_cursors: each call reads the next page after it and moves it.
+create function pg_temp.kinds_walk(p_limit integer) returns jsonb language sql as $function$
+  select pg_temp.w(pg_catalog.format($q$select outcome, roles_json, lap_finished
+    from private.load_talent_role_kind_inputs(%L)$q$, p_limit))
+$function$;
+create function pg_temp.kinds_cursor() returns text language sql as $function$
+  select pg_temp.q($q$select after_role_id::text from app.talent_role_kind_cursors where walk = 'kind_sweep'$q$)
+$function$;
+create function pg_temp.kinds_cursor_at(p_after integer) returns void language sql as $function$
+  select pg_temp.x(pg_catalog.format($q$update app.talent_role_kind_cursors set after_role_id = %L::uuid
+    where walk = 'kind_sweep'$q$, case when p_after is null then null else pg_temp.tid(p_after)::text end))
+$function$;
+grant execute on function pg_temp.kinds_walk(integer), pg_temp.kinds_cursor(), pg_temp.kinds_cursor_at(integer)
+  to public;
+select pg_temp.x($q$update app.talent_role_kind_cursors set after_role_id = null, laps_completed = 0,
+  last_lap_completed_at = null, scanned_total = 0$q$);
+select pg_temp.kinds_cursor_at(40);
 
+select is(pg_temp.kinds_walk(7), '{"outcome":"loaded","roles_json":[{"roleId":"00000000-0000-4000-8000-000003750041","roleTitle":"Account Executive","functionCorrection":null,"seniorityBand":{"levelMin":"senior","levelMax":"lead","yearsMin":5,"yearsMax":12}},{"roleId":"00000000-0000-4000-8000-000003750042","roleTitle":"Staff Engineer","functionCorrection":null,"seniorityBand":null},{"roleId":"00000000-0000-4000-8000-000003750043","roleTitle":"Archived Engineer","functionCorrection":null,"seniorityBand":{"levelMin":"mid","levelMax":"senior","yearsMin":2,"yearsMax":8}},{"roleId":"00000000-0000-4000-8000-000003750044","roleTitle":"Engineer At Archived Co","functionCorrection":null,"seniorityBand":{"levelMin":"lead","levelMax":"manager","yearsMin":8,"yearsMax":20}},{"roleId":"00000000-0000-4000-8000-000003750045","roleTitle":"Head of Quasar Wrangling","functionCorrection":"design","seniorityBand":{"levelMin":"senior","levelMax":"senior","yearsMin":4,"yearsMax":9}},{"roleId":"00000000-0000-4000-8000-000003750046","roleTitle":"Designer","functionCorrection":null,"seniorityBand":null}],"lap_finished":true}'::pg_catalog.jsonb,
+  'a page lists every Role after the cursor in key order, archived or in an archived Company, with the title, the Member''s correction and the band of the latest approved version, never a draft''s, and null without an approved version, and says the lap ended because the page was short');
+select is(pg_temp.kinds_cursor(), null, 'a short page puts the cursor back at the first Role');
+select is((select pg_catalog.count(*)::integer from app.talent_role_kind_cursors where laps_completed = 1 and last_lap_completed_at is not null), 1, 'and counts the lap with its time');
+select pg_temp.kinds_cursor_at(40);
+select is(pg_temp.kinds_walk(2), '{"outcome":"loaded","roles_json":[{"roleId":"00000000-0000-4000-8000-000003750041","roleTitle":"Account Executive","functionCorrection":null,"seniorityBand":{"levelMin":"senior","levelMax":"lead","yearsMin":5,"yearsMax":12}},{"roleId":"00000000-0000-4000-8000-000003750042","roleTitle":"Staff Engineer","functionCorrection":null,"seniorityBand":null}],"lap_finished":false}'::pg_catalog.jsonb, 'the first page of two');
+select is(pg_temp.kinds_cursor(), pg_temp.tid(42)::text, 'moves the cursor to the last Role it read');
+select is(pg_temp.kinds_walk(2), '{"outcome":"loaded","roles_json":[{"roleId":"00000000-0000-4000-8000-000003750043","roleTitle":"Archived Engineer","functionCorrection":null,"seniorityBand":{"levelMin":"mid","levelMax":"senior","yearsMin":2,"yearsMax":8}},{"roleId":"00000000-0000-4000-8000-000003750044","roleTitle":"Engineer At Archived Co","functionCorrection":null,"seniorityBand":{"levelMin":"lead","levelMax":"manager","yearsMin":8,"yearsMax":20}}],"lap_finished":false}'::pg_catalog.jsonb, 'the next call resumes after the cursor, with nothing said by the caller about where');
+select is(pg_temp.kinds_cursor(), pg_temp.tid(44)::text, 'and moves it again');
+select is(pg_temp.kinds_walk(2), '{"outcome":"loaded","roles_json":[{"roleId":"00000000-0000-4000-8000-000003750045","roleTitle":"Head of Quasar Wrangling","functionCorrection":"design","seniorityBand":{"levelMin":"senior","levelMax":"senior","yearsMin":4,"yearsMax":9}},{"roleId":"00000000-0000-4000-8000-000003750046","roleTitle":"Designer","functionCorrection":null,"seniorityBand":null}],"lap_finished":false}'::pg_catalog.jsonb, 'a page exactly as long as asked leaves the lap open');
+select is(pg_temp.kinds_cursor(), pg_temp.tid(46)::text, 'with the cursor on the last Role');
+select is(pg_temp.kinds_walk(5), '{"outcome":"loaded","roles_json":[],"lap_finished":true}'::pg_catalog.jsonb, 'a cursor past the last Role gives an empty page that ends the lap');
+select is(pg_temp.kinds_cursor() is null and (select laps_completed from app.talent_role_kind_cursors) = 2, true, 'and wraps the cursor to the first Role, counting a second lap');
 select is((select pg_catalog.string_agg(role_row.value ->> 'roleId', ',' order by role_row.ordinality)
-  from pg_catalog.jsonb_array_elements(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(null::uuid, 3)') -> 'roles_json') with ordinality as role_row(value, ordinality)),
-  '00000000-0000-4000-8000-000003750011,00000000-0000-4000-8000-000003750012,00000000-0000-4000-8000-000003750013', 'with no cursor the page starts at the first Role');
-select is((select pg_catalog.count(*)::integer from pg_catalog.jsonb_array_elements(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750040'', 6)') -> 'roles_json') as role_row(value) where (select pg_catalog.array_agg(key_row.key order by key_row.key) from pg_catalog.jsonb_object_keys(role_row.value) as key_row(key)) is distinct from array['functionCorrection', 'roleId', 'roleTitle', 'seniorityBand']), 0, 'every Role is exactly four keys: no Member, no draft, no Company');
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750040'', 0)') ->> 'outcome', 'invalid_request', 'a page of 0 is an invalid request');
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750040'', 1001)') ->> 'outcome', 'invalid_request', 'a page of 1001 is an invalid request');
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(null::uuid, null::integer)') ->> 'outcome', 'invalid_request', 'no page size is an invalid request');
-select is(pg_temp.w('select outcome, roles_json from private.load_talent_role_kind_inputs(''00000000-0000-4000-8000-000003750040'', 1000)') ->> 'outcome', 'loaded', 'a page of 1000 is the largest');
+  from pg_catalog.jsonb_array_elements(pg_temp.kinds_walk(3) -> 'roles_json') with ordinality as role_row(value, ordinality)),
+  '00000000-0000-4000-8000-000003750011,00000000-0000-4000-8000-000003750012,00000000-0000-4000-8000-000003750013', 'the next lap starts at the first Role');
+select is(pg_temp.kinds_cursor(), pg_temp.tid(13)::text, 'and the cursor follows it');
+select is((select scanned_total from app.talent_role_kind_cursors), 15::bigint, 'the cursor counts the Roles it has read: six, two, two, two, none and three');
+select pg_temp.kinds_cursor_at(40);
+select is((select pg_catalog.count(*)::integer from pg_catalog.jsonb_array_elements(pg_temp.kinds_walk(7) -> 'roles_json') as role_row(value) where (select pg_catalog.array_agg(key_row.key order by key_row.key) from pg_catalog.jsonb_object_keys(role_row.value) as key_row(key)) is distinct from array['functionCorrection', 'roleId', 'roleTitle', 'seniorityBand']), 0, 'every Role is exactly four keys: no Member, no draft, no Company');
+select pg_temp.kinds_cursor_at(40);
+select is(pg_temp.kinds_walk(0) ->> 'outcome', 'invalid_request', 'a page of 0 is an invalid request');
+select is(pg_temp.kinds_walk(1001) ->> 'outcome', 'invalid_request', 'a page of 1001 is an invalid request');
+select is(pg_temp.w('select outcome, roles_json, lap_finished from private.load_talent_role_kind_inputs(null::integer)') ->> 'outcome', 'invalid_request', 'no page size is an invalid request');
+select is(pg_temp.kinds_cursor(), pg_temp.tid(40)::text, 'and a refused request does not move the cursor');
+select is(pg_temp.kinds_walk(1000) ->> 'outcome', 'loaded', 'a page of 1000 is the largest');
+select pg_temp.x($q$delete from app.talent_role_kind_cursors$q$);
+select is(pg_temp.kinds_walk(3), '{"outcome":"busy","roles_json":null,"lap_finished":null}'::pg_catalog.jsonb, 'with the cursor row held by another run (or missing) the door reports busy and reads nothing');
+select pg_temp.x($q$insert into app.talent_role_kind_cursors (walk) values ('kind_sweep')$q$);
 select is(pg_temp.q('select pg_catalog.string_agg(kind_row.role_id::text || '':'' || kind_row.function_key || '':'' || kind_row.seniority_min || '':'' || kind_row.seniority_max, '','' order by kind_row.role_id) from app.talent_role_kinds as kind_row where kind_row.role_id between pg_temp.tid(40) and pg_temp.tid(49)'), null, 'no kind is recorded for the Roles of the kind doors yet');
 select is(pg_temp.w('select outcome, recorded_count, removed_count, unchanged_count, missing_count from private.record_talent_role_kinds(''[{"roleId":"00000000-0000-4000-8000-000003750041","kind":{"functionKey":"sales","seniorityMin":"senior","seniorityMax":"lead"}},{"roleId":"00000000-0000-4000-8000-000003750042","kind":{"functionKey":"engineering","seniorityMin":"mid","seniorityMax":"mid"}},{"roleId":"00000000-0000-4000-8000-000003750997","kind":{"functionKey":"sales","seniorityMin":"mid","seniorityMax":"mid"}},{"roleId":"00000000-0000-4000-8000-000003750043","kind":null}]''::pg_catalog.jsonb)'), '{"outcome":"recorded","recorded_count":2,"removed_count":0,"unchanged_count":1,"missing_count":1}'::pg_catalog.jsonb,
   'a first page records two kinds, counts a Role that does not exist as missing and a Role with no kind and no row as unchanged');

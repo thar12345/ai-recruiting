@@ -71,23 +71,32 @@ const group = (
   providerCompanyId: employerKey,
 });
 
-/** Pages of Roles: each entry is how many Roles the page holds, the last page being the first that is not full. */
+/**
+ * The cursor the database keeps for the Role walk: the last Role number read, 0 at the start of a lap. It
+ * outlives a store, as the row in PostgreSQL outlives a run.
+ */
+type KindCursor = { after: number; laps: number };
+
+/** A database of `roleCount` Roles, numbered from 1, whose cursor a store reads and moves as the door does. */
 function doors(
   relinks: readonly number[],
   groups: readonly UnlinkedEmployerGroup[] = [],
-  pages: readonly number[] = [],
+  roleCount = 0,
+  cursor: KindCursor = { after: 0, laps: 0 },
 ) {
   let index = 0;
-  let pageIndex = 0;
-  let nextRole = 1;
   return {
     loadTalentRoleKindInputs: vi
       .fn<Doors["loadTalentRoleKindInputs"]>()
-      .mockImplementation(async () => {
-        const size = pages[pageIndex] ?? 0;
-        pageIndex += 1;
-        const roles = Array.from({ length: size }, () => role(nextRole++));
-        return { outcome: "loaded", roles };
+      .mockImplementation(async ({ limit }) => {
+        const size = Math.max(0, Math.min(limit, roleCount - cursor.after));
+        const roles = Array.from({ length: size }, (_, offset) =>
+          role(cursor.after + offset + 1),
+        );
+        const lapFinished = size < limit;
+        cursor.after = lapFinished ? 0 : cursor.after + size;
+        cursor.laps += lapFinished ? 1 : 0;
+        return { lapFinished, outcome: "loaded", roles };
       }),
     recordTalentRoleKinds: vi
       .fn<Doors["recordTalentRoleKinds"]>()
@@ -161,7 +170,8 @@ describe("sweep talent intelligence", () => {
       relinkComplete: true,
       relinked: 620,
       roleKinds: {
-        complete: true,
+        busy: false,
+        lapFinished: true,
         missing: 0,
         read: 0,
         recorded: 0,
@@ -239,27 +249,25 @@ describe("sweep talent intelligence", () => {
     ]);
   });
 
-  it("records Role kinds after the other steps, a page at a time, until a page is not full", async () => {
-    const store = doors([], [], [talentRoleKindPageSize, 30]);
+  it("records Role kinds after the other steps, a page at a time, until a page is short", async () => {
+    const store = doors([], [], talentRoleKindPageSize + 30);
     const result = await engine(store).execute({ events: [cronEvent] });
     expect(result.error).toBeUndefined();
     expect(result.result).toMatchObject({
       roleKinds: {
-        complete: true,
+        busy: false,
+        lapFinished: true,
         read: talentRoleKindPageSize + 30,
         recorded: talentRoleKindPageSize + 30,
         rounds: 2,
       },
     });
-    // The first page starts at the beginning and the second after the last Role of the first.
+    // The run holds no cursor: the database names the page, so each call asks only for a size.
     expect(
       store.loadTalentRoleKindInputs.mock.calls.map(([query]) => query),
     ).toEqual([
-      { afterRoleId: null, limit: talentRoleKindPageSize },
-      {
-        afterRoleId: uuid(talentRoleKindPageSize),
-        limit: talentRoleKindPageSize,
-      },
+      { limit: talentRoleKindPageSize },
+      { limit: talentRoleKindPageSize },
     ]);
     expect(store.recordTalentRoleKinds).toHaveBeenCalledTimes(2);
     expect(
@@ -270,21 +278,48 @@ describe("sweep talent intelligence", () => {
     ).toBeLessThan(store.loadTalentRoleKindInputs.mock.invocationCallOrder[0]!);
   });
 
-  it("stops after twenty pages and says the Roles were not all reached", async () => {
-    const store = doors(
-      [],
-      [],
-      Array.from({ length: 30 }, () => talentRoleKindPageSize),
-    );
-    const result = await engine(store).execute({ events: [cronEvent] });
-    expect(result.result).toMatchObject({
-      roleKinds: { complete: false, rounds: 20 },
+  it("stops after twenty pages, and the next run continues where the first stopped, wraps at the end and starts a new lap", async () => {
+    const roleCount = 25 * talentRoleKindPageSize + 7;
+    const cursor: KindCursor = { after: 0, laps: 0 };
+    const recordedRoleIds = (store: ReturnType<typeof doors>) =>
+      store.recordTalentRoleKinds.mock.calls.flatMap(([{ kinds }]) =>
+        kinds.map((kind) => kind.roleId),
+      );
+
+    const first = doors([], [], roleCount, cursor);
+    const firstResult = await engine(first).execute({ events: [cronEvent] });
+    expect(firstResult.result).toMatchObject({
+      roleKinds: { lapFinished: false, rounds: 20 },
     });
-    expect(store.loadTalentRoleKindInputs).toHaveBeenCalledTimes(20);
+    expect(first.loadTalentRoleKindInputs).toHaveBeenCalledTimes(20);
+    const firstIds = recordedRoleIds(first);
+    expect(firstIds).toHaveLength(20 * talentRoleKindPageSize);
+    expect(firstIds[0]).toBe(uuid(1));
+    expect(firstIds.at(-1)).toBe(uuid(20 * talentRoleKindPageSize));
+
+    const second = doors([], [], roleCount, cursor);
+    const secondResult = await engine(second).execute({ events: [cronEvent] });
+    expect(secondResult.result).toMatchObject({
+      roleKinds: {
+        lapFinished: true,
+        read: 5 * talentRoleKindPageSize + 7,
+        rounds: 6,
+      },
+    });
+    const secondIds = recordedRoleIds(second);
+    expect(secondIds[0]).toBe(uuid(20 * talentRoleKindPageSize + 1));
+    expect(secondIds.at(-1)).toBe(uuid(roleCount));
+    expect(new Set([...firstIds, ...secondIds]).size).toBe(roleCount);
+    expect(cursor).toEqual({ after: 0, laps: 1 });
+
+    const third = doors([], [], roleCount, cursor);
+    await engine(third).execute({ events: [cronEvent] });
+    expect(recordedRoleIds(third)[0]).toBe(uuid(1));
   });
 
-  it("fails the run when a page cannot be written, and the next run starts again from the first Role", async () => {
-    const store = doors([], [], [talentRoleKindPageSize, 5]);
+  it("fails the run when a page cannot be written, and the next run goes on from the database's cursor", async () => {
+    const cursor: KindCursor = { after: 0, laps: 0 };
+    const store = doors([], [], 2 * talentRoleKindPageSize + 5, cursor);
     store.recordTalentRoleKinds
       .mockResolvedValueOnce({
         missingCount: 0,
@@ -296,15 +331,40 @@ describe("sweep talent intelligence", () => {
       .mockRejectedValueOnce(new Error("database unavailable"));
     const failed = await engine(store).execute({ events: [cronEvent] });
     expect(failed.error).toBeDefined();
-    const retried = doors([], [], [5]);
+    // The page that failed was already behind the cursor: it is read again one lap later.
+    expect(cursor.after).toBe(2 * talentRoleKindPageSize);
+    const retried = doors([], [], 2 * talentRoleKindPageSize + 5, cursor);
     const result = await engine(retried).execute({ events: [cronEvent] });
     expect(result.result).toMatchObject({
-      roleKinds: { complete: true, read: 5, recorded: 5, rounds: 1 },
+      roleKinds: { lapFinished: true, read: 5, recorded: 5, rounds: 1 },
     });
   });
 
+  it("reports a cursor another run holds as busy, without reading or writing", async () => {
+    const store = doors([], [], 3);
+    store.loadTalentRoleKindInputs.mockResolvedValueOnce({ outcome: "busy" });
+    const result = await engine(store).execute({ events: [cronEvent] });
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      roleKinds: {
+        busy: true,
+        lapFinished: false,
+        read: 0,
+        recorded: 0,
+        rounds: 1,
+      },
+    });
+    expect(store.loadTalentRoleKindInputs).toHaveBeenCalledTimes(1);
+    expect(store.recordTalentRoleKinds).not.toHaveBeenCalled();
+    expect(
+      logged.find(
+        (entry) => entry.message === "talent_intelligence_sweep_role_kinds",
+      )!.fields,
+    ).toEqual({ outcome: "busy", round: 0 });
+  });
+
   it("fails the run when the door refuses the page, rather than counting it", async () => {
-    const store = doors([], [], [3]);
+    const store = doors([], [], 3);
     store.loadTalentRoleKindInputs.mockResolvedValueOnce({
       outcome: "invalid_request",
     });
@@ -314,7 +374,7 @@ describe("sweep talent intelligence", () => {
   });
 
   it("answers, logs and stores counts and a Role id only, never a title", async () => {
-    const store = doors([], [], [4]);
+    const store = doors([], [], 4);
     const result = await engine(store).execute({ events: [cronEvent] });
     assertNoPersonalData("sweep result", result.result);
     assertNoPersonalData("sweep logs", logged);
@@ -326,6 +386,7 @@ describe("sweep talent intelligence", () => {
       (entry) => entry.message === "talent_intelligence_sweep_role_kinds",
     );
     expect(Object.keys(kindLog!.fields).sort()).toEqual([
+      "lap_finished",
       "missing",
       "outcome",
       "read",
