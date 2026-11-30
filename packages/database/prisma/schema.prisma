@@ -940,16 +940,19 @@ model autonomous_sourcing_learning_lines {
   origin_kind                                 String
   edited_from_line_id                         String?                                       @db.Uuid
   created_by_member_id                        String?                                       @db.Uuid
+  role_persona_id                             String?                                       @db.Uuid
   autonomous_sourcing_learning_dismissals     autonomous_sourcing_learning_dismissals[]
   autonomous_sourcing_learning_line_decisions autonomous_sourcing_learning_line_decisions[]
   autonomous_sourcing_learning_lines          autonomous_sourcing_learning_lines?           @relation("autonomous_sourcing_learning_linesToautonomous_sourcing_learning_lines", fields: [edited_from_line_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learning_lines_edited_from_fkey")
   other_autonomous_sourcing_learning_lines    autonomous_sourcing_learning_lines[]          @relation("autonomous_sourcing_learning_linesToautonomous_sourcing_learning_lines")
   members                                     members?                                      @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_learning_lines_member_fkey")
+  autonomous_sourcing_role_personas           autonomous_sourcing_role_personas?            @relation(fields: [role_persona_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learning_lines_persona_fkey")
   autonomous_sourcing_learning_versions       autonomous_sourcing_learning_versions         @relation(fields: [learnings_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learning_lines_version_fkey")
 
   @@unique([id, role_id], map: "autonomous_sourcing_learning_lines_id_role_key")
   @@unique([learnings_version_id, ordinal], map: "autonomous_sourcing_learning_lines_ordinal_key")
   @@unique([learnings_version_id, stable_key], map: "autonomous_sourcing_learning_lines_stable_key_key")
+  @@index([role_persona_id], map: "autonomous_sourcing_learning_lines_persona_idx", where: raw("(role_persona_id IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -1007,6 +1010,8 @@ model autonomous_sourcing_learning_runs {
   completed_at                                                                                                                             DateTime?                                    @db.Timestamptz(6)
   updated_at                                                                                                                               DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   active_role_id                                                                                                                           String?                                      @unique(map: "autonomous_sourcing_learning_runs_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['queued'::text, 'drafting'::text])) THEN role_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  dropped_persona_mismatch                                                                                                                 Int                                          @default(0)
+  dropped_named_person                                                                                                                     Int                                          @default(0)
   autonomous_sourcing_learning_run_decisions                                                                                               autonomous_sourcing_learning_run_decisions[]
   ai_runs                                                                                                                                  ai_runs?                                     @relation(fields: [current_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_learning_runs_ai_run_fkey")
   autonomous_sourcing_learning_versions_autonomous_sourcing_learning_runs_base_version_id_role_idToautonomous_sourcing_learning_versions   autonomous_sourcing_learning_versions?       @relation("autonomous_sourcing_learning_runs_base_version_id_role_idToautonomous_sourcing_learning_versions", fields: [base_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_learning_runs_base_version_fkey")
@@ -1647,6 +1652,7 @@ model autonomous_sourcing_role_personas {
   exhausted_at                                                                                                                                        DateTime?                                     @db.Timestamptz(6)
   exhausted_cycle_id                                                                                                                                  String?                                       @db.Uuid
   autonomous_sourcing_cycle_role_personas                                                                                                             autonomous_sourcing_cycle_role_personas[]
+  autonomous_sourcing_learning_lines                                                                                                                  autonomous_sourcing_learning_lines[]
   autonomous_sourcing_persona_upkeep_personas                                                                                                         autonomous_sourcing_persona_upkeep_personas[]
   autonomous_sourcing_role_persona_actions                                                                                                            autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_persona_versions_autonomous_sourcing_role_persona_versions_persona_id_role_idToautonomous_sourcing_role_personas           autonomous_sourcing_role_persona_versions[]   @relation("autonomous_sourcing_role_persona_versions_persona_id_role_idToautonomous_sourcing_role_personas")
