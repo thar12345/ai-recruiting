@@ -54,6 +54,7 @@ import type {
   ClientContextIntakePort,
   ClientContextManualPort,
   ClientContextRequestPort,
+  ContextBrainPort,
   McpOAuthStore,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
@@ -74,6 +75,7 @@ import { createClientConnectionRepository } from "./client-connection-repository
 import { createClientContextItemRepository } from "./client-context-item-repository.ts";
 import { createClientContextManualRepository } from "./client-context-manual-repository.ts";
 import { createClientContextRequestRepository } from "./client-context-request-repository.ts";
+import { createContextBrainRepository } from "./context-brain-repository.ts";
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
@@ -764,6 +766,7 @@ export interface Database
     ClientContextIntakePort,
     ClientContextManualPort,
     ClientContextRequestPort,
+    ContextBrainPort,
     McpOAuthStore,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
@@ -1731,6 +1734,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const clientContextRequests = createClientContextRequestRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const contextBrains = createContextBrainRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3250,6 +3257,32 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return clientContextManual.importRoleInputsAsContext(...args);
+    },
+    publishContextBrainVersion: async (
+      ...args: Parameters<ContextBrainPort["publishContextBrainVersion"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrains.publishContextBrainVersion(...args);
+    },
+    loadContextBrainForBuild: async (
+      ...args: Parameters<ContextBrainPort["loadContextBrainForBuild"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrains.loadContextBrainForBuild(...args);
+    },
+    loadContextBrain: async (
+      ...args: Parameters<ContextBrainPort["loadContextBrain"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return contextBrains.loadContextBrain(...args);
+    },
+    listContextBrainVersions: async (
+      ...args: Parameters<ContextBrainPort["listContextBrainVersions"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return contextBrains.listContextBrainVersions(...args);
     },
     requestRoleContext: async (
       ...args: Parameters<ClientContextRequestPort["requestRoleContext"]>
