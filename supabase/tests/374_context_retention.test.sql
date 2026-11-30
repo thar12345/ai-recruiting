@@ -1268,6 +1268,69 @@ select is((select pg_catalog.string_agg(request_row.id::text, ',' order by reque
   'an authorization request nobody consumed is deleted 24 hours after it expired, a consumed one and a recent one are kept');
 reset role;
 
+-- A Member removal withdraws the Brain versions that cite the item, as a deletion request does. Nu has a Company
+-- Brain version that cites a Member item and a Role Brain version that cites an item of its open Role.
+set local role provena_migrator;
+insert into app.companies(id, name, slug, time_zone, created_by_member_id)
+values (pg_temp.c(31), 'Nu Retention', 'nu-retention', 'UTC', pg_temp.c(11));
+insert into app.roles(id, company_id, title, status, time_zone, archived_at, created_by_member_id)
+values (pg_temp.c(64), pg_temp.c(31), 'Nu Open Role', 'active', 'UTC', null, pg_temp.c(11));
+select pg_temp.mkitem(94, 31, null, null, 'complete', array['Nu sells ledger software to clinics.']);
+select pg_temp.mkitem(95, 31, 64, null, 'complete', array['Nu needs a systems engineer.']);
+select pg_temp.mkevent(94);
+select pg_temp.mkevent(95);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x94', pg_temp.extract(94, pg_catalog.jsonb_build_array(
+  pg_temp.f('company', null, 'what_they_do', 'Nu sells ledger software.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'sells ledger software to clinics'))))));
+select pg_temp.keep('x95', pg_temp.extract(95, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(64), 'must_have', 'A systems engineer is needed.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'needs a systems engineer'))))));
+select pg_temp.keep('n_v1', pg_temp.pub(20, 31, null, 0, pg_temp.secs('company', array['what_they_do']),
+  pg_catalog.jsonb_build_array(pg_temp.itm('what_they_do', 1, 'Nu sells ledger software', 20,
+    pg_catalog.jsonb_build_array(pg_temp.seg(1, 94, 1, 'sells ledger software to clinics'))))));
+select pg_temp.keep('n_r1', pg_temp.pub(21, 31, 64, 0, pg_temp.secs('role', array['must_have']),
+  pg_catalog.jsonb_build_array(pg_temp.itm('must_have', 1, 'Needs a systems engineer', 21,
+    pg_catalog.jsonb_build_array(pg_temp.seg(1, 95, 1, 'needs a systems engineer'))))));
+reset role;
+set local role provena_migrator;
+select is(pg_temp.live_citations(94) || ':' || pg_temp.live_citations(95) || ':' || pg_temp.version_flags(31) || ':'
+    || pg_temp.version_flags(31, 64) || ':' || pg_temp.quotes_left(31), '1:1:1live:1live:2:2:2:0',
+  'Nu has a live Company version and a live Role version that cite its two items, with two facts and four quotes');
+reset role;
+set local role provena_web;
+select pg_temp.keep('rm94', private.remove_member_context_item(pg_temp.c(11), pg_temp.c(1), pg_temp.c(194), pg_temp.c(902)));
+select pg_temp.keep('rm95', private.remove_member_context_item(pg_temp.c(11), pg_temp.c(1), pg_temp.c(195), pg_temp.c(902)));
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('rm94') ->> 'outcome' || ':' || (pg_temp.res('rm95') ->> 'outcome'), 'removed:removed',
+  'a Member removes both items');
+select is(pg_temp.live_citations(94) || ':' || pg_temp.live_citations(95) || ':' || pg_temp.version_flags(31) || ':'
+    || pg_temp.version_flags(31, 64), '0:0:1out:1out',
+  'no live version cites a removed item');
+select is(pg_temp.brain_state(31) || '|' || pg_temp.brain_state(31, 64), '2:-|2:-',
+  'each Brain points at no version, its lock version risen by one');
+select is(pg_temp.quotes_left(31), '0:0:0:2', 'the fact quotes, the facts and the Brain evidence quotes are gone');
+select is(pg_temp.records('member_removal', 31), 'item:completed:1:2:1,item:completed:1:2:1',
+  'each removal records the fact quote and evidence quote it removed and the version it withdrew');
+select is(pg_temp.istate(94) || '|' || pg_temp.istate(95), 'redacted:member_removal:true:0|redacted:member_removal:true:0',
+  'and the items hold no text');
+reset role;
+set local role provena_worker;
+select pg_temp.keep('nq_c', private.queue_context_brain_build_for_trigger(pg_temp.c(31), null, 'item_removed',
+  pg_temp.c(194), (pg_temp.res('rm94') ->> 'outboxEventId')::uuid, pg_temp.c(900)));
+select pg_temp.keep('nq_r', private.queue_context_brain_build_for_trigger(pg_temp.c(31), pg_temp.c(64), 'item_removed',
+  pg_temp.c(195), (pg_temp.res('rm95') ->> 'outboxEventId')::uuid, pg_temp.c(900)));
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('nq_c') ->> 'outcome' || ':' || (pg_temp.res('nq_r') ->> 'outcome'), 'queued:queued',
+  'the removal events the door wrote queue a Company build and a Role build');
+select is((select pg_catalog.string_agg(build_row.scope || ':' || build_row.reason || ':' || build_row.status, ',' order by build_row.scope)
+  from app.context_brain_builds as build_row where build_row.company_id = pg_temp.c(31)),
+  'company:item_removed:queued,role:item_removed:queued', 'and both builds are queued once, for the removal');
+reset role;
+
 -- Nothing the job wrote holds text.
 set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.audit_events as audit_row

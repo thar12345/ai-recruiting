@@ -113,7 +113,7 @@ create table app.context_redactions (
   constraint context_redactions_counts_check check (
     item_count >= 0 and quote_count >= 0 and withdrawn_version_count >= 0
     and (cause <> 'retention' or quote_count = 0)
-    and (cause = 'deletion_request' or withdrawn_version_count = 0))
+    and (cause in ('deletion_request', 'member_removal') or withdrawn_version_count = 0))
 );
 
 create unique index context_redactions_pending_key
@@ -143,9 +143,9 @@ comment on column app.context_redactions.requested_at is
 comment on column app.context_redactions.item_count is
   'Items redacted, or deleted while still receiving, for this row.';
 comment on column app.context_redactions.quote_count is
-  'Fact quotes deleted with the facts of the redacted items, and, for a Company deletion, Brain evidence quotes emptied. Zero for a retention redaction, which keeps them.';
+  'Fact quotes deleted with the facts of the redacted items, and, for a deletion request or a Member removal, Brain evidence quotes emptied. Zero for a retention redaction, which keeps them.';
 comment on column app.context_redactions.withdrawn_version_count is
-  'Brain versions withdrawn because their evidence cites an item a deletion request covered. Zero for every other row.';
+  'Brain versions withdrawn because their evidence cites an item a deletion request covered or a Member removed. Zero for a retention redaction.';
 
 do $tables$
 declare t text;
@@ -846,6 +846,9 @@ declare
   new_outbox_id uuid := pg_catalog.gen_random_uuid();
   live_extraction_id uuid;
   removed_quotes integer;
+  evidence_quotes integer;
+  version_ids uuid[];
+  withdrawn_versions integer := 0;
 begin
   if not exists (select 1 from app.members as member_row
     where member_row.id = p_actor_member_id
@@ -889,6 +892,26 @@ begin
   get diagnostics removed_quotes = row_count;
   delete from app.context_facts as fact_row where fact_row.item_id = item_row.id;
 
+  -- A Brain version that cites the item is withdrawn and its quotes of the item emptied, since a
+  -- build left with no facts ends nothing_to_build and would leave the version live. The item lock is
+  -- held before the Brains are locked, the order the publish door takes them in. The removal event
+  -- below starts the rebuild, so nothing is queued here.
+  select pg_catalog.array_agg(distinct version_row.id)
+  into version_ids
+  from app.context_brain_item_evidence as evidence_row
+  join app.context_brain_items as brain_item_row on brain_item_row.id = evidence_row.item_id
+  join app.context_brain_versions as version_row on version_row.id = brain_item_row.version_id
+  where evidence_row.company_id = item_row.company_id
+    and evidence_row.kind = 'context_segment'
+    and evidence_row.context_item_id = item_row.id;
+  if version_ids is not null then
+    withdrawn_versions := (private.withdraw_context_brain_versions(version_ids) ->> 'withdrawnCount')::integer;
+  end if;
+  update app.context_brain_item_evidence
+  set quote = null, quote_removed_at = now_at
+  where company_id = item_row.company_id and context_item_id = item_row.id and quote is not null;
+  get diagnostics evidence_quotes = row_count;
+
   insert into app.outbox_events (
     id, aggregate_type, aggregate_id, event_type, payload_json,
     payload_schema_version, idempotency_key, correlation_id)
@@ -909,16 +932,16 @@ begin
     now_at);
   insert into app.context_redactions (
     company_id, cause, scope, item_id, requested_by_member_id, status, requested_at, completed_at,
-    item_count, quote_count, correlation_id)
+    item_count, quote_count, withdrawn_version_count, correlation_id)
   values (
     item_row.company_id, 'member_removal', 'item', item_row.id, p_actor_member_id, 'completed',
-    now_at, now_at, 1, removed_quotes, p_correlation_id);
+    now_at, now_at, 1, removed_quotes + evidence_quotes, withdrawn_versions, p_correlation_id);
   return pg_catalog.jsonb_build_object('outcome', 'removed', 'itemId', item_row.id,
     'outboxEventId', new_outbox_id);
 end
 $function$;
 comment on function private.remove_member_context_item(uuid, uuid, uuid, uuid) is
-  'Active-Member door that removes the text of a Member or imported item. Any active Member may remove any such item, on an archived Company or Role too. The item is locked for update. An unknown item, or one still receiving or refused, answers not_found; a connector item answers connector_item and is deleted through a client''s deletion request (private.request_context_deletion); an item already removed answers already_removed with its id. Otherwise the item becomes redacted with the reason member_removal: its content and every segment text are cleared, while the title, origin, kind, group, dates, digest and segment positions stay. The facts and quotes read out of the item are deleted, and a queued or running extraction of it is cancelled as item_unavailable, in the same transaction. One ids-only removal event, one member audit row holding the Company, Role, kind and source group, and one completed redaction record with the number of fact quotes deleted are written in the same transaction. A refusal writes nothing. Outcomes: removed, already_removed, connector_item, not_found, invalid_request, actor_forbidden. Web only.';
+  'Active-Member door that removes the text of a Member or imported item. Any active Member may remove any such item, on an archived Company or Role too. The item is locked for update. An unknown item, or one still receiving or refused, answers not_found; a connector item answers connector_item and is deleted through a client''s deletion request (private.request_context_deletion); an item already removed answers already_removed with its id. Otherwise the item becomes redacted with the reason member_removal: its content and every segment text are cleared, while the title, origin, kind, group, dates, digest and segment positions stay. The facts and quotes read out of the item are deleted, and a queued or running extraction of it is cancelled as item_unavailable, in the same transaction. Every Brain version that cites the item is withdrawn (its Brain pointing at the newest version that is left, or at none) and its quotes of the item are emptied, with the item locked before the Brains, the order the publish door takes them in. One ids-only removal event, which starts the rebuild of the Brain the item belonged to, one member audit row holding the Company, Role, kind and source group, and one completed redaction record with the number of fact quotes and evidence quotes removed and of versions withdrawn are written in the same transaction. A refusal writes nothing. Outcomes: removed, already_removed, connector_item, not_found, invalid_request, actor_forbidden. Web only.';
 
 -- A redaction by the clock does not make a build due: the live version keeps the quotes it was built
 -- from. A removal by a Member or a client's request still does.

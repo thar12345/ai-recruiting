@@ -342,3 +342,20 @@ test("the sweep deletes the idempotency scopes the doors record", async () => {
     );
   }
 });
+
+test("every removal path withdraws the Brain versions that cite the item", async () => {
+  for (const door of [
+    "remove_member_context_item",
+    "process_context_deletion_requests",
+  ] as const) {
+    const body = await newestFunction(door);
+    assert.ok(
+      body.includes("private.withdraw_context_brain_versions("),
+      `${door} withdraws citing versions`,
+    );
+    assert.ok(
+      body.includes("quote_removed_at = now_at"),
+      `${door} empties the evidence quotes`,
+    );
+  }
+});
