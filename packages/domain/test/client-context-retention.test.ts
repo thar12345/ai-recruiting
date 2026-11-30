@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   contextCallLogRetentionDays,
   contextDeletionScopes,
+  contextItemRetentionExpiresAt,
   contextRedactionCauses,
   contextRefusalRetentionDays,
   contextRetentionDays,
@@ -146,6 +147,33 @@ describe("contextRetentionExpiresAt", () => {
         }),
       ),
     ).toBe("2027-02-28T00:00:00.000Z");
+  });
+});
+
+describe("contextItemRetentionExpiresAt", () => {
+  it("has no day while the Company has none", () => {
+    expect(contextItemRetentionExpiresAt(null, day("2026-01-01"))).toBeNull();
+  });
+
+  it("keeps the Company's day for an item received before it", () => {
+    expect(
+      iso(contextItemRetentionExpiresAt(day("2026-04-10"), day("2026-01-01"))),
+    ).toBe("2026-04-10T00:00:00.000Z");
+  });
+
+  it("gives an item received after the Company's day passed its own 90 days", () => {
+    expect(
+      iso(contextItemRetentionExpiresAt(day("2026-04-10"), day("2026-06-01"))),
+    ).toBe("2026-08-30T00:00:00.000Z");
+  });
+
+  it("redacts an old item of a long quiet Company at once and keeps a new one", () => {
+    const company = day("2026-01-10");
+    const now = day("2026-06-01");
+    const old = contextItemRetentionExpiresAt(company, day("2025-11-01"));
+    const fresh = contextItemRetentionExpiresAt(company, day("2026-05-30"));
+    expect(old!.getTime()).toBeLessThanOrEqual(now.getTime());
+    expect(fresh!.getTime()).toBeGreaterThan(now.getTime());
   });
 });
 

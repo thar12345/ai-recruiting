@@ -1819,6 +1819,7 @@ export {
   contextDeletionScopes,
   contextExpiredRecordBatchMaximum,
   contextExpiredRecordOutcomes,
+  contextItemRetentionExpiresAt,
   contextRedactionCauses,
   contextRefusalRetentionDays,
   contextRetentionBatchItemMaximum,

@@ -123,6 +123,23 @@ export function contextRetentionExpiresAt(
   );
 }
 
+/**
+ * The day one item's text is redacted: nothing while the Company has no day, otherwise the later of
+ * the Company's day and 90 UTC days after the item was received. Text that arrives after a Company
+ * went quiet therefore lives its own 90 days, and a first run still redacts the old items of a
+ * Company that has been quiet for long. The database computes the same value in
+ * `private.context_item_retention_expires_at`.
+ */
+export function contextItemRetentionExpiresAt(
+  companyExpiresAt: Date | null,
+  receivedAt: Date,
+): Date | null {
+  if (companyExpiresAt === null) return null;
+  const itemDay =
+    receivedAt.getTime() + contextRetentionDays * millisecondsPerDay;
+  return new Date(Math.max(companyExpiresAt.getTime(), itemDay));
+}
+
 export type ContextDeletionRequestInput = Readonly<{
   scope: unknown;
   companyId: unknown;
