@@ -1428,6 +1428,7 @@ model autonomous_sourcing_review_decisions {
   @@unique([id, role_id], map: "autonomous_sourcing_review_decisions_id_role_key")
   @@index([role_id, result_id, decided_at], map: "autonomous_sourcing_review_decisions_result_idx")
   @@index([judgement_id], map: "autonomous_sourcing_review_decisions_judgement_idx")
+  @@index([role_id, decided_at], map: "autonomous_sourcing_review_decisions_role_decided_idx")
   @@schema("app")
 }
 
@@ -1681,21 +1682,28 @@ model autonomous_sourcing_searches {
 }
 
 model autonomous_sourcing_settings {
-  role_id                      String    @id @db.Uuid
-  enabled                      Boolean   @default(false)
-  monthly_cap_micro_usd        BigInt?
-  pause_reason                 String?
-  paused_at                    DateTime? @db.Timestamptz(6)
-  enabled_changed_by_member_id String    @db.Uuid
-  enabled_changed_at           DateTime  @db.Timestamptz(6)
-  lock_version                 BigInt    @default(0)
-  created_at                   DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                   DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  pause_override_reason        String?
-  pause_override_cycle_number  Int?
-  persona_mode                 String    @default("per_company")
-  members                      members   @relation(fields: [enabled_changed_by_member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_settings_member_fkey")
-  roles                        roles     @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_settings_role_fkey")
+  role_id                                                                          String    @id @db.Uuid
+  enabled                                                                          Boolean   @default(false)
+  monthly_cap_micro_usd                                                            BigInt?
+  pause_reason                                                                     String?
+  paused_at                                                                        DateTime? @db.Timestamptz(6)
+  enabled_changed_by_member_id                                                     String    @db.Uuid
+  enabled_changed_at                                                               DateTime  @db.Timestamptz(6)
+  lock_version                                                                     BigInt    @default(0)
+  created_at                                                                       DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                       DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  pause_override_reason                                                            String?
+  pause_override_cycle_number                                                      Int?
+  persona_mode                                                                     String    @default("per_company")
+  member_paused_at                                                                 DateTime? @db.Timestamptz(6)
+  member_paused_by_member_id                                                       String?   @db.Uuid
+  extra_round_week_start                                                           DateTime? @db.Date
+  extra_round_requested_at                                                         DateTime? @db.Timestamptz(6)
+  extra_round_requested_by_member_id                                               String?   @db.Uuid
+  members_autonomous_sourcing_settings_extra_round_requested_by_member_idTomembers members?  @relation("autonomous_sourcing_settings_extra_round_requested_by_member_idTomembers", fields: [extra_round_requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_settings_extra_round_by_fkey")
+  members                                                                          members   @relation(fields: [enabled_changed_by_member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_settings_member_fkey")
+  members_autonomous_sourcing_settings_member_paused_by_member_idTomembers         members?  @relation("autonomous_sourcing_settings_member_paused_by_member_idTomembers", fields: [member_paused_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_settings_member_paused_by_fkey")
+  roles                                                                            roles     @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_settings_role_fkey")
 
   @@schema("app")
 }
@@ -3864,7 +3872,9 @@ model members {
   autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_held_by_member_idTomembers          autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_held_by_member_idTomembers")
   autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_retired_by_member_idTomembers       autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_retired_by_member_idTomembers")
   autonomous_sourcing_role_starts                                                                         autonomous_sourcing_role_starts[]
+  autonomous_sourcing_settings_autonomous_sourcing_settings_extra_round_requested_by_member_idTomembers   autonomous_sourcing_settings[]                @relation("autonomous_sourcing_settings_extra_round_requested_by_member_idTomembers")
   autonomous_sourcing_settings                                                                            autonomous_sourcing_settings[]
+  autonomous_sourcing_settings_autonomous_sourcing_settings_member_paused_by_member_idTomembers           autonomous_sourcing_settings[]                @relation("autonomous_sourcing_settings_member_paused_by_member_idTomembers")
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_added_by_member_idTomembers   autonomous_sourcing_target_companies[]        @relation("autonomous_sourcing_target_companies_added_by_member_idTomembers")
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_pinned_by_member_idTomembers  autonomous_sourcing_target_companies[]        @relation("autonomous_sourcing_target_companies_pinned_by_member_idTomembers")
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_removed_by_member_idTomembers autonomous_sourcing_target_companies[]        @relation("autonomous_sourcing_target_companies_removed_by_member_idTomembers")
