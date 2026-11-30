@@ -8,6 +8,8 @@ import {
   contextBrainRoleSections,
   contextExtractionRequeueBatchMaximum,
   groundContextExtractionWindow,
+  normalizeContextBrainItemText,
+  normalizeContextQuoteText,
   type AiRunCost,
   type ContextExtractionDraftFact,
   type ContextExtractionErrorCode,
@@ -635,12 +637,20 @@ export async function runContextExtractionWindow(
   let refused = 0;
   const candidates: ContextExtractionDraftFact[] = [];
   for (const fact of parsed.data.facts) {
-    if (contextBrainItemTextRefusal(fact.statement) !== null) {
+    // The database tests the normalized values, so a number split by a non-breaking space, a
+    // tab or a line break must be refused here, not end the attempt at the record door.
+    if (
+      contextBrainItemTextRefusal(
+        normalizeContextBrainItemText(fact.statement),
+      ) !== null
+    ) {
       refused += 1;
       continue;
     }
     const quotes = fact.quotes.filter(
-      (quote) => contextBrainItemTextRefusal(quote.text) === null,
+      (quote) =>
+        contextBrainItemTextRefusal(normalizeContextQuoteText(quote.text)) ===
+        null,
     );
     if (quotes.length === 0) {
       refused += 1;

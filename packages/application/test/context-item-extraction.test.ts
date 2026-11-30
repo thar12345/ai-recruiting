@@ -308,6 +308,77 @@ describe("runContextExtractionWindow", () => {
     expect(command.result.counts).toMatchObject({ returned: 2, refused: 2 });
   });
 
+  it.each([
+    ["a non-breaking space", "\u00a0"],
+    ["a tab", "\t"],
+    ["a line break", "\n"],
+  ])(
+    "refuses a statement whose phone number is split by %s and keeps the attempt",
+    async (_name, separator) => {
+      const fixture = setup(
+        begun(),
+        succeeded([
+          fact({
+            statement: `Call 415${separator}555${separator}0139 about freight.`,
+          }),
+          fact(),
+        ]),
+      );
+      await run(fixture);
+      const command = recorded(fixture);
+      if (command.result.outcome !== "succeeded")
+        throw new Error("expected success");
+      expect(command.result.facts).toHaveLength(1);
+      expect(command.result.counts).toMatchObject({ returned: 2, refused: 1 });
+    },
+  );
+
+  it.each([
+    ["a non-breaking space", "\u00a0"],
+    ["a tab", "\t"],
+    ["a line break", "\n"],
+  ])(
+    "refuses a quote whose phone number is split by %s and keeps the fact on its other quote",
+    async (_name, separator) => {
+      const fixture = setup(
+        begun(),
+        succeeded([
+          fact({
+            quotes: [
+              {
+                segment: 3,
+                text: `Call 415${separator}555${separator}0139 now`,
+              },
+              {
+                segment: 1,
+                text: "freight software to mid-size logistics firms",
+              },
+            ],
+          }),
+          fact({
+            quotes: [
+              {
+                segment: 3,
+                text: `Call 415${separator}555${separator}0139 now`,
+              },
+            ],
+          }),
+        ]),
+      );
+      await run(fixture);
+      const command = recorded(fixture);
+      if (command.result.outcome !== "succeeded")
+        throw new Error("expected success");
+      expect(command.result.facts).toHaveLength(1);
+      expect(command.result.facts[0]?.quotes).toHaveLength(1);
+      expect(command.result.counts).toMatchObject({
+        returned: 2,
+        refused: 1,
+        unquoted: 0,
+      });
+    },
+  );
+
   it("drops the quote that holds an email address and keeps the fact on its other quote", async () => {
     const fixture = setup(
       begun(),
