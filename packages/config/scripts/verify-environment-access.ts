@@ -141,6 +141,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["execPath"]),
   ],
   [
+    "scripts/infrastructure/read-inngest-functions.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
     "scripts/infrastructure/release-batches-cli.ts",
     new Set(["argv", "stdout", "stderr", "exitCode"]),
   ],
