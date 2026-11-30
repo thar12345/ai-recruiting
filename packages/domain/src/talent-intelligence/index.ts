@@ -393,6 +393,8 @@ export {
   roleTalentEarlyJoinerVerdict,
   roleTalentEarlyJoinerVerdicts,
   roleTalentIndustryKey,
+  roleTalentSampleErrorCodes,
+  roleTalentStudyAccountStopCodes,
   roleTalentStudyAnswers,
   roleTalentStudyAttemptMaximum,
   roleTalentStudyBeginOutcomes,
@@ -432,6 +434,7 @@ export {
   roleTalentStudySizeBases,
   roleTalentStudyStatusFor,
   roleTalentStudyStatuses,
+  roleTalentStudyStopReasons,
   roleTalentStudyTitleLengthMaximum,
   roleTalentStudyTitleMaximum,
   roleTalentStudyWidenMultiplier,
@@ -445,6 +448,7 @@ export {
   type RoleTalentEarlyJoinerVerdict,
   type RoleTalentEligiblePerson,
   type RoleTalentFeeder,
+  type RoleTalentSampleErrorCode,
   type RoleTalentSampleJob,
   type RoleTalentSampleProfile,
   type RoleTalentStudyAnswer,
@@ -468,6 +472,7 @@ export {
   type RoleTalentStudySettings,
   type RoleTalentStudySizeBasis,
   type RoleTalentStudyStatus,
+  type RoleTalentStudyStopReason,
   type RoleTitleFamily,
 } from "./role-talent-study.ts";
 export {

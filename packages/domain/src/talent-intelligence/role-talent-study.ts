@@ -226,6 +226,40 @@ export const roleTalentEarlyJoinerVerdicts = Object.freeze([
 export type RoleTalentEarlyJoinerVerdict =
   (typeof roleTalentEarlyJoinerVerdicts)[number];
 
+/** What the provider's search can answer with when it does not answer. The adapter's own list is held equal by a test. */
+export const roleTalentSampleErrorCodes = Object.freeze([
+  "provider_not_configured",
+  "provider_invalid_request",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_not_entitled",
+  "provider_rate_limited",
+  "provider_unavailable",
+  "provider_timeout",
+  "provider_response_malformed",
+  "provider_response_oversized",
+  "provider_response_over_cardinality",
+] as const);
+export type RoleTalentSampleErrorCode =
+  (typeof roleTalentSampleErrorCodes)[number];
+
+/** Codes after which no later study would fare differently, so a run ends. */
+export const roleTalentStudyAccountStopCodes = Object.freeze([
+  "provider_not_configured",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_not_entitled",
+] as const);
+
+/** Why a run stops claiming: the cap, the daily share, or an account-level provider failure. */
+export const roleTalentStudyStopReasons = Object.freeze([
+  "cap_reached",
+  "daily_limit_reached",
+  ...roleTalentStudyAccountStopCodes,
+] as const);
+export type RoleTalentStudyStopReason =
+  (typeof roleTalentStudyStopReasons)[number];
+
 /** The most companies one search names; the provider filter's own bound. */
 export const roleTalentStudyComparisonMaximum = 50;
 /** The size range doubles once when too few companies qualify. */
