@@ -918,7 +918,23 @@
       "disposition": "exported"
     },
     {
+      "name": "app.role_talent_studies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_talent_study_cursors",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_talent_study_feeders",
+      "disposition": "exported"
+    },
+    {
       "name": "app.role_target_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_title_families",
       "disposition": "exported"
     },
     {
