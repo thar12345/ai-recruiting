@@ -884,7 +884,7 @@ export async function composeContextBrain(
     conflicts: draft.counts.conflicts,
   });
   const publishable = prepared.outcome === "prepared" && keptItems.length > 0;
-  const settled = await port.settleContextBrainBuild({
+  let settled = await port.settleContextBrainBuild({
     buildId,
     workflowRunId,
     correlationId,
@@ -896,6 +896,22 @@ export async function composeContextBrain(
       items: publishable ? prepared.items : null,
     },
   });
+  if (settled.outcome === "invalid_request") {
+    // The door refused the shape of what was composed and wrote nothing, so the build would stay
+    // composing until its lease lapsed. Settle the same calls as a failure that is not retried, which
+    // is the closest reason: the composition is not something the store can take.
+    settled = await port.settleContextBrainBuild({
+      buildId,
+      workflowRunId,
+      correlationId,
+      runs,
+      result: {
+        outcome: "failed",
+        errorCode: "context_brain_composition_output_invalid",
+        retryable: false,
+      },
+    });
+  }
   return settledResult(settled, {
     ...base,
     keptItemCount: counts.kept,

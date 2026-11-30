@@ -1004,6 +1004,43 @@ describe("composeContextBrain", () => {
     }
   });
 
+  it("settles the same calls as a failure when the settle door refuses what was composed", async () => {
+    const answer = succeeded(
+      proposal([
+        {
+          section: "what_they_do",
+          items: [{ text: productFactText, factRefs: ["f2"] }],
+        },
+      ]),
+    );
+    const fixture = setup(begun(), answer, { outcome: "invalid_request" });
+    fixture.port.settleContextBrainBuild
+      .mockResolvedValueOnce({ outcome: "invalid_request" })
+      .mockResolvedValueOnce({
+        outcome: "failed",
+        errorCode: "context_brain_composition_output_invalid",
+      });
+    await expect(run(fixture)).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "context_brain_composition_output_invalid",
+    });
+    expect(fixture.port.settleContextBrainBuild).toHaveBeenCalledTimes(2);
+    const [first, second] = fixture.port.settleContextBrainBuild.mock.calls.map(
+      (call) => call[0],
+    );
+    expect(first!.result.outcome).toBe("composed");
+    expect(second!.result).toEqual({
+      outcome: "failed",
+      errorCode: "context_brain_composition_output_invalid",
+      retryable: false,
+    });
+    expect(second!.runs).toEqual(first!.runs);
+
+    const refused = setup(begun(), answer, { outcome: "invalid_request" });
+    await expect(run(refused)).resolves.toMatchObject({ outcome: "stale" });
+    expect(refused.port.settleContextBrainBuild).toHaveBeenCalledTimes(2);
+  });
+
   it("returns the outcome the settle door gave when the build moved on", async () => {
     for (const [settle, expected] of [
       [{ outcome: "superseded" }, "superseded"],
