@@ -4262,6 +4262,22 @@ export {
 } from "./client-context-manual.ts";
 
 export {
+  deleteExpiredClientContextRecords,
+  processClientContextDeletionRequests,
+  redactExpiredClientContext,
+  requestClientContextDeletion,
+  type ClientContextRetentionPort,
+  type ContextRetentionBatchCommand,
+  type ContextRetentionBatchInput,
+  type DeleteExpiredContextRecordsResult,
+  type ProcessContextDeletionRequestsResult,
+  type RedactExpiredContextItemsResult,
+  type RequestClientContextDeletionCommand,
+  type RequestContextDeletionPortCommand,
+  type RequestContextDeletionPortResult,
+} from "./client-context-retention.ts";
+
+export {
   contextBrainDraftItemsMaximum,
   listContextBrainVersionsForMember,
   loadContextBrainForBuild,
