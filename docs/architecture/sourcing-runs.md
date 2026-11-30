@@ -821,7 +821,9 @@ random sample from every completed run, and redaction honours it.
   resumes after that instant. It also skips a snapshot an
   `autonomous_sourcing_results` row references, with no end: the autonomous
   persist door reads the snapshot `for share`, so a redaction that has not claimed
-  it yet skips it. Labels (verdicts, no profile text) are kept. An autonomous
+  it yet skips it. It also skips the current snapshot of a person with an open
+  talent pool entry, until the entry closes (see [talent-pool.md](talent-pool.md)).
+  Labels (verdicts, no profile text) are kept. An autonomous
   result nobody reviewed is redacted by the second door of the same step; see
   [autonomous-sourcing-review.md](autonomous-sourcing-review.md).
 

@@ -2,7 +2,7 @@
 
 Every decision and result of a search is already recorded, but in nine tables and two review paths, and none of it says where the person worked or how they were found. The outcome record copies each one into a single shape in `app.outcome_events`, with the employer at the time, the way the person was found and the client's training-use flag on that day. It reads the existing tables and changes none of them. The employer comes from the stints of [career-facts.md](career-facts.md), and the sources are described in [sourcing-runs.md](sourcing-runs.md), [autonomous-sourcing-review.md](autonomous-sourcing-review.md), [triage.md](triage.md) and [outreach-and-sending.md](outreach-and-sending.md).
 
-This is the first store in the product that holds decisions across Roles and Companies. No runtime role reads the table. Only the doors in "Reading the record" read it, and they apply the client data-use rule themselves. Every older table keeps the rule that a Role never reads another Role's decision, and these doors read this table only.
+The talent pool of [talent-pool.md](talent-pool.md) is the second reader across Roles: it derives who to offer for a later Role from current events here. This is the first store in the product that holds decisions across Roles and Companies. No runtime role reads the table. Only the doors in "Reading the record" read it, and they apply the client data-use rule themselves. Every older table keeps the rule that a Role never reads another Role's decision, and these doors read this table only.
 
 ## Flow
 

@@ -72,6 +72,9 @@ The talent intelligence module has a policy a Member can change with a reason, a
 | Domain outcome stats         | `packages/domain/src/talent-intelligence/outcome-stats.ts`                   |
 | Application outcome stats    | `packages/application/src/talent-intelligence/outcome-stats.ts`              |
 | Outcome stats adapter        | `packages/database/src/talent-intelligence/outcome-stats-repository.ts`      |
+| Domain talent pool           | `packages/domain/src/talent-intelligence/talent-pool.ts`                     |
+| Application talent pool      | `packages/application/src/talent-intelligence/talent-pool.ts`                |
+| Talent pool adapter          | `packages/database/src/talent-intelligence/talent-pool-repository.ts`        |
 | Gate helper                  | `apps/workflows/src/lib/talent-intelligence.ts`                              |
 | Catalogue test               | `scripts/database/talent-intelligence-policy-catalogue.test.ts`              |
 | Function test                | `scripts/database/talent-intelligence-role-function-catalogue.test.ts`       |
@@ -202,6 +205,9 @@ Any active Member may save the policy or correct a Role's function. There is no 
 | `role_study_peer_tracking_count`                 | 5          | 0 to 25                  | the next run         |
 | `outcome_stats_window_months`                    | 18         | 3 to 60                  | the next read        |
 | `outcome_stats_minimum_sample`                   | 10         | 10 to 1,000              | the next read        |
+| `talent_pool_not_now_revisit_months`             | 6          | 1 to 36                  | the next run         |
+| `talent_pool_recent_contact_days`                | 90         | 30 to 365                | the next read        |
+| `talent_pool_unusable_profile_days`              | 730        | 180 to 1,825             | the next run         |
 
 The four enrichment settings are the money one monthly Crustdata call holds, the price of a credit that turns the reported credits into money, the most enrichment may hold and spend in one UTC day (0 pauses it), and the days a company Crustdata does not know waits. A call fixes the reserve and the price on its fetch row when it is admitted. They are read as described in [market-company-enrichment.md](market-company-enrichment.md).
 
@@ -214,6 +220,8 @@ The six tenure settings are the fewest stays a company baseline and a size band 
 The five profile refresh settings are the age at which a profile is stale, the days before a person may be asked about again, the days before a person Crustdata did not return may be asked about again, the amount one lookup holds, and the most refreshes may hold and spend in one UTC day (0 pauses them). A call fixes the reserve and the credit price on its refresh row when it is admitted. They are read as described in [person-profile-refresh.md](person-profile-refresh.md).
 
 The ten role study settings are the age after which a study is old, the people one search asks for, the sample below which a study is thin, the fewest people a feeder and a title need, the fewest comparison companies before the size range widens, the range as a percentage of the client's size, the amount reserved for each person asked for, the most studies may hold and spend in one UTC day (0 pauses them) and how many feeders a settled study asks to be tracked. A study pins the settings it runs under when it begins. They are read as described in [role-talent-studies.md](role-talent-studies.md).
+
+The three talent pool settings are the months a person who said "not now" is not offered again, the days after Provena contacted a person for any Role during which the pool does not offer them, and the days without a usable profile after which an entry is closed. They are read as described in [talent-pool.md](talent-pool.md).
 
 The two fade settings feed market scoring. `private.market_signal_rules_in_force` merges them into the market rules the evaluation and the news grounding read, as described in [market-openness-score.md](market-openness-score.md), so a change answers an evaluation in flight `policy_changed`.
 

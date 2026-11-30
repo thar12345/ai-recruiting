@@ -147,7 +147,8 @@ function is added. The door is granted to `provena_worker` only.
 A profile snapshot is due when every autonomous result that references it is
 `hidden` and its newest judged judgement is 30 days old or older, to the instant,
 and nothing else holds it: no candidate evaluation, candidacy or person highlight,
-no calibration sample still retained, and no sourcing result that is not a filtered
+no calibration sample still retained, no open talent pool entry of the snapshot's person
+whose current snapshot it is, and no sourcing result that is not a filtered
 one 30 days old. The helper `private.autonomous_sourcing_expired_reject_snapshots`
 answers that, oldest judgement first. Results the Member decided are `approved` or
 `rejected`, and queued results are `queued`, so neither is ever due. A drawn
@@ -337,7 +338,8 @@ order, the drop and the persona's reject clusters all read these counts. See
   read `candidacies.current_profile_snapshot_id`, which the approve door sets.
 - The card shows the company's source group and no market signals.
 - Approval does not check whether the person was contacted for another Role. Publish
-  keeps its own exclusions.
+  keeps its own exclusions. The talent pool's matches do apply a cross-Role recent
+  contact rule (see [talent-pool.md](talent-pool.md)).
 - The approve door does not check `profile_redacted_at`, for a queued or a drawn
   result alike. The queue and the profile read leave a redacted profile out, and a
   crafted approval of one would succeed.
