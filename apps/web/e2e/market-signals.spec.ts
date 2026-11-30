@@ -555,6 +555,25 @@ test.describe("the Market signals screen under Beta", () => {
     await expect(page.getByText(/for a role in/u)).toHaveCount(0);
   });
 
+  test("says a dormant company is dormant under a team, not that it was never scored", async ({
+    market,
+    page,
+  }) => {
+    const target = await company(market, "Dormant openness", {
+      dormant: true,
+      score: 0,
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${overviewRoute}/${target.marketCompanyId}?team=sales`);
+    await waitForLandmark(
+      page.getByRole("heading", { level: 1, name: target.name }),
+    );
+
+    await expect(page.getByText(copy.teamOpenness.dormant)).toBeVisible();
+    await expect(page.getByText(copy.teamOpenness.unscored)).toHaveCount(0);
+    await expect(page.getByText(/for a role in/u)).toHaveCount(0);
+  });
+
   test("says an id that is not a company is not found", async ({ page }) => {
     for (const id of ["not-a-uuid", randomUUID()]) {
       await page.goto(`${overviewRoute}/${id}`);

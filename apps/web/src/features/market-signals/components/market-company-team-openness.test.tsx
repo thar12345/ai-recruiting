@@ -222,6 +222,24 @@ describe("MarketCompanyTeamOpenness", () => {
     expect(screen.queryByText(/for a role in/u)).toBeNull();
   });
 
+  it("says a dormant company is dormant, not that it was never scored", () => {
+    renderWithIntl(
+      <MarketCompanyTeamOpenness
+        dormant
+        openness={ready("sales", {
+          marketCompanyId: "00000000-0000-4000-8000-000000000001",
+          state: "unscored",
+        })}
+        path={path}
+        team="sales"
+      />,
+    );
+
+    expect(screen.getByText(copy.teamOpenness.dormant)).toBeVisible();
+    expect(screen.queryByText(copy.teamOpenness.unscored)).toBeNull();
+    expect(screen.queryByText(/for a role in/u)).toBeNull();
+  });
+
   it("says the read failed with an alert and keeps the team links", () => {
     renderWithIntl(
       <MarketCompanyTeamOpenness
