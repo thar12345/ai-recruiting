@@ -108,6 +108,9 @@ jobs:
       - name: Verify context brain build concurrency
         run: pnpm test:context-brain-build-concurrency
 
+      - name: Verify context retention concurrency
+        run: pnpm test:context-retention-concurrency
+
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 
