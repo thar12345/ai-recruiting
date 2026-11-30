@@ -90,7 +90,7 @@ export const packPanelResponseSchema = z.strictObject({
   /** Today's UTC calendar day, read once on the server, so a stint's length is
    * measured against one injected date and not a clock in the browser. */
   asOfUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
-  /** Counts for the four disjoint groups in the pack. */
+  /** Counts for the disjoint groups in the pack. */
   counts: z.strictObject({
     decided: count,
     aboveBudget: count.optional(),

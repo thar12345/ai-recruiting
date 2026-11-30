@@ -11,7 +11,7 @@ export type PackPanelTabModel = Readonly<{
   tab: PackPanelTab;
 }>;
 
-/** The four tabs in their order, each with its count as the number the tab's
+/** The tabs in their order, each with its count as the number the tab's
  * label reads, so a count is text and not a badge colour. */
 export function packPanelTabModels(
   counts: PackPanelResponse["counts"],
