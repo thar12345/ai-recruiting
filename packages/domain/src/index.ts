@@ -1813,6 +1813,32 @@ export {
 } from "./client-context-item.ts";
 
 export {
+  contextCallLogRetentionDays,
+  contextDeletionProcessingOutcomes,
+  contextDeletionRequestOutcomes,
+  contextDeletionScopes,
+  contextExpiredRecordBatchMaximum,
+  contextExpiredRecordOutcomes,
+  contextRedactionCauses,
+  contextRefusalRetentionDays,
+  contextRetentionBatchItemMaximum,
+  contextRetentionCompanyScanMaximum,
+  contextRetentionDays,
+  contextRetentionExpiresAt,
+  contextRetentionRedactionOutcomes,
+  contextRetentionSweptIdempotencyScopes,
+  mcpAuthorizationRequestRetentionHours,
+  parseContextDeletionRequest,
+  type ContextDeletionRequest,
+  type ContextDeletionRequestInput,
+  type ContextDeletionRequestOutcome,
+  type ContextDeletionRequestResult,
+  type ContextDeletionScope,
+  type ContextRedactionCause,
+  type ContextRetentionClockInput,
+} from "./client-context-retention.ts";
+
+export {
   isMemberContextItemKind,
   memberContextItemKinds,
   memberContextItemMaximumBytes,
