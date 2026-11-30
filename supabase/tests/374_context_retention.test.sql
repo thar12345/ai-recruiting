@@ -956,8 +956,8 @@ set local role provena_worker;
 select pg_temp.keep('p1', pg_temp.process());
 reset role;
 set local role provena_migrator;
-select is(pg_temp.keys_of(pg_temp.res('p1')), array['completedCount', 'hasMore', 'itemCount', 'outcome'], 'the processing answer holds counts and a flag');
-select is(pg_temp.res('p1'), jsonb_build_object('outcome', 'processed', 'completedCount', 2, 'itemCount', 2, 'hasMore', false),
+select is(pg_temp.keys_of(pg_temp.res('p1')), array['completedCount', 'hasMore', 'itemCount', 'outcome', 'purgedCount'], 'the processing answer holds counts and a flag');
+select is(pg_temp.res('p1'), jsonb_build_object('outcome', 'processed', 'completedCount', 2, 'itemCount', 2, 'purgedCount', 0, 'hasMore', false),
   'the next run carries both out');
 select is(pg_temp.istate(6) || '|' || pg_temp.istate(5), 'redacted:deletion_request:true:0|redacted:deletion_request:true:0',
   'the Member item and the connector item are redacted at a client''s request');
@@ -966,7 +966,7 @@ select is(pg_temp.quotes_left(21), '3:3:4:0', 'an item request leaves facts, quo
 select is(pg_temp.version_flags(21) || '|' || pg_temp.brain_state(21), '1live,2live,3live|3:3', 'and withdraws no version');
 reset role;
 set local role provena_worker;
-select is(pg_temp.process(), jsonb_build_object('outcome', 'processed', 'completedCount', 0, 'itemCount', 0, 'hasMore', false),
+select is(pg_temp.process(), jsonb_build_object('outcome', 'processed', 'completedCount', 0, 'itemCount', 0, 'purgedCount', 0, 'hasMore', false),
   'a second run finds nothing pending');
 reset role;
 set local role provena_web;
@@ -994,7 +994,7 @@ select pg_temp.keep('p2', pg_temp.process());
 reset role;
 set local role provena_migrator;
 select is(pg_temp.res('rc') ->> 'outcome', 'recorded', 'a request for a connection is recorded');
-select is(pg_temp.res('p2'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 2, 'hasMore', false),
+select is(pg_temp.res('p2'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 2, 'purgedCount', 0, 'hasMore', false),
   'it covers the complete item and the one still receiving');
 select is(pg_temp.istate(61) || '|' || pg_temp.istate(62), 'redacted:deletion_request:true:0|gone',
   'the complete item is redacted and the receiving one is deleted');
@@ -1013,7 +1013,7 @@ set local role provena_worker;
 select pg_temp.keep('p2b', pg_temp.process());
 reset role;
 set local role provena_migrator;
-select is(pg_temp.res('p2b'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 1, 'hasMore', false),
+select is(pg_temp.res('p2b'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 1, 'purgedCount', 0, 'hasMore', false),
   'a request for one item is carried out');
 select is(pg_temp.istate(66) || '|' || pg_temp.xstate(66), 'redacted:deletion_request:true:0|cancelled:item_unavailable',
   'the item is redacted and its open extraction is cancelled');
@@ -1056,11 +1056,11 @@ select pg_temp.keep('p5', pg_temp.process());
 select pg_temp.keep('p6', pg_temp.process());
 reset role;
 set local role provena_migrator;
-select is(pg_temp.res('p4'), jsonb_build_object('outcome', 'processed', 'completedCount', 0, 'itemCount', 3, 'hasMore', true),
+select is(pg_temp.res('p4'), jsonb_build_object('outcome', 'processed', 'completedCount', 0, 'itemCount', 3, 'purgedCount', 0, 'hasMore', true),
   'a limit of three redacts three items and leaves the request pending');
-select is(pg_temp.res('p5'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 2, 'hasMore', false),
+select is(pg_temp.res('p5'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 2, 'purgedCount', 0, 'hasMore', false),
   'the next run finishes the Company: two more items and the final step');
-select is(pg_temp.res('p6'), jsonb_build_object('outcome', 'processed', 'completedCount', 0, 'itemCount', 0, 'hasMore', false),
+select is(pg_temp.res('p6'), jsonb_build_object('outcome', 'processed', 'completedCount', 0, 'itemCount', 0, 'purgedCount', 0, 'hasMore', false),
   'and a third finds nothing to do');
 select is(pg_temp.records('deletion_request', 21), 'item:completed:1:0:0,item:completed:1:0:0,company:completed:5:7:4',
   'the Company request counts five items (one deleted while receiving), seven quotes and four versions');
@@ -1097,7 +1097,7 @@ select is(pg_temp.request('company', 21, p_key => 808) ->> 'outcome', 'recorded'
   'a Company can be asked about again, since the earlier request is finished');
 reset role;
 set local role provena_worker;
-select is(pg_temp.process(), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'hasMore', false),
+select is(pg_temp.process(), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'purgedCount', 0, 'hasMore', false),
   'and it finds nothing to redact and changes no Brain');
 reset role;
 set local role provena_migrator;
@@ -1152,7 +1152,7 @@ reset role;
 set local role provena_migrator;
 select is(pg_temp.res('rb_item') ->> 'outcome', 'recorded',
   'a request for an item the clock emptied is recorded while a fact and a quote of it remain');
-select is(pg_temp.res('pb1'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'hasMore', false),
+select is(pg_temp.res('pb1'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'purgedCount', 1, 'hasMore', false),
   'it completes without counting the item again');
 select is(pg_temp.records('deletion_request', 22), 'item:completed:0:2:1',
   'and records the fact quote it deleted, the evidence quote it emptied and the version it withdrew');
@@ -1171,7 +1171,7 @@ set local role provena_worker;
 select pg_temp.keep('pb2', pg_temp.process());
 reset role;
 set local role provena_migrator;
-select is(pg_temp.res('pb2'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'hasMore', false),
+select is(pg_temp.res('pb2'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'purgedCount', 1, 'hasMore', false),
   'a request for a connection reaches the connector item the clock emptied');
 select is(pg_temp.records('deletion_request', 22), 'item:completed:0:2:1,connection:completed:0:1:0',
   'and records the one fact quote it deleted');
@@ -1191,7 +1191,7 @@ set local role provena_worker;
 select pg_temp.keep('pm1', pg_temp.process());
 reset role;
 set local role provena_migrator;
-select is(pg_temp.res('pm1'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 1, 'hasMore', false),
+select is(pg_temp.res('pm1'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 1, 'purgedCount', 0, 'hasMore', false),
   'the connection request redacts the one item it sent');
 select is(pg_temp.records('deletion_request', 30), 'connection:completed:1:2:1',
   'and records its fact quote, its evidence quote and the withdrawn version');
@@ -1329,6 +1329,140 @@ select is(pg_temp.res('nq_c') ->> 'outcome' || ':' || (pg_temp.res('nq_r') ->> '
 select is((select pg_catalog.string_agg(build_row.scope || ':' || build_row.reason || ':' || build_row.status, ',' order by build_row.scope)
   from app.context_brain_builds as build_row where build_row.company_id = pg_temp.c(31)),
   'company:item_removed:queued,role:item_removed:queued', 'and both builds are queued once, for the removal');
+reset role;
+
+-- A request made only of items a timed redaction emptied counts them as progress and finishes over several calls.
+set local role provena_migrator;
+insert into app.companies(id, name, slug, time_zone, created_by_member_id)
+values (pg_temp.c(35), 'Omicron Retention', 'omicron-retention', 'UTC', pg_temp.c(11));
+select pg_temp.mkitem(111, 35, null, null, 'complete', array['Omicron item one.']);
+select pg_temp.mkitem(112, 35, null, null, 'complete', array['Omicron item two.']);
+select pg_temp.mkitem(113, 35, null, null, 'complete', array['Omicron item three.']);
+select pg_temp.mkevent(111);
+select pg_temp.mkevent(112);
+select pg_temp.mkevent(113);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x111', pg_temp.extract(111, pg_catalog.jsonb_build_array(
+  pg_temp.f('company', null, 'what_they_do', 'Omicron fact one.', pg_catalog.jsonb_build_array(pg_temp.q(1, 'Omicron item one.'))))));
+select pg_temp.keep('x112', pg_temp.extract(112, pg_catalog.jsonb_build_array(
+  pg_temp.f('company', null, 'what_they_do', 'Omicron fact two.', pg_catalog.jsonb_build_array(pg_temp.q(1, 'Omicron item two.'))))));
+select pg_temp.keep('x113', pg_temp.extract(113, pg_catalog.jsonb_build_array(
+  pg_temp.f('company', null, 'what_they_do', 'Omicron fact three.', pg_catalog.jsonb_build_array(pg_temp.q(1, 'Omicron item three.'))))));
+reset role;
+set local role provena_migrator;
+select pg_temp.redact_item(111, 'retention');
+select pg_temp.redact_item(112, 'retention');
+select pg_temp.redact_item(113, 'retention');
+select is(pg_temp.quotes_left(35), '3:3:0:0', 'three items the clock emptied still have their facts and quotes');
+reset role;
+set local role provena_web;
+select is(pg_temp.request('company', 35, p_key => 830) ->> 'outcome', 'recorded', 'a Company request over them is recorded');
+reset role;
+set local role provena_worker;
+select pg_temp.keep('o1', pg_temp.process(2));
+select pg_temp.keep('o2', pg_temp.process(2));
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('o1'), jsonb_build_object('outcome', 'processed', 'completedCount', 0, 'itemCount', 0, 'purgedCount', 2,
+  'hasMore', true), 'a call that only purges reports the purged items and that more waits');
+select is(pg_temp.res('o2'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 0, 'purgedCount', 1,
+  'hasMore', false), 'the next call purges the last one and finishes the request');
+select is(pg_temp.quotes_left(35) || '|' || pg_temp.records('deletion_request', 35), '0:0:0:0|company:completed:0:3:0',
+  'no fact or quote is left, and the record counts the three fact quotes');
+reset role;
+
+-- A call stops after a request that withdrew versions, because it holds Brain locks, and the next call goes on.
+set local role provena_migrator;
+insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
+  (pg_temp.c(33), 'Rho Retention', 'rho-retention', 'UTC', pg_temp.c(11)),
+  (pg_temp.c(34), 'Sigma Retention', 'sigma-retention', 'UTC', pg_temp.c(11));
+insert into app.roles(id, company_id, title, status, time_zone, archived_at, created_by_member_id)
+values (pg_temp.c(66), pg_temp.c(33), 'Rho Open Role', 'active', 'UTC', null, pg_temp.c(11));
+select pg_temp.mkitem(98, 33, null, null, 'complete', array['Rho sells maps to farmers.']);
+select pg_temp.mkitem(99, 34);
+select pg_temp.mkevent(98);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x98', pg_temp.extract(98, pg_catalog.jsonb_build_array(
+  pg_temp.f('company', null, 'what_they_do', 'Rho sells maps.', pg_catalog.jsonb_build_array(pg_temp.q(1, 'Rho sells maps to farmers.'))))));
+select pg_temp.keep('r_v1', pg_temp.pub(23, 33, null, 0, pg_temp.secs('company', array['what_they_do']),
+  pg_catalog.jsonb_build_array(pg_temp.itm('what_they_do', 1, 'Rho sells maps', 23,
+    pg_catalog.jsonb_build_array(pg_temp.seg(1, 98, 1, 'Rho sells maps to farmers.'))))));
+reset role;
+set local role provena_web;
+select pg_temp.keep('rr1', pg_temp.request('item', 33, p_item => 98, p_key => 831));
+select pg_temp.keep('rr2', pg_temp.request('company', 34, p_key => 832));
+reset role;
+set local role provena_worker;
+select pg_temp.keep('r1', pg_temp.process());
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('rr1') ->> 'outcome' || ':' || (pg_temp.res('rr2') ->> 'outcome'), 'recorded:recorded', 'two requests are pending');
+select is(pg_temp.res('r1'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 1, 'purgedCount', 0,
+  'hasMore', true), 'the call stops after the request that withdrew a version and says another waits');
+select is(pg_temp.live_citations(98) || ':' || pg_temp.version_flags(33) || ':' || pg_temp.istate(99),
+  '0:1out:complete:-:false:2', 'the first request is carried out and the second has not been started');
+reset role;
+set local role provena_worker;
+select pg_temp.keep('r2', pg_temp.process());
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('r2'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 1, 'purgedCount', 0,
+  'hasMore', false), 'the next call carries out the second');
+select is(pg_temp.istate(99), 'redacted:deletion_request:true:0', 'and redacts its item');
+reset role;
+
+-- A Member removing a Company-wide item withdraws the Role versions that cite it, but the removal event names no
+-- Role, so only the Company Brain is queued. The sweep queues the Role Brain, which it finds from the removed input.
+set local role provena_migrator;
+insert into app.companies(id, name, slug, time_zone, created_by_member_id)
+values (pg_temp.c(32), 'Xi Retention', 'xi-retention', 'UTC', pg_temp.c(11));
+insert into app.roles(id, company_id, title, status, time_zone, archived_at, created_by_member_id)
+values (pg_temp.c(65), pg_temp.c(32), 'Xi Open Role', 'active', 'UTC', null, pg_temp.c(11));
+select pg_temp.mkitem(96, 32, null, null, 'complete', array['Xi needs a hardware designer.']);
+select pg_temp.mkitem(97, 32, 65, null, 'complete', array['Xi prefers a Rust background.']);
+select pg_temp.mkevent(96);
+select pg_temp.mkevent(97);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x96', pg_temp.extract(96, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(65), 'must_have', 'A hardware designer is needed.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'Xi needs a hardware designer.'))))));
+select pg_temp.keep('x97', pg_temp.extract(97, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(65), 'nice_to_have', 'A Rust background is liked.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'Xi prefers a Rust background.'))))));
+select pg_temp.keep('xi_r1', pg_temp.pub(24, 32, 65, 0, pg_temp.secs('role', array['must_have']),
+  pg_catalog.jsonb_build_array(pg_temp.itm('must_have', 1, 'Needs a hardware designer', 24,
+    pg_catalog.jsonb_build_array(pg_temp.seg(1, 96, 1, 'Xi needs a hardware designer.'))))));
+reset role;
+set local role provena_migrator;
+insert into app.context_brain_builds (id, brain_id, company_id, role_id, scope, reason, last_requested_at, status,
+  version_id, read_at, completed_at, correlation_id)
+select pg_temp.c(2100), brain_row.id, brain_row.company_id, brain_row.role_id, brain_row.scope, 'extraction_finished',
+  pg_catalog.now() - interval '2 hours', 'unchanged', brain_row.current_version_id, pg_catalog.clock_timestamp(),
+  pg_catalog.clock_timestamp(), pg_temp.c(900)
+from app.context_brains as brain_row where brain_row.company_id = pg_temp.c(32);
+insert into app.context_brain_build_inputs (build_id, company_id, context_item_id, fact_count)
+values (pg_temp.c(2100), pg_temp.c(32), pg_temp.c(196), 1);
+select is(pg_temp.live_citations(96) || ':' || pg_temp.version_flags(32, 65) || ':'
+    || coalesce(private.role_context_brain_build_due_reason(pg_temp.c(65)), 'none'), '1:1live:none',
+  'the Role Brain of Xi has a live version that cites a Company-wide item and nothing is due');
+reset role;
+set local role provena_web;
+select pg_temp.keep('rm96', private.remove_member_context_item(pg_temp.c(11), pg_temp.c(1), pg_temp.c(196), pg_temp.c(902)));
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('rm96') ->> 'outcome' || ':' || pg_temp.live_citations(96) || ':' || pg_temp.version_flags(32, 65),
+  'removed:0:1out', 'the removal withdraws the Role version that cites the item');
+select is((select event_row.payload_json -> 'roleId' from app.outbox_events as event_row
+  where event_row.id = (pg_temp.res('rm96') ->> 'outboxEventId')::uuid), 'null'::jsonb, 'the removal event names no Role');
+select is((select pg_catalog.count(*)::integer from app.context_brain_builds as build_row
+  where build_row.role_id = pg_temp.c(65) and build_row.status in ('queued', 'composing')), 0,
+  'so no Role build is queued by the removal');
+select is(private.role_context_brain_build_due_reason(pg_temp.c(65)), 'item_removed',
+  'and the sweep finds the Role Brain due for the removed input, while a fact of the Role is left');
+select is(pg_temp.quotes_left(32), '1:1:0:1', 'the fact of the other item is kept');
 reset role;
 
 -- Nothing the job wrote holds text.

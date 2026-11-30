@@ -177,7 +177,8 @@ comment on column app.context_items.retention_expires_at is
 comment on column app.context_items.redaction_reason is
   'retention, deletion_request or member_removal, set exactly when the item is redacted. A redacted item keeps its title, origin, kind, source group, dates and digest and holds no text in its row or its segments.';
 
--- A Brain evidence quote is emptied only by a Company deletion, on a withdrawn version, once.
+-- A Brain evidence quote is emptied only by a deletion request or a Member removal, on a withdrawn
+-- version, once.
 alter table app.context_brain_item_evidence add column quote_removed_at timestamptz;
 alter table app.context_brain_item_evidence drop constraint context_brain_item_evidence_pairing_check;
 alter table app.context_brain_item_evidence
@@ -193,11 +194,11 @@ alter table app.context_brain_item_evidence
       and web_url is null and web_title is null and web_publisher is null));
 
 comment on column app.context_brain_item_evidence.quote is
-  'The normalized quote, found word for word in the segment text when the row was written. The segment may later be redacted; the quote stays with the version through a timed redaction. A Company deletion withdraws the version and empties the quote (null with quote_removed_at).';
+  'The normalized quote, found word for word in the segment text when the row was written. The segment may later be redacted; the quote stays with the version through a timed redaction. A deletion request or a Member removal withdraws the version and empties the quote (null with quote_removed_at).';
 comment on column app.context_brain_item_evidence.quote_removed_at is
-  'When a Company deletion emptied the quote. Set exactly when a context segment row has no quote, and only on a withdrawn version.';
+  'When a deletion request or a Member removal emptied the quote. Set exactly when a context segment row has no quote, and only on a withdrawn version.';
 comment on table app.context_fact_quotes is
-  'What a fact rests on: up to five normalized quotes, each found word for word in its segment of the item when it was written. The segment may later be redacted and the quote stays; a Company deletion deletes the quotes and their facts (private.process_context_deletion_requests). Client text: personal data.';
+  'What a fact rests on: up to five normalized quotes, each found word for word in its segment of the item when it was written. The segment may later be redacted and the quote stays; a deletion request deletes the quotes and their facts (private.process_context_deletion_requests), as does a Member removal. Client text: personal data.';
 
 create index client_connection_calls_occurred_idx on app.client_connection_calls (occurred_at);
 create index context_item_refusals_occurred_idx on app.context_item_refusals (occurred_at);
@@ -209,7 +210,8 @@ comment on table app.client_connection_calls is
 comment on table app.context_item_refusals is
   'One row per connector call that was refused before anything was stored: source_not_allowed, limit_reached or a single part that was too_large. Holds the connection, Company, reason, source group, time and correlation id; never a title, key or text. Retention: 90 days, deleted by private.delete_expired_context_records. No personal data.';
 
--- The guard keeps Brain evidence append-only except for the one change a Company deletion makes.
+-- The guard keeps Brain evidence append-only except for the one change a deletion request or a Member
+-- removal makes.
 create function private.guard_context_brain_item_evidence()
 returns trigger language plpgsql security definer set search_path = '' as $function$
 begin
@@ -421,6 +423,7 @@ declare
   remaining integer := p_limit;
   completed_total integer := 0;
   item_total integer := 0;
+  purged_total integer := 0;
   more_exists boolean := false;
   request_row app.context_redactions%rowtype;
   locked_company_id uuid;
@@ -526,6 +529,7 @@ begin
     locked_total := batch_total + coalesce(pg_catalog.cardinality(purge_ids), 0);
     remaining := remaining - locked_total;
     item_total := item_total + batch_total;
+    purged_total := purged_total + coalesce(pg_catalog.cardinality(purge_ids), 0);
 
     scope_left := exists (
       select 1 from app.context_items as item_row
@@ -609,13 +613,21 @@ begin
       quote_count = quote_count + quote_total, withdrawn_version_count = withdrawn_total
     where id = request_row.id;
     completed_total := completed_total + 1;
+    -- This transaction now holds Brain locks. The next request locks its items first, and an item
+    -- lock taken after a Brain lock would run against the publish door and the Member removal door,
+    -- which take items before Brains. The next call starts in a new transaction.
+    if version_ids is not null then
+      more_exists := exists (
+        select 1 from app.context_redactions as pending_row where pending_row.status = 'pending');
+      exit;
+    end if;
   end loop;
   return pg_catalog.jsonb_build_object('outcome', 'processed', 'completedCount', completed_total,
-    'itemCount', item_total, 'hasMore', more_exists);
+    'itemCount', item_total, 'purgedCount', purged_total, 'hasMore', more_exists);
 end
 $function$;
 comment on function private.process_context_deletion_requests(integer, uuid) is
-  'Worker door the redaction function calls to carry out pending deletion requests, oldest first, up to p_limit (1 to 100) items in all. Checks the shape (invalid_request). A request another session holds is skipped. For each request it locks the Company for share and then the items it covers that were received at or before the request, in id order, waiting for a lock (a deletion must finish): a complete item becomes redacted with its content and segment text cleared and the reason deletion_request, the facts and fact quotes read out of it are deleted and a queued or running extraction of it is cancelled as item_unavailable, an item still receiving is deleted with its parts, and an item a timed redaction already emptied loses the facts and quotes that redaction kept (it is not counted again as an item). A request whose items are not all done within the limit stays pending and the answer says hasMore. When none is left, for every scope, it deletes the facts and fact quotes that remain of the covered items, withdraws every Brain version whose evidence cites them (taking the Company''s open Roles for share and then the Brains), empties the quotes of that evidence with quote_removed_at, and queues a rebuild of each Brain that lost a version through private.queue_context_brain_build (an archived Company or Role is not rebuilt), because a build with no facts left would otherwise leave those versions live. The request becomes completed with its item, quote and version counts. Items received after the request are not touched. Returns counts and whether more work waits, never an identifier or text. Outcomes: processed, invalid_request. Worker only.';
+  'Worker door the redaction function calls to carry out pending deletion requests, oldest first, up to p_limit (1 to 100) items in all. Checks the shape (invalid_request). A request another session holds is skipped. For each request it locks the Company for share and then the items it covers that were received at or before the request, in id order, waiting for a lock (a deletion must finish): a complete item becomes redacted with its content and segment text cleared and the reason deletion_request, the facts and fact quotes read out of it are deleted and a queued or running extraction of it is cancelled as item_unavailable, an item still receiving is deleted with its parts, and an item a timed redaction already emptied loses the facts and quotes that redaction kept (it is not counted again as an item). A request whose items are not all done within the limit stays pending and the answer says hasMore. When none is left, for every scope, it deletes the facts and fact quotes that remain of the covered items, withdraws every Brain version whose evidence cites them (taking the Company''s open Roles for share and then the Brains), empties the quotes of that evidence with quote_removed_at, and queues a rebuild of each Brain that lost a version through private.queue_context_brain_build (an archived Company or Role is not rebuilt), because a build with no facts left would otherwise leave those versions live. The request becomes completed with its item, quote and version counts. A call that withdrew versions stops after that request, with hasMore set when another request is pending, because it holds Brain locks and the next request locks its items first; the next call runs in a new transaction. Items received after the request are not touched. Returns completedCount (requests finished), itemCount (items redacted or deleted), purgedCount (items of a timed redaction that lost their facts and quotes) and hasMore, never an identifier or text. Outcomes: processed, invalid_request. Worker only.';
 
 -- The worker door that redacts items past their date.
 create function private.redact_expired_context_items(p_limit integer, p_correlation_id uuid)

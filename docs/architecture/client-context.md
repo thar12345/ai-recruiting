@@ -181,7 +181,7 @@ Every imported item has group `role_intake`, origin `Role intake` and the source
 
 ### Locks
 
-A Member add takes an advisory lock named for the Member and key, the scope row `for share`, the content lock, then the existing item `for share`. A removal takes one item `for update`, then the Brains of the versions that cite it, the order the publish door uses. The import takes the source lock, then the content lock. None waits on a connection, counter or request row, so there is no cycle with the accept door or the request doors. `scripts/local/verify-context-item-intake-concurrency.ts` races a Member add against a connector submission of the same text in both orders and shows the second session waiting before the first commits. The lane does not name the lock it waits on. `scripts/database/context-item-catalogue.test.ts` pins the two doors' content lock keys equal.
+A Member add takes an advisory lock named for the Member and key, the scope row `for share`, the content lock, then the existing item `for share`. A removal takes one item `for update`, then the Brains of the versions that cite it, the order the publish door uses: an item before a Brain. The import takes the source lock, then the content lock. None waits on a connection, counter or request row, so there is no cycle with the accept door or the request doors. `scripts/local/verify-context-item-intake-concurrency.ts` races a Member add against a connector submission of the same text in both orders and shows the second session waiting before the first commits. The lane does not name the lock it waits on. `scripts/database/context-item-catalogue.test.ts` pins the two doors' content lock keys equal.
 
 ### The removal event
 
@@ -302,5 +302,5 @@ Every writer of requests takes the scope's advisory lock before any request row 
 - The ask wording has not been approved by Product.
 - A refresh queued before the sweep has queued a Role's `role_initial` leaves two open requests for that Role, because the initial kind ignores an open refresh.
 - Nothing deletes old requests, asks or results.
-- A timed redaction keeps the facts and quotes of finished extractions. They are never composed again and a Company deletion deletes them. See [client-context-retention.md](client-context-retention.md).
+- A timed redaction keeps the facts and quotes of finished extractions. They are never composed again and a deletion request deletes them. See [client-context-retention.md](client-context-retention.md).
 - An unsolicited item can name only a Role whose reference the assistant learned from an open ask.

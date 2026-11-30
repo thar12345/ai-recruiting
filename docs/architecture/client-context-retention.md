@@ -33,9 +33,9 @@ The function runs in every environment and whether or not MCP Connect is on, bec
 | `app.context_redactions`                           | One redaction or deletion request: cause, scope, Company, connection or item, Member, status, times and counts. Ids and counts only.                                               |
 | `app.context_items.retention_expires_at`           | The day the text is redacted: the later of the Company's clock and 90 days after the item was received. Null while the clock has no day. Written only by the timed redaction door. |
 | `app.context_items.redaction_reason`               | `retention`, `deletion_request` or `member_removal`, set exactly when the item is `redacted`.                                                                                      |
-| `app.context_brain_item_evidence.quote_removed_at` | When a Company deletion emptied the quote. Set exactly when a context segment row has no quote.                                                                                    |
+| `app.context_brain_item_evidence.quote_removed_at` | When a deletion request or a Member removal emptied the quote. Set exactly when a context segment row has no quote.                                                                |
 
-`app.context_redactions` is `exported`, has no runtime table privilege and is read by `provena_backup` through `backup_select`. A pending request is unique per Company, scope and target through `context_redactions_pending_key`. Check constraints pair the scope with its ids and the cause with its scope and Member. A retention row counts no quotes, and only a Company deletion counts withdrawn versions. There is no title or text column, so no content can enter.
+`app.context_redactions` is `exported`, has no runtime table privilege and is read by `provena_backup` through `backup_select`. A pending request is unique per Company, scope and target through `context_redactions_pending_key`. Check constraints pair the scope with its ids and the cause with its scope and Member. A retention row counts no quotes and no withdrawn versions. There is no title or text column, so no content can enter.
 
 ## The clock
 
@@ -78,13 +78,15 @@ When a request has no item left, for every scope, it also runs a final step in o
 
 The request becomes `completed` with its item, quote and version counts.
 
+The rule that keeps this deadlock-free is that a transaction locks every item it needs before it locks a Brain, and never locks an item after a Brain, which is the order the publish door and the Member removal use. A call that withdrew versions therefore stops after that request and answers `hasMore` when another request is pending, so the next request locks its items in a new transaction. The answer holds `completedCount` (requests finished), `itemCount` (items redacted or deleted), `purgedCount` (timer-redacted items that lost their facts and quotes) and `hasMore`. `redact-context-items-v1` counts all three counts as progress, so a request made only of timer-redacted items is drained in one tick rather than ten items per tick.
+
 ## Quote guard
 
 `private.guard_context_brain_item_evidence` replaces the immutability trigger under the same name, `context_brain_item_evidence_immutable`. Evidence is never deleted and no column changes, except that the quote of a context segment row may become null once, with `quote_removed_at` set, when its version is withdrawn. Anything else raises `55000`.
 
 ## Member removal
 
-`private.remove_member_context_item` sets the reason `member_removal`, deletes the item's facts and quotes and cancels its open extraction. It then withdraws every Brain version that cites the item, empties the item's evidence quotes in those versions and writes one completed record with the quotes removed and the versions withdrawn. A build left with no facts ends `nothing_to_build` and would leave such a version live, so the door does not wait for the rebuild. It locks the item first, then the Brains, the order the publish door takes them in after the scope row and the items, so the two cannot wait on each other. The `provena/context-item.removed.v1` event it writes queues the rebuild of the Brain the item belonged to, so the door queues no build itself. A connector item still answers `connector_item`. A client's request deletes it.
+`private.remove_member_context_item` sets the reason `member_removal`, deletes the item's facts and quotes and cancels its open extraction. It then withdraws every Brain version that cites the item, empties the item's evidence quotes in those versions and writes one completed record with the quotes removed and the versions withdrawn. A build left with no facts ends `nothing_to_build` and would leave such a version live, so the door does not wait for the rebuild. It locks the item first, then the Brains, the order the publish door takes them in after the scope row and the items, so the two cannot wait on each other in a cycle: every transaction that takes both locks an item before a Brain, and none locks an item after a Brain. The `provena/context-item.removed.v1` event it writes queues the rebuild of the Brain the item belonged to, so the door queues no build itself. A Role Brain that cites a Company-wide item is withdrawn too, but the event names no Role, so the sweep queues that Role Brain, which finds the removed input (see Known gaps). A connector item still answers `connector_item`. A client's request deletes it.
 
 ## Sweeps
 
@@ -122,6 +124,7 @@ Redacted text is removed from the database, not from backups made before the red
 - A Company with no Role has no clock, so its items keep their text until a request.
 - The first run on a database with long-quiet Companies redacts their old items at once, because their own 90 days have passed.
 - Withdrawn Brain versions keep their item text after a deletion request or a Member removal. It is never shown or used. A version that cites a deleted item is withdrawn whole, so its other items go with it until the rebuild.
+- A Member removal of a Company-wide item queues only the Company Brain. A Role Brain that cites it is withdrawn at once and queued by the next tick of the sweep (every five minutes, within its limit of 200), and only while a fact of that Role is left: a Role with no fact left has nothing to build.
 - No screen calls `private.request_context_deletion`.
 - Dynamic OAuth clients and old context requests, asks and results are never deleted.
 - A busy Company row can be skipped on every tick. `hasMore` reports it.

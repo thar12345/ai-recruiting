@@ -36,7 +36,7 @@ A Context Brain build composes a new version of a Company's Brain, or of one Rol
 | -------------------------------------------- | ------------------------------------------------ | ----------------------------------------------- |
 | `provena/context-brain.build.requested.v1`   | `private.complete_context_item_extraction`       | `extraction_finished`                           |
 | `provena/context-item.removed.v1`            | `private.remove_member_context_item`             | `item_removed`                                  |
-| `provena/context-brain.compose.requested.v1` | `private.process_context_deletion_requests`      | `item_removed`, for a Company deletion          |
+| `provena/context-brain.compose.requested.v1` | `private.process_context_deletion_requests`      | `item_removed`, for a deletion request          |
 | `provena/context-brain.compose.requested.v1` | `private.request_context_brain_build`, the sweep | `member_request`, or the reason the sweep found |
 
 The extraction writes one build request for the Company Brain when it kept a Company fact and one for each Role with a Role fact, with that Role's `roleId`. The removal of a Role item names its Role and queues that Role's Brain. The removal of a Company-wide item queues the Company Brain only; the Role Brains that used the item are queued by the sweep, which finds the removed input. The trigger door queues the Brain the event names and answers `not_found` when the Role asked for is not the Role the event carries.
@@ -171,6 +171,6 @@ Facts, quotes, web text and item text are stored only in their own tables. The b
 - A Role rebuild does not carry a band a Member set in an earlier version when the sources earn none; the Member edit work decides whether it should.
 - A must-have that the sources hedge in words the phrase list does not hold, while its cited fact is a `must_have`, is kept. No recorded evaluation measures it yet.
 - Nothing writes `member_edit` builds, so a Member edit does not start one.
-- A published version keeps evidence that cites an item redacted by the retention clock, until a later build replaces the item. A Company deletion withdraws such versions and queues a rebuild with the reason `item_removed`. See [client-context-retention.md](client-context-retention.md).
+- A published version keeps evidence that cites an item redacted by the retention clock, until a later build replaces the item. A deletion request or a Member removal withdraws such versions and queues a rebuild with the reason `item_removed`. See [client-context-retention.md](client-context-retention.md).
 - `app.context_brain_versions.build_id` has no foreign key, so builds point at versions and not the reverse.
 - No recorded evaluation measures how a real model follows the preference rules or text planted in a fact.
