@@ -1222,12 +1222,9 @@ describe("schema compatibility", () => {
     // calls yet, so the head and the worker minimum move together again: an older database fails
     // the worker's readiness instead of its first build. The web minimum and the ledger floor stay.
     // The Role Brain build replaces doors the build function calls and adds a settle door that carries
-    // the seniority band. An earlier worker still calls the begin door, which now reads a Role's
-    // material and charges calls for it, and it cannot read the Role answers or the archived and
-    // unavailable Role outcomes, so it would burn the Company's daily ceiling and then fail at the
-    // settle. The ledger floor therefore moves to this revision along with the head, and with it the
-    // worker minimum: an older worker fails readiness instead of its first Role build. The old settle
-    // signature stays as a wrapper, and the web minimum stays.
+    // the seniority band, and the worker parses the Role answers, so the head and the worker minimum
+    // move together once more. The old settle signature stays as a wrapper, so no deployed caller
+    // loses an object: the web minimum and the ledger floor stay.
     expect(MAX_SCHEMA_REVISION).toBe("20261130002045");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
@@ -1403,16 +1400,7 @@ describe("schema compatibility", () => {
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129161622");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130002045");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130002045");
-  });
-  it("refuses the build that predates the Role Brain build against this head", () => {
-    // Such a build's own head is the Company Brain build's revision, which is below the ledger floor,
-    // so the database does not serve it.
-    const companyBuildRuntimeHead = "20261129212703";
-    expect(companyBuildRuntimeHead < MINIMUM_RUNTIME_SCHEMA_REVISION).toBe(
-      true,
-    );
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe(MAX_SCHEMA_REVISION);
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
