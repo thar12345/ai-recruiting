@@ -1232,7 +1232,12 @@ describe("schema compatibility", () => {
     // moves with the head. The two Member doors have no caller yet, and the three defaulted policy columns, the
     // two tables, the complaint index, the helpers and the replaced limits and redaction bodies are additive, so
     // the web minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130130428");
+    // Target ranking: the sweep and the ranking function call doors that exist only from this migration, and the
+    // ranking reads the openness door for the first time, so the worker minimum moves with the head. The three
+    // Member doors have no caller yet, and the eleven defaulted policy columns, the four tables, the outcome
+    // index, the helpers and the replaced limits body and study companies read are additive, so the web
+    // minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130143747");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1406,7 +1411,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130063048");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130130428");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130143747");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

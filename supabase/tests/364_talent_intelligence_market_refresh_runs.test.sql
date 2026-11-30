@@ -248,6 +248,11 @@ select is((select private.talent_intelligence_policy_settings(policy_row)::pg_ca
     - 'outcome_stats_window_months' - 'outcome_stats_minimum_sample'
     - 'talent_pool_not_now_revisit_months' - 'talent_pool_recent_contact_days'
     - 'talent_pool_unusable_profile_days'
+    - 'role_target_list_limit' - 'role_target_named_weight' - 'role_target_study_share_weight'
+    - 'role_target_openness_weight' - 'role_target_outcomes_weight' - 'role_target_early_joiner_weight'
+    - 'role_target_openness_full_points' - 'role_target_openness_change_points'
+    - 'role_target_industry_candidate_limit' - 'role_target_move_places'
+    - 'role_target_hint_feeder_count'
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,

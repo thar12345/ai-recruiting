@@ -737,6 +737,8 @@ export type RoleTalentStudyStepResult = Readonly<{
     | "not_due"
     | "not_found";
   studyId: string | null;
+  /** The Role the study belongs to, an id only; null before a claim. */
+  roleId: string | null;
   /** Where the study stands after the step: completed, thin, failed, or queued when it was released. */
   status: Extract<
     RoleTalentStudyStatus,
@@ -796,6 +798,7 @@ const emptyResult = (
     interrupted: 0,
     peerTrackingCount: null,
     resultCode: null,
+    roleId: null,
     sleepUntil: null,
     status: null,
     stopReason: null,
@@ -839,6 +842,7 @@ export async function runRoleTalentStudyStep(
   const base = {
     interrupted: claim.interruptedCount,
     peerTrackingCount: claim.settings.peerTrackingCount,
+    roleId: claim.roleId,
     studyId,
   };
 
