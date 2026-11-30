@@ -78,6 +78,12 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261116101100",
     workerMinimum: "20261116100100",
   },
+  linkedin_staging: {
+    head: "20261127080900",
+    floor: "20261117030958",
+    webMinimum: "20261127080700",
+    workerMinimum: "20261127080900",
+  },
   weekly_sending: {
     head: "20261021003621",
     floor: "20261019064524",
@@ -127,7 +133,7 @@ export function maintenanceEnvironmentMatches(
   projectRef: string | undefined,
   sourceSha?: string,
 ): boolean {
-  if (profile === "client_mailbox_staging") {
+  if (profile === "client_mailbox_staging" || profile === "linkedin_staging") {
     return (
       environment === "staging" &&
       ref === "refs/heads/main" &&
