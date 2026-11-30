@@ -206,6 +206,10 @@ create function pg_temp.istate(p_n integer) returns text language sql stable as 
         where segment_row.item_id = item_row.id and segment_row.text is not null)::text, 'gone')
   from (select 1) as anchor left join app.context_items as item_row on item_row.id = pg_temp.c(100 + p_n);
 $fn$;
+create function pg_temp.xstate(p_n integer) returns text language sql stable as $fn$
+  select coalesce(pg_catalog.string_agg(extraction_row.status || ':' || coalesce(extraction_row.error_code, '-'), ',' order by extraction_row.attempt_number), 'none')
+  from app.context_item_extractions as extraction_row where extraction_row.item_id = pg_temp.c(100 + p_n);
+$fn$;
 create function pg_temp.dated(p_n integer) returns boolean language sql stable as $fn$
   select item_row.retention_expires_at is not null from app.context_items as item_row where item_row.id = pg_temp.c(100 + p_n);
 $fn$;
@@ -371,7 +375,7 @@ select pg_temp.mkitem(66, 29, 58, null, 'complete', array['Kappa Member item.'])
 update app.context_items set received_at = pg_catalog.statement_timestamp() + interval '1 hour',
   receiving_expires_at = pg_catalog.statement_timestamp() + interval '25 hours', completed_at = pg_catalog.statement_timestamp() + interval '1 hour'
 where id = pg_temp.c(164);
-select pg_temp.mkevent(n) from pg_catalog.unnest(array[1, 2, 3, 4, 11, 12, 13]) as n;
+select pg_temp.mkevent(n) from pg_catalog.unnest(array[1, 2, 3, 4, 11, 12, 13, 61, 66]) as n;
 reset role;
 
 
@@ -523,7 +527,17 @@ select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redacti
 select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redactions (company_id, cause, scope, status,
   completed_at, item_count, quote_count, correlation_id)
   values (%L, 'retention', 'company', 'completed', pg_catalog.now(), 1, 1, %L)$sql$, pg_temp.c(22), pg_temp.c(900))),
-  'context_redactions_counts_check', 'only a Company deletion counts quotes');
+  'context_redactions_counts_check', 'a retention redaction keeps quotes, so it counts none');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redactions (company_id, cause, scope, status,
+  item_id, requested_by_member_id, completed_at, item_count, withdrawn_version_count, correlation_id)
+  values (%L, 'deletion_request', 'item', 'completed', %L, %L, pg_catalog.now(), 1, 1, %L)$sql$,
+  pg_temp.c(21), pg_temp.c(106), pg_temp.c(11), pg_temp.c(900))), 'context_redactions_counts_check',
+  'only a Company deletion withdraws versions');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redactions (company_id, cause, scope, status,
+  item_id, requested_by_member_id, completed_at, item_count, quote_count, correlation_id)
+  values (%L, 'deletion_request', 'item', 'completed', %L, %L, pg_catalog.now(), 1, 2, %L)$sql$,
+  pg_temp.c(21), pg_temp.c(106), pg_temp.c(11), pg_temp.c(900))), 'none',
+  'an item deletion counts the fact quotes it deleted');
 select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_redactions (company_id, cause, scope, status,
   completed_at, item_count, correlation_id) values (%L, 'retention', 'company', 'completed', pg_catalog.now(), -1, %L)$sql$,
   pg_temp.c(22), pg_temp.c(900))), 'context_redactions_counts_check', 'a count is not negative');
@@ -769,8 +783,10 @@ values (pg_temp.c(61), pg_temp.c(27), 'Eta Old Role', 'archived', 'UTC', pg_cata
 select pg_temp.mkitem(71, 27);
 select pg_temp.mkitem(72, 27);
 select pg_temp.mkitem(73, 27);
+select pg_temp.mkevent(71);
 reset role;
 set local role provena_worker;
+select pg_temp.keep('eta_start', pg_temp.start(71));
 select pg_temp.keep('t5', pg_temp.redact(2));
 select pg_temp.keep('t6', pg_temp.redact(2));
 reset role;
@@ -780,6 +796,8 @@ select is(pg_temp.res('t5'), jsonb_build_object('outcome', 'redacted', 'datedCou
 select is(pg_temp.res('t6'), jsonb_build_object('outcome', 'redacted', 'datedCount', 0, 'clearedCount', 0,
   'redactedCount', 1, 'hasMore', false), 'the next call finishes it');
 select is(pg_temp.records('retention', 27), 'company:completed:2:0:0,company:completed:1:0:0', 'each call wrote its own record');
+select is(pg_temp.res('eta_start') ->> 'outcome' || ':' || pg_temp.xstate(71), 'claimed:cancelled:item_unavailable',
+  'an extraction still open for an item the clock redacted is cancelled with it');
 reset role;
 set local role provena_worker;
 select is(private.redact_expired_context_items(0, pg_temp.c(900)), jsonb_build_object('outcome', 'invalid_request'),
@@ -897,6 +915,16 @@ reset role;
 
 -- Connection scope: Kappa's connection 33 holds 61 (complete), 62 (receiving, two days old, with a part), 64 (received
 -- an hour from now); connection 34 holds 63 and a Member added 66.
+set local role provena_worker;
+select pg_temp.keep('x61', pg_temp.extract(61, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(58), 'must_have', 'The Kappa role needs a connection item.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'Kappa connection 33 item.'))))));
+select pg_temp.keep('x66', pg_temp.start(66));
+reset role;
+set local role provena_migrator;
+select is(pg_temp.quotes_left(29), '1:1:0:0', 'a connector item of Kappa has a fact with its quote');
+select is(pg_temp.xstate(66), 'extracting:-', 'and a Member item has an extraction still open');
+reset role;
 set local role provena_web;
 select pg_temp.keep('rc', pg_temp.request('connection', 29, p_connection => 33, p_key => 805));
 reset role;
@@ -914,7 +942,20 @@ select is((select pg_catalog.count(*)::integer from app.context_item_parts as pa
 select is(pg_temp.istate(63) || '|' || pg_temp.istate(66), 'complete:-:false:1|complete:-:false:1',
   'another connection''s item and a Member item stay');
 select is(pg_temp.istate(64), 'complete:-:false:1', 'an item received after the request stays');
-select is(pg_temp.records('deletion_request', 29), 'connection:completed:2:0:0', 'the record counts both items');
+select is(pg_temp.records('deletion_request', 29), 'connection:completed:2:1:0', 'the record counts both items and the one quote');
+select is(pg_temp.quotes_left(29), '0:0:0:0', 'the facts and quotes read out of the connection''s items are deleted with them');
+reset role;
+set local role provena_web;
+select pg_temp.keep('ri', pg_temp.request('item', 29, p_item => 66, p_key => 809));
+reset role;
+set local role provena_worker;
+select pg_temp.keep('p2b', pg_temp.process());
+reset role;
+set local role provena_migrator;
+select is(pg_temp.res('p2b'), jsonb_build_object('outcome', 'processed', 'completedCount', 1, 'itemCount', 1, 'hasMore', false),
+  'a request for one item is carried out');
+select is(pg_temp.istate(66) || '|' || pg_temp.xstate(66), 'redacted:deletion_request:true:0|cancelled:item_unavailable',
+  'the item is redacted and its open extraction is cancelled');
 reset role;
 
 -- A connection that has been disconnected keeps its items.
@@ -1006,6 +1047,12 @@ reset role;
 -- An item a Member removes carries its reason and a record, and the outcomes are unchanged.
 set local role provena_migrator;
 select pg_temp.mkitem(91, 25);
+select pg_temp.mkevent(91);
+reset role;
+set local role provena_worker;
+select pg_temp.keep('x91', pg_temp.extract(91, pg_catalog.jsonb_build_array(
+  pg_temp.f('company', null, 'what_they_do', 'Epsilon has a fixture item.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'Fixture line one of item 91.'))))));
 reset role;
 set local role provena_web;
 select pg_temp.keep('rm', private.remove_member_context_item(pg_temp.c(11), pg_temp.c(1), pg_temp.c(191), pg_temp.c(902)));
@@ -1020,6 +1067,9 @@ select is((select record_row.cause || ':' || record_row.scope || ':' || record_r
     || ':' || (record_row.requested_by_member_id = pg_temp.c(11))::text || ':' || (record_row.item_id = pg_temp.c(191))::text
   from app.context_redactions as record_row where record_row.cause = 'member_removal' and record_row.company_id = pg_temp.c(25)),
   'member_removal:item:completed:1:true:true', 'and one completed record naming the Member and the item');
+select is(pg_temp.quotes_left(25) || ':' || (select record_row.quote_count from app.context_redactions as record_row
+  where record_row.cause = 'member_removal' and record_row.company_id = pg_temp.c(25))::text, '0:0:0:0:1',
+  'the removal deleted the fact and quote read out of the item and the record counts the quote');
 select is((select pg_catalog.count(*)::integer from app.context_redactions as record_row where record_row.cause = 'member_removal'), 1,
   'a refusal wrote no record');
 select is(pg_temp.event_count('provena/context-item.removed.v1') || ':' || pg_temp.audit_count('context_item.removed'), '1:1',
