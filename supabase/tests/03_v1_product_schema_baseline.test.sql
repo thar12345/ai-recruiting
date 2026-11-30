@@ -199,6 +199,8 @@ values
   ('operator_activity_intervals'),
   ('operator_tasks'),
   ('outbox_events'),
+  ('outcome_events'),
+  ('outcome_projection_cursors'),
   ('outreach_contact_history'),
   ('outreach_contact_identity_keys'),
   ('outreach_person_reservations'),
