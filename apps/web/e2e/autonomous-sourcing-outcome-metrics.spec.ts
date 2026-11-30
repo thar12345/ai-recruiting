@@ -334,7 +334,7 @@ async function checkAcross(
   width: number,
   scheme: "light" | "dark",
 ): Promise<void> {
-  const main = await openAcross(page);
+  await openAcross(page);
 
   await expectFitsViewport(page);
   await expectNoAccessibilityViolations({
@@ -342,6 +342,17 @@ async function checkAcross(
     page,
     testInfo,
   });
+}
+
+async function captureAcross(
+  page: Page,
+  testInfo: Parameters<typeof expectNoAccessibilityViolations>[0]["testInfo"],
+  width: number,
+  scheme: "light" | "dark",
+): Promise<void> {
+  const main = await openAcross(page);
+
+  await expectFitsViewport(page);
   await attachScreenshot(
     region(main, cost.heading),
     testInfo,
@@ -396,4 +407,25 @@ test.describe("on a phone and a desktop", () => {
       });
     }
   });
+});
+
+// Historical Roles remain in the cross-Role tables. Full-page axe and encoding
+// screenshots of those tall tables each run in their own browser story.
+test.describe("visual evidence of cost and outcomes across Roles", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    test.describe(`in ${scheme} mode`, () => {
+      test.use({ colorScheme: scheme });
+
+      for (const width of [320, 390, 1280] as const) {
+        test(`captures the cost and outcome sections across Roles at ${width} px`, async ({
+          fixture,
+          page,
+        }, testInfo) => {
+          void fixture;
+          await page.setViewportSize({ height: 900, width });
+          await captureAcross(page, testInfo, width, scheme);
+        });
+      }
+    });
+  }
 });
