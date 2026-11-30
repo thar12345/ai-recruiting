@@ -1238,6 +1238,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.talent_pool_entries",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_pool_refresh_state",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.talent_role_function_assignments",
       "disposition": "exported"
     },

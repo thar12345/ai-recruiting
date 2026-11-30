@@ -1698,6 +1698,7 @@ model candidacies {
   submissions                                                                          submissions[]
   triage_edge_cases                                                                    triage_edge_cases[]
   triage_reply_sends                                                                   triage_reply_sends[]
+  talent_pool_entries                                                                  talent_pool_entries[]
 
   @@unique([id, person_id], map: "candidacies_id_person_key")
   @@unique([id, role_id], map: "candidacies_id_role_key")
@@ -1878,6 +1879,7 @@ model companies {
   slack_channels                                                                            slack_channels[]
   sourcing_chat_turns                                                                       sourcing_chat_turns[]
   outcome_events                                                                            outcome_events[]
+  talent_pool_entries                                                                       talent_pool_entries[]
 
   @@index([status, name])
   @@schema("app")
@@ -2055,6 +2057,7 @@ model company_suppressions {
   @@unique([company_id, person_id], map: "company_suppressions_company_person_key", where: raw("(person_id IS NOT NULL)"))
   @@unique([id, company_id], map: "company_suppressions_id_company_key")
   @@unique([source_type, source_id], map: "company_suppressions_provider_source_key", where: raw("((source_type = 'provider_event'::text) AND (source_id IS NOT NULL))"))
+  @@index([company_id], map: "company_suppressions_complaint_idx", where: raw("(is_active AND (reason = 'complaint'::text))"))
   @@schema("app")
 }
 
@@ -4136,6 +4139,7 @@ model people {
   submission_decisions                                                                     submission_decisions[]
   suppression_events                                                                       suppression_events[]
   outcome_events                                                                           outcome_events[]
+  talent_pool_entries                                                                      talent_pool_entries[]
 
   @@schema("app")
 }
@@ -5045,6 +5049,7 @@ model roles {
   talent_role_kinds                                                                      talent_role_kinds?
   triage_reply_sends                                                                     triage_reply_sends[]
   outcome_events                                                                         outcome_events[]
+  talent_pool_entries                                                                    talent_pool_entries[]
 
   @@unique([company_id, id])
   @@index([assigned_member_id, status], map: "roles_assignee_status_idx")
@@ -6189,6 +6194,9 @@ model talent_intelligence_policy_versions {
   role_study_peer_tracking_count                 Int                              @default(5) @db.SmallInt
   outcome_stats_window_months                    Int                              @default(18) @db.SmallInt
   outcome_stats_minimum_sample                   Int                              @default(10) @db.SmallInt
+  talent_pool_not_now_revisit_months             Int                              @default(6) @db.SmallInt
+  talent_pool_recent_contact_days                Int                              @default(90) @db.SmallInt
+  talent_pool_unusable_profile_days              Int                              @default(730) @db.SmallInt
   role_talent_studies                            role_talent_studies[]
   members                                        members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
   talent_intelligence_spend_days                 talent_intelligence_spend_days[]
@@ -6233,6 +6241,56 @@ model talent_intelligence_spend_reservations {
 
   @@index([spend_day_id, status], map: "talent_intelligence_spend_reservations_day_idx")
   @@index([status, release_after], map: "talent_intelligence_spend_reservations_release_idx")
+  @@schema("app")
+}
+
+model talent_pool_entries {
+  id                         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                  String      @db.Uuid
+  origin_role_id             String      @db.Uuid
+  origin_company_id          String      @db.Uuid
+  origin_candidacy_id        String      @db.Uuid
+  rule_version               Int         @db.SmallInt
+  kind                       String
+  furthest_stage             String
+  ended_by                   String
+  ended_at                   DateTime    @db.Timestamptz(6)
+  ended_reason_list          String?
+  ended_reason_codes         String[]    @default([])
+  origin_role_filled         Boolean
+  origin_training_use        String
+  origin_function_key        String?
+  origin_seniority_min       String?
+  origin_seniority_max       String?
+  last_job_function_key      String?
+  last_job_seniority_min     String?
+  last_job_seniority_max     String?
+  last_job_facts_snapshot_id String?     @db.Uuid
+  revisit_after              DateTime?   @db.Date
+  status                     String
+  closed_reason              String?
+  closed_at                  DateTime?   @db.Timestamptz(6)
+  entered_at                 DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                 DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  candidacies                candidacies @relation(fields: [origin_candidacy_id], references: [id], onUpdate: NoAction, map: "talent_pool_entries_candidacy_fkey")
+  companies                  companies   @relation(fields: [origin_company_id], references: [id], onUpdate: NoAction, map: "talent_pool_entries_company_fkey")
+  people                     people      @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "talent_pool_entries_person_fkey")
+  roles                      roles       @relation(fields: [origin_role_id], references: [id], onUpdate: NoAction, map: "talent_pool_entries_role_fkey")
+
+  @@unique([person_id, origin_role_id], map: "talent_pool_entries_person_role_key")
+  @@index([last_job_function_key], map: "talent_pool_entries_match_idx", where: raw("(status = 'open'::text)"))
+  @@index([origin_role_id], map: "talent_pool_entries_origin_role_idx")
+  @@schema("app")
+}
+
+model talent_pool_refresh_state {
+  singleton              Boolean   @id @default(true)
+  after_person_id        String?   @db.Uuid
+  pass_started_at        DateTime? @db.Timestamptz(6)
+  last_pass_completed_at DateTime? @db.Timestamptz(6)
+  passes_completed       BigInt    @default(0)
+  updated_at             DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
   @@schema("app")
 }
 
