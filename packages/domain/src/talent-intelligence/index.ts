@@ -740,6 +740,7 @@ export {
   roleTargetThinReasonOf,
   roleTargetThinReasons,
   roleTargetTitleHintMaximum,
+  roleTargetWalkAdvanceOutcomes,
   roleTargetWatchLimitMaximum,
   roleTargetWatchOutcomes,
   roleTargetWatchPageSize,
@@ -775,4 +776,5 @@ export {
   type RoleTargetStageVerdict,
   type RoleTargetStudyInput,
   type RoleTargetThinReason,
+  type RoleTargetWalkAdvanceOutcome,
 } from "./target-ranking.ts";

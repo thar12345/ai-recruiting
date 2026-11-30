@@ -21,6 +21,8 @@ import {
 
 const ids = {
   actor: "11111111-1111-4111-8111-111111111111",
+  afterRole: "22222222-2222-4222-8222-222222222221",
+  nextRole: "22222222-2222-4222-8222-222222222229",
   auth: "11111111-1111-4111-8111-111111111112",
   company1: "44444444-4444-4444-8444-444444444441",
   company2: "44444444-4444-4444-8444-444444444442",
@@ -408,7 +410,9 @@ describe("the request doors", () => {
 
 describe("the walk", () => {
   const walkRow = (overrides: Record<string, unknown> = {}) => ({
+    afterRoleId: ids.afterRole,
     finished: false,
+    nextAfterRoleId: ids.nextRole,
     outcome: "listed",
     rolesJson: [watchRole()],
     scannedCount: 3,
@@ -421,7 +425,9 @@ describe("the walk", () => {
     expect(door(execute)).toBe("private.walk_role_target_ranking_roles");
     expect(casts(execute)).toEqual(["int4"]);
     expect(answer).toMatchObject({
+      afterRoleId: ids.afterRole,
       finished: false,
+      nextAfterRoleId: ids.nextRole,
       outcome: "listed",
       scannedCount: 3,
     });
@@ -434,10 +440,45 @@ describe("the walk", () => {
     });
   });
 
+  it("reads the start of a lap and the end of one", async () => {
+    const start = repository([walkRow({ afterRoleId: null })]);
+    await expect(
+      start.port.walkRoleTargetRankingRoles({ limit: 100 }),
+    ).resolves.toMatchObject({
+      afterRoleId: null,
+      nextAfterRoleId: ids.nextRole,
+    });
+    const end = repository([
+      walkRow({ finished: true, nextAfterRoleId: null, scannedCount: 1 }),
+    ]);
+    await expect(
+      end.port.walkRoleTargetRankingRoles({ limit: 100 }),
+    ).resolves.toMatchObject({ finished: true, nextAfterRoleId: null });
+    const empty = repository([
+      walkRow({
+        afterRoleId: ids.nextRole,
+        finished: true,
+        nextAfterRoleId: null,
+        rolesJson: [],
+        scannedCount: 0,
+      }),
+    ]);
+    await expect(
+      empty.port.walkRoleTargetRankingRoles({ limit: 100 }),
+    ).resolves.toMatchObject({ roles: [], scannedCount: 0 });
+  });
+
   it("answers busy and invalid_request bare and refuses anything else", async () => {
     for (const outcome of ["busy", "invalid_request"]) {
       const { port } = repository([
-        { finished: null, outcome, rolesJson: null, scannedCount: null },
+        {
+          afterRoleId: null,
+          finished: null,
+          nextAfterRoleId: null,
+          outcome,
+          rolesJson: null,
+          scannedCount: null,
+        },
       ]);
       await expect(
         port.walkRoleTargetRankingRoles({ limit: 10 }),
@@ -446,12 +487,30 @@ describe("the walk", () => {
     for (const rows of [
       [
         {
+          afterRoleId: null,
           finished: false,
+          nextAfterRoleId: null,
           outcome: "busy",
           rolesJson: null,
           scannedCount: null,
         },
       ],
+      [
+        {
+          afterRoleId: ids.afterRole,
+          finished: null,
+          nextAfterRoleId: null,
+          outcome: "busy",
+          rolesJson: null,
+          scannedCount: null,
+        },
+      ],
+      [walkRow({ finished: true })],
+      [walkRow({ finished: false, nextAfterRoleId: null })],
+      [walkRow({ nextAfterRoleId: ids.afterRole })],
+      [walkRow({ afterRoleId: ids.nextRole, nextAfterRoleId: ids.afterRole })],
+      [walkRow({ nextAfterRoleId: "nope" })],
+      [walkRow({ afterRoleId: undefined })],
       [walkRow({ rolesJson: [watchRole({ extra: 1 })] })],
       [walkRow({ rolesJson: [watchRole(), watchRole()] })],
       [walkRow({ scannedCount: 0, rolesJson: [watchRole()] })],
@@ -489,6 +548,72 @@ describe("the walk", () => {
     const { execute, port } = repository([walkRow()]);
     for (const limit of [0, 201, 1.5]) {
       await expect(port.walkRoleTargetRankingRoles({ limit })).rejects.toThrow(
+        "database unavailable",
+      );
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("the advance of the walk", () => {
+  const advance = {
+    expectedAfterRoleId: ids.afterRole,
+    finished: false,
+    nextAfterRoleId: ids.nextRole,
+    scannedCount: 3,
+  };
+
+  it("sends the key the window was read from, the key to move to, the count and whether the lap ended", async () => {
+    const { execute, port } = repository([{ outcome: "advanced" }]);
+    await expect(port.advanceRoleTargetRankingWalk(advance)).resolves.toEqual({
+      outcome: "advanced",
+    });
+    expect(door(execute)).toBe("private.advance_role_target_ranking_walk");
+    expect(casts(execute)).toEqual(["uuid", "uuid", "int4", "bool"]);
+    expect(sent(execute)).toEqual([ids.afterRole, ids.nextRole, 3, false]);
+    const end = repository([{ outcome: "advanced" }]);
+    await end.port.advanceRoleTargetRankingWalk({
+      expectedAfterRoleId: null,
+      finished: true,
+      nextAfterRoleId: null,
+      scannedCount: 0,
+    });
+    expect(sent(end.execute)).toEqual([null, null, 0, true]);
+  });
+
+  it("answers each outcome of the door and refuses any other", async () => {
+    for (const outcome of ["advanced", "stale", "busy", "invalid_request"]) {
+      const { port } = repository([{ outcome }]);
+      await expect(port.advanceRoleTargetRankingWalk(advance)).resolves.toEqual(
+        { outcome },
+      );
+    }
+    for (const rows of [
+      [{ outcome: "moved" }],
+      [{ outcome: "advanced", extra: 1 }],
+      [],
+    ]) {
+      const { port } = repository(rows);
+      await expect(port.advanceRoleTargetRankingWalk(advance)).rejects.toThrow(
+        "database unavailable",
+      );
+    }
+  });
+
+  it("refuses an operand the door would refuse, before it is sent", async () => {
+    const { execute, port } = repository([{ outcome: "advanced" }]);
+    for (const bad of [
+      { ...advance, expectedAfterRoleId: "nope" },
+      { ...advance, nextAfterRoleId: "nope" },
+      { ...advance, nextAfterRoleId: null },
+      { ...advance, finished: true },
+      { ...advance, scannedCount: 0 },
+      { ...advance, scannedCount: 201 },
+      { ...advance, scannedCount: 1.5 },
+      { ...advance, nextAfterRoleId: ids.afterRole },
+      { ...advance, finished: "no" as never },
+    ]) {
+      await expect(port.advanceRoleTargetRankingWalk(bad)).rejects.toThrow(
         "database unavailable",
       );
     }
@@ -1226,6 +1351,14 @@ describe("the client's runtime guards", () => {
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
       web.walkRoleTargetRankingRoles({ limit: 1 }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.advanceRoleTargetRankingWalk({
+        expectedAfterRoleId: null,
+        finished: true,
+        nextAfterRoleId: null,
+        scannedCount: 0,
+      }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
       web.publishRoleTargetRecommendations({

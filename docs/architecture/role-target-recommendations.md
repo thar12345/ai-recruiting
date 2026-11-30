@@ -12,10 +12,10 @@ A Role's recommendations are a ranked list of the market companies worth sourcin
 
 ### Sweep
 
-1. The hourly sweep reads the next window of Roles through `private.walk_role_target_ranking_roles`. The place is the row of `app.role_target_ranking_cursors`, so a walk over more Roles than one run reads resumes where it stopped. A door that cannot take the row answers `busy`, and the sweep reports it as busy, not as unchanged.
+1. The hourly sweep reads the next window of Roles through `private.walk_role_target_ranking_roles`. The place is the row of `app.role_target_ranking_cursors`, so a walk over more Roles than one run reads resumes where it stopped. Reading does not move it: the door answers the key it read from and the key to move to, and `private.advance_role_target_ranking_walk` moves the cursor only after every Role in the window was handled, by compare and set on the key it was read from. A step that fails after the read therefore reads the same window again when it is retried, and a caller that read a window another run has moved past gets `stale` and leaves the cursor alone. A door that cannot take the row answers `busy`, and the sweep reports it as busy, not as unchanged.
 2. `requestDueRoleTargetRankings` skips a Role whose request is pending or whose brief is not ready. For any other active Role it picks the first reason that holds: no set, a changed brief, a newer study, a feeder that was untracked and is tracked now, outcome events newer than the last ranking, or a listed company whose openness moved by `role_target_openness_change_points` or became or stopped being current.
 3. The request key is `<role>:<reason>:<UTC hour>`. A completed or thin study also requests a ranking with the key `study:<study id>`.
-4. A run reads at most `roleTargetWatchRoundsPerSweep` windows and stops at the end of a lap or at `busy`.
+4. A run reads at most `roleTargetWatchRoundsPerSweep` windows and stops at the end of a lap, at `busy`, or when an advance answers `stale` or `busy`, which the sweep reports as a held cursor.
 
 ### Run
 
@@ -99,13 +99,14 @@ No column holds a person, a profile, a URL or a domain. Row level security is on
 | `private.load_role_target_recommendation_changes_for_member` | `provena_web`    | `loaded`, `role_not_found`, `actor_forbidden`.                                                                  |
 | `private.request_role_target_ranking`                        | `provena_worker` | `requested`, `already_pending`, `role_not_found`, `idempotency_conflict`, `invalid_request`.                    |
 | `private.walk_role_target_ranking_roles`                     | `provena_worker` | `listed`, `busy`, `invalid_request`.                                                                            |
+| `private.advance_role_target_ranking_walk`                   | `provena_worker` | `advanced`, `stale`, `busy`, `invalid_request`.                                                                 |
 | `private.load_role_target_ranking_state`                     | `provena_worker` | `loaded`, `role_not_found`.                                                                                     |
 | `private.read_role_target_candidates`                        | `provena_worker` | `read`, `role_not_found`, `invalid_request`.                                                                    |
 | `private.publish_role_target_recommendations`                | `provena_worker` | `stored`, `unchanged`, `settled`, `role_not_found`, `invalid_request`.                                          |
 | `private.load_role_target_recommendations`                   | `provena_worker` | `loaded`, `role_not_found`.                                                                                     |
 | `private.load_role_target_recommendation_changes`            | `provena_worker` | `loaded`, `role_not_found`.                                                                                     |
 
-The changes door answers which companies entered, left or moved by more than `role_target_move_places` places against the previous set. Its first set has no previous one. `packages/database/src/client.ts` serves the three Member doors to the web runtime and the seven others to the worker runtime, and the adapter reads every answer with exact keys and a closed vocabulary.
+The changes door answers which companies entered, left or moved by more than `role_target_move_places` places against the previous set. Its first set has no previous one. `packages/database/src/client.ts` serves the three Member doors to the web runtime and the eight others to the worker runtime, and the adapter reads every answer with exact keys and a closed vocabulary.
 
 | Setting                                | Default | Member limits | Takes effect     |
 | -------------------------------------- | ------- | ------------- | ---------------- |
@@ -140,4 +141,4 @@ The changes door answers which companies entered, left or moved by more than `ro
 - The stage rule leaves out a larger company whose growth is unknown, as sourcing does, so a larger company the history cannot date is never listed.
 - Nothing renders the reasons yet. The template keys have no copy in `apps/web/messages/en.json`.
 - Nothing consumes the list for sourcing yet. `private.autonomous_sourcing_exclusion_matches` is read and no sourcing table is written.
-- The busy path of the walk door has no database test.
+- The busy path of the walk and advance doors has no database test, because it needs a second session holding the cursor row.

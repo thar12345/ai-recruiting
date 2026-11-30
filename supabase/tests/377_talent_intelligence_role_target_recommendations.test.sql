@@ -12,7 +12,7 @@
 -- and 374 write theirs, because their writers are other tickets' and are tested there; the doors under test
 -- run as the runtime roles. The whole suite is one transaction, so every row it writes is undone with it.
 begin;
-select plan(112);
+select plan(116);
 
 create temporary table rt_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -34,6 +34,7 @@ insert into rt_objects (signature, runtime_role, volatility) values
   ('private.role_target_changes_read(uuid)', null, 's'),
   ('private.request_role_target_ranking(uuid, text, text, uuid)', 'provena_worker', 'v'),
   ('private.walk_role_target_ranking_roles(integer)', 'provena_worker', 'v'),
+  ('private.advance_role_target_ranking_walk(uuid, uuid, integer, boolean)', 'provena_worker', 'v'),
   ('private.load_role_target_ranking_state(uuid)', 'provena_worker', 's'),
   ('private.read_role_target_candidates(uuid, text[], jsonb, text)', 'provena_worker', 's'),
   ('private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid)', 'provena_worker', 'v'),
@@ -231,8 +232,8 @@ select is((select pg_catalog.count(*)::integer from rt_objects as object_row
   'every function of this ticket exists');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
-    and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-762.%'), 25,
-  'twenty-five functions carry a comment of this ticket');
+    and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-762.%'), 26,
+  'twenty-six functions carry a comment of this ticket');
 select is((select pg_catalog.string_agg(object_row.signature || ' for ' || runtime_role.role_name, '; ')
   from rt_objects as object_row
   cross join (values ('provena_web'), ('provena_worker'), ('provena_release_operator'), ('provena_backup'),
@@ -263,8 +264,8 @@ select is((select pg_catalog.string_agg(proc_row.proname, '; ' order by proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-762.%'
     and proc_row.prosrc ~* '\m(insert\s+into|update|delete\s+from)\s+app\.role_target_(recommendation|ranking)'),
-  'publish_role_target_recommendations; queue_role_target_ranking_request; walk_role_target_ranking_roles',
-  'only the publish, queue and walk functions write the ranking tables');
+  'advance_role_target_ranking_walk; publish_role_target_recommendations; queue_role_target_ranking_request',
+  'only the advance, publish and queue functions write the ranking tables');
 select is((select pg_catalog.string_agg(proc_row.proname, '; ' order by proc_row.proname)
   from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
@@ -653,6 +654,8 @@ select ok(pg_temp.refused('provena_worker', pg_catalog.format(
   and pg_temp.refused('provena_web', pg_catalog.format(
     'select * from private.request_role_target_ranking(%L, %L, %L, %L)', pg_temp.tid(5), 'first', 'k12', pg_temp.tid(9100)))
   and pg_temp.refused('provena_web', 'select * from private.walk_role_target_ranking_roles(10)')
+  and pg_temp.refused('provena_web', pg_catalog.format(
+    'select * from private.advance_role_target_ranking_walk(NULL, %L, 3, false)', pg_temp.tid(3)))
   and pg_temp.refused('provena_web', pg_catalog.format('select * from private.load_role_target_ranking_state(%L)', pg_temp.tid(1)))
   and pg_temp.refused('provena_web', pg_catalog.format(
     'select * from private.publish_role_target_recommendations(%L, %L::pg_catalog.uuid[], ''settled'', NULL, NULL, %L)',
@@ -686,41 +689,83 @@ select is(pg_temp.w('select outcome from private.load_role_target_ranking_state(
   'role_not_found', 'a Role that does not exist is not found');
 
 -- ---------------------------------------------------------------------------
--- The walk and its stored cursor
+-- The walk, its stored cursor and the advance that moves it
 -- ---------------------------------------------------------------------------
+
+-- A window as one answer, the cursor as text (the key it holds or start, the laps and the Roles scanned) and an
+-- advance as its outcome. The Roles of the fixtures are the only Roles, so a window of three is Roles 1 to 3.
+create function pg_temp.walk(p_limit integer) returns jsonb language sql as $function$
+  select pg_temp.w(pg_catalog.format(
+    'select outcome, roles_json, scanned_count, finished, after_role_id, next_after_role_id from private.walk_role_target_ranking_roles(%L::pg_catalog.int4)',
+    p_limit))
+$function$;
+create function pg_temp.cursor_text() returns text language sql as $function$
+  select pg_temp.q('select coalesce(after_role_id::text, ''start'') || ''/'' || laps_completed::text || ''/'' || scanned_total::text from app.role_target_ranking_cursors where walk = ''role_sweep''')
+$function$;
+create function pg_temp.advance(p_expected integer, p_next integer, p_scanned integer, p_finished boolean)
+returns text language sql as $function$
+  select pg_temp.w(pg_catalog.format(
+    'select outcome from private.advance_role_target_ranking_walk(%L, %L, %L::pg_catalog.int4, %L::pg_catalog.bool)',
+    pg_temp.tid(p_expected), pg_temp.tid(p_next), p_scanned, p_finished)) ->> 'outcome'
+$function$;
+create function pg_temp.listed(p_answer jsonb) returns text language sql immutable as $function$
+  select coalesce(pg_catalog.string_agg(pg_catalog.right(role_value ->> 'roleId', 4), ',' order by role_value ->> 'roleId'), '-')
+  from pg_catalog.jsonb_array_elements(p_answer -> 'roles_json') as role_row (value)
+$function$;
+grant execute on function pg_temp.walk(integer), pg_temp.cursor_text(),
+  pg_temp.advance(integer, integer, integer, boolean), pg_temp.listed(jsonb) to public;
 
 select is((select pg_catalog.string_agg(attempt.label || '=' || (pg_temp.w(pg_catalog.format(
     'select outcome from private.walk_role_target_ranking_roles(%L::pg_catalog.int4)', attempt.size)) ->> 'outcome'),
     ',' order by attempt.label)
   from (values ('a_zero', 0), ('b_over', 201), ('c_null', null::integer)) as attempt (label, size)),
   'a_zero=invalid_request,b_over=invalid_request,c_null=invalid_request', 'a window is 1 to 200 Roles');
-select is(pg_temp.q('select coalesce(after_role_id::text, ''start'') || ''/'' || laps_completed::text from app.role_target_ranking_cursors where walk = ''role_sweep'''),
-  'start/0', 'the walk starts at the beginning of a first lap');
+select is((select pg_catalog.string_agg(attempt.label || '=' || (pg_temp.w(pg_catalog.format(
+    'select outcome from private.advance_role_target_ranking_walk(%L, %L, %L::pg_catalog.int4, %L::pg_catalog.bool)',
+    attempt.expected, attempt.next, attempt.scanned, attempt.finished)) ->> 'outcome'),
+    ',' order by attempt.label)
+  from (values
+    ('a_no_next_before_the_end', null::uuid, null::uuid, 3, false),
+    ('b_next_with_the_end', null::uuid, pg_temp.tid(3), 3, true),
+    ('c_empty_window_not_the_end', null::uuid, pg_temp.tid(3), 0, false),
+    ('d_next_not_after_expected', pg_temp.tid(3), pg_temp.tid(3), 3, false),
+    ('e_next_before_expected', pg_temp.tid(3), pg_temp.tid(2), 3, false),
+    ('f_too_many_scanned', null::uuid, null::uuid, 201, true),
+    ('g_negative_scanned', null::uuid, null::uuid, -1, true),
+    ('h_no_scanned', null::uuid, null::uuid, null::integer, true),
+    ('i_no_end_flag', null::uuid, pg_temp.tid(3), 3, null::boolean)) as attempt (label, expected, next, scanned, finished)),
+  'a_no_next_before_the_end=invalid_request,b_next_with_the_end=invalid_request,c_empty_window_not_the_end=invalid_request,d_next_not_after_expected=invalid_request,e_next_before_expected=invalid_request,f_too_many_scanned=invalid_request,g_negative_scanned=invalid_request,h_no_scanned=invalid_request,i_no_end_flag=invalid_request',
+  'an advance is refused when its key does not follow the one it was read from, when it ends a lap with a key or does not end one without, or when the count is not 0 to 200');
+select is(pg_temp.cursor_text(), 'start/0/0', 'the walk starts at the beginning of a first lap');
 select is((select pg_catalog.concat_ws('|', answer ->> 'outcome', answer ->> 'scanned_count', answer ->> 'finished',
-    (pg_temp.q('select after_role_id::text from app.role_target_ranking_cursors where walk = ''role_sweep''')
-      = (select (pg_catalog.array_agg(role_row.id order by role_row.id))[3]::text from app.roles as role_row))::text)
-  from (select pg_temp.w('select outcome, scanned_count, finished from private.walk_role_target_ranking_roles(3)') as answer) as asked),
-  'listed|3|false|true', 'a window of three reads the next three Roles by key and the cursor is the third');
+    coalesce(answer ->> 'after_role_id', 'start'),
+    (answer ->> 'next_after_role_id' = pg_temp.tid(3)::text)::text, pg_temp.listed(answer), pg_temp.cursor_text())
+  from (select pg_temp.walk(3) as answer) as asked),
+  'listed|3|false|start|true|0001|start/0/0',
+  'a window of three reads the first three Roles by key, names the key it read from and the key to move to, lists the one that is active, and leaves the cursor where it was');
+select is((select pg_temp.walk(3) = pg_temp.walk(3)), true,
+  'so a retry after a failure reads the same window again');
+select is(pg_temp.advance(null, 3, 3, false) || '|' || pg_temp.cursor_text(), 'advanced|' || pg_temp.tid(3)::text || '/0/3',
+  'the cursor moves past a window once it was processed, and counts the Roles it read');
+select is(pg_temp.advance(null, 6, 3, false) || '|' || pg_temp.cursor_text(), 'stale|' || pg_temp.tid(3)::text || '/0/3',
+  'a caller that read the window the cursor has since moved past cannot move it again');
 select is((select pg_catalog.concat_ws('|', answer ->> 'outcome', answer ->> 'scanned_count', answer ->> 'finished',
-    (pg_temp.q('select after_role_id::text from app.role_target_ranking_cursors where walk = ''role_sweep''')
-      = (select (pg_catalog.array_agg(role_row.id order by role_row.id))[6]::text from app.roles as role_row))::text)
-  from (select pg_temp.w('select outcome, scanned_count, finished from private.walk_role_target_ranking_roles(3)') as answer) as asked),
-  'listed|3|false|true', 'the next call resumes from the stored cursor, not from the start');
-select is((select pg_catalog.concat_ws('|', answer ->> 'finished',
-    (select pg_catalog.string_agg(right(role_value ->> 'roleId', 4), ',' order by role_value ->> 'roleId')
-      from pg_catalog.jsonb_array_elements(answer -> 'roles_json') as role_row (role_value)),
-    pg_temp.q('select coalesce(after_role_id::text, ''start'') || ''/'' || laps_completed::text from app.role_target_ranking_cursors where walk = ''role_sweep'''))
-  from (select pg_temp.w('select finished, roles_json from private.walk_role_target_ranking_roles(200)') as answer) as asked),
-  'true|0007,0008|start/1',
-  'the rest of the table ends the lap: the cursor returns to the start and the lap is counted, and only active Roles of active Companies are listed');
-select is((select pg_catalog.concat_ws('|', answer ->> 'finished', answer ->> 'scanned_count',
-    (select pg_catalog.string_agg(right(role_value ->> 'roleId', 4), ',' order by role_value ->> 'roleId')
-      from pg_catalog.jsonb_array_elements(answer -> 'roles_json') as role_row (role_value)),
-    pg_temp.q('select laps_completed::text from app.role_target_ranking_cursors where walk = ''role_sweep'''))
-  from (select pg_temp.w('select finished, scanned_count, roles_json from private.walk_role_target_ranking_roles(200)') as answer) as asked),
-  'true|8|0001,0005,0006,0007,0008|2',
+    (answer ->> 'after_role_id' = pg_temp.tid(3)::text)::text, (answer ->> 'next_after_role_id' = pg_temp.tid(6)::text)::text,
+    pg_temp.listed(answer), pg_temp.advance(3, 6, 3, false), pg_temp.cursor_text())
+  from (select pg_temp.walk(3) as answer) as asked),
+  'listed|3|false|true|true|0005,0006|advanced|' || pg_temp.tid(6)::text || '/0/6',
+  'the next window resumes from the stored cursor, not from the start');
+select is((select pg_catalog.concat_ws('|', answer ->> 'finished', coalesce(answer ->> 'next_after_role_id', 'none'),
+    pg_temp.listed(answer), pg_temp.cursor_text(), pg_temp.advance(6, null, 2, true), pg_temp.cursor_text())
+  from (select pg_temp.walk(200) as answer) as asked),
+  'true|none|0007,0008|' || pg_temp.tid(6)::text || '/0/6|advanced|start/1/8',
+  'the rest of the table ends the lap, only when it is advanced: the cursor returns to the start and the lap is counted');
+select is((select pg_catalog.concat_ws('|', answer ->> 'finished', answer ->> 'scanned_count', pg_temp.listed(answer),
+    pg_temp.advance(null, null, 8, true), pg_temp.cursor_text())
+  from (select pg_temp.walk(200) as answer) as asked),
+  'true|8|0001,0005,0006,0007,0008|advanced|start/2/16',
   'a whole lap lists the active Role, not the paused, archived or orphaned ones, and counts every Role it read');
-select is((select answer -> 'roles_json' -> 0 from (select pg_temp.w('select roles_json from private.walk_role_target_ranking_roles(200)') as answer) as asked),
+select is((select answer -> 'roles_json' -> 0 from (select pg_temp.walk(200) as answer) as asked),
   pg_catalog.jsonb_build_object('roleId', pg_temp.tid(1), 'pendingRequest', true, 'currentSet', null,
     'latestStudyId', pg_temp.tid(6001), 'lastRankRequestedAt', null, 'latestOutcomeProjectedAt', null,
     'feedersTracked', false),

@@ -27,6 +27,7 @@ import {
   roleTargetStageVerdicts,
   roleTargetStateOutcomes,
   roleTargetThinReasons,
+  roleTargetWalkAdvanceOutcomes,
   roleTargetWatchOutcomes,
 } from "@provena/domain";
 
@@ -151,6 +152,11 @@ const doors = [
     expected: roleTargetWatchOutcomes,
     name: "walk_role_target_ranking_roles",
     signature: "walk_role_target_ranking_roles(integer)",
+  },
+  {
+    expected: roleTargetWalkAdvanceOutcomes,
+    name: "advance_role_target_ranking_walk",
+    signature: "advance_role_target_ranking_walk(uuid, uuid, integer, boolean)",
   },
   {
     expected: roleTargetStateOutcomes,

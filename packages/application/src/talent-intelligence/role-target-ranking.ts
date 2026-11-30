@@ -44,6 +44,7 @@ import {
   type RoleTargetStageVerdict,
   type RoleTargetStudyInput,
   type RoleTargetThinReason,
+  type RoleTargetWalkAdvanceOutcome,
   type TalentFunctionKey,
   type TalentIntelligencePolicyValues,
 } from "@provena/domain";
@@ -114,9 +115,18 @@ export type WalkRoleTargetRankingRolesPortResult =
       roles: readonly RoleTargetWatchRole[];
       scannedCount: number;
       finished: boolean;
+      /** The key the window was read from, null at the start of a lap. The advance must name it. */
+      afterRoleId: string | null;
+      /** The key to move the cursor to: the last key read, null when the lap ended. */
+      nextAfterRoleId: string | null;
     }>
   | Readonly<{ outcome: "busy" }>
   | Readonly<{ outcome: "invalid_request" }>;
+
+export type AdvanceRoleTargetRankingWalkPortResult = Readonly<{
+  /** `stale`: the cursor was no longer at the key the window was read from, so it did not move. */
+  outcome: RoleTargetWalkAdvanceOutcome;
+}>;
 
 export type RoleTargetPolicySettings = Readonly<{
   policyVersionId: string;
@@ -337,6 +347,14 @@ export interface RoleTargetWorkerPort {
   walkRoleTargetRankingRoles: (
     command: Readonly<{ limit: number }>,
   ) => Promise<WalkRoleTargetRankingRolesPortResult>;
+  advanceRoleTargetRankingWalk: (
+    command: Readonly<{
+      expectedAfterRoleId: string | null;
+      nextAfterRoleId: string | null;
+      scannedCount: number;
+      finished: boolean;
+    }>,
+  ) => Promise<AdvanceRoleTargetRankingWalkPortResult>;
   loadRoleTargetRankingState: (
     command: Readonly<{ roleId: string }>,
   ) => Promise<LoadRoleTargetRankingStatePortResult>;
@@ -929,8 +947,14 @@ export type RoleTargetSweepCounts = Readonly<{
 }>;
 
 export type RoleTargetSweepResult = Readonly<{
-  /** `busy`: another run holds the walk. `lapEnded`: the walk reached the last Role and starts again next time. */
+  /** `busy`: another run holds the walk, and nothing was read. */
   outcome: "walked" | "busy";
+  /**
+   * Whether the cursor moved past the window: `advanced`, or `stale` when another run had moved it since the
+   * window was read and `busy` when another run held it. A cursor that did not move is read from again.
+   */
+  cursor: RoleTargetWalkAdvanceOutcome | "not_read";
+  /** The walk reached the last Role and the cursor went back to the start. */
   lapEnded: boolean;
   counts: RoleTargetSweepCounts;
 }>;
@@ -985,11 +1009,16 @@ function opennessMoved(
  * newer than the last ranking it was asked for; or a company it lists changed how open it is by the policy's
  * points or whether it is current. A Role with a request already pending is left alone. The key is the Role,
  * the reason and the UTC hour, so repeats within an hour are one request; the door coalesces the rest.
+ * Reading a window does not move the cursor: it moves, by compare and set on the key the window was read from,
+ * only after every Role in the window was handled, so a step that fails part way reads the same window again
+ * on its retry and no Role in it is skipped. A cursor that did not move (another run moved it or holds it) is
+ * reported and the next call reads from where it is.
  */
 export async function requestDueRoleTargetRankings(
   dependencies: Readonly<{
     doors: Pick<
       RoleTargetWorkerPort,
+      | "advanceRoleTargetRankingWalk"
       | "loadRoleTargetRankingState"
       | "requestRoleTargetRanking"
       | "walkRoleTargetRankingRoles"
@@ -1007,6 +1036,7 @@ export async function requestDueRoleTargetRankings(
   if (walked.outcome === "busy") {
     return Object.freeze({
       counts: emptySweepCounts,
+      cursor: "not_read" as const,
       lapEnded: false,
       outcome: "busy" as const,
     });
@@ -1125,6 +1155,15 @@ export async function requestDueRoleTargetRankings(
         break;
     }
   }
+  const advanced = await doors.advanceRoleTargetRankingWalk({
+    expectedAfterRoleId: walked.afterRoleId,
+    finished: walked.finished,
+    nextAfterRoleId: walked.nextAfterRoleId,
+    scannedCount: walked.scannedCount,
+  });
+  if (advanced.outcome === "invalid_request") {
+    throw new Error("role_target_walk_advance_refused");
+  }
   return Object.freeze({
     counts: Object.freeze({
       alreadyPending,
@@ -1138,7 +1177,8 @@ export async function requestDueRoleTargetRankings(
       roleNotFound,
       scanned: walked.scannedCount,
     }),
-    lapEnded: walked.finished,
+    cursor: advanced.outcome,
+    lapEnded: walked.finished && advanced.outcome === "advanced",
     outcome: "walked" as const,
   });
 }

@@ -53,6 +53,7 @@ type Doors = Pick<
   > &
   Pick<
     RoleTargetWorkerPort,
+    | "advanceRoleTargetRankingWalk"
     | "loadRoleTargetRankingState"
     | "requestRoleTargetRanking"
     | "walkRoleTargetRankingRoles"
@@ -111,6 +112,9 @@ const briefInputs = (roleId: string): TalentRoleBriefInputs => ({
   roleTitle: "Account Executive",
 });
 
+/** The key the cursor holds after the nth window, as the fake database keeps it. */
+const cursorKey = (index: number) => uuid(500 + index);
+
 /** The Roles the walk lists, in windows: each entry is the Roles of one window, the last ending the lap. */
 const watched = (roleId: string): RoleTargetWatchRole => ({
   currentSet: null,
@@ -133,6 +137,7 @@ function doors(
   let index = 0;
   let pageIndex = 0;
   let nextRole = 1;
+  /** The window the stored cursor points at: it moves only when a caller advances it from its key. */
   let windowIndex = 0;
   return {
     loadRoleTargetRankingState: vi
@@ -163,13 +168,25 @@ function doors(
       .fn<Doors["walkRoleTargetRankingRoles"]>()
       .mockImplementation(async () => {
         const roles = windows[windowIndex] ?? [];
-        windowIndex += 1;
+        const finished = endless ? false : windowIndex + 1 >= windows.length;
         return {
-          finished: endless ? false : windowIndex >= windows.length,
+          afterRoleId: windowIndex === 0 ? null : cursorKey(windowIndex - 1),
+          finished,
+          nextAfterRoleId: finished ? null : cursorKey(windowIndex),
           outcome: "listed",
           roles,
           scannedCount: roles.length,
         };
+      }),
+    advanceRoleTargetRankingWalk: vi
+      .fn<Doors["advanceRoleTargetRankingWalk"]>()
+      .mockImplementation(async (command) => {
+        const holds = windowIndex === 0 ? null : cursorKey(windowIndex - 1);
+        if (command.expectedAfterRoleId !== holds) {
+          return { outcome: "stale" };
+        }
+        windowIndex = command.finished ? 0 : windowIndex + 1;
+        return { outcome: "advanced" };
       }),
     loadTalentRoleKindInputs: vi
       .fn<Doors["loadTalentRoleKindInputs"]>()
@@ -267,6 +284,7 @@ describe("sweep talent intelligence", () => {
         alreadyPending: 0,
         busy: false,
         current: 0,
+        cursorHeld: false,
         lapEnded: true,
         listed: 0,
         notReady: 0,
@@ -480,10 +498,86 @@ describe("sweep talent intelligence", () => {
       [{ limit: 100 }],
     ]);
     expect(
+      store.advanceRoleTargetRankingWalk.mock.calls.map(([command]) => command),
+    ).toEqual([
+      {
+        expectedAfterRoleId: null,
+        finished: false,
+        nextAfterRoleId: cursorKey(0),
+        scannedCount: 2,
+      },
+      {
+        expectedAfterRoleId: cursorKey(0),
+        finished: true,
+        nextAfterRoleId: null,
+        scannedCount: 1,
+      },
+    ]);
+    expect(
       store.loadTalentRoleKindInputs.mock.invocationCallOrder[0]!,
     ).toBeLessThan(
       store.walkRoleTargetRankingRoles.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("reads the same window again when a round fails after the walk, so no Role in it is skipped", async () => {
+    const store = doors(
+      [],
+      [],
+      [],
+      [[watched(uuid(21)), watched(uuid(22)), watched(uuid(23))], []],
+    );
+    store.requestRoleTargetRanking.mockImplementationOnce(async () => ({
+      outcome: "requested",
+      requestId: uuid(80),
+    }));
+    store.requestRoleTargetRanking.mockImplementationOnce(async () => {
+      throw new Error("connection reset");
+    });
+    const failed = await engine(store).execute({ events: [cronEvent] });
+    expect(failed.error).toBeDefined();
+    expect(store.walkRoleTargetRankingRoles).toHaveBeenCalledTimes(1);
+    expect(store.advanceRoleTargetRankingWalk).not.toHaveBeenCalled();
+
+    store.requestRoleTargetRanking.mockClear();
+    const retried = await engine(store).execute({ events: [cronEvent] });
+    expect(retried.error).toBeUndefined();
+    expect(
+      store.requestRoleTargetRanking.mock.calls.map(
+        ([command]) => command.roleId,
+      ),
+    ).toEqual([uuid(21), uuid(22), uuid(23)]);
+    expect(
+      store.advanceRoleTargetRankingWalk.mock.calls.map(
+        ([command]) => command.expectedAfterRoleId,
+      ),
+    ).toEqual([null, cursorKey(0)]);
+    expect(retried.result).toMatchObject({
+      roleTargets: { cursorHeld: false, lapEnded: true, requested: 3 },
+    });
+  });
+
+  it("stops for the run when the cursor was moved or is held by another run", async () => {
+    for (const outcome of ["stale", "busy"] as const) {
+      const store = doors(
+        [],
+        [],
+        [],
+        [[watched(uuid(21))], [watched(uuid(22))]],
+      );
+      store.advanceRoleTargetRankingWalk.mockResolvedValue({ outcome });
+      const result = await engine(store).execute({ events: [cronEvent] });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({
+        roleTargets: {
+          cursorHeld: true,
+          lapEnded: false,
+          requested: 1,
+          rounds: 1,
+        },
+      });
+      expect(store.walkRoleTargetRankingRoles).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("stops after ten windows when the lap does not end, and says so", async () => {
@@ -607,6 +701,7 @@ describe("sweep talent intelligence", () => {
       "already_pending",
       "brief_changed",
       "current",
+      "cursor",
       "feeders_tracked",
       "first",
       "lap_ended",

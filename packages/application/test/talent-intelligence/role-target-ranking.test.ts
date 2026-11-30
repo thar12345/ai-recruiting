@@ -373,6 +373,7 @@ async function fixture(
     ),
     requestRoleTargetRanking: vi.fn(),
     walkRoleTargetRankingRoles: vi.fn(),
+    advanceRoleTargetRankingWalk: vi.fn(),
   };
   const outcomeStats: CompanyOutcomeStats = {
     forRole: vi.fn(
@@ -905,6 +906,7 @@ describe("requestDueRoleTargetRankings", () => {
     roles: readonly RoleTargetWatchRole[],
     options: {
       walk?: "listed" | "busy" | "invalid_request";
+      advance?: "advanced" | "stale" | "busy" | "invalid_request";
       finished?: boolean;
       briefInputs?: TalentRoleBriefInputs;
       openness?: (
@@ -942,12 +944,17 @@ describe("requestDueRoleTargetRankings", () => {
         options.walk === "busy" || options.walk === "invalid_request"
           ? ({ outcome: options.walk } as const)
           : ({
+              afterRoleId: uuid(10),
               finished: options.finished ?? true,
+              nextAfterRoleId: (options.finished ?? true) ? null : uuid(11),
               outcome: "listed" as const,
               roles,
               scannedCount: roles.length,
             } as const),
       ),
+      advanceRoleTargetRankingWalk: vi.fn(async () => ({
+        outcome: options.advance ?? ("advanced" as const),
+      })),
     };
     const result = await requestDueRoleTargetRankings(
       { doors: doors as never, now: () => now },
@@ -1146,12 +1153,17 @@ describe("requestDueRoleTargetRankings", () => {
         .mockResolvedValueOnce(answers[2])
         .mockResolvedValueOnce(answers[3]),
       walkRoleTargetRankingRoles: vi.fn(async () => ({
+        afterRoleId: null,
         finished: false,
+        nextAfterRoleId: uuid(24),
         outcome: "listed" as const,
         roles: [uuid(21), uuid(22), uuid(23), uuid(24)].map((id) =>
           listed({ currentSet: null, roleId: id }),
         ),
         scannedCount: 4,
+      })),
+      advanceRoleTargetRankingWalk: vi.fn(async () => ({
+        outcome: "advanced" as const,
       })),
     };
     const result = await requestDueRoleTargetRankings(
@@ -1163,10 +1175,129 @@ describe("requestDueRoleTargetRankings", () => {
       lapEnded: false,
     });
     const busy = await sweep([], { walk: "busy" });
-    expect(busy.result).toMatchObject({ lapEnded: false, outcome: "busy" });
+    expect(busy.result).toMatchObject({
+      cursor: "not_read",
+      lapEnded: false,
+      outcome: "busy",
+    });
+    expect(busy.doors.advanceRoleTargetRankingWalk).not.toHaveBeenCalled();
     await expect(sweep([], { walk: "invalid_request" })).rejects.toThrow(
       "role_target_walk_refused",
     );
+  });
+
+  it("moves the cursor only after every Role in the window was handled, naming the key it was read from", async () => {
+    const { doors, result } = await sweep(
+      [
+        listed({ currentSet: null, roleId: uuid(21) }),
+        listed({ currentSet: null, roleId: uuid(22) }),
+      ],
+      { finished: false },
+    );
+    expect(doors.advanceRoleTargetRankingWalk).toHaveBeenCalledTimes(1);
+    expect(doors.advanceRoleTargetRankingWalk).toHaveBeenCalledWith({
+      expectedAfterRoleId: uuid(10),
+      finished: false,
+      nextAfterRoleId: uuid(11),
+      scannedCount: 2,
+    });
+    expect(
+      doors.advanceRoleTargetRankingWalk.mock.invocationCallOrder[0],
+    ).toBeGreaterThan(
+      Math.max(...doors.requestRoleTargetRanking.mock.invocationCallOrder),
+    );
+    expect(result).toMatchObject({ cursor: "advanced", lapEnded: false });
+    const end = await sweep([], { finished: true });
+    expect(end.result).toMatchObject({ cursor: "advanced", lapEnded: true });
+  });
+
+  it("reads the same window again after a step that failed after the walk, and skips none of its Roles", async () => {
+    const window = [21, 22, 23].map((n) =>
+      listed({ currentSet: null, roleId: uuid(n) }),
+    );
+    let cursor: string | null = null;
+    const stored = [
+      { after: null, next: uuid(23), roles: window },
+      { after: uuid(23), next: null, roles: [] as RoleTargetWatchRole[] },
+    ];
+    let failOnce = true;
+    const requested: string[] = [];
+    const doors = {
+      advanceRoleTargetRankingWalk: vi.fn(
+        async (command: {
+          expectedAfterRoleId: string | null;
+          nextAfterRoleId: string | null;
+        }) => {
+          if (command.expectedAfterRoleId !== cursor) {
+            return { outcome: "stale" as const };
+          }
+          cursor = command.nextAfterRoleId;
+          return { outcome: "advanced" as const };
+        },
+      ),
+      loadRoleTargetRankingState: vi.fn(),
+      readMarketOpennessForFunction: vi.fn(),
+      readMarketOpennessForPeople: vi.fn(),
+      readTalentRoleBriefInputs: vi.fn(async () => ({
+        inputs: briefInputs(),
+        outcome: "found" as const,
+      })),
+      requestRoleTargetRanking: vi.fn(async (command: { roleId: string }) => {
+        if (command.roleId === uuid(22) && failOnce) {
+          failOnce = false;
+          throw new Error("connection reset");
+        }
+        requested.push(command.roleId);
+        return { outcome: "requested" as const, requestId: uuid(80) };
+      }),
+      walkRoleTargetRankingRoles: vi.fn(async () => {
+        const read = stored.find((entry) => entry.after === cursor)!;
+        return {
+          afterRoleId: read.after,
+          finished: read.next === null,
+          nextAfterRoleId: read.next,
+          outcome: "listed" as const,
+          roles: read.roles,
+          scannedCount: read.roles.length,
+        };
+      }),
+    };
+    const run = () =>
+      requestDueRoleTargetRankings(
+        { doors: doors as never, now: () => now },
+        { correlationId },
+      );
+    await expect(run()).rejects.toThrow("connection reset");
+    expect(doors.advanceRoleTargetRankingWalk).not.toHaveBeenCalled();
+    expect(cursor).toBeNull();
+    requested.length = 0;
+    const retried = await run();
+    expect(requested).toEqual([uuid(21), uuid(22), uuid(23)]);
+    expect(retried).toMatchObject({
+      counts: { requested: { first: 3 } },
+      cursor: "advanced",
+    });
+    expect(cursor).toBe(uuid(23));
+    const next = await run();
+    expect(next).toMatchObject({ cursor: "advanced", lapEnded: true });
+    expect(cursor).toBeNull();
+  });
+
+  it("reports a cursor another run moved or holds, ends no lap on it and refuses an advance the door refused", async () => {
+    for (const advance of ["stale", "busy"] as const) {
+      const { result } = await sweep([listed({ currentSet: null })], {
+        advance,
+      });
+      expect(result).toMatchObject({
+        counts: { requested: { first: 1 } },
+        cursor: advance,
+        lapEnded: false,
+        outcome: "walked",
+      });
+    }
+    await expect(
+      sweep([listed({ currentSet: null })], { advance: "invalid_request" }),
+    ).rejects.toThrow("role_target_walk_advance_refused");
   });
 });
 

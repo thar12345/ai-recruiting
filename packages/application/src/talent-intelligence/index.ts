@@ -363,6 +363,7 @@ export {
   requestDueRoleTargetRankings,
   requestRoleTargetRanking,
   requestRoleTargetRankingForMember,
+  type AdvanceRoleTargetRankingWalkPortResult,
   type LoadRoleTargetRankingStatePortResult,
   type LoadRoleTargetRecommendationChangesMemberPortResult,
   type LoadRoleTargetRecommendationChangesPortResult,

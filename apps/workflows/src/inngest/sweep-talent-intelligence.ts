@@ -59,8 +59,10 @@ const unlinkedEmployerMinimumPeople = 10;
  * has no set, its brief changed, a newer study exists, a feeder that was untracked is tracked now, it has
  * outcome events newer than its last ranking, or a company it lists changed how open it is. The Roles are
  * walked in windows of a hundred from a cursor the database keeps, up to ten windows a run, so a walk over
- * more Roles than one run reads resumes where it stopped. A request is a row and an event; the ranking
- * function does the work.
+ * more Roles than one run reads resumes where it stopped. A window moves the cursor only after every Role in
+ * it was handled, so a round that fails reads the same window again when it is retried; a round that finds
+ * the cursor moved or held by another run stops the walk for the run. A request is a row and an event; the
+ * ranking function does the work.
  *
  * All steps are idempotent database work and compute only: no provider, no spend, so it runs without
  * `TALENT_INTELLIGENCE_ENABLED`. One run at a time. Retries are 8: it is cheap, and an hour is a long wait
@@ -78,6 +80,7 @@ export function createSweepTalentIntelligence(
     > &
     Pick<
       RoleTargetWorkerPort,
+      | "advanceRoleTargetRankingWalk"
       | "loadRoleTargetRankingState"
       | "requestRoleTargetRanking"
       | "walkRoleTargetRankingRoles"
@@ -197,6 +200,7 @@ export function createSweepTalentIntelligence(
         alreadyPending: 0,
         busy: false,
         current: 0,
+        cursorHeld: false,
         lapEnded: false,
         listed: 0,
         notReady: 0,
@@ -221,6 +225,7 @@ export function createSweepTalentIntelligence(
                 already_pending: result.counts.alreadyPending,
                 brief_changed: result.counts.requested.brief_changed,
                 current: result.counts.current,
+                cursor: result.cursor,
                 feeders_tracked: result.counts.requested.feeders_tracked,
                 first: result.counts.requested.first,
                 lap_ended: result.lapEnded,
@@ -258,6 +263,10 @@ export function createSweepTalentIntelligence(
         );
         if (swept.outcome === "busy") {
           roleTargets.busy = true;
+          break;
+        }
+        if (swept.cursor !== "advanced") {
+          roleTargets.cursorHeld = true;
           break;
         }
         if (swept.lapEnded) {

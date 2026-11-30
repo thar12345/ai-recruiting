@@ -6888,6 +6888,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return roleTargets.walkRoleTargetRankingRoles(...arguments_);
     },
+    advanceRoleTargetRankingWalk: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["advanceRoleTargetRankingWalk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.advanceRoleTargetRankingWalk(...arguments_);
+    },
     loadRoleTargetRankingState: async (
       ...arguments_: Parameters<
         RoleTargetWorkerPort["loadRoleTargetRankingState"]

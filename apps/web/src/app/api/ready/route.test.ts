@@ -1001,6 +1001,7 @@ function databaseHandle(
     loadTalentPoolForMember: vi.fn(),
     requestRoleTargetRanking: vi.fn(),
     walkRoleTargetRankingRoles: vi.fn(),
+    advanceRoleTargetRankingWalk: vi.fn(),
     loadRoleTargetRankingState: vi.fn(),
     readRoleTargetCandidates: vi.fn(),
     publishRoleTargetRecommendations: vi.fn(),

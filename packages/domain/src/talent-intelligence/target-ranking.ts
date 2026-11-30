@@ -188,6 +188,15 @@ export const roleTargetWatchOutcomes = [
   "busy",
   "invalid_request",
 ] as const;
+/** `stale`: the cursor is no longer where the window was read from, so it was not moved. */
+export const roleTargetWalkAdvanceOutcomes = [
+  "advanced",
+  "stale",
+  "busy",
+  "invalid_request",
+] as const;
+export type RoleTargetWalkAdvanceOutcome =
+  (typeof roleTargetWalkAdvanceOutcomes)[number];
 export const roleTargetStateOutcomes = ["loaded", "role_not_found"] as const;
 export const roleTargetReadOutcomes = ["loaded", "role_not_found"] as const;
 export const roleTargetMemberReadOutcomes = [

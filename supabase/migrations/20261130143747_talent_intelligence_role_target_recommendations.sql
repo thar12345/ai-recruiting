@@ -30,11 +30,15 @@ set search_path = '';
 -- run that fails leaves its requests pending for the next.
 --
 -- The sweep walks the Roles from a cursor kept in the database (app.role_target_ranking_cursors), a window of
--- keys at a time, so a walk over more Roles than one run reads resumes where it stopped.
+-- keys at a time, so a walk over more Roles than one run reads resumes where it stopped. Reading a window does
+-- not move the cursor: the caller asks for a ranking of each Role in it and then advances the cursor in a
+-- second call that names the key it read from, so a step that fails after the read reads the same window again
+-- on its retry and a caller that read a window another run has moved past cannot move the cursor.
 --
 -- Doors, none of which raises for a business refusal:
 --   private.request_role_target_ranking                      worker  a job asks for a ranking
 --   private.walk_role_target_ranking_roles                   worker  the next window of Roles with what the sweep needs
+--   private.advance_role_target_ranking_walk                 worker  moves the cursor past a window, if it is still where it was read
 --   private.load_role_target_ranking_state                   worker  pending requests, the current set, the settings
 --   private.read_role_target_candidates                      worker  who can be on the set, with exclusions
 --   private.publish_role_target_recommendations              worker  stores a set or settles requests without one
@@ -48,8 +52,9 @@ set search_path = '';
 --
 -- Lock order. The request door and the publish door take the Role's advisory key first (hashtextextended of
 -- role-target-ranking:<role id>), then insert rows; the publish door reads the current set under it and
--- settles only the request ids it is given that are unsettled. The walk door takes its one cursor row for
--- update skip locked (busy when held) and reads every other table without a lock. The read doors and the
+-- settles only the request ids it is given that are unsettled. The walk and advance doors take their one cursor
+-- row for update skip locked (busy when held), the walk to read it and the advance to compare and set it, and
+-- read every other table without a lock. The read doors and the
 -- candidates door take no lock. No door locks a market, outcome or sourcing row (the set's own keys take a key
 -- share on its one Role, study and policy row, which no writer of those rows blocks): an entry's market company is a
 -- plain uuid, not a foreign key, because a publish inserts up to five hundred entries and a key share lock on
@@ -1645,13 +1650,19 @@ $function$;
 -- The next window of Roles the sweep looks at, from the cursor kept in the database. The window is the next
 -- p_limit Roles by key, taken before anything is joined or filtered, so a run costs what it reads and never
 -- what the table holds. The active Roles in it that are not archived and have an active Company are returned
--- with what the sweep needs (see private.role_target_watch_json), and the cursor moves to the last key read,
--- or back to the start once a window is shorter than the limit (a lap). A walk another run holds is busy and
+-- with what the sweep needs (see private.role_target_watch_json), with the key the window was read from
+-- (after_role_id; null at the start of a lap), the key the cursor should move to (next_after_role_id: the last
+-- key read, or null when the window was shorter than the limit and the lap ended) and whether the lap ended.
+-- It does not move the cursor: the caller moves it with private.advance_role_target_ranking_walk once the
+-- window is processed, so a window whose processing failed is read again. A walk another run holds is busy and
 -- reads nothing. The caller asks for a ranking of each Role that is due.
 -- Outcomes: listed (with the Roles, how many Roles the window read and whether the lap ended), busy,
 -- invalid_request.
 create function private.walk_role_target_ranking_roles(p_limit integer)
-returns table (outcome text, roles_json jsonb, scanned_count integer, finished boolean)
+returns table (
+  outcome text, roles_json jsonb, scanned_count integer, finished boolean,
+  after_role_id uuid, next_after_role_id uuid
+)
 language plpgsql
 volatile
 security definer
@@ -1668,7 +1679,8 @@ declare
   listed_json jsonb;
 begin
   if p_limit is null or p_limit not between 1 and 200 then
-    return query select 'invalid_request'::text, null::jsonb, null::integer, null::boolean;
+    return query select 'invalid_request'::text, null::jsonb, null::integer, null::boolean,
+      null::uuid, null::uuid;
     return;
   end if;
   select cursor_row.after_role_id into cursor_after
@@ -1676,7 +1688,8 @@ begin
   where cursor_row.walk = 'role_sweep'
   for update skip locked;
   if not found then
-    return query select 'busy'::text, null::jsonb, null::integer, null::boolean;
+    return query select 'busy'::text, null::jsonb, null::integer, null::boolean,
+      null::uuid, null::uuid;
     return;
   end if;
 
@@ -1702,16 +1715,64 @@ begin
     and company_row.status = 'active'::app.company_status
     and company_row.archived_at is null;
 
+  return query select 'listed'::text, listed_json, window_size, finished_value, cursor_after,
+    case when finished_value then null else last_scanned end;
+end
+$function$;
+
+-- Moves the walk's cursor past a window the caller has processed, by compare and set on the key the window
+-- was read from: the cursor moves only when it still holds p_expected_after_role_id (null for the start of a
+-- lap), so a caller that read a window another run has since advanced past leaves the cursor where it is.
+-- p_next_after_role_id is the key the walk returned (null exactly when the lap ended, which returns the
+-- cursor to the start and counts the lap); a key that does not lie after the expected one is refused. The
+-- scanned count is added to the total. A walk another run holds is busy.
+-- Outcomes: advanced, stale (the cursor is not where the window was read from), busy, invalid_request.
+create function private.advance_role_target_ranking_walk(
+  p_expected_after_role_id uuid,
+  p_next_after_role_id uuid,
+  p_scanned_count integer,
+  p_finished boolean
+)
+returns table (outcome text)
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+#variable_conflict use_column
+declare
+  now_ts timestamptz := pg_catalog.transaction_timestamp();
+  cursor_after uuid;
+begin
+  if p_finished is null or p_scanned_count is null or p_scanned_count not between 0 and 200
+    or (p_finished and p_next_after_role_id is not null)
+    or (not p_finished and (
+      p_next_after_role_id is null or p_scanned_count < 1
+      or (p_expected_after_role_id is not null and p_next_after_role_id <= p_expected_after_role_id)))
+  then
+    return query select 'invalid_request'::text;
+    return;
+  end if;
+  select cursor_row.after_role_id into cursor_after
+  from app.role_target_ranking_cursors as cursor_row
+  where cursor_row.walk = 'role_sweep'
+  for update skip locked;
+  if not found then
+    return query select 'busy'::text;
+    return;
+  end if;
+  if cursor_after is distinct from p_expected_after_role_id then
+    return query select 'stale'::text;
+    return;
+  end if;
   update app.role_target_ranking_cursors as cursor_row set
-    after_role_id = case when finished_value then null else last_scanned end,
-    laps_completed = cursor_row.laps_completed + case when finished_value then 1 else 0 end,
-    last_lap_completed_at = case when finished_value then now_ts
-      else cursor_row.last_lap_completed_at end,
-    scanned_total = cursor_row.scanned_total + window_size,
+    after_role_id = p_next_after_role_id,
+    laps_completed = cursor_row.laps_completed + case when p_finished then 1 else 0 end,
+    last_lap_completed_at = case when p_finished then now_ts else cursor_row.last_lap_completed_at end,
+    scanned_total = cursor_row.scanned_total + p_scanned_count,
     updated_at = now_ts
   where cursor_row.walk = 'role_sweep';
-
-  return query select 'listed'::text, listed_json, window_size, finished_value;
+  return query select 'advanced'::text;
 end
 $function$;
 
@@ -2338,7 +2399,9 @@ comment on function private.role_target_changes_read(uuid) is
 comment on function private.request_role_target_ranking(uuid, text, text, uuid) is
   'PRO-762. Worker only. A job asks for a ranking of one Role that is not archived in an active Company; writes the request and its outbox event, or answers with the request already pending. Outcomes: requested, already_pending, role_not_found, idempotency_conflict, invalid_request.';
 comment on function private.walk_role_target_ranking_roles(integer) is
-  'PRO-762. Worker only. Reads the next window of Roles by key from the stored cursor, returns the active Roles in it with what the sweep needs, and moves the cursor. Outcomes: listed, busy, invalid_request.';
+  'PRO-762. Worker only. Reads the next window of Roles by key from the stored cursor and returns the active Roles in it with what the sweep needs, the key it read from and the key the cursor should move to; does not move the cursor, so a window whose processing failed is read again. Outcomes: listed, busy, invalid_request.';
+comment on function private.advance_role_target_ranking_walk(uuid, uuid, integer, boolean) is
+  'PRO-762. Worker only. Moves the walk''s cursor past a window the caller has processed, only when the cursor still holds the key the window was read from, and counts a lap when the window ended it. Outcomes: advanced, stale, busy, invalid_request.';
 comment on function private.load_role_target_ranking_state(uuid) is
   'PRO-762. Worker only. A Role''s pending requests, its current set''s number and fingerprint and the eleven settings of the current policy. Takes no lock and writes nothing. Outcomes: loaded, role_not_found.';
 comment on function private.read_role_target_candidates(uuid, text[], jsonb, text) is
@@ -2374,6 +2437,7 @@ revoke all privileges on function
   private.role_target_changes_read(uuid),
   private.request_role_target_ranking(uuid, text, text, uuid),
   private.walk_role_target_ranking_roles(integer),
+  private.advance_role_target_ranking_walk(uuid, uuid, integer, boolean),
   private.load_role_target_ranking_state(uuid),
   private.read_role_target_candidates(uuid, text[], jsonb, text),
   private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid),
@@ -2394,6 +2458,7 @@ to provena_web;
 grant execute on function
   private.request_role_target_ranking(uuid, text, text, uuid),
   private.walk_role_target_ranking_roles(integer),
+  private.advance_role_target_ranking_walk(uuid, uuid, integer, boolean),
   private.load_role_target_ranking_state(uuid),
   private.read_role_target_candidates(uuid, text[], jsonb, text),
   private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid),
@@ -2502,6 +2567,7 @@ begin
           'load_role_target_recommendation_changes_for_member'))
         or (role_name = 'provena_worker' and function_signature.function_name in (
           'request_role_target_ranking', 'walk_role_target_ranking_roles',
+          'advance_role_target_ranking_walk',
           'load_role_target_ranking_state', 'read_role_target_candidates',
           'publish_role_target_recommendations', 'load_role_target_recommendations',
           'load_role_target_recommendation_changes')))
@@ -2527,8 +2593,8 @@ begin
     end if;
     if function_signature.function_name in (
         'request_role_target_ranking', 'request_role_target_ranking_for_member',
-        'walk_role_target_ranking_roles', 'publish_role_target_recommendations',
-        'queue_role_target_ranking_request')
+        'walk_role_target_ranking_roles', 'advance_role_target_ranking_walk',
+        'publish_role_target_recommendations', 'queue_role_target_ranking_request')
       and function_signature.volatility <> 'v'
     then
       raise exception 'A target ranking write door is not volatile: %', function_signature.signature;
@@ -2597,7 +2663,7 @@ begin
 end
 $check$;
 
--- Additive: eleven defaulted policy columns, four tables, an index on the outcome record and twenty-five
+-- Additive: eleven defaulted policy columns, four tables, an index on the outcome record and twenty-six
 -- functions, and the role study's companies read now resolves the brief's texts through the shared helper
 -- with the same answer. The worker build of this release is the only caller of the worker doors, and it also
 -- calls the openness door for the first time, which an older worker never does, so the worker's minimum moves

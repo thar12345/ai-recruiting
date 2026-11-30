@@ -1,4 +1,5 @@
 import type {
+  AdvanceRoleTargetRankingWalkPortResult,
   LoadRoleTargetRankingStatePortResult,
   LoadRoleTargetRecommendationChangesMemberPortResult,
   LoadRoleTargetRecommendationChangesPortResult,
@@ -50,6 +51,7 @@ import {
   roleTargetStageVerdicts,
   roleTargetStateOutcomes,
   roleTargetThinReasons,
+  roleTargetWalkAdvanceOutcomes,
   roleTargetWatchLimitMaximum,
   roleTargetWatchOutcomes,
   roleTargetCompanyNameMaximum,
@@ -96,7 +98,15 @@ function fail(): never {
 }
 
 const requestKeys = ["outcome", "requestId"] as const;
-const walkKeys = ["outcome", "rolesJson", "scannedCount", "finished"] as const;
+const walkKeys = [
+  "outcome",
+  "rolesJson",
+  "scannedCount",
+  "finished",
+  "afterRoleId",
+  "nextAfterRoleId",
+] as const;
+const advanceKeys = ["outcome"] as const;
 const watchRoleKeys = [
   "roleId",
   "pendingRequest",
@@ -422,8 +432,22 @@ function readWalk(rows: unknown): WalkRoleTargetRankingRolesPortResult {
     );
     const roles = readArray(row.rolesJson, scanned).map(readWatchRole);
     if (new Set(roles.map((role) => role.roleId)).size !== roles.length) fail();
+    const finished = readBoolean(row.finished);
+    const afterRoleId = readNullableUuid(row.afterRoleId);
+    const nextAfterRoleId = readNullableUuid(row.nextAfterRoleId);
+    if (
+      finished !== (nextAfterRoleId === null) ||
+      (!finished && scanned < 1) ||
+      (nextAfterRoleId !== null &&
+        afterRoleId !== null &&
+        nextAfterRoleId <= afterRoleId)
+    ) {
+      fail();
+    }
     return Object.freeze({
-      finished: readBoolean(row.finished),
+      afterRoleId,
+      finished,
+      nextAfterRoleId,
       outcome,
       roles: Object.freeze(roles),
       scannedCount: scanned,
@@ -432,11 +456,20 @@ function readWalk(rows: unknown): WalkRoleTargetRankingRolesPortResult {
   if (
     row.rolesJson !== null ||
     row.scannedCount !== null ||
-    row.finished !== null
+    row.finished !== null ||
+    row.afterRoleId !== null ||
+    row.nextAfterRoleId !== null
   ) {
     fail();
   }
   return Object.freeze({ outcome: outcome as "busy" | "invalid_request" });
+}
+
+function readAdvance(rows: unknown): AdvanceRoleTargetRankingWalkPortResult {
+  const row = readSingleRow(rows, advanceKeys);
+  return Object.freeze({
+    outcome: readOutcomeRow(row, roleTargetWalkAdvanceOutcomes),
+  });
 }
 
 function readSettings(value: unknown) {
@@ -1034,10 +1067,43 @@ export function createRoleTargetRepository(
         );
         const rows = await execute`
           select walked.outcome, walked.roles_json as "rolesJson",
-            walked.scanned_count as "scannedCount", walked.finished
+            walked.scanned_count as "scannedCount", walked.finished,
+            walked.after_role_id as "afterRoleId", walked.next_after_role_id as "nextAfterRoleId"
           from private.walk_role_target_ranking_roles(${limit}::pg_catalog.int4) as walked
         `;
         return readWalk(rows);
+      }),
+
+    advanceRoleTargetRankingWalk: (command) =>
+      run(async () => {
+        const expected =
+          command.expectedAfterRoleId === null
+            ? null
+            : requireUuid(command.expectedAfterRoleId);
+        const next =
+          command.nextAfterRoleId === null
+            ? null
+            : requireUuid(command.nextAfterRoleId);
+        const scanned = requireInteger(
+          command.scannedCount,
+          0,
+          roleTargetWatchLimitMaximum,
+        );
+        if (
+          typeof command.finished !== "boolean" ||
+          command.finished !== (next === null) ||
+          (!command.finished && scanned < 1) ||
+          (next !== null && expected !== null && next <= expected)
+        ) {
+          throw new Error();
+        }
+        const rows = await execute`
+          select advanced.outcome
+          from private.advance_role_target_ranking_walk(
+            ${expected}::pg_catalog.uuid, ${next}::pg_catalog.uuid,
+            ${scanned}::pg_catalog.int4, ${command.finished}::pg_catalog.bool) as advanced
+        `;
+        return readAdvance(rows);
       }),
 
     loadRoleTargetRankingState: (command) =>
