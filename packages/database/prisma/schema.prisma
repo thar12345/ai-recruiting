@@ -1877,7 +1877,6 @@ model companies {
   slack_channel_requests                                                                    slack_channel_requests[]
   slack_channels                                                                            slack_channels[]
   sourcing_chat_turns                                                                       sourcing_chat_turns[]
-  outcome_events                                                                            outcome_events[]
 
   @@index([status, name])
   @@schema("app")
@@ -3102,8 +3101,8 @@ model market_companies {
   market_signals_market_signals_market_company_idTomarket_companies                                                    market_signals[]                      @relation("market_signals_market_company_idTomarket_companies")
   market_tracking_requests                                                                                             market_tracking_requests[]
   person_employment_stints                                                                                             person_employment_stints[]
-  person_moves_person_moves_from_market_company_idTomarket_companies person_moves[] @relation("person_moves_from_market_company_idTomarket_companies")
-  person_moves_person_moves_to_market_company_idTomarket_companies person_moves[] @relation("person_moves_to_market_company_idTomarket_companies")
+  person_moves_person_moves_from_market_company_idTomarket_companies                                                   person_moves[]                        @relation("person_moves_from_market_company_idTomarket_companies")
+  person_moves_person_moves_to_market_company_idTomarket_companies                                                     person_moves[]                        @relation("person_moves_to_market_company_idTomarket_companies")
   role_talent_study_feeders                                                                                            role_talent_study_feeders[]
   tenure_baselines                                                                                                     tenure_baselines[]
 
@@ -3729,6 +3728,7 @@ model members {
   operator_activity_intervals                                                                             operator_activity_intervals[]
   operator_tasks                                                                                          operator_tasks[]
   operator_tasks_operator_tasks_dismissed_by_member_idTomembers                                           operator_tasks[]                              @relation("operator_tasks_dismissed_by_member_idTomembers")
+  person_profile_refreshes                                                                                person_profile_refreshes[]
   provider_campaign_transitions                                                                           provider_campaign_transitions[]
   provider_connections                                                                                    provider_connections[]
   replies                                                                                                 replies[]
@@ -3787,7 +3787,6 @@ model members {
   triage_edge_cases                                                                                       triage_edge_cases[]
   triage_reply_send_history_corrections                                                                   triage_reply_send_history_corrections[]
   triage_reply_sends                                                                                      triage_reply_sends[]
-  person_profile_refreshes                                                                                person_profile_refreshes[]
 
   @@index([status, email])
   @@schema("app")
@@ -4136,7 +4135,6 @@ model people {
   sourcing_run_results                                                                     sourcing_run_results[]
   submission_decisions                                                                     submission_decisions[]
   suppression_events                                                                       suppression_events[]
-  outcome_events                                                                           outcome_events[]
 
   @@schema("app")
 }
@@ -4204,9 +4202,14 @@ model person_employment_stints {
   @@unique([person_id, ordinal], map: "person_employment_stints_ordinal_key")
   @@unique([person_id, source, source_index], map: "person_employment_stints_source_key")
   @@index([market_company_id], map: "person_employment_stints_company_idx", where: raw("(market_company_id IS NOT NULL)"))
-  @@index([id], map: "person_employment_stints_linked_idx", where: raw("(link_status = 'linked'::text)"))
-  @@index([employer_domain], map: "person_employment_stints_unlinked_domain_idx", where: raw("((link_status <> 'linked'::text) AND (employer_domain IS NOT NULL))"))
-  @@index([provider, provider_company_id], map: "person_employment_stints_unlinked_provider_idx", where: raw("((link_status <> 'linked'::text) AND (provider_company_id IS NOT NULL))"))
+  @@schema("app")
+}
+
+model career_facts_walks {
+  walk       String   @id
+  after_id   String?  @db.Uuid
+  updated_at DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
   @@schema("app")
 }
 
@@ -4231,63 +4234,72 @@ model person_identifiers {
 }
 
 model person_moves {
-  id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  person_id                String                    @db.Uuid
-  refresh_id               String                    @unique(map: "person_moves_refresh_key") @db.Uuid
-  from_market_company_id   String?                   @db.Uuid
-  to_market_company_id     String?                   @db.Uuid
-  from_name                String?
-  to_name                  String?
-  moved_month              DateTime?                 @db.Date
-  detected_at              DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  market_companies_person_moves_from_market_company_idTomarket_companies market_companies? @relation("person_moves_from_market_company_idTomarket_companies", fields: [from_market_company_id], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "person_moves_from_company_fkey")
-  people                   people                    @relation(fields: [person_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "person_moves_person_fkey")
-  person_profile_refreshes person_profile_refreshes  @relation(fields: [refresh_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "person_moves_refresh_fkey")
-  market_companies_person_moves_to_market_company_idTomarket_companies market_companies? @relation("person_moves_to_market_company_idTomarket_companies", fields: [to_market_company_id], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "person_moves_to_company_fkey")
+  id                                                                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                                                              String                   @db.Uuid
+  refresh_id                                                             String                   @unique(map: "person_moves_refresh_key") @db.Uuid
+  from_market_company_id                                                 String?                  @db.Uuid
+  to_market_company_id                                                   String?                  @db.Uuid
+  from_name                                                              String?
+  to_name                                                                String?
+  moved_month                                                            DateTime?                @db.Date
+  detected_at                                                            DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies_person_moves_from_market_company_idTomarket_companies market_companies?        @relation("person_moves_from_market_company_idTomarket_companies", fields: [from_market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_moves_from_company_fkey")
+  people                                                                 people                   @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "person_moves_person_fkey")
+  person_profile_refreshes                                               person_profile_refreshes @relation(fields: [refresh_id], references: [id], onUpdate: NoAction, map: "person_moves_refresh_fkey")
+  market_companies_person_moves_to_market_company_idTomarket_companies   market_companies?        @relation("person_moves_to_market_company_idTomarket_companies", fields: [to_market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_moves_to_company_fkey")
 
   @@index([person_id, detected_at(sort: Desc)], map: "person_moves_person_idx")
   @@schema("app")
 }
 
+model person_profile_refresh_queue_cursor {
+  singleton          Boolean  @id @default(true)
+  after_candidacy_id String?  @db.Uuid
+  window_size        Int      @default(2000)
+  updated_at         DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
 model person_profile_refreshes {
-  id                                                                                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  person_id                                                                                String                    @db.Uuid
-  requested_for                                                                            String
-  role_id                                                                                  String?                   @db.Uuid
-  requested_by_member_id                                                                   String?                   @db.Uuid
-  idempotency_key                                                                          String                    @unique(map: "person_profile_refreshes_idempotency_key_key")
-  correlation_id                                                                           String                    @db.Uuid
-  status                                                                                   String                    @default("pending")
-  outcome                                                                                  String?
-  result_code                                                                              String?
-  attempts                                                                                 Int                       @default(0) @db.SmallInt
-  not_before                                                                               DateTime?                 @db.Timestamptz(6)
-  provider_connection_id                                                                   String?                   @db.Uuid
-  reservation_id                                                                           String?                   @db.Uuid
-  reserved_micro_usd                                                                       BigInt?
-  credit_price_micro_usd                                                                   BigInt?
-  credits_used_milli                                                                       BigInt?
-  cost_micro_usd                                                                           BigInt?
-  cost_reported                                                                            Boolean?
-  previous_snapshot_id                                                                     String?                   @db.Uuid
-  result_snapshot_id                                                                       String?                   @db.Uuid
-  requested_at                                                                             DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  dispatched_at                                                                            DateTime?                 @db.Timestamptz(6)
-  dispatched_on                                                                            DateTime?                 @db.Date
-  checked_at                                                                               DateTime?                 @db.Timestamptz(6)
-  updated_at                                                                               DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  lock_version                                                                             BigInt                    @default(0)
-  person_moves                                                                             person_moves?
-  provider_connections                                                                     provider_connections?     @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_connection_fkey")
-  members                                                                                  members?                  @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_member_fkey")
-  people                                                                                   people                    @relation(fields: [person_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "person_profile_refreshes_person_fkey")
-  person_profile_snapshots_person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots person_profile_snapshots? @relation("person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots", fields: [previous_snapshot_id], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "person_profile_refreshes_previous_snapshot_fkey")
-  talent_intelligence_spend_reservations                                                   talent_intelligence_spend_reservations? @relation(fields: [reservation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_reservation_fkey")
-  person_profile_snapshots_person_profile_refreshes_result_snapshot_idToperson_profile_snapshots person_profile_snapshots? @relation("person_profile_refreshes_result_snapshot_idToperson_profile_snapshots", fields: [result_snapshot_id], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "person_profile_refreshes_result_snapshot_fkey")
-  roles                                                                                    roles?                    @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "person_profile_refreshes_role_fkey")
+  id                                                                                               String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                                                                                        String                                  @unique(map: "person_profile_refreshes_one_open_key", where: raw("(status = ANY (ARRAY['pending'::text, 'dispatching'::text]))")) @db.Uuid
+  requested_for                                                                                    String
+  role_id                                                                                          String?                                 @db.Uuid
+  requested_by_member_id                                                                           String?                                 @db.Uuid
+  idempotency_key                                                                                  String                                  @unique
+  correlation_id                                                                                   String                                  @db.Uuid
+  status                                                                                           String                                  @default("pending")
+  outcome                                                                                          String?
+  result_code                                                                                      String?
+  attempts                                                                                         Int                                     @default(0) @db.SmallInt
+  not_before                                                                                       DateTime?                               @db.Timestamptz(6)
+  provider_connection_id                                                                           String?                                 @db.Uuid
+  reservation_id                                                                                   String?                                 @db.Uuid
+  reserved_micro_usd                                                                               BigInt?
+  credit_price_micro_usd                                                                           BigInt?
+  credits_used_milli                                                                               BigInt?
+  cost_micro_usd                                                                                   BigInt?
+  cost_reported                                                                                    Boolean?
+  previous_snapshot_id                                                                             String?                                 @db.Uuid
+  result_snapshot_id                                                                               String?                                 @db.Uuid
+  requested_at                                                                                     DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  dispatched_at                                                                                    DateTime?                               @db.Timestamptz(6)
+  dispatched_on                                                                                    DateTime?                               @db.Date
+  checked_at                                                                                       DateTime?                               @db.Timestamptz(6)
+  updated_at                                                                                       DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                                                                                     BigInt                                  @default(0)
+  person_moves                                                                                     person_moves?
+  provider_connections                                                                             provider_connections?                   @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_connection_fkey")
+  members                                                                                          members?                                @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_member_fkey")
+  people                                                                                           people                                  @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "person_profile_refreshes_person_fkey")
+  person_profile_snapshots_person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots person_profile_snapshots?               @relation("person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots", fields: [previous_snapshot_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_previous_snapshot_fkey")
+  talent_intelligence_spend_reservations                                                           talent_intelligence_spend_reservations? @relation(fields: [reservation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_reservation_fkey")
+  person_profile_snapshots_person_profile_refreshes_result_snapshot_idToperson_profile_snapshots   person_profile_snapshots?               @relation("person_profile_refreshes_result_snapshot_idToperson_profile_snapshots", fields: [result_snapshot_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_result_snapshot_fkey")
+  roles                                                                                            roles?                                  @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_role_fkey")
 
   @@unique([person_id, dispatched_on], map: "person_profile_refreshes_one_dispatch_a_day_key", where: raw("(status = ANY (ARRAY['dispatching'::text, 'completed'::text, 'failed'::text, 'ambiguous'::text, 'interrupted'::text]))"))
-  @@unique([person_id], map: "person_profile_refreshes_one_open_key", where: raw("(status = ANY (ARRAY['pending'::text, 'dispatching'::text]))"))
+  @@index([requested_for, requested_at, id], map: "person_profile_refreshes_claim_idx", where: raw("(status = 'pending'::text)"))
   @@index([dispatched_at], map: "person_profile_refreshes_dispatching_idx", where: raw("(status = 'dispatching'::text)"))
   @@index([requested_at], map: "person_profile_refreshes_due_idx", where: raw("(status = 'pending'::text)"))
   @@index([person_id, requested_at(sort: Desc)], map: "person_profile_refreshes_person_idx")
@@ -4295,42 +4307,42 @@ model person_profile_refreshes {
 }
 
 model person_profile_snapshots {
-  id                                                                     String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  person_id                                                              String                                     @db.Uuid
-  provider_connection_id                                                 String?                                    @db.Uuid
-  external_profile_id                                                    String?
-  profile_schema_version                                                 Int
-  first_name                                                             String?
-  last_name                                                              String?
-  full_name                                                              String
-  current_headline                                                       String?
-  current_company_name                                                   String?
-  current_title                                                          String?
-  country_code                                                           String?
-  profile_json                                                           Json
-  content_checksum                                                       String
-  observed_at                                                            DateTime                                   @db.Timestamptz(6)
-  created_at                                                             DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  source_import_row_id                                                   String?                                    @db.Uuid
-  photo_url                                                              String?
-  evidence_scope                                                         String                                     @default("search")
-  profile_redacted_at                                                    DateTime?                                  @db.Timestamptz(6)
-  provider                                                               String?
-  autonomous_sourcing_judge_replay_results                               autonomous_sourcing_judge_replay_results[]
-  autonomous_sourcing_judgements                                         autonomous_sourcing_judgements[]
-  autonomous_sourcing_results                                            autonomous_sourcing_results[]
-  candidacies                                                            candidacies[]
-  candidate_evaluations                                                  candidate_evaluations[]
-  people_people_current_profile_snapshot_id_idToperson_profile_snapshots people[]                                   @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
-  person_career_facts                                                    person_career_facts[]
-  person_highlights                                                      person_highlights[]
-  person_profile_refreshes_person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots person_profile_refreshes[] @relation("person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots")
-  person_profile_refreshes_person_profile_refreshes_result_snapshot_idToperson_profile_snapshots person_profile_refreshes[] @relation("person_profile_refreshes_result_snapshot_idToperson_profile_snapshots")
-  people_person_profile_snapshots_person_idTopeople                      people                                     @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
-  provider_connections                                                   provider_connections?                      @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  import_rows                                                            import_rows?                               @relation(fields: [source_import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  sourcing_label_samples                                                 sourcing_label_samples[]
-  sourcing_run_results                                                   sourcing_run_results[]
+  id                                                                                               String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                                                                                        String                                     @db.Uuid
+  provider_connection_id                                                                           String?                                    @db.Uuid
+  external_profile_id                                                                              String?
+  profile_schema_version                                                                           Int
+  first_name                                                                                       String?
+  last_name                                                                                        String?
+  full_name                                                                                        String
+  current_headline                                                                                 String?
+  current_company_name                                                                             String?
+  current_title                                                                                    String?
+  country_code                                                                                     String?
+  profile_json                                                                                     Json
+  content_checksum                                                                                 String
+  observed_at                                                                                      DateTime                                   @db.Timestamptz(6)
+  created_at                                                                                       DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  source_import_row_id                                                                             String?                                    @db.Uuid
+  photo_url                                                                                        String?
+  evidence_scope                                                                                   String                                     @default("search")
+  profile_redacted_at                                                                              DateTime?                                  @db.Timestamptz(6)
+  provider                                                                                         String?
+  autonomous_sourcing_judge_replay_results                                                         autonomous_sourcing_judge_replay_results[]
+  autonomous_sourcing_judgements                                                                   autonomous_sourcing_judgements[]
+  autonomous_sourcing_results                                                                      autonomous_sourcing_results[]
+  candidacies                                                                                      candidacies[]
+  candidate_evaluations                                                                            candidate_evaluations[]
+  people_people_current_profile_snapshot_id_idToperson_profile_snapshots                           people[]                                   @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
+  person_career_facts                                                                              person_career_facts[]
+  person_highlights                                                                                person_highlights[]
+  person_profile_refreshes_person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots person_profile_refreshes[]                 @relation("person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots")
+  person_profile_refreshes_person_profile_refreshes_result_snapshot_idToperson_profile_snapshots   person_profile_refreshes[]                 @relation("person_profile_refreshes_result_snapshot_idToperson_profile_snapshots")
+  people_person_profile_snapshots_person_idTopeople                                                people                                     @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
+  provider_connections                                                                             provider_connections?                      @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  import_rows                                                                                      import_rows?                               @relation(fields: [source_import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_label_samples                                                                           sourcing_label_samples[]
+  sourcing_run_results                                                                             sourcing_run_results[]
 
   @@unique([id, person_id], map: "person_profile_snapshots_id_person_key")
   @@unique([provider_connection_id, external_profile_id, content_checksum], map: "person_profile_snapshots_provider_profile_checksum_key")
@@ -4384,6 +4396,7 @@ model provider_connections {
   messages_messages_provider_connection_idToprovider_connections                            messages[]                                   @relation("messages_provider_connection_idToprovider_connections")
   messages_messages_sender_provider_connection_idToprovider_connections                     messages[]                                   @relation("messages_sender_provider_connection_idToprovider_connections")
   person_identifiers                                                                        person_identifiers[]
+  person_profile_refreshes                                                                  person_profile_refreshes[]
   person_profile_snapshots                                                                  person_profile_snapshots[]
   provider_campaigns                                                                        provider_campaigns[]
   companies                                                                                 companies?                                   @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -4407,7 +4420,6 @@ model provider_connections {
   triage_reply_sends                                                                        triage_reply_sends[]
   webhook_dedupe_keys                                                                       webhook_dedupe_keys[]
   webhook_inbox                                                                             webhook_inbox[]
-  person_profile_refreshes person_profile_refreshes[]
 
   @@unique([id, provider])
   @@unique([provider, scope_type, scope_key], map: "provider_connections_provider_scope_key")
@@ -5024,7 +5036,7 @@ model roles {
   operator_tasks                                                                         operator_tasks[]
   outreach_contact_history                                                               outreach_contact_history[]
   outreach_person_reservations                                                           outreach_person_reservations[]
-  person_profile_refreshes                                                                 person_profile_refreshes[]
+  person_profile_refreshes                                                               person_profile_refreshes[]
   role_brains                                                                            role_brains?
   role_requests                                                                          role_requests[]
   role_talent_studies                                                                    role_talent_studies?
@@ -5045,7 +5057,6 @@ model roles {
   talent_role_function_assignments                                                       talent_role_function_assignments?
   talent_role_kinds                                                                      talent_role_kinds?
   triage_reply_sends                                                                     triage_reply_sends[]
-  outcome_events                                                                         outcome_events[]
 
   @@unique([company_id, id])
   @@index([assigned_member_id, status], map: "roles_assignee_status_idx")
@@ -6298,6 +6309,17 @@ model talent_role_function_assignments {
   @@schema("app")
 }
 
+model talent_role_kind_cursors {
+  walk                  String    @id
+  after_role_id         String?   @db.Uuid
+  laps_completed        BigInt    @default(0)
+  last_lap_completed_at DateTime? @db.Timestamptz(6)
+  scanned_total         BigInt    @default(0)
+  updated_at            DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
 model talent_role_kinds {
   role_id       String   @id @db.Uuid
   function_key  String
@@ -6321,6 +6343,7 @@ model tenure_baselines {
   median_months     Int?              @db.SmallInt
   stint_count       Int
   input_fingerprint String
+  settings_digest   String
   rule_version      Int               @db.SmallInt
   policy_version    Int
   computed_on       DateTime          @db.Date
@@ -8610,9 +8633,6 @@ model outcome_events {
   superseded_by_event_id       String?          @db.Uuid
   superseded_at                DateTime?        @db.Timestamptz(6)
   projected_at                 DateTime         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  companies                    companies        @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_company_fkey")
-  people                       people?          @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_person_fkey")
-  roles                        roles            @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_role_fkey")
   outcome_events               outcome_events?  @relation("outcome_eventsTooutcome_events", fields: [superseded_by_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_superseded_by_fkey")
   other_outcome_events         outcome_events[] @relation("outcome_eventsTooutcome_events")
 

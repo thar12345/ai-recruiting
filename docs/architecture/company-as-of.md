@@ -43,7 +43,7 @@ Each part is known or unknown with its own reason. A known part never depends on
 ### Tolerance and funding coverage
 
 - A point is within the tolerance when it is within `company_as_of_headcount_tolerance_months` whole calendar months of the day, either side, inclusive. A month that does not have the day clamps to its last day.
-- Funding is `funding_not_enriched` when no fetch ever stored it. It is `funding_stale` when the day is more than the tolerance after the day funding was last stored, because a later round could be missing. A listing day still proves `public`.
+- Funding is `funding_not_enriched` when no fetch ever stored it, even if a round is held. It is `funding_stale` when the day is more than the tolerance after the day funding was last stored, because a later round could be missing. A listing day still proves `public`.
 - Headcounts of the two providers are never put on one scale. An answer takes the nearest point whichever provider it is from, and growth uses one provider.
 
 ### Stages
@@ -56,7 +56,7 @@ An early joiner answer is `yes`, `no` or `unknown`, with the figures it used.
 
 1. The start is a day, a month or a year, and its first and last possible days bound it.
 2. The headcount part reads the headcount on the first day. Below `company_early_joiner_headcount_under` is `yes`, at or above is `no`, and an unknown headcount is `unknown`. A year start has an unknown headcount part.
-3. The round part names the stage at `company_early_joiner_before_stage_rank`. It is `no` when a stage of that rank or above, or a listing, was reached on or before the first day. It is `yes` when a stage of that rank or below is reached only after the last day. Otherwise it is `unknown`: a round inside the start's own month or year proves neither.
+3. The round part names the stage at `company_early_joiner_before_stage_rank`. It is `no` when a stage of that rank or above, or a listing, was reached on or before the first day. It is `yes` when a stage of that rank or below is reached only after the last day and none of that rank or above falls on or before it. Otherwise it is `unknown`: a round inside the start's own month or year proves neither, whatever follows it.
 4. The answer is `yes` when either part is `yes`, `no` when both are `no`, and `unknown` otherwise.
 
 Growth while there answers the headcount on a start day and an end day and their ratio in basis points, rounded down. Both figures come from one provider, Crustdata when it has a point near both days and Exa otherwise. It is unknown with `start_unknown`, `end_unknown`, `no_common_provider` or `start_zero`.
@@ -79,7 +79,7 @@ Growth while there answers the headcount on a start day and an end day and their
 | ----------------------------------- | ---------------- | ---------------------------- |
 | `private.load_market_company_as_of` | `provena_worker` | `loaded`, `invalid_request`. |
 
-The door takes no lock, writes nothing and is stable. The adapter reads every result with exact keys and refuses a company that was not asked about, a team that was not asked for, an untracked company that carries anything, rounds without a funding day, and more observations than the asked days can have. `packages/database/src/client.ts` serves the method to the worker runtime only.
+The door takes no lock, writes nothing and is stable. The adapter reads every result with exact keys and refuses a company that was not asked about, a team that was not asked for, an untracked company that carries anything, and more observations than the asked days can have. `packages/database/src/client.ts` serves the method to the worker runtime only.
 
 | Setting                                    | Default | Member limits |
 | ------------------------------------------ | ------- | ------------- |

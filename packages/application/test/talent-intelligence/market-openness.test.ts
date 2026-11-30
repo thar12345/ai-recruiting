@@ -226,6 +226,23 @@ describe("loadMarketOpennessForFunction", () => {
     expect(port.readMarketOpennessForFunction).not.toHaveBeenCalled();
   });
 
+  it("answers invalid_request without a call for an id that is not an id or a team that is not a function", async () => {
+    const port = workerPort();
+    await expect(
+      loadMarketOpennessForFunction(port, {
+        functionKey: "sales",
+        marketCompanyIds: [alpha, "not-an-id"],
+      }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    await expect(
+      loadMarketOpennessForFunction(port, {
+        functionKey: "astronaut" as unknown as "sales",
+        marketCompanyIds: [alpha],
+      }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(port.readMarketOpennessForFunction).not.toHaveBeenCalled();
+  });
+
   it("accepts a batch of exactly the maximum", async () => {
     const ids = Array.from(
       { length: marketOpennessBatchMaximum },
@@ -286,6 +303,26 @@ describe("loadMarketOpennessForFunctionForMember", () => {
       score: 20,
       state: "current",
     });
+  });
+
+  it("refuses an id that is not an id and a team that is not a function without a call", async () => {
+    const read = vi.fn(async () => ({ outcome: "actor_forbidden" as const }));
+    const port: MarketOpennessMemberPort = {
+      readMarketOpennessForFunctionForMember: read,
+    };
+    await expect(
+      loadMarketOpennessForFunctionForMember(port, actor, {
+        functionKey: null,
+        marketCompanyIds: ["nope"],
+      }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    await expect(
+      loadMarketOpennessForFunctionForMember(port, actor, {
+        functionKey: "astronaut" as unknown as "sales",
+        marketCompanyIds: [alpha],
+      }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("returns a forbidden actor as it is and refuses a bad batch without a call", async () => {
@@ -391,9 +428,9 @@ describe("loadMarketOpennessForPeople", () => {
     ).rejects.toThrow("order asked");
   });
 
-  it("refuses an empty or repeated batch without a call", async () => {
+  it("refuses an empty, repeated or malformed batch without a call", async () => {
     const port = workerPort();
-    for (const personIds of [[], [personA, personA]]) {
+    for (const personIds of [[], [personA, personA], [personA, "nope"]]) {
       await expect(
         loadMarketOpennessForPeople(port, { personIds }),
       ).resolves.toEqual({ outcome: "invalid_request" });

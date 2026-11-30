@@ -50,11 +50,20 @@ set search_path = '';
 --   private.restamp_outcome_events                  worker  one window of one restamp walk
 --   private.detach_person_from_outcome_events       none    called by the erasure door of TI-15
 --
--- Lock order. A walk takes its cursor row with skip locked (busy when another run holds it), reads the
--- sources without a lock, inserts events, then updates superseded predecessors, each statement taking its
--- rows in id order. A restamp walk takes the events it changes with skip locked. No source table is locked
--- or written, so no existing door can wait on this one, and the only writers of an event row after insert are
--- these doors and the erasure door.
+-- No foreign key to a person, Role or Company. An event holds their ids as plain uuids, like the ids of
+-- its source row, so inserting an event takes no lock on a row that the doors of those tables lock with
+-- for update, in an order of their own, and a window cannot deadlock with them. A reader must tolerate an
+-- id whose row is gone. Erasing a person is private.detach_person_from_outcome_events, which nulls the id.
+--
+-- Lock order. A walk takes its cursor row with skip locked (busy when another run holds it), then one
+-- transaction advisory lock shared by every walk, so two windows of different sources never insert and
+-- link at the same time and a correction can never miss its predecessor's event. It reads the sources
+-- without a lock, inserts events, then updates superseded predecessors, each statement taking its rows in
+-- id order. A restamp walk takes its cursor row with skip locked and the events it changes with skip
+-- locked. The erasure door takes the nine source cursor rows for update in key order, so it waits for a
+-- window that is projecting and a window that starts after it answers busy, then detaches the person's
+-- events in id order. No source table, person, Role or Company row is locked or written, so no existing
+-- door can wait on a door here, and a door here waits only on another door here.
 
 -- ---------------------------------------------------------------------------
 -- 0. Reliance check
@@ -121,7 +130,6 @@ begin
       ('app.candidacies', 'id'), ('app.candidacies', 'role_id'), ('app.candidacies', 'person_id'),
       ('app.candidacies', 'origin'),
       ('app.roles', 'id'), ('app.roles', 'company_id'),
-      ('app.people', 'id'), ('app.companies', 'id'),
       ('app.company_data_use_policies', 'id'), ('app.company_data_use_policies', 'company_id'),
       ('app.company_data_use_policies', 'training_use'),
       ('app.company_data_use_policies', 'effective_from'),
@@ -279,7 +287,8 @@ $function$;
 
 -- The codes of a chat rejection's feedback snapshot. Version 2 lists its picks: a standard pick is its code
 -- and a pick of a Role Brain anti-pattern is role_brain_anti_pattern, the code the door itself stores for
--- it; a custom reason has no pick. Version 1 holds one code, the feedback's reason_code, or none.
+-- it. A custom reason, in either version, is the one code custom. Otherwise version 1 holds one code, the
+-- feedback's reason_code, or none.
 create function private.outcome_event_rejection_codes(p_snapshot jsonb, p_reason_code text)
 returns text[]
 language sql
@@ -288,6 +297,7 @@ security definer
 set search_path = ''
 as $function$
   select case
+    when p_snapshot ->> 'sourceKind' = 'custom' or p_reason_code = 'custom' then array['custom']::pg_catalog.text[]
     when p_snapshot -> 'schemaVersion' = '2'::pg_catalog.jsonb then
       case when pg_catalog.jsonb_typeof(p_snapshot -> 'reasons') = 'array' then
         coalesce((
@@ -373,12 +383,6 @@ create table app.outcome_events (
   projected_at timestamptz not null default pg_catalog.transaction_timestamp(),
   constraint outcome_events_pkey primary key (id),
   constraint outcome_events_source_key unique (source_kind, source_id),
-  constraint outcome_events_person_fkey
-    foreign key (person_id) references app.people (id) on delete restrict,
-  constraint outcome_events_role_fkey
-    foreign key (role_id) references app.roles (id) on delete restrict,
-  constraint outcome_events_company_fkey
-    foreign key (company_id) references app.companies (id) on delete restrict,
   constraint outcome_events_superseded_by_fkey
     foreign key (superseded_by_event_id) references app.outcome_events (id) on delete restrict,
   constraint outcome_events_source_kind_check check (source_kind in (
@@ -463,7 +467,7 @@ create table app.outcome_events (
 );
 
 comment on table app.outcome_events is
-  'PRO-766. One event for each decision or result of a search, copied from the source row named by source_kind and source_id (unique): the person, Role and client Company, when, the stage and outcome with the reason codes and the list they came from, the employer at the time, how the person was found, and the client''s training-use flag then. Personal data: the most complete record of a person''s dealings with Provena, without names or text. Cross-Role by design: no runtime role reads it, and only later talent intelligence doors that apply the client data-use rule do. Written only by private.project_outcome_events and the restamp and erasure doors; after insert only the columns private.protect_outcome_event allows change. A count uses the events whose superseded_by_event_id is null.';
+  'PRO-766. One event for each decision or result of a search, copied from the source row named by source_kind and source_id (unique): the person, Role and client Company, when, the stage and outcome with the reason codes and the list they came from, the employer at the time, how the person was found, and the client''s training-use flag then. Personal data: the most complete record of a person''s dealings with Provena, without names or text. Cross-Role by design: no runtime role reads it, and only later talent intelligence doors that apply the client data-use rule do. The ids of the person, Role, Company, candidacy and source row are plain uuids, so a reader must tolerate an id whose row is gone. Written only by private.project_outcome_events and the restamp and erasure doors; after insert only the columns private.protect_outcome_event allows change. A count uses the events whose superseded_by_event_id is null.';
 comment on column app.outcome_events.source_kind is
   'The source table the event was copied from: autonomous_judgement (autonomous_sourcing_judgements), chat_run_result (sourcing_run_results), autonomous_review_decision, chat_review_action (review_actions), candidate_state_event, reply_label_event, triage_close_feedback (feedback_events) or submission_decision / submission_decision_correction.';
 comment on column app.outcome_events.source_id is
@@ -471,7 +475,11 @@ comment on column app.outcome_events.source_id is
 comment on column app.outcome_events.projection_version is
   'The version of the rule that mapped the source row to this event. Version 1 is the only one.';
 comment on column app.outcome_events.person_id is
-  'The person, null once they were erased from talent intelligence, with person_detached_at set. The counts of an event stay when the link goes.';
+  'The person, null once they were erased from talent intelligence, with person_detached_at set. The counts of an event stay when the link goes. Not a foreign key, like role_id and company_id, so the projection takes no lock on those rows: a reader must tolerate an id whose row is gone.';
+comment on column app.outcome_events.role_id is
+  'The Role the decision was about. Not a foreign key: a reader must tolerate an id whose row is gone.';
+comment on column app.outcome_events.company_id is
+  'The client Company of the Role. Not a foreign key: a reader must tolerate an id whose row is gone.';
 comment on column app.outcome_events.candidacy_id is
   'The candidacy the source row belongs to, when it has one. Not a foreign key.';
 comment on column app.outcome_events.occurred_at is
@@ -1275,6 +1283,11 @@ begin
     return;
   end if;
 
+  -- One lock for every walk, taken after the cursor row: two windows of different sources would otherwise
+  -- each miss the other's uncommitted event when a correction and the row it corrects are projected at once.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('outcome-events-projection', 0));
+
   window_ids := array(
     select window_row.id
     from private.outcome_event_scan_window(p_source_kind, cursor_after, p_scan_limit) as window_row
@@ -1553,7 +1566,10 @@ $function$;
 -- Detaches a person from every event of theirs: person_id becomes null and person_detached_at is stamped,
 -- and the counts stay. Called by the erasure door of talent intelligence (TI-15) in its own transaction,
 -- which must also keep this projection from linking the person again to a source row it has not yet
--- projected. Takes the person's events in id order. Answers how many events were detached.
+-- projected. First takes the cursor rows of the nine sources for update, in key order, so a window that is
+-- projecting the person finishes and commits before the detach reads their events, and a window that starts
+-- after answers busy until this transaction ends. Then takes the person's events in id order. Answers how
+-- many events were detached.
 create function private.detach_person_from_outcome_events(p_person_id uuid)
 returns integer
 language plpgsql
@@ -1567,6 +1583,14 @@ begin
   if p_person_id is null then
     return 0;
   end if;
+  perform 1
+  from app.outcome_projection_cursors as cursor_row
+  where cursor_row.source_kind in (
+    'autonomous_judgement', 'chat_run_result', 'autonomous_review_decision', 'chat_review_action',
+    'candidate_state_event', 'reply_label_event', 'triage_close_feedback', 'submission_decision',
+    'submission_decision_correction')
+  order by cursor_row.source_kind
+  for update;
   with locked as (
     select event_row.id
     from app.outcome_events as event_row
@@ -1597,7 +1621,7 @@ comment on function private.outcome_event_reason_codes_are_valid(text[]) is
 comment on function private.outcome_event_json_codes(jsonb) is
   'PRO-766. The elements of a JSON array in order, a string as itself and any other element as null so it is counted as dropped; null for a value that is not an array. At most 200 elements. Helper, granted to no runtime.';
 comment on function private.outcome_event_rejection_codes(jsonb, text) is
-  'PRO-766. The codes of a chat rejection''s feedback snapshot: a version 2 pick is its standard code or role_brain_anti_pattern, a custom reason has none, and a version 1 snapshot is the feedback''s reason_code. Helper, granted to no runtime.';
+  'PRO-766. The codes of a chat rejection''s feedback snapshot: a custom reason is custom in either version, a version 2 pick is its standard code or role_brain_anti_pattern, and a version 1 snapshot is the feedback''s reason_code. Helper, granted to no runtime.';
 comment on function private.outcome_event_valid_codes(text[]) is
   'PRO-766. The values of an array that are reason codes, in order, at most fifty. The domain package''s selectOutcomeReasonCodes is the same rule. Helper, granted to no runtime.';
 comment on function private.protect_outcome_event() is
@@ -1635,7 +1659,7 @@ comment on function private.project_outcome_events(text, integer) is
 comment on function private.restamp_outcome_events(text, integer) is
   'PRO-766. Stamps events again one window at a time: employer_restamp gives events projected before the person''s career facts existed their employer, and training_use_restamp rewrites the training-use flag a backdated policy changed. Rows another transaction holds are skipped and counted as skipped. Outcomes: restamped, busy, invalid_request. Worker only.';
 comment on function private.detach_person_from_outcome_events(uuid) is
-  'PRO-766. Nulls person_id and stamps person_detached_at on every event of a person and answers how many. Called by the erasure door of talent intelligence in its own transaction. Granted to no runtime.';
+  'PRO-766. Takes the nine source cursor rows for update in key order, so a window that is projecting finishes first and a later one answers busy, then nulls person_id and stamps person_detached_at on every event of a person and answers how many. Called by the erasure door of talent intelligence in its own transaction. Granted to no runtime.';
 
 do $grants$
 declare function_signature pg_catalog.regprocedure;
@@ -1820,7 +1844,7 @@ $check$;
 -- minimum stay where the previous head left them and the worker's minimum moves. No existing function,
 -- table, grant or screen changes, and no runtime reads the new tables.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261130041821', '20261127081500', null);
+values ('20261130041821', '20261129184629', null);
 
 reset search_path;
 reset role;

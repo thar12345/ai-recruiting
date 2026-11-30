@@ -19,17 +19,16 @@ export type MarketDayView = string;
  * Where a signal came from, in the words the screen uses: the page and publisher of a news item, or
  * a rule over the company's own data, named by the history it reads.
  */
+export type MarketSignalSourceDataBasis =
+  | "funding_history"
+  | "headcount_history"
+  | "funding_rounds"
+  | "team_headcount_history"
+  | "open_jobs_history";
+
 export type MarketSignalSourceView =
   | Readonly<{ type: "news"; publisher: string; url: string }>
-  | Readonly<{
-      type: "data";
-      basis:
-        | "funding_history"
-        | "headcount_history"
-        | "funding_rounds"
-        | "team_headcount_history"
-        | "open_jobs_history";
-    }>;
+  | Readonly<{ type: "data"; basis: MarketSignalSourceDataBasis }>;
 
 export type MarketSignalItemView = Readonly<{
   signalId: string;

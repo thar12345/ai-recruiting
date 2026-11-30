@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { cron, eventType, type Inngest } from "inngest";
 
 import {
+  endAbandonedPersonProfileRefreshes,
   queueReadyPoolProfileRefreshes,
   runPersonProfileRefreshStep,
   type PersonProfileRefreshProviderPort,
@@ -95,8 +96,9 @@ function add(
  * database names, so the event carries nothing but ids.
  *
  * Without `TALENT_INTELLIGENCE_ENABLED` and `CRUSTDATA_API_KEY` the function answers
- * `configuration_unavailable` without calling a door: nothing is claimed, reserved or sent, and a request
- * stays pending until it expires.
+ * `configuration_unavailable`. It calls only the claim door, for its upkeep: the attempts a crash left
+ * behind end and the requests nobody worked in 14 days expire, so an unavailable provider does not hold
+ * requests open for ever. Nothing is queued, begun, reserved or sent.
  *
  * One run at a time, because the account's Crustdata pacing admits one call after another and two runs
  * would only contend for it. Retries are 3 and cover a crash and a provider that is down. A call a crash
@@ -128,15 +130,24 @@ export function createRefreshPersonProfile(
     },
     async ({ step }) => {
       if (!available) {
-        await step.run("person-profile-refresh-unavailable", () => {
-          workflowsLogger.info(
-            { outcome: "configuration_unavailable" },
-            "person_profile_refresh_unavailable",
-          );
-          return { outcome: "configuration_unavailable" as const };
-        });
+        const upkeep = await step.run(
+          "end-abandoned-person-profile-refreshes",
+          async () => {
+            const result = await endAbandonedPersonProfileRefreshes({
+              doors: database,
+            });
+            workflowsLogger.info(
+              {
+                interrupted: result.interruptedCount,
+                outcome: "configuration_unavailable",
+              },
+              "person_profile_refresh_unavailable",
+            );
+            return { interrupted: result.interruptedCount };
+          },
+        );
         return {
-          counts: emptyCounts,
+          counts: { ...emptyCounts, interrupted: upkeep.interrupted },
           outcome: "configuration_unavailable" as const,
           queued: 0,
           rounds: 0,

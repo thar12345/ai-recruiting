@@ -129,7 +129,7 @@ const saidKeys = [
 ] as const;
 const saidGroupKeys = ["group", "steps"] as const;
 const shareKeys = ["named", "total", "shareBasisPoints"] as const;
-const kindsLoadKeys = ["outcome", "rolesJson"] as const;
+const kindsLoadKeys = ["outcome", "rolesJson", "lapFinished"] as const;
 const kindInputKeys = [
   "roleId",
   "roleTitle",
@@ -216,17 +216,23 @@ function readHeader(
   });
 }
 
-/** The nine steps in order, every rate the domain's rate of the counts beside it. */
+/**
+ * The steps a document shows, in order, every rate the domain's rate of the counts beside it: the people who
+ * reached the step and the step shown before it, over the people who reached that one. The funnel shows all
+ * nine steps; said versus did shows four, so a step's previous step is the one shown before it, not the one
+ * the funnel has before it.
+ */
 function readSteps(
   value: unknown,
   minimumSample: number,
   unitCount: number | null,
+  shownSteps: readonly OutcomeFunnelStep[] = outcomeFunnelSteps,
 ): readonly OutcomeFunnelStepCounts[] {
-  if (!Array.isArray(value) || value.length !== outcomeFunnelSteps.length) {
+  if (!Array.isArray(value) || value.length !== shownSteps.length) {
     fail();
   }
   const steps: OutcomeFunnelStepCounts[] = [];
-  outcomeFunnelSteps.forEach((expectedStep, index) => {
+  shownSteps.forEach((expectedStep, index) => {
     const record = readRecord(value[index], stepKeys);
     const step = readMember(record.step, [expectedStep] as const);
     const reached = readInteger(record.reached, 0, unitCount ?? undefined);
@@ -536,71 +542,6 @@ function readNamedShare(
   return Object.freeze({ named, shareBasisPoints, total });
 }
 
-/**
- * The four steps a group of said versus did shows. Their previous steps in the funnel are not all among
- * them, so a rate is checked where its previous step is present and held to a share where it is not.
- */
-function readSaidSteps(
-  value: unknown,
-  minimumSample: number,
-): readonly OutcomeFunnelStepCounts[] {
-  if (
-    !Array.isArray(value) ||
-    value.length !== outcomeSaidVersusDidSteps.length
-  ) {
-    fail();
-  }
-  const steps: OutcomeFunnelStepCounts[] = [];
-  const funnelIndex = (step: OutcomeFunnelStep) =>
-    outcomeFunnelSteps.indexOf(step);
-  outcomeSaidVersusDidSteps.forEach((expectedStep, index) => {
-    const record = readRecord(value[index], stepKeys);
-    const step = readMember(record.step, [expectedStep] as const);
-    const reached = readInteger(record.reached, 0);
-    if (funnelIndex(step) === 0) {
-      readNull(record.continued);
-      readNull(record.rateBasisPoints);
-      steps.push(
-        Object.freeze({
-          continued: null,
-          rateBasisPoints: null,
-          reached,
-          step,
-        }),
-      );
-      return;
-    }
-    const previous = steps[index - 1];
-    const previousIsTheFunnelsPrevious =
-      previous !== undefined &&
-      funnelIndex(previous.step) === funnelIndex(step) - 1;
-    const continued = readInteger(
-      record.continued,
-      0,
-      previousIsTheFunnelsPrevious
-        ? Math.min(reached, previous.reached)
-        : reached,
-    );
-    const rateBasisPoints = readNullableInteger(
-      record.rateBasisPoints,
-      0,
-      10_000,
-    );
-    if (previousIsTheFunnelsPrevious) {
-      if (
-        rateBasisPoints !==
-        outcomeStepRateBasisPoints(continued, previous.reached, minimumSample)
-      ) {
-        fail();
-      }
-    } else if (rateBasisPoints === 0 && continued !== 0) {
-      fail();
-    }
-    steps.push(Object.freeze({ continued, rateBasisPoints, reached, step }));
-  });
-  return Object.freeze(steps);
-}
-
 function readSaidVersusDid(
   value: unknown,
   expected: Readonly<{ roleId: string }>,
@@ -623,7 +564,12 @@ function readSaidVersusDid(
         const group = readRecord(rows[index], saidGroupKeys);
         return Object.freeze({
           group: readMember(group.group, [expectedGroup] as const),
-          steps: readSaidSteps(group.steps, header.minimumSample),
+          steps: readSteps(
+            group.steps,
+            header.minimumSample,
+            null,
+            outcomeSaidVersusDidSteps,
+          ),
         });
       }),
     ),
@@ -641,16 +587,15 @@ function readSaidVersusDid(
 
 function readKindInputs(
   value: unknown,
-  afterRoleId: string | null,
   limit: number,
 ): readonly TalentRoleKindInput[] {
   if (!Array.isArray(value) || value.length > limit) fail();
-  let previous = afterRoleId;
+  let previous: string | null = null;
   return Object.freeze(
     value.map((entry) => {
       const record = readRecord(entry, kindInputKeys);
       const roleId = readUuid(record.roleId);
-      // By key, after the cursor, each Role once.
+      // By key, each Role once.
       if (previous !== null && roleId <= previous) fail();
       previous = roleId;
       const roleTitle = readString(record.roleTitle);
@@ -979,32 +924,30 @@ export function createOutcomeStatsRepository(
         ) as OutcomeSaidVersusDidMemberResult;
       }),
 
-    loadTalentRoleKindInputs: (
-      query: Readonly<{ afterRoleId: string | null; limit: number }>,
-    ) =>
+    loadTalentRoleKindInputs: (query: Readonly<{ limit: number }>) =>
       run(async (): Promise<TalentRoleKindInputsPortResult> => {
-        const afterRoleId =
-          query.afterRoleId === null
-            ? null
-            : normalizeUuidInput(query.afterRoleId);
-        if (query.afterRoleId !== null && afterRoleId === null) {
-          throw new Error();
-        }
         const limit = readInteger(query.limit, 1, talentRoleKindPageMaximum);
         const rows = await execute`
-          select answer.outcome, answer.roles_json as "rolesJson"
+          select answer.outcome, answer.roles_json as "rolesJson",
+            answer.lap_finished as "lapFinished"
           from private.load_talent_role_kind_inputs(
-            ${afterRoleId}::pg_catalog.uuid, ${limit}::pg_catalog.int4) as answer
+            ${limit}::pg_catalog.int4) as answer
         `;
         const row = readSingleRow(rows, kindsLoadKeys);
-        if (row.outcome === "invalid_request") {
+        if (row.outcome === "invalid_request" || row.outcome === "busy") {
           readNull(row.rolesJson);
-          return Object.freeze({ outcome: "invalid_request" as const });
+          readNull(row.lapFinished);
+          return Object.freeze({ outcome: row.outcome });
         }
         if (row.outcome !== "loaded") fail();
+        const roles = readKindInputs(row.rolesJson, limit);
+        // The lap ends exactly when a page is short of what was asked.
+        const lapFinished = roles.length < limit;
+        if (row.lapFinished !== lapFinished) fail();
         return Object.freeze({
+          lapFinished,
           outcome: "loaded" as const,
-          roles: readKindInputs(row.rolesJson, afterRoleId, limit),
+          roles,
         });
       }),
 

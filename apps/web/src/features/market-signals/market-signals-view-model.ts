@@ -7,13 +7,19 @@ import type {
   MarketSignalsOverview,
   MarketSignalView,
 } from "@provena/application";
-import type { MarketOpennessForFunction } from "@provena/domain";
+import {
+  marketSignalDataRuleKinds,
+  type MarketOpennessForFunction,
+  type MarketSignalDataRuleKind,
+  type MarketSignalKind,
+} from "@provena/domain";
 
 import type {
   MarketCompanyView,
   MarketListingView,
   MarketSignalChangeItemView,
   MarketSignalItemView,
+  MarketSignalSourceDataBasis,
   MarketSignalsOverviewView,
   MarketSignalSummaryView,
   MarketTeamOpennessView,
@@ -30,15 +36,31 @@ export function utcMomentOf(day: string): Date {
   return new Date(`${day}T00:00:00.000Z`);
 }
 
-/** The history a data rule's signal was worked out from, by kind. */
-const dataBasis = {
+/** The history a data rule's signal was worked out from, by kind; a new data kind fails to compile until mapped. */
+const dataBasis: Readonly<
+  Record<MarketSignalDataRuleKind, MarketSignalSourceDataBasis>
+> = {
   function_shrinking: "team_headcount_history",
   headcount_shrinking: "headcount_history",
   hiring_slowdown: "open_jobs_history",
   recent_raise: "funding_rounds",
   stalled_funding: "funding_history",
   vesting_cohort: "headcount_history",
-} as const;
+};
+
+function isDataRuleKind(
+  kind: MarketSignalKind,
+): kind is MarketSignalDataRuleKind {
+  return (marketSignalDataRuleKinds as readonly string[]).includes(kind);
+}
+
+/** The basis of a signal that is not drawn as news. The database ties data origins to data kinds. */
+function basisOf(kind: MarketSignalKind): MarketSignalSourceDataBasis {
+  if (!isDataRuleKind(kind)) {
+    throw new Error("A signal without a news source must be a data rule.");
+  }
+  return dataBasis[kind];
+}
 
 export function toMarketSignalItemView(
   signal: MarketSignalView,
@@ -58,9 +80,7 @@ export function toMarketSignalItemView(
             url: signal.sourceUrl,
           })
         : Object.freeze({
-            basis:
-              dataBasis[signal.kind as keyof typeof dataBasis] ??
-              ("headcount_history" as const),
+            basis: basisOf(signal.kind),
             type: "data" as const,
           }),
     strength: signal.strength,

@@ -93,6 +93,7 @@ Each package exports the folder through one `export *` line in its main barrel. 
 | `app.talent_intelligence_spend_reservations` | One row per paid call, with a key that is unique for all time, a purpose, the held amount, the settled cost and the release time.   | `reserved`, `settled`, `not_sent`, `released` | `exported`            |
 
 | `app.talent_role_function_assignments` | One row per Role a Member corrected: the function key, null once the Member cleared it, the Member who set it and a lock version. The brief is never stored. | none | `exported` |
+| `app.talent_role_kind_cursors` | One row, seeded by the migration: the place of the sweep's walk over the Roles. | none | `migration-recreated` |
 | `app.talent_role_kinds` | One row per Role with a function and an approved seniority band: the function key and the seniority range. Written by the sweep. | none | `exported` |
 
 No table holds personal data except `change_reason`, which is free text a Member types, and the id of the Member on a correction. No runtime role holds a privilege on any of them. The backup role reads them through a `backup_select` policy.
@@ -108,7 +109,7 @@ A reservation moves from `reserved` to `settled`, `not_sent` or `released`. A `r
 | Company lookup availability     | `track-market-company-v1`, through `isTalentIntelligenceProviderAvailable(config, "exa")`                    | Without the gate and the Exa key a request ends `not_sent` with `configuration_unavailable`, before it reserves or sends.                  |
 | Company enrichment availability | `refresh-market-company-enrichment-v1`, through `isTalentIntelligenceProviderAvailable(config, "crustdata")` | Without the gate and the Crustdata key the function answers `configuration_unavailable` and claims no company.                             |
 | Role study availability         | `run-role-talent-study-v1`, through `isTalentIntelligenceProviderAvailable(config, "crustdata")`             | Without the gate and the Crustdata key the function answers `configuration_unavailable` and claims no study.                               |
-| Profile refresh availability    | `refresh-person-profile-v1`, through `isTalentIntelligenceProviderAvailable(config, "crustdata")`            | Without the gate and the Crustdata key the function answers `configuration_unavailable` and claims no request.                             |
+| Profile refresh availability    | `refresh-person-profile-v1`, through `isTalentIntelligenceProviderAvailable(config, "crustdata")`            | Without the gate and the Crustdata key the function answers `configuration_unavailable`, claims no request and only ends abandoned work.   |
 | Active Member pair              | Every web door                                                                                               | A wrong or inactive pair answers `actor_forbidden`.                                                                                        |
 
 The gate is not in readiness and not in the cloud forced-off list. Jobs that only compute from stored data run with the gate off. The career facts derive run, the talent intelligence sweep and the tenure baselines run are such jobs.

@@ -188,7 +188,7 @@ select is((select pg_catalog.count(*)::integer from ro_objects as object_row
   0, 'no object evaluates a fade or a weight or reads the rules document');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261130063048'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129184629'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor of the head before it');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision

@@ -102,14 +102,17 @@ function MarketTeamOpennessReason({
  * for the one chosen the company's score for that role with the live signals that make it up, the
  * company-wide ones and that team's own. The choice is in the address, so each team is a link and
  * the section works with no script. A score is drawn only while it counts, always with its reasons;
- * a stale or unscored company says so and has no number, and a failed read is an alert that leaves
+ * a stale or unscored company says so and has no number, and a dormant company says it is dormant, and a failed read is an alert that leaves
  * the rest of the page whole.
  */
 export function MarketCompanyTeamOpenness({
+  dormant = false,
   openness,
   path,
   team,
 }: Readonly<{
+  /** True for a dormant company, which the tracker scores zero and which holds no live signal. */
+  dormant?: boolean;
   openness: MarketTeamOpennessState;
   /** The path of the company page, without a query. */
   path: string;
@@ -166,7 +169,7 @@ export function MarketCompanyTeamOpenness({
         </p>
       ) : openness.view.state === "unscored" ? (
         <p className="type-body break-words text-muted-foreground">
-          {t("teamOpenness.unscored")}
+          {dormant ? t("teamOpenness.dormant") : t("teamOpenness.unscored")}
         </p>
       ) : (
         <div className="flex min-w-0 flex-col gap-3">

@@ -204,6 +204,9 @@ jobs:
       - name: Verify talent intelligence spend concurrency
         run: pnpm test:talent-intelligence-spend-concurrency
 
+      - name: Verify talent intelligence outcome events concurrency
+        run: pnpm test:talent-intelligence-outcome-events-concurrency
+
       - name: Verify talent pool concurrency
         run: pnpm test:talent-pool-concurrency
 

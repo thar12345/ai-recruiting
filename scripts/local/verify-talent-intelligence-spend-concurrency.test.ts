@@ -148,6 +148,7 @@ test("the lane takes the refresh fixture back as the owner, the snapshot only wi
   );
   const order = [
     "delete from app.outbox_events",
+    "delete from app.person_moves",
     "delete from app.person_profile_refreshes",
     "disable trigger person_profile_snapshots_immutable",
     "delete from app.person_profile_snapshots",

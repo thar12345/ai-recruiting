@@ -3,10 +3,10 @@
  * the companies of one size band, so a person's time at their employer can be read against it.
  *
  * A baseline is the median of completed employer spans, one per person and company, with the number of
- * spans behind it. Two biases are built in and are why the number of spans always travels with the figure:
- * the people are those Provena sourced, who were findable and in a role, so very short stays are
- * under-counted, and only completed stays count, so people who are still there pull nothing up and the
- * median under-states the usual stay.
+ * spans behind it. Biases are built in and are why the number of spans always travels with the figure: the
+ * people are those Provena sourced, who were findable and in a role, so very short stays are under-counted;
+ * only completed stays count, so people who are still there are left out and the median leans short; and a
+ * person who left and came back is one span, so the time away counts as tenure and leans it long.
  *
  * The database selects the eligible spans and counts them into a histogram of months. This module decides:
  * which span is eligible (held equal to the SQL helper by the shared vectors), the median, whether the
@@ -28,13 +28,17 @@ export type TenureBaselineLevel = (typeof tenureBaselineLevels)[number];
 export const tenureBaselineStatuses = ["usable", "insufficient"] as const;
 export type TenureBaselineStatus = (typeof tenureBaselineStatuses)[number];
 
-/** Why a group is due, in the order the claim serves them after `empty`. */
+/**
+ * Why a group is due, in the order the claim serves them. `policy_changed` means the run settings the row
+ * was computed under (the two minimums and the age limit) differ from the current ones, not that some other
+ * setting of the policy changed.
+ */
 export const tenureBaselineClaimReasons = [
-  "missing",
-  "inputs_changed",
-  "policy_changed",
-  "rule_changed",
   "empty",
+  "missing",
+  "rule_changed",
+  "policy_changed",
+  "inputs_changed",
 ] as const;
 export type TenureBaselineClaimReason =
   (typeof tenureBaselineClaimReasons)[number];

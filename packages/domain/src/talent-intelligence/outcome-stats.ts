@@ -193,8 +193,10 @@ export const outcomeStatsMemberReadOutcomes = [
 ] as const;
 export type OutcomeStatsMemberReadOutcome =
   (typeof outcomeStatsMemberReadOutcomes)[number];
+/** `busy` is a cursor another run holds: nothing was read. */
 export const talentRoleKindInputOutcomes = [
   "loaded",
+  "busy",
   "invalid_request",
 ] as const;
 export const talentRoleKindRecordOutcomes = [

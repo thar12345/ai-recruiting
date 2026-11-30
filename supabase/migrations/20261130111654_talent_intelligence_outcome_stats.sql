@@ -40,13 +40,23 @@ set search_path = '';
 --   private.load_company_outcomes_for_role           worker   the steps for a list of tracked companies
 --   private.load_reject_reasons_for_role             worker   CPL reject and client pass reasons
 --   private.load_client_said_versus_did              worker   named against not named companies
---   private.load_talent_role_kind_inputs             worker   a page of Roles with what their kind needs
+--   private.load_talent_role_kind_inputs             worker   the next page of Roles with what their kind needs
 --   private.record_talent_role_kinds                 worker   writes a page of kinds
 --   the same four reads with _for_member appended    web      an active Member
 --
--- Lock order. The read doors take no lock and write nothing. record_talent_role_kinds takes row locks on
--- app.talent_role_kinds only, in role_id order, and reads app.roles without a lock; no other door touches the
--- table, so no cycle is possible.
+-- The sweep walks every Role in key order across runs: app.talent_role_kind_cursors keeps the place, so a run
+-- that stops at its round limit is continued by the next one rather than started again, and a Role past the
+-- first pages is still reached, corrected or removed. The page of Roles a sweep run reads and the cursor that
+-- moves past it are one call of load_talent_role_kind_inputs; a page whose write then fails is read
+-- again one lap later, which only delays that Role's kind.
+--
+-- Lock order. The read doors take no lock and write nothing. load_talent_role_kind_inputs takes the one row of
+-- app.talent_role_kind_cursors, skipping it when another run holds it, and reads app.roles without a lock.
+-- record_talent_role_kinds locks the rows of app.talent_role_kinds it will change, in role_id order. Each
+-- insert into app.talent_role_kinds takes FOR KEY SHARE on its app.roles row through talent_role_kinds_role_fkey;
+-- that conflicts only with a delete of the Role or a change of its key, and neither happens. No door waits on
+-- app.talent_role_kinds while holding a lock on app.roles, so there is no cycle. The foreign key stays because
+-- Roles are never deleted.
 
 -- ---------------------------------------------------------------------------
 -- 0. Reliance check
@@ -88,6 +98,7 @@ begin
     raise exception 'The outcome stats prerequisites are missing.';
   end if;
   if pg_catalog.to_regclass('app.talent_role_kinds') is not null
+    or pg_catalog.to_regclass('app.talent_role_kind_cursors') is not null
     or exists (
       select 1 from pg_catalog.pg_attribute as attribute_row
       where attribute_row.attrelid =
@@ -321,10 +332,32 @@ comment on column app.talent_role_kinds.seniority_max is
 create index talent_role_kinds_function_idx
   on app.talent_role_kinds (function_key);
 
+create table app.talent_role_kind_cursors (
+  walk text not null,
+  after_role_id uuid,
+  laps_completed bigint not null default 0,
+  last_lap_completed_at timestamptz,
+  scanned_total bigint not null default 0,
+  updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  constraint talent_role_kind_cursors_pkey primary key (walk),
+  constraint talent_role_kind_cursors_walk_check check (walk in ('kind_sweep')),
+  constraint talent_role_kind_cursors_counts_check check (
+    laps_completed >= 0 and scanned_total >= 0),
+  constraint talent_role_kind_cursors_lap_check check (
+    (laps_completed = 0) = (last_lap_completed_at is null))
+);
+
+comment on table app.talent_role_kind_cursors is
+  'PRO-768. Where the sweep that records each Role''s kind has got to, by Role key, so a walk over more Roles than one run reads resumes where it stopped instead of starting again. One row, seeded here. No personal data.';
+comment on column app.talent_role_kind_cursors.after_role_id is
+  'PRO-768. The last Role key the walk read; null at the start of a lap. A Role that was deleted since is no problem: the walk reads keys greater than it.';
+
+insert into app.talent_role_kind_cursors (walk) values ('kind_sweep');
+
 do $tables$
 declare table_name text;
 begin
-  foreach table_name in array array['talent_role_kinds'] loop
+  foreach table_name in array array['talent_role_kinds', 'talent_role_kind_cursors'] loop
     execute pg_catalog.format(
       'alter table app.%I enable row level security', table_name
     );
@@ -412,7 +445,9 @@ $function$;
 --   * unit: a person for a Role, kept when its earliest counted event is inside the window and none of its
 --     counted events was shown as a reject sample
 -- An invalid scope, or pooled for a Role with no kind, returns no rows; the doors refuse those first. Takes
--- no lock and writes nothing. p_as_of lets a later reader ask about the past without a second copy of the rule.
+-- no lock and writes nothing. p_as_of moves only the upper bound of the events read and the start of the
+-- window. Everything else is read as it stands now: whether an event is superseded, its training-use stamp,
+-- the client's data-use policy rows, the Roles' recorded kinds and the policy's window and minimum sample.
 create function private.outcome_stats_units(
   p_role_id uuid,
   p_scope text,
@@ -982,6 +1017,10 @@ $function$;
 -- mentioned source group) fared against people found through any other company the search chose, in the four
 -- steps the question needs, and the named share of the people approved by the CPL and by the client. People
 -- found through chat and people with no known path are reported as unknown and left out of the shares.
+-- Each shown step continues from the step shown before it (cpl_approved from reviewed, sent_to_client from
+-- cpl_approved, client_approved from sent_to_client), not from the funnel's own previous step, which is
+-- replied_interested and is not shown: a rate is always the people who reached the step and the step beside
+-- it over the people who reached the one beside it, so the numbers on the page divide into each other.
 create function private.said_versus_did_json(p_role_id uuid, p_as_of timestamptz)
 returns table (outcome text, stats_json jsonb)
 language plpgsql
@@ -1014,12 +1053,43 @@ begin
         else 'unknown' end as said_group
     from private.outcome_stats_units(p_role_id, 'this_client', p_as_of) as unit_source
   ),
+  step_defs as (
+    select step_def.step, step_def.place, step_def.step_bit, step_def.previous_bit
+    from (values
+      ('reviewed', 1, 0, null::integer),
+      ('cpl_approved', 2, 1, 0),
+      ('sent_to_client', 3, 5, 1),
+      ('client_approved', 4, 6, 5)) as step_def (step, place, step_bit, previous_bit)
+  ),
+  group_steps as (
+    select group_row.said_group, group_row.place as group_place, step_def.place as step_place,
+      pg_catalog.jsonb_build_object(
+        'step', step_def.step,
+        'reached', pg_catalog.count(*) filter (
+          where (unit_row.step_mask & (1 << step_def.step_bit)) <> 0)::integer,
+        'continued', case when step_def.previous_bit is null then null
+          else pg_catalog.count(*) filter (
+            where (unit_row.step_mask & (1 << step_def.step_bit)) <> 0
+              and (unit_row.step_mask & (1 << step_def.previous_bit)) <> 0)::integer end,
+        'rateBasisPoints', case when step_def.previous_bit is null then null
+          else private.outcome_step_rate_bp(
+            (pg_catalog.count(*) filter (
+              where (unit_row.step_mask & (1 << step_def.step_bit)) <> 0
+                and (unit_row.step_mask & (1 << step_def.previous_bit)) <> 0))::integer,
+            (pg_catalog.count(*) filter (
+              where (unit_row.step_mask & (1 << step_def.previous_bit)) <> 0))::integer,
+            minimum_sample) end) as step_json
+    from (values ('named', 1), ('not_named', 2), ('unknown', 3)) as group_row (said_group, place)
+    cross join step_defs as step_def
+    left join unit_rows as unit_row on unit_row.said_group = group_row.said_group
+    group by group_row.said_group, group_row.place, step_def.step, step_def.place,
+      step_def.step_bit, step_def.previous_bit
+  ),
   groups as (
-    select group_row.said_group, group_row.place,
-      private.outcome_stats_steps_json(
-        (select pg_catalog.array_agg(unit_row.step_mask) from unit_rows as unit_row
-          where unit_row.said_group = group_row.said_group), minimum_sample) as steps
-    from (values ('named', 1), ('not_named', 2), ('unknown', 3)) as group_row(said_group, place)
+    select group_step.said_group, group_step.group_place as place,
+      pg_catalog.jsonb_agg(group_step.step_json order by group_step.step_place) as steps
+    from group_steps as group_step
+    group by group_step.said_group, group_step.group_place
   ),
   shares as (
     select
@@ -1034,13 +1104,7 @@ begin
       'header', header_json,
       'groups', (
         select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-          'group', groups.said_group,
-          'steps', (
-            select pg_catalog.jsonb_agg(step_row.value order by step_row.place)
-            from pg_catalog.jsonb_array_elements(groups.steps) with ordinality as step_row(value, place)
-            where step_row.value ->> 'step' in (
-              'reviewed', 'cpl_approved', 'sent_to_client', 'client_approved')))
-          order by groups.place)
+          'group', groups.said_group, 'steps', groups.steps) order by groups.place)
         from groups),
       'namedShareOfCplApproved', (
         select pg_catalog.jsonb_build_object('named', shares.named_cpl, 'total', shares.total_cpl,
@@ -1112,39 +1176,62 @@ as $function$
   from private.said_versus_did_json(p_role_id, pg_catalog.transaction_timestamp()) as said
 $function$;
 
--- A page of Roles by key, every Role whatever its or its Company's status (an archived Role's history is
--- what the stats are most about), with what its kind needs: the title the function rule reads, the Member's
--- function correction and the seniority band of the latest approved Role Brain version, null when it has none.
--- The window of Roles is taken by key before anything is joined. No Member id, no draft.
-create function private.load_talent_role_kind_inputs(p_after_role_id uuid, p_limit integer)
-returns table (outcome text, roles_json jsonb)
+-- The next page of Roles by key, from the cursor the database keeps, every Role whatever its or its
+-- Company's status (an archived Role's history is what the stats are most about), with what its kind needs:
+-- the title the function rule reads, the Member's function correction and the seniority band of the latest
+-- approved Role Brain version, null when it has none. The page is the next p_limit Roles by key, taken before
+-- anything is joined, so a run costs what it reads and never what the table holds. The cursor moves to the
+-- last key read in the same statement, or back to the start once a page is shorter than the limit (a lap). A
+-- walk another run holds is busy and reads nothing. No Member id, no draft.
+-- Outcomes: loaded (with the page and whether the lap ended), busy, invalid_request.
+create function private.load_talent_role_kind_inputs(p_limit integer)
+returns table (outcome text, roles_json jsonb, lap_finished boolean)
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 as $function$
+declare
+  now_ts timestamptz := pg_catalog.transaction_timestamp();
+  cursor_after uuid;
+  page_ids uuid[];
+  page_size integer;
+  last_read uuid;
+  finished_value boolean;
+  page_json jsonb;
 begin
   if p_limit is null or p_limit not between 1 and 1000 then
-    return query select 'invalid_request'::text, null::jsonb;
+    return query select 'invalid_request'::text, null::jsonb, null::boolean;
     return;
   end if;
-  return query
-  with role_page as (
-    select role_row.id, role_row.title
+  select cursor_row.after_role_id into cursor_after
+  from app.talent_role_kind_cursors as cursor_row
+  where cursor_row.walk = 'kind_sweep'
+  for update skip locked;
+  if not found then
+    return query select 'busy'::text, null::jsonb, null::boolean;
+    return;
+  end if;
+
+  page_ids := array(
+    select role_row.id
     from app.roles as role_row
-    where role_row.id > coalesce(p_after_role_id, '00000000-0000-0000-0000-000000000000'::uuid)
+    where role_row.id > coalesce(cursor_after, '00000000-0000-0000-0000-000000000000'::uuid)
     order by role_row.id
-    limit p_limit
-  )
-  select 'loaded'::text,
-    coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-      'roleId', role_page.id,
-      'roleTitle', role_page.title,
+    limit p_limit);
+  page_size := pg_catalog.cardinality(page_ids);
+  last_read := page_ids[page_size];
+  finished_value := page_size < p_limit;
+
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'roleId', role_row.id,
+      'roleTitle', role_row.title,
       'functionCorrection', assignment_row.function_key,
-      'seniorityBand', band_row.seniority_band_json) order by role_page.id), '[]'::jsonb)
-  from role_page
+      'seniorityBand', band_row.seniority_band_json) order by role_row.id), '[]'::jsonb)
+  into page_json
+  from app.roles as role_row
   left join app.talent_role_function_assignments as assignment_row
-    on assignment_row.role_id = role_page.id
+    on assignment_row.role_id = role_row.id
   left join lateral (
     select version_row.seniority_band_json
     from app.role_brains as brain_row
@@ -1153,8 +1240,20 @@ begin
       and version_row.role_brain_id = brain_row.id
     join app.role_brain_approvals as approval_row
       on approval_row.role_brain_version_id = version_row.id
-    where brain_row.role_id = role_page.id
-  ) as band_row on true;
+    where brain_row.role_id = role_row.id
+  ) as band_row on true
+  where role_row.id = any (page_ids);
+
+  update app.talent_role_kind_cursors as cursor_row set
+    after_role_id = case when finished_value then null else last_read end,
+    laps_completed = cursor_row.laps_completed + case when finished_value then 1 else 0 end,
+    last_lap_completed_at = case when finished_value then now_ts
+      else cursor_row.last_lap_completed_at end,
+    scanned_total = cursor_row.scanned_total + page_size,
+    updated_at = now_ts
+  where cursor_row.walk = 'kind_sweep';
+
+  return query select 'loaded'::text, page_json, finished_value;
 end
 $function$;
 
@@ -1433,8 +1532,8 @@ comment on function private.load_reject_reasons_for_role(uuid, text) is
   'PRO-768. Worker only. The most common CPL reject reasons and client pass reasons for the Role''s kind of job. The client is the Role''s; pooled counts other clients'' events only when their training-use flag was allowed when the event happened. Takes no lock and writes nothing. Outcomes: loaded, pooled_unavailable, invalid_request, role_not_found.';
 comment on function private.load_client_said_versus_did(uuid) is
   'PRO-768. Worker only. For the Role''s client alone, how people from companies the brief named fared against people from the others. Uses only the client''s own events. Takes no lock and writes nothing. Outcomes: loaded, invalid_request, role_not_found.';
-comment on function private.load_talent_role_kind_inputs(uuid, integer) is
-  'PRO-768. Worker only. The next 1 to 1000 Roles by key after the given one, archived or not, with the title, the Member''s function correction and the approved Role Brain''s seniority band that decide each Role''s kind; never a Member or a draft. Takes no lock and writes nothing. Outcomes: loaded, invalid_request.';
+comment on function private.load_talent_role_kind_inputs(integer) is
+  'PRO-768. Worker only. The next 1 to 1000 Roles by key after the cursor the database keeps, archived or not, with the title, the Member''s function correction and the approved Role Brain''s seniority band that decide each Role''s kind; never a Member or a draft. Moves the cursor past the page, back to the start when the page is short (lap_finished), and counts the lap; a cursor another run holds is busy and reads nothing. Outcomes: loaded, busy, invalid_request.';
 comment on function private.record_talent_role_kinds(jsonb) is
   'PRO-768. Worker only. Writes 1 to 1000 Roles'' kinds, or removes a Role''s kind when given null, leaving a row whose kind did not change as it is; counts the rows recorded, removed, unchanged and the Roles that do not exist. Outcomes: recorded, invalid_request.';
 comment on function private.load_outcome_funnel_for_role_for_member(uuid, uuid, uuid, text, text) is
@@ -1464,7 +1563,7 @@ revoke all privileges on function
   private.load_company_outcomes_for_role(uuid, text, uuid[]),
   private.load_reject_reasons_for_role(uuid, text),
   private.load_client_said_versus_did(uuid),
-  private.load_talent_role_kind_inputs(uuid, integer),
+  private.load_talent_role_kind_inputs(integer),
   private.record_talent_role_kinds(jsonb),
   private.load_outcome_funnel_for_role_for_member(uuid, uuid, uuid, text, text),
   private.load_company_outcomes_for_role_for_member(uuid, uuid, uuid, text, uuid[]),
@@ -1485,7 +1584,7 @@ grant execute on function
   private.load_company_outcomes_for_role(uuid, text, uuid[]),
   private.load_reject_reasons_for_role(uuid, text),
   private.load_client_said_versus_did(uuid),
-  private.load_talent_role_kind_inputs(uuid, integer),
+  private.load_talent_role_kind_inputs(integer),
   private.record_talent_role_kinds(jsonb)
 to provena_worker;
 
@@ -1497,26 +1596,29 @@ do $check$
 declare
   function_signature record;
   role_name text;
+  table_name text;
 begin
-  if not (select class_row.relrowsecurity from pg_catalog.pg_class as class_row
-      where class_row.oid = pg_catalog.to_regclass('app.talent_role_kinds'))
-    or (select pg_catalog.count(*) from pg_catalog.pg_policy as policy_row
-      where policy_row.polrelid = pg_catalog.to_regclass('app.talent_role_kinds')
-        and policy_row.polname = 'backup_select') <> 1
-    or (select pg_catalog.count(*) from pg_catalog.pg_policy as policy_row
-      where policy_row.polrelid = pg_catalog.to_regclass('app.talent_role_kinds')) <> 1
-  then
-    raise exception 'The role kinds table lacks row-level security.';
-  end if;
-  foreach role_name in array array[
-    'provena_web', 'provena_worker', 'provena_release_operator', 'provena_dataset_reader',
-    'anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin', 'public'
-  ] loop
-    if pg_catalog.has_table_privilege(
-      role_name, 'app.talent_role_kinds', 'SELECT,INSERT,UPDATE,DELETE')
+  foreach table_name in array array['talent_role_kinds', 'talent_role_kind_cursors'] loop
+    if not (select class_row.relrowsecurity from pg_catalog.pg_class as class_row
+        where class_row.oid = pg_catalog.to_regclass('app.' || table_name))
+      or (select pg_catalog.count(*) from pg_catalog.pg_policy as policy_row
+        where policy_row.polrelid = pg_catalog.to_regclass('app.' || table_name)
+          and policy_row.polname = 'backup_select') <> 1
+      or (select pg_catalog.count(*) from pg_catalog.pg_policy as policy_row
+        where policy_row.polrelid = pg_catalog.to_regclass('app.' || table_name)) <> 1
     then
-      raise exception 'The role kinds table is open to a runtime: %', role_name;
+      raise exception 'A role kind table lacks row-level security: %', table_name;
     end if;
+    foreach role_name in array array[
+      'provena_web', 'provena_worker', 'provena_release_operator', 'provena_dataset_reader',
+      'anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin', 'public'
+    ] loop
+      if pg_catalog.has_table_privilege(
+        role_name, 'app.' || table_name, 'SELECT,INSERT,UPDATE,DELETE')
+      then
+        raise exception 'A role kind table is open to a runtime: % for %', table_name, role_name;
+      end if;
+    end loop;
   end loop;
 
   if (select pg_catalog.count(*) from private.talent_intelligence_policy_limits()) <> 53
@@ -1528,6 +1630,11 @@ begin
     or pg_catalog.to_regclass('app.outcome_events_role_unit_idx') is null
     or pg_catalog.to_regclass('app.outcome_events_company_policy_idx') is null
     or pg_catalog.to_regclass('app.talent_role_kinds_function_idx') is null
+    or (select pg_catalog.count(*) from app.talent_role_kind_cursors) <> 1
+    or not exists (
+      select 1 from app.talent_role_kind_cursors as cursor_row
+      where cursor_row.walk = 'kind_sweep' and cursor_row.after_role_id is null
+        and cursor_row.laps_completed = 0)
   then
     raise exception 'The outcome stats objects are incomplete.';
   end if;
@@ -1576,10 +1683,15 @@ begin
         function_signature.signature;
     end if;
     if function_signature.function_name like 'load\_%'
-      and function_signature.function_name <> 'record_talent_role_kinds'
+      and function_signature.function_name not in ('record_talent_role_kinds', 'load_talent_role_kind_inputs')
       and function_signature.volatility <> 's'
     then
       raise exception 'An outcome stats read door is not stable: %', function_signature.signature;
+    end if;
+    if function_signature.function_name in ('record_talent_role_kinds', 'load_talent_role_kind_inputs')
+      and function_signature.volatility <> 'v'
+    then
+      raise exception 'An outcome stats write door is not volatile: %', function_signature.signature;
     end if;
     if function_signature.function_name like 'load\_%'
       and exists (
@@ -1608,12 +1720,14 @@ begin
     select 1 from pg_catalog.pg_constraint as constraint_row
     where constraint_row.conrelid in (
         'app.talent_intelligence_policy_versions'::pg_catalog.regclass,
-        'app.talent_role_kinds'::pg_catalog.regclass)
+        'app.talent_role_kinds'::pg_catalog.regclass,
+        'app.talent_role_kind_cursors'::pg_catalog.regclass)
       and pg_catalog.char_length(constraint_row.conname::text) >= 63
   ) or exists (
     select 1 from pg_catalog.pg_class as class_row
     where class_row.relname in (
-        'talent_role_kinds', 'talent_role_kinds_function_idx', 'outcome_events_role_unit_idx',
+        'talent_role_kinds', 'talent_role_kind_cursors', 'talent_role_kinds_function_idx',
+        'outcome_events_role_unit_idx',
         'outcome_events_company_policy_idx')
       and pg_catalog.char_length(class_row.relname::text) >= 63
   ) then
@@ -1622,7 +1736,7 @@ begin
 end
 $check$;
 
--- Additive: two defaulted policy columns, one table, two indexes on the outcome record and twenty-three
+-- Additive: two defaulted policy columns, two tables (one seeded with its cursor row), two indexes on the outcome record and twenty-three
 -- functions. The four web doors have no caller yet and the six worker doors are called only by the worker
 -- build of this release, which the sweep step needs, an older worker never calling them, so the ledger floor
 -- and the web minimum stay where the previous head left them and the worker's minimum moves. The settings
@@ -1630,7 +1744,7 @@ $check$;
 -- refuses it until the web build of this release is deployed, the window the earlier policy migrations
 -- accepted.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261130111654', '20261127081500', null);
+values ('20261130111654', '20261129184629', null);
 
 reset search_path;
 reset role;
