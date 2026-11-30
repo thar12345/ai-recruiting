@@ -23,7 +23,8 @@ type Runtime = "provena_web" | "provena_worker";
 type Call = Readonly<{
   runtime: Runtime;
   sql: string;
-  args: readonly unknown[];
+  /** Read when the call runs, so a call can name a row written after it was described. */
+  args: readonly unknown[] | (() => readonly unknown[]);
 }>;
 type NewClient = (name: string) => Client;
 export type ContextRequestFixture = Readonly<{
@@ -48,6 +49,10 @@ const requestRoleSql =
   "select private.request_role_context($1::uuid,$2::uuid,$3::uuid,$4::uuid)::jsonb as value";
 const refreshSql =
   "select private.request_context_refresh($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid)::jsonb as value";
+export const requestFollowUpSql =
+  "select private.request_context_follow_up($1::uuid,$2::text[],$3::uuid)::jsonb as value";
+export const askAssistantSql =
+  "select private.ask_client_assistant($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::uuid)::jsonb as value";
 const sweepSql =
   "select private.sweep_context_requests($1::integer,$2::uuid)::jsonb as value";
 const recordSql =
@@ -77,8 +82,9 @@ async function backendPid(connection: Client): Promise<number> {
 }
 
 async function run(connection: Client, call: Call): Promise<Outcome> {
+  const args = typeof call.args === "function" ? call.args() : call.args;
   const result = await connection.query<{ value: Outcome }>(call.sql, [
-    ...call.args,
+    ...args,
   ]);
   const value = result.rows[0]?.value;
   assert.ok(value);
@@ -89,7 +95,8 @@ async function run(connection: Client, call: Call): Promise<Outcome> {
  * The first session runs its call and holds its transaction open. The second
  * runs its own call and is proven blocked before the first commits, then sees
  * what the first committed. Neither may fail, so a deadlock (40P01) fails the
- * lane.
+ * lane. `afterFirst` runs between the two calls, while the first transaction is
+ * open, to write a row the second call names and the first must not see.
  */
 async function race(
   owner: Client,
@@ -97,11 +104,13 @@ async function race(
   second: Client,
   firstCall: Call,
   secondCall: Call,
+  afterFirst?: () => Promise<void>,
 ): Promise<Readonly<{ winner: Outcome; loser: Outcome }>> {
   const secondPid = await backendPid(second);
   await first.query("begin");
   await first.query(`set local role ${firstCall.runtime}`);
   const winner = await run(first, firstCall);
+  if (afterFirst !== undefined) await afterFirst();
   await second.query("begin");
   await second.query(`set local role ${secondCall.runtime}`);
   const waiting = run(second, secondCall).then(
@@ -296,6 +305,59 @@ const linkedItemStateSql = `select
     where ask_id = $2::uuid and ask_linked and status = 'complete') as "linkedItems"
 from app.context_requests as request_row where request_row.id = $1::uuid`;
 
+type FollowUpState = Readonly<{
+  gapFollowUps: number;
+  memberQuestions: number;
+  events: number;
+  audit: number;
+  questionTexts: number;
+}>;
+
+const followUpStateSql = `select
+  (select count(*)::integer from app.context_requests where company_id = $1::uuid and kind = 'follow_up' and queued_by = 'brain_build') as "gapFollowUps",
+  (select count(*)::integer from app.context_requests where company_id = $1::uuid and kind = 'follow_up' and queued_by = 'member') as "memberQuestions",
+  (select count(*)::integer from app.outbox_events where aggregate_type = 'context_request'
+    and aggregate_id in (select id from app.context_requests where company_id = $1::uuid and kind = 'follow_up')) as events,
+  (select count(*)::integer from app.audit_events where action = 'context_request.queued'
+    and after_json->>'companyId' = $1::text and after_json->>'kind' = 'follow_up') as audit,
+  (select count(*)::integer from app.context_request_asks where company_id = $1::uuid
+    and ask_code = 'member_question' and question_text is not null) as "questionTexts"`;
+
+/** One settled build of the Company Brain, with the version it made, written as the owner role. */
+async function settledBuild(
+  owner: Client,
+  companyId: string,
+  brainId: string,
+  versionNumber: number,
+): Promise<string> {
+  const versionId = randomUUID();
+  const buildId = randomUUID();
+  await asOwner(
+    owner,
+    "insert into app.context_brains(id,company_id,role_id,scope) values($1::uuid,$2::uuid,null,'company') on conflict do nothing",
+    [brainId, companyId],
+  );
+  await asOwner(
+    owner,
+    "insert into app.context_brain_versions(id,brain_id,company_id,role_id,scope,version_number,source,build_id,content_checksum,item_count,correlation_id) values($1::uuid,$2::uuid,$3::uuid,null,'company',$4::integer,'composed',$5::uuid,$6,1,$7::uuid)",
+    [
+      versionId,
+      brainId,
+      companyId,
+      versionNumber,
+      buildId,
+      sha256(`version-${versionId}`),
+      randomUUID(),
+    ],
+  );
+  await asOwner(
+    owner,
+    "insert into app.context_brain_builds(id,brain_id,company_id,role_id,scope,reason,last_requested_at,status,version_id,completed_at,correlation_id) values($1::uuid,$2::uuid,$3::uuid,null,'company','extraction_finished',pg_catalog.statement_timestamp(),'published',$4::uuid,pg_catalog.clock_timestamp(),$5::uuid)",
+    [buildId, brainId, companyId, versionId, randomUUID()],
+  );
+  return buildId;
+}
+
 function results(askIds: readonly string[], outcome: string): string {
   return JSON.stringify(askIds.map((askId) => ({ askId, outcome })));
 }
@@ -310,7 +372,10 @@ function results(askIds: readonly string[], outcome: string): string {
  * the sweep waits on the lock without holding the request row, so the two never deadlock. Case 5:
  * one connection reports every ask of a queued request and holds its transaction while another
  * connection completes an item linked to an ask of that request; the item waits for the request
- * row, then finishes without moving the request again.
+ * row, then finishes without moving the request again. Case 6: a build's follow-up and the
+ * follow-up of a newer build that settled meanwhile reach one scope together; the scope lock
+ * leaves one open gap follow-up and one event, and the second answers already_open. Case 7: two
+ * questions for one scope together give one question, one audit row and one stored text.
  */
 export async function verifyContextRequestRaces(
   newClient: NewClient,
@@ -598,6 +663,85 @@ export async function verifyContextRequestRaces(
         fulfilledAtSet: true,
         fulfilledAtIsFirstActivity: true,
         linkedItems: 1,
+      });
+    }
+
+    // A build's follow-up and a newer build's, for one Brain, together.
+    {
+      const fixture = await createFixture(owner);
+      const brainId = randomUUID();
+      const older = await settledBuild(owner, fixture.companyId, brainId, 1);
+      let newer = "";
+      const result = await race(
+        owner,
+        first,
+        second,
+        {
+          runtime: "provena_worker",
+          sql: requestFollowUpSql,
+          args: [
+            older,
+            ["company_overview_product", "company_competitors"],
+            randomUUID(),
+          ],
+        },
+        {
+          runtime: "provena_worker",
+          sql: requestFollowUpSql,
+          args: () => [
+            newer,
+            ["company_overview_product", "company_technology"],
+            randomUUID(),
+          ],
+        },
+        async () => {
+          // The newer build settles while the older one's follow-up is being written.
+          newer = await settledBuild(owner, fixture.companyId, brainId, 2);
+        },
+      );
+      assert.equal(result.winner.outcome, "queued");
+      assert.equal(result.loser.outcome, "already_open");
+      assert.equal(result.loser.requestId, result.winner.requestId);
+      const state = await snapshot<FollowUpState>(owner, followUpStateSql, [
+        fixture.companyId,
+      ]);
+      assert.deepEqual(state, {
+        gapFollowUps: 1,
+        memberQuestions: 0,
+        events: 1,
+        audit: 0,
+        questionTexts: 0,
+      });
+    }
+
+    // Two questions for one scope together.
+    {
+      const fixture = await createFixture(owner);
+      const ask = (): Call => ({
+        runtime: "provena_web",
+        sql: askAssistantSql,
+        args: [
+          fixture.memberId,
+          fixture.authUserId,
+          fixture.companyId,
+          null,
+          "Why did the last two senior hires leave within a year?",
+          randomUUID(),
+        ],
+      });
+      const result = await race(owner, first, second, ask(), ask());
+      assert.equal(result.winner.outcome, "queued");
+      assert.equal(result.loser.outcome, "already_open");
+      assert.equal(result.loser.requestId, result.winner.requestId);
+      const state = await snapshot<FollowUpState>(owner, followUpStateSql, [
+        fixture.companyId,
+      ]);
+      assert.deepEqual(state, {
+        gapFollowUps: 0,
+        memberQuestions: 1,
+        events: 1,
+        audit: 1,
+        questionTexts: 1,
       });
     }
   } finally {

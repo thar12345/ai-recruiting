@@ -419,8 +419,8 @@ select ok((select pg_catalog.bool_and(element->>'roleReference' is distinct from
 select is((select pg_catalog.array_agg(k order by k collate pg_catalog."C") from (select distinct k
   from r, pg_catalog.jsonb_array_elements(v->'asks') element, pg_catalog.jsonb_object_keys(element) k
   where name = 'asks-a1') keys),
-  array['askCode', 'askId', 'expiresAt', 'fulfilledAt', 'requestId', 'requestKind', 'requestStatus', 'roleId',
-    'roleReference', 'roleTitle'], 'every ask has exactly its documented keys');
+  array['askCode', 'askId', 'expiresAt', 'fulfilledAt', 'questionText', 'requestId', 'requestKind', 'requestStatus',
+    'roleId', 'roleReference', 'roleTitle'], 'every ask has exactly its documented keys');
 
 -- A Company ask answered by a connection: linked, and the request starts.
 select pg_temp.req_of('company_initial', pg_temp.c(21)) as company_request,

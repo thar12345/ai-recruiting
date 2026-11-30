@@ -349,7 +349,8 @@ select private.queue_initial_context_requests(pg_temp.c(22), 'client_connect', p
 -- Constraints, by direct insert as the owner.
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, queued_by, expires_at, correlation_id)
   values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'sweep', pg_catalog.transaction_timestamp() + interval '14 days',
-    '36700000-0000-4000-8000-000000000900')$sql$), 'none', 'a follow-up request is allowed by the table, though nothing writes one');
+    '36700000-0000-4000-8000-000000000900')$sql$), 'context_requests_follow_up',
+  'a follow-up request is written only for a build or a Member, so the sweep cannot queue one');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, role_id, kind, queued_by, expires_at, correlation_id)
   values ('36700000-0000-4000-8000-000000000021', '36700000-0000-4000-8000-000000000051', 'company_initial', 'sweep',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
@@ -368,47 +369,47 @@ select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kin
   'context_requests_member', 'a Member request must name the Member');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, queued_by, requested_by_member_id,
     expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'sweep', '36700000-0000-4000-8000-000000000011',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'sweep', '36700000-0000-4000-8000-000000000011',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_member', 'a request that is not a Member''s names no Member');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, queued_by, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'sweep',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'sweep',
     pg_catalog.transaction_timestamp() + interval '13 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_expiry', 'an expiry other than 14 days after queueing is refused');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, first_activity_at,
     expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'fulfilled', 'sweep', pg_catalog.now(),
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'fulfilled', 'sweep', pg_catalog.now(),
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_fulfilled', 'a fulfilled request needs its fulfilment time');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, first_activity_at,
     fulfilled_at, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'fulfilled', 'sweep', pg_catalog.now(), pg_catalog.now(),
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'fulfilled', 'sweep', pg_catalog.now(), pg_catalog.now(),
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'none', 'a fulfilled request with its times is accepted');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, first_activity_at,
     expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'queued', 'sweep', pg_catalog.now(),
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'queued', 'sweep', pg_catalog.now(),
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_activity', 'a queued request has had no activity');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'in_progress', 'sweep',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'in_progress', 'sweep',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_activity', 'an in-progress request has had activity');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'expired', 'sweep',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'expired', 'sweep',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_expired', 'an expired request needs its expiry record');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'cancelled', 'sweep',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'cancelled', 'sweep',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_cancelled', 'a cancelled request needs its time and reason');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, queued_by, cancel_reason, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'sweep', 'role_archived',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'sweep', 'role_archived',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_cancelled', 'a reason on a request that is not cancelled is refused');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, cancelled_at, cancel_reason,
     expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'cancelled', 'sweep', pg_catalog.now(), 'whim',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'cancelled', 'sweep', pg_catalog.now(), 'whim',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_cancel_reason_check', 'an unknown cancel reason is refused');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, queued_by, expires_at, correlation_id)
@@ -416,15 +417,15 @@ select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kin
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_kind_check', 'an unknown kind is refused');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, status, queued_by, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'done', 'sweep',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'done', 'sweep',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_status_check', 'an unknown status is refused');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, queued_by, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000023', 'follow_up', 'robot',
+  values ('36700000-0000-4000-8000-000000000023', 'company_initial', 'robot',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_queued_by_check', 'an unknown queueing source is refused');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, role_id, kind, queued_by, expires_at, correlation_id)
-  values ('36700000-0000-4000-8000-000000000021', '36700000-0000-4000-8000-000000000055', 'follow_up', 'sweep',
+  values ('36700000-0000-4000-8000-000000000021', '36700000-0000-4000-8000-000000000055', 'role_initial', 'sweep',
     pg_catalog.transaction_timestamp() + interval '14 days', '36700000-0000-4000-8000-000000000900')$sql$),
   'context_requests_role_fkey', 'a request cannot pair a Company with another Company''s Role');
 select is(pg_temp.try_sql($sql$insert into app.context_requests (company_id, kind, queued_by, requested_by_member_id,
@@ -800,8 +801,8 @@ select is((select v->'truncated' from r where name = 'load-a1'), 'false'::jsonb,
 select is((select pg_catalog.array_agg(distinct k collate pg_catalog."C" order by k collate pg_catalog."C")
   from r, pg_catalog.jsonb_array_elements(v->'asks') element, pg_catalog.jsonb_object_keys(element) k
   where name = 'load-a1'),
-  array['askCode', 'askId', 'expiresAt', 'fulfilledAt', 'requestId', 'requestKind', 'requestStatus', 'roleId',
-    'roleReference', 'roleTitle'],
+  array['askCode', 'askId', 'expiresAt', 'fulfilledAt', 'questionText', 'requestId', 'requestKind', 'requestStatus',
+    'roleId', 'roleReference', 'roleTitle'],
   'every ask has exactly its documented keys');
 select is((select pg_catalog.count(*)::integer from r, pg_catalog.jsonb_array_elements(v->'asks') element
   join app.context_request_asks as ask_row on ask_row.id = (element->>'askId')::uuid

@@ -10,6 +10,7 @@ import {
   contextExpiredRecordBatchMaximum,
   contextExpiredRecordOutcomes,
   contextItemReceivingLifetimeHours,
+  contextMemberQuestionRetentionDays,
   contextRedactionCauses,
   contextRefusalRetentionDays,
   contextRetentionBatchItemMaximum,
@@ -259,8 +260,17 @@ test("the periods in SQL are the domain's", async () => {
   assert.deepEqual(intervals(authorization, "hours"), [
     mcpAuthorizationRequestRetentionHours,
   ]);
+  const questions = between(
+    sweep,
+    "update app.context_request_asks",
+    "get diagnostics question_total",
+  );
+  assert.deepEqual(intervals(questions, "days"), [
+    contextMemberQuestionRetentionDays,
+  ]);
   assert.deepEqual(intervals(sweep, "days").sort(), [
     contextCallLogRetentionDays,
+    contextMemberQuestionRetentionDays,
     contextRefusalRetentionDays,
   ]);
   // An item still receiving is deleted when its own expiry has passed, which the items migration

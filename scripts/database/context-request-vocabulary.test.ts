@@ -6,8 +6,11 @@ import {
   contextAskCatalogue,
   contextAskCodes,
   contextAskCodesFor,
+  contextAskMemberQuestionCode,
   contextAskOutcomes,
+  contextMemberQuestionMaximumCharacters,
   contextOpenAsksMaximum,
+  contextRequestAskCodes,
   contextRequestAnswerableAfterFulfilledDays,
   contextRequestCancelReasons,
   contextRequestKinds,
@@ -93,7 +96,23 @@ test("the code lists in SQL are the domain's nine codes per scope, in order", as
   ]);
 });
 
-test("the ask table checks exactly the catalogue's codes and keeps no wording", async () => {
+/** The text of the newest migration whose text satisfies a test, with its file name. */
+async function newestMigrationWhere(
+  includes: string,
+): Promise<{ name: string; sql: string }> {
+  const names = (await readdir(migrationsUrl)).filter((entry) =>
+    entry.endsWith(".sql"),
+  );
+  let found: { name: string; sql: string } | null = null;
+  for (const name of names.sort()) {
+    const sql = await readFile(new URL(name, migrationsUrl), "utf8");
+    if (sql.includes(includes)) found = { name, sql };
+  }
+  assert.ok(found, `a migration holds ${includes}`);
+  return found;
+}
+
+test("the ask table checks the catalogue's codes and the member question, and keeps no wording", async () => {
   const asks = tableBody(await requestsMigration(), "context_request_asks");
   assert.deepEqual(
     wordsAfter(asks, "context_request_asks_code_check check ("),
@@ -103,6 +122,20 @@ test("the ask table checks exactly the catalogue's codes and keeps no wording", 
     assert.equal(asks.includes(entry.text), false, entry.code);
   }
   assert.equal(asks.includes("question_text"), false);
+  const { sql: current } = await newestMigrationWhere(
+    "add constraint context_request_asks_code_check check (",
+  );
+  assert.deepEqual(
+    wordsAfter(
+      current,
+      "add constraint context_request_asks_code_check check (",
+    ),
+    [...contextRequestAskCodes],
+  );
+  assert.equal(contextAskMemberQuestionCode, "member_question");
+  for (const entry of contextAskCatalogue) {
+    assert.equal(current.includes(entry.text), false, entry.code);
+  }
   assert.match(
     asks,
     new RegExp(
@@ -112,7 +145,7 @@ test("the ask table checks exactly the catalogue's codes and keeps no wording", 
   );
 });
 
-test("a request has exactly the domain's kinds, states, sources and cancel reasons", async () => {
+test("a request has exactly the domain's kinds, states and cancel reasons", async () => {
   const requests = tableBody(await requestsMigration(), "context_requests");
   assert.deepEqual(
     wordsAfter(requests, "context_requests_kind_check check ("),
@@ -123,16 +156,47 @@ test("a request has exactly the domain's kinds, states, sources and cancel reaso
     [...contextRequestStatuses],
   );
   assert.deepEqual(
-    wordsAfter(requests, "context_requests_queued_by_check check ("),
-    [...contextRequestQueuedBy],
-  );
-  assert.deepEqual(
     wordsAfter(
       requests,
       "context_requests_cancel_reason_check check (\n    cancel_reason is null or cancel_reason in (",
     ),
     [...contextRequestCancelReasons],
   );
+});
+
+test("only the member question holds text, and its length is the domain's", async () => {
+  const { sql } = await newestMigrationWhere(
+    "context_request_asks_question_text_check",
+  );
+  assert.match(
+    sql,
+    /\(ask_code = 'member_question'\) = \(question_text is not null or question_cleared_at is not null\)/u,
+  );
+  assert.match(sql, /question_text is null or question_cleared_at is null/u);
+  const lengths = Array.from(
+    sql.matchAll(
+      /char_length\((?:p_)?question_text\) (not )?between 1 and (\d+)/gu,
+    ),
+    (match) => Number(match[2]),
+  );
+  assert.deepEqual(lengths, [
+    contextMemberQuestionMaximumCharacters,
+    contextMemberQuestionMaximumCharacters,
+  ]);
+});
+
+test("a follow-up is queued by the build or by a Member, for the domain's lifetime", async () => {
+  const { sql } = await newestMigrationWhere(
+    "create function private.queue_context_follow_up(",
+  );
+  assert.deepEqual(
+    wordsAfter(sql, "add constraint context_requests_queued_by_check check ("),
+    [...contextRequestQueuedBy],
+  );
+  assert.deepEqual(dayIntervals(functionBody(sql, "queue_context_follow_up")), [
+    contextRequestLifetimeDays,
+  ]);
+  assert.ok(contextRequestKinds.includes("follow_up"));
 });
 
 test("a result has exactly the domain's outcomes, in the table and in the report door", async () => {
@@ -239,4 +303,5 @@ test("the current read of open asks keeps the domain's limit after a replacement
   );
   assert.match(load, /'companyName'/u);
   assert.match(load, /'roleReference'/u);
+  assert.match(load, /'questionText', ask_row\.question_text/u);
 });

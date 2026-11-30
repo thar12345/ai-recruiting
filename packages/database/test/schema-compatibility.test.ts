@@ -1229,7 +1229,10 @@ describe("schema compatibility", () => {
     // calls yet, and replaces doors with the same signatures and answers, so the head and the worker
     // minimum move together: an older database fails the worker's readiness instead of the first
     // tick of the job. The web minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130020445");
+    // Context follow-ups add worker doors the build function calls and Member doors nothing calls
+    // yet, and the open-ask read gains a key an older worker's exact-key reader would refuse, so the
+    // head and the worker minimum move together. The web minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130042334");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1403,7 +1406,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129161622");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130020445");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130042334");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

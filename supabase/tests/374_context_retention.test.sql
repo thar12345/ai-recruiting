@@ -1238,7 +1238,7 @@ select pg_temp.keep('s1', pg_temp.sweep(1));
 reset role;
 set local role provena_migrator;
 select is(pg_temp.res('s1'), jsonb_build_object('outcome', 'deleted', 'receivingItemCount', 1, 'refusalCount', 1, 'callCount', 1,
-  'idempotencyRecordCount', 1, 'authorizationRequestCount', 1, 'hasMore', true),
+  'idempotencyRecordCount', 1, 'authorizationRequestCount', 1, 'questionTextCount', 0, 'hasMore', true),
   'a limit of one deletes one row of each kind and says more is waiting');
 select is(pg_temp.istate(81) || '|' || pg_temp.istate(82), 'gone|receiving:-:true:0', 'an item still receiving after 24 hours is deleted, a younger one is kept');
 select is((select pg_catalog.count(*)::integer from app.context_item_parts as part_row
@@ -1250,12 +1250,15 @@ select pg_temp.keep('s3', pg_temp.sweep());
 reset role;
 set local role provena_migrator;
 select is(pg_temp.keys_of(pg_temp.res('s2')),
-  array['authorizationRequestCount', 'callCount', 'hasMore', 'idempotencyRecordCount', 'outcome', 'receivingItemCount', 'refusalCount'],
+  array['authorizationRequestCount', 'callCount', 'hasMore', 'idempotencyRecordCount', 'outcome', 'questionTextCount',
+    'receivingItemCount', 'refusalCount'],
   'the sweep answer holds counts and a flag');
 select is(pg_temp.res('s2'), jsonb_build_object('outcome', 'deleted', 'receivingItemCount', 0, 'refusalCount', 0, 'callCount', 0,
-  'idempotencyRecordCount', 2, 'authorizationRequestCount', 0, 'hasMore', false), 'the rest of the expired records go on the next call');
+  'idempotencyRecordCount', 2, 'authorizationRequestCount', 0, 'questionTextCount', 0, 'hasMore', false),
+  'the rest of the expired records go on the next call');
 select is(pg_temp.res('s3'), jsonb_build_object('outcome', 'deleted', 'receivingItemCount', 0, 'refusalCount', 0, 'callCount', 0,
-  'idempotencyRecordCount', 0, 'authorizationRequestCount', 0, 'hasMore', false), 'and a third finds nothing');
+  'idempotencyRecordCount', 0, 'authorizationRequestCount', 0, 'questionTextCount', 0, 'hasMore', false),
+  'and a third finds nothing');
 select is((select pg_catalog.string_agg(refusal_row.id::text, ',') from app.context_item_refusals as refusal_row), pg_temp.c(702)::text,
   'a refusal row 91 days old is deleted and one 89 days old is kept');
 select is((select pg_catalog.string_agg(call_row.id::text, ',') from app.client_connection_calls as call_row), pg_temp.c(712)::text,
