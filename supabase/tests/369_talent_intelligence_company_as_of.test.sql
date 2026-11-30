@@ -139,8 +139,11 @@ begin
   return outcome;
 end
 $function$;
+create function pg_temp.n(p_sql text) returns integer language sql as $function$
+  select pg_temp.q(p_sql)::integer
+$function$;
 grant execute on function pg_temp.tid(integer), pg_temp.today(), pg_temp.q(text), pg_temp.x(text),
-  pg_temp.callj(text, text), pg_temp.trap(text) to public;
+  pg_temp.n(text), pg_temp.callj(text, text), pg_temp.trap(text) to public;
 
 select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_catalog.format(
       $q$insert into app.talent_intelligence_policy_versions (version_number, origin, %I)
@@ -169,20 +172,6 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   || 'j_rank_12=talent_intelligence_policy_versions_early_stage_check,'
   || 'k_rank_1=ok,l_rank_11=ok',
   'each column is checked at both of its edges, and each check is named under 63 characters');
-select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
-    || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
-  from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal between 28 and 30),
-  '28:company_as_of_headcount_tolerance_months:1:12,29:company_early_joiner_headcount_under:2:100000,'
-  || '30:company_early_joiner_before_stage_rank:1:11',
-  'the three limits are rows 28 to 30, each equal to its column''s check');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 30,
-  'thirty settings can be changed');
-select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
-    ->> 'company_as_of_headcount_tolerance_months'
-  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
-  '3', 'the settings document of a version carries the new keys');
-
 -- ---------------------------------------------------------------------------
 -- Helpers of this suite
 -- ---------------------------------------------------------------------------
@@ -235,6 +224,22 @@ grant execute on function pg_temp.wj(text), pg_temp.jj(text), pg_temp.door(text,
   pg_temp.dn(integer[], text[], text[]), pg_temp.d1(integer, text, text), pg_temp.co(jsonb, integer),
   pg_temp.pt(text, text, integer), pg_temp.tm(text, text, text, integer, integer) to public;
 
+-- The limits and the settings document are helpers no runtime role can run, so they are read as the owner.
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
+    || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
+  from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal between 28 and 30$q$),
+  '28:company_as_of_headcount_tolerance_months:1:12,29:company_early_joiner_headcount_under:2:100000,'
+  || '30:company_early_joiner_before_stage_rank:1:11',
+  'the three limits are rows 28 to 30, each equal to its column''s check');
+select is(pg_temp.n('select pg_catalog.count(*) from private.talent_intelligence_policy_limits()'), 30,
+  'thirty settings can be changed');
+select is(pg_temp.q($q$select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
+    ->> 'company_as_of_headcount_tolerance_months'
+  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1$q$),
+  '3', 'the settings document of a version carries the new keys');
+
+
 -- The policy save door as the web runtime: its outcome.
 create function pg_temp.pv() returns integer language sql as $function$
   select pg_temp.q($q$select pg_catalog.max(version_number)::text
@@ -252,52 +257,65 @@ grant execute on function pg_temp.pv(), pg_temp.save(text) to public;
 create function pg_temp.mkco(p_n integer, p_status text default 'tracked', p_listed date default null)
 returns void language sql as $function$
   select pg_temp.x(pg_catalog.format($q$insert into app.market_companies (id, exa_company_id, name,
-      entry_reason, crust_company_id, crust_match_confidence, tracking_status, quiet_since, listed_on)
+      entry_reason, crust_company_id, crust_match_confidence, tracking_status, quiet_since, listed_on,
+      listed_on_origin, listed_on_set_by_member_id, listed_on_set_at)
     values (%L, %L, %L, 'role_target', %L, 0.9, %L,
       case %L when 'dormant' then pg_catalog.date(pg_catalog.timezone('UTC',
-        pg_catalog.transaction_timestamp())) - 100 end, %L)$q$,
+        pg_catalog.transaction_timestamp())) - 100 end, %L,
+      case when %L is not null then 'member' end, case when %L is not null then %L::uuid end,
+      case when %L is not null then pg_catalog.now() end)$q$,
     pg_temp.tid(p_n), 'exa-369-' || p_n, 'As Of Co ' || p_n, '3690' || p_n, p_status, p_status,
-    p_listed))
+    p_listed, p_listed, p_listed, pg_temp.tid(11), p_listed))
 $function$;
--- Crustdata points of a company, with the backfill fetch, job and reservation they need.
+-- The one active backfill request and its job, which every Crustdata fetch of this suite belongs to.
+create temporary table as_of_backfill (request_id uuid not null, job_id uuid not null) on commit drop;
+-- Crustdata points of a company, with the backfill fetch and reservation they need.
 create function pg_temp.crust(p_n integer, p_days date[], p_counts integer[]) returns void
 language plpgsql as $function$
 declare
-  request_id uuid := pg_catalog.gen_random_uuid();
+  request_id uuid;
+  job_id uuid;
   outbox_id uuid := pg_catalog.gen_random_uuid();
-  job_id uuid := pg_catalog.gen_random_uuid();
   reservation_id uuid := pg_catalog.gen_random_uuid();
   fetch_id uuid := pg_catalog.gen_random_uuid();
 begin
+  select backfill.request_id, backfill.job_id into request_id, job_id from as_of_backfill as backfill;
+  if request_id is null then
+    request_id := pg_catalog.gen_random_uuid();
+    job_id := pg_catalog.gen_random_uuid();
+    perform pg_temp.x(pg_catalog.format($q$
+      insert into app.market_headcount_backfill_requests (id, kind, requested_by_member_id,
+        expected_company_count, credit_ceiling, status)
+      values (%1$L, 'bulk', %2$L, 2, 10, 'running');
+      insert into app.outbox_events (id, aggregate_type, aggregate_id, event_type, payload_json,
+        payload_schema_version, idempotency_key, correlation_id)
+      values (%3$L, 'market_headcount_backfill_request', %1$L,
+        'provena/market-headcount.backfill.requested.v1', '{}'::jsonb, 1,
+        'fixture-369:' || %3$L::text, pg_catalog.gen_random_uuid());
+      insert into app.job_runs (id, job_type, workload_lane, subject_type, subject_id, status,
+        attempt_number, idempotency_key, input_json, correlation_id, workflow_outbox_event_id)
+      values (%4$L, 'backfill-market-headcount-v1', 'bulk', 'market_headcount_backfill_request',
+        %1$L, 'pending', 1, %1$L::text, '{}'::jsonb, pg_catalog.gen_random_uuid(), %3$L)$q$,
+      request_id, pg_temp.tid(11), outbox_id, job_id));
+    insert into as_of_backfill (request_id, job_id) values (request_id, job_id);
+  end if;
   perform pg_temp.x(pg_catalog.format($q$
-    insert into app.market_headcount_backfill_requests (id, kind, requested_by_member_id,
-      expected_company_count, credit_ceiling, status)
-    values (%1$L, 'bulk', %2$L, 1, 10, 'running');
-    insert into app.outbox_events (id, aggregate_type, aggregate_id, event_type, payload_json,
-      payload_schema_version, idempotency_key, correlation_id)
-    values (%3$L, 'market_headcount_backfill_request', %1$L,
-      'provena/market-headcount.backfill.requested.v1', '{}'::jsonb, 1,
-      'fixture-369:' || %3$L::text, pg_catalog.gen_random_uuid());
-    insert into app.job_runs (id, job_type, workload_lane, subject_type, subject_id, status,
-      attempt_number, idempotency_key, input_json, correlation_id, workflow_outbox_event_id)
-    values (%4$L, 'backfill-market-headcount-v1', 'bulk', 'market_headcount_backfill_request',
-      %1$L, 'pending', 1, %1$L::text, '{}'::jsonb, pg_catalog.gen_random_uuid(), %3$L);
     insert into app.market_refresh_runs (run_date, policy_version_id, daily_cap_micro_usd)
     values (date '2020-01-01', 'a5000000-0000-4000-8000-000000000001', 50000000)
     on conflict (run_date) do nothing;
     insert into app.market_refresh_spend_reservations (id, run_id, purpose, reserve_key,
       market_company_id, reserved_micro_usd)
-    values (%5$L, (select id from app.market_refresh_runs where run_date = date '2020-01-01'),
-      'crustdata_backfill', 'fixture-369:' || %5$L::text, %6$L, 600000);
+    values (%1$L, (select id from app.market_refresh_runs where run_date = date '2020-01-01'),
+      'crustdata_backfill', 'fixture-369:' || %1$L::text, %2$L, 600000);
     insert into app.market_headcount_backfill_fetches (id, request_id, job_run_id,
       market_company_id, reservation_id, crust_company_id, reserved_credits_milli, status)
-    values (%7$L, %1$L, %4$L, %6$L, %5$L, '3690' || %8$L::text, 2000, 'dispatching');
+    values (%3$L, %4$L, %5$L, %2$L, %1$L, '3690' || %6$L::text, 2000, 'dispatching');
     insert into app.market_company_headcount_points (fetch_id, market_company_id, provider,
       observed_on, headcount)
-    select %7$L, %6$L, 'crust', point.day, point.headcount
-    from pg_catalog.unnest(%9$L::date[], %10$L::integer[]) as point(day, headcount)$q$,
-    request_id, pg_temp.tid(11), outbox_id, job_id, reservation_id, pg_temp.tid(p_n), fetch_id, p_n,
-    p_days, p_counts));
+    select %3$L, %2$L, 'crust', point.day, point.headcount
+    from rows from (pg_catalog.unnest(%7$L::date[]), pg_catalog.unnest(%8$L::integer[]))
+      as point(day, headcount)$q$,
+    reservation_id, pg_temp.tid(p_n), fetch_id, request_id, job_id, p_n, p_days, p_counts));
 end
 $function$;
 -- One Exa point of a company, with the daily snapshot it comes from.
@@ -426,16 +444,16 @@ select pg_temp.crust(2, array[date '2023-01-02'], array[7]);
 
 -- Funding of company 1: stored on 2024-03-05, then an absent answer, an answer refused for storage and a
 -- refused call, which are later and never count.
-select pg_temp.fx(1, date '2024-03-01', 'completed', null, 'stored', timestamptz '2024-03-05 10:00+00');
-select pg_temp.fx(1, date '2024-04-01', 'completed', null, 'absent', timestamptz '2024-04-05 10:00+00');
-select pg_temp.fx(1, date '2024-05-01', 'completed', 'payload_refused', 'stored',
+select pg_temp.fx(1, date '2026-01-01', 'completed', null, 'stored', timestamptz '2024-03-05 10:00+00');
+select pg_temp.fx(1, date '2026-02-01', 'completed', null, 'absent', timestamptz '2024-04-05 10:00+00');
+select pg_temp.fx(1, date '2026-03-01', 'completed', 'payload_refused', 'stored',
   timestamptz '2024-05-05 10:00+00');
-select pg_temp.fx(1, date '2024-06-01', 'refused', 'provider_rate_limited', null,
+select pg_temp.fx(1, date '2026-04-01', 'refused', 'provider_rate_limited', null,
   timestamptz '2024-06-05 10:00+00');
-select pg_temp.fx(4, date '2024-04-01', 'completed', null, 'absent', timestamptz '2024-04-05 10:00+00');
-select pg_temp.fx(4, date '2024-05-01', 'completed', 'payload_refused', 'stored',
+select pg_temp.fx(4, date '2026-02-01', 'completed', null, 'absent', timestamptz '2024-04-05 10:00+00');
+select pg_temp.fx(4, date '2026-03-01', 'completed', 'payload_refused', 'stored',
   timestamptz '2024-05-05 10:00+00');
-select pg_temp.fx(4, date '2024-06-01', 'refused', 'provider_rate_limited', null,
+select pg_temp.fx(4, date '2026-04-01', 'refused', 'provider_rate_limited', null,
   timestamptz '2024-06-05 10:00+00');
 
 create function pg_temp.fetch_of(p_n integer, p_month date) returns uuid language sql as $function$
@@ -446,25 +464,25 @@ grant execute on function pg_temp.fetch_of(integer, date) to public;
 
 -- Rounds: the seed is observed twice with another amount the second time. Teams: two labels of sales in
 -- January, one label of sales in February seen twice, an engineering label and one no team claims.
-select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2024-03-01'), date '2023-05-01', 'seed', 100,
+select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2026-01-01'), date '2023-05-01', 'seed', 100,
   timestamptz '2024-03-05 10:00+00');
-select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2024-04-01'), date '2023-05-01', 'seed', 200,
+select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2026-02-01'), date '2023-05-01', 'seed', 200,
   timestamptz '2024-04-05 10:00+00');
-select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2024-03-01'), date '2023-09-01', 'grant', null,
+select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2026-01-01'), date '2023-09-01', 'grant', null,
   timestamptz '2024-03-05 10:00+00');
-select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2024-03-01'), date '2024-02-01', 'series_a', 5000,
+select pg_temp.add_round(1, pg_temp.fetch_of(1, date '2026-01-01'), date '2024-02-01', 'series_a', 5000,
   timestamptz '2024-03-05 10:00+00');
-select pg_temp.team(1, pg_temp.fetch_of(1, date '2024-03-01'), 'sales', 'Sales', date '2024-01-01',
+select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'sales', 'Sales', date '2024-01-01',
   date '2024-01-20', 5, timestamptz '2024-03-05 10:00+00');
-select pg_temp.team(1, pg_temp.fetch_of(1, date '2024-03-01'), 'sales', 'Sales Ops', date '2024-01-01',
+select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'sales', 'Sales Ops', date '2024-01-01',
   date '2024-01-25', 3, timestamptz '2024-03-05 10:00+00');
-select pg_temp.team(1, pg_temp.fetch_of(1, date '2024-03-01'), 'sales', 'Sales', date '2024-02-01',
+select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'sales', 'Sales', date '2024-02-01',
   date '2024-02-20', 7, timestamptz '2024-03-05 10:00+00');
-select pg_temp.team(1, pg_temp.fetch_of(1, date '2024-04-01'), 'sales', 'Sales', date '2024-02-01',
+select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-02-01'), 'sales', 'Sales', date '2024-02-01',
   date '2024-02-22', 9, timestamptz '2024-04-05 10:00+00');
-select pg_temp.team(1, pg_temp.fetch_of(1, date '2024-03-01'), 'engineering', 'Engineering',
+select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'engineering', 'Engineering',
   date '2024-01-01', date '2024-01-20', 70, timestamptz '2024-03-05 10:00+00');
-select pg_temp.team(1, pg_temp.fetch_of(1, date '2024-03-01'), 'other', 'Miscellaneous',
+select pg_temp.team(1, pg_temp.fetch_of(1, date '2026-01-01'), 'other', 'Miscellaneous',
   date '2024-01-01', date '2024-01-20', 50, timestamptz '2024-03-05 10:00+00');
 
 create function pg_temp.id_array(p_ns integer[]) returns text language sql as $function$
