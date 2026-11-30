@@ -72,6 +72,9 @@ describe("talent intelligence policy catalogue", () => {
       "role_study_peer_tracking_count",
       "outcome_stats_window_months",
       "outcome_stats_minimum_sample",
+      "talent_pool_not_now_revisit_months",
+      "talent_pool_recent_contact_days",
+      "talent_pool_unusable_profile_days",
     ]);
   });
 
@@ -140,6 +143,9 @@ describe("talent intelligence policy catalogue", () => {
       role_study_peer_tracking_count: 5,
       outcome_stats_window_months: 18,
       outcome_stats_minimum_sample: 10,
+      talent_pool_not_now_revisit_months: 6,
+      talent_pool_recent_contact_days: 90,
+      talent_pool_unusable_profile_days: 730,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -295,6 +301,9 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "role_study_peer_tracking_count",
         "outcome_stats_window_months",
         "outcome_stats_minimum_sample",
+        "talent_pool_not_now_revisit_months",
+        "talent_pool_recent_contact_days",
+        "talent_pool_unusable_profile_days",
       ].map((setting) => ({
         setting,
         code: "missing_setting",

@@ -554,6 +554,33 @@ export const talentIntelligencePolicySettings: readonly TalentIntelligencePolicy
       "next_read",
       "PRO-768",
     ),
+    integer(
+      "talent_pool_not_now_revisit_months",
+      "months",
+      6,
+      1,
+      36,
+      "next_run",
+      "PRO-769",
+    ),
+    integer(
+      "talent_pool_recent_contact_days",
+      "days",
+      90,
+      30,
+      365,
+      "next_read",
+      "PRO-769",
+    ),
+    integer(
+      "talent_pool_unusable_profile_days",
+      "days",
+      730,
+      180,
+      1_825,
+      "next_run",
+      "PRO-769",
+    ),
   ]);
 
 export const talentIntelligencePolicySettingKeys: readonly string[] =
