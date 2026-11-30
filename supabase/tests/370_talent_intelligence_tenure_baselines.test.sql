@@ -330,19 +330,19 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
   || 'v_much_1001=talent_intelligence_policy_versions_tenure_much_longer_check,'
   || 'w_much_200=ok,x_much_1000=ok',
   'each column is checked at both of its edges, so a Member can never set a minimum below 10 or cross the bands');
-select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
   from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal between 31 and 36),
+  where limit_row.ordinal between 31 and 36$q$),
   '31:tenure_baseline_min_company_stints:10:1000,32:tenure_baseline_min_size_band_stints:10:10000,'
   || '33:tenure_baseline_max_age_years:1:30,34:tenure_typical_from_percent:1:99,'
   || '35:tenure_longer_from_percent:101:199,36:tenure_much_longer_from_percent:200:1000',
   'the six limits are rows 31 to 36, each equal to its column''s check');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 36,
-  'thirty-six settings can be changed');
-select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
+select is(pg_temp.q($q$select pg_catalog.count(*)::text from private.talent_intelligence_policy_limits()$q$),
+  '36', 'thirty-six settings can be changed');
+select is(pg_temp.q($q$select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
     ->> 'tenure_much_longer_from_percent'
-  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
+  from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1$q$),
   '200', 'the settings document of a version carries the new keys');
 
 -- ---------------------------------------------------------------------------
