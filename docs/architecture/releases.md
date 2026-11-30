@@ -50,9 +50,17 @@ Staging specifics: the shared `release-lane` lock serializes the controller,
 observer and both deployment workflows. Mutually exclusive bridge inputs
 (`bootstrap_foundation`, `empty_staging_contract_upgrade`,
 `staging_contract_bridge`, `scoped_sending_contract_bridge`,
-`slack_contract_bridge`) each allow one exact reviewed head and floor transition.
+`slack_contract_bridge`, `linkedin_staging_bridge`) each allow one exact
+reviewed head and floor transition.
 Bridges route canonical domains to recorded database-independent bootstrap
 deployments before migrating. Once migration starts, recovery is forward only.
+
+The LinkedIn staging bridge admits only the reviewed staging project, its
+recorded source window, and the committed intermediate schema boundaries. It
+requires a fresh encrypted staging snapshot for the same commit and restore
+evidence. It rechecks maintenance before provisioning, then waits for the
+operator to unarchive the canonical staging worker before registry sync. The
+production bridge has a separate admission contract.
 
 The opt-in `resume_archived_workflows` staging input admits a separate operator
 checkpoint. It requires manual main admission, paused release automation, closed
