@@ -42,12 +42,13 @@ function functionsOf(sql: string): ReadonlyMap<string, string> {
 
 const moveFile = "20261130055611_autonomous_sourcing_move_read.sql";
 const reviewFile = "20261130074140_autonomous_sourcing_one_click_review.sql";
+const queueFile = "20261130123050_autonomous_sourcing_role_review_queue.sql";
 
-test("only this migration's doors, helpers and the two replaced spend helpers, and the one-click decide door, name the table of reads", async () => {
+test("only this migration's doors, helpers and the two replaced spend helpers, the one-click decide door and the role review queue door name the table of reads", async () => {
   const named = new Map<string, string[]>();
-  for (const name of (await readdir(migrationsUrl)).filter((file) =>
-    file.endsWith(".sql"),
-  )) {
+  for (const name of (await readdir(migrationsUrl))
+    .filter((file) => file.endsWith(".sql"))
+    .sort()) {
     const sql = await readFile(new URL(name, migrationsUrl), "utf8");
     for (const [fn, body] of functionsOf(sql)) {
       if (body.includes("autonomous_sourcing_move_reads")) {
@@ -55,11 +56,16 @@ test("only this migration's doors, helpers and the two replaced spend helpers, a
       }
     }
   }
-  assert.deepEqual([...named.keys()], [moveFile, reviewFile]);
+  assert.deepEqual([...named.keys()], [moveFile, reviewFile, queueFile]);
   // PRO-796. A Member's decision stores the read the card showed, and only the decide door checks
   // that the read settled for the judgement it names.
   assert.deepEqual(named.get(reviewFile), [
     "decide_autonomous_sourcing_result",
+  ]);
+  // PRO-795. The Client Placement Lead's queue orders each verdict group by the score and names the
+  // read a decision must post back. Only its door does; its helpers do not read the table.
+  assert.deepEqual(named.get(queueFile), [
+    "load_autonomous_sourcing_role_review_queue",
   ]);
   assert.deepEqual(named.get(moveFile)!.sort(), [
     "autonomous_sourcing_cycle_spend",
@@ -90,6 +96,27 @@ test("the only door a web login can call is the Member read", async () => {
         grant.role === "provena_worker" &&
         grant.names.includes("begin_autonomous_sourcing_move_read("),
     ),
+  );
+});
+
+test("the role review queue migration grants its one door to the web login and no helper to anyone", async () => {
+  const sql = await readFile(new URL(queueFile, migrationsUrl), "utf8");
+  const grants = Array.from(
+    sql.matchAll(/grant execute on function([\s\S]*?)\nto (provena_[a-z]+);/gu),
+  ).map((match) => ({ names: match[1]!, role: match[2]! }));
+  assert.equal(grants.length, 1);
+  assert.equal(grants[0]!.role, "provena_web");
+  assert.match(
+    grants[0]!.names,
+    /^\s*private\.load_autonomous_sourcing_role_review_queue\([^)]*\)\s*$/u,
+  );
+  assert.doesNotMatch(sql, /grant [^;]*(entries|employer_excluded)/u);
+  // The door reads the willingness read through the willingness read's own web door and never
+  // writes: no statement of the migration outside its objects inserts, updates or deletes a row of
+  // the table of reads.
+  assert.doesNotMatch(
+    sql,
+    /(insert into|update|delete from)\s+app\.autonomous_sourcing_move_reads/u,
   );
 });
 
@@ -127,9 +154,13 @@ test("no outbox event names a willingness field", async () => {
   assert.doesNotMatch(events, /move[-_ ]?read|moveRead|willingness/iu);
 });
 
-test("no client, outreach, submission, Slack or agent code names the willingness read", async () => {
-  const symbol =
-    /AutonomousSourcingMove|autonomousSourcingMove|MoveRead(?!Enabled)|moveRead(?!Enabled)|move-read|move_read(?!_enabled)|MoveSignal/u;
+/**
+ * The code that must not name the willingness read or the queue that carries it: the web app, the
+ * agent tools, the outreach and campaign copy domain code, and every application and database module
+ * of an outreach, sending, submission, Slack, campaign, triage, LinkedIn, agent or client surface
+ * outside the autonomous sourcing folders.
+ */
+async function guardedSourceFiles(): Promise<readonly string[]> {
   const base = path.join(root.pathname);
   const directories = [
     "apps/web/src",
@@ -161,12 +192,42 @@ test("no client, outreach, submission, Slack or agent code names the willingness
     }
   }
   assert.ok(files.length > 50, "the scan covers the web and the outreach code");
-  for (const file of files) {
+  return files;
+}
+
+test("no client, outreach, submission, Slack or agent code names the willingness read", async () => {
+  const symbol =
+    /AutonomousSourcingMove|autonomousSourcingMove|MoveRead(?!Enabled)|moveRead(?!Enabled)|move-read|move_read(?!_enabled)|MoveSignal/u;
+  const base = path.join(root.pathname);
+  for (const file of await guardedSourceFiles()) {
     const text = await readFile(file, "utf8");
     assert.doesNotMatch(
       text,
       symbol,
       `${path.relative(base, file)} must not name the willingness read: it is for the Client Placement Lead only`,
+    );
+  }
+});
+
+/**
+ * PRO-795. The review queue carries the willingness score on every card, so the same code must not
+ * name the queue read either. A web file that draws the queue for the Client Placement Lead is
+ * named here when it exists; none does yet.
+ */
+const webFilesThatReadTheQueue: readonly string[] = [];
+
+test("no client, outreach, submission, Slack, agent or other web code reads the role review queue", async () => {
+  const symbol =
+    /AutonomousSourcingRoleReview|loadAutonomousSourcingRoleReviewQueue|createAutonomousSourcingRoleReviewQueueRepository|role-review-queue|role_review_queue/u;
+  const base = path.join(root.pathname);
+  for (const file of await guardedSourceFiles()) {
+    const relative = path.relative(base, file);
+    if (webFilesThatReadTheQueue.includes(relative)) continue;
+    const text = await readFile(file, "utf8");
+    assert.doesNotMatch(
+      text,
+      symbol,
+      `${relative} must not read the role review queue: it carries the willingness score and is for the Client Placement Lead only`,
     );
   }
 });

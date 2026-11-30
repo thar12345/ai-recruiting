@@ -1249,7 +1249,10 @@ describe("schema compatibility", () => {
     // the worker depends on it, so the worker minimum moves with the head. The ledger floor and the web
     // minimum stay at the previous head: no web build calls anything new, and an older worker never
     // reaches the replay's event.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130105750");
+    // The role review queue adds one web read and two helpers, no table or column, and nothing calls
+    // the read yet: the queue screen that does moves the web minimum with it. A build that does not
+    // know the door is unaffected, so only the head moves and every floor stays where it was.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130123050");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
