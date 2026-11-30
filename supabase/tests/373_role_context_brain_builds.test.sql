@@ -480,8 +480,8 @@ $grant_helpers$;
 
 -- Structure: the revision, the functions, who can call them.
 select ok(exists(select 1 from app.schema_revisions where revision = '20261130002045'
-  and minimum_runtime_revision = '20261127081500' and release_sha is null),
-  'the Role build revision is additive and keeps the ledger floor');
+  and minimum_runtime_revision = '20261130002045' and release_sha is null),
+  'the Role build revision raises the ledger floor to itself');
 select has_function('private', 'role_context_brain_build_input_document', array['uuid'], 'the Role input read exists');
 select has_function('private', 'role_context_brain_build_due_reason', array['uuid'], 'the Role due check exists');
 select has_function('private', 'settle_context_brain_build',

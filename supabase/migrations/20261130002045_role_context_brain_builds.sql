@@ -1713,8 +1713,11 @@ begin
 end
 $check$;
 
+-- The floor moves to this revision. A build of the Company Brain build still charges a Role build's
+-- calls through the begin door above, cannot read the Role answers or the role_archived and
+-- role_unavailable outcomes, and so would spend the Company's daily ceiling and then fail to settle.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261130002045', '20261127081500', null);
+values ('20261130002045', '20261130002045', null);
 
 reset search_path;
 reset role;
