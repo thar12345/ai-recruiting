@@ -1808,6 +1808,7 @@ model autonomous_sourcing_target_list_builds {
   updated_at                           DateTime                               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   active_role_id                       String?                                @unique(map: "autonomous_sourcing_target_list_builds_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['queued'::text, 'researching'::text, 'confirming'::text])) THEN role_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
   answer_detail_json                   Json?
+  autonomous_sourcing_role_starts      autonomous_sourcing_role_starts[]
   ai_runs                              ai_runs?                               @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_ai_run_fkey")
   role_brain_versions                  role_brain_versions                    @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_brain_fkey")
   company_brain_versions               company_brain_versions                 @relation(fields: [company_brain_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_company_brain_fkey")
@@ -1817,7 +1818,6 @@ model autonomous_sourcing_target_list_builds {
   members                              members?                               @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_member_fkey")
   ai_prompt_versions                   ai_prompt_versions?                    @relation(fields: [prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_prompt_fkey")
   roles                                roles                                  @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_target_list_builds_role_fkey")
-  autonomous_sourcing_role_starts      autonomous_sourcing_role_starts[]
   autonomous_sourcing_target_proposals autonomous_sourcing_target_proposals[]
 
   @@unique([id, role_id], map: "autonomous_sourcing_target_list_builds_id_role_key")
@@ -3844,9 +3844,9 @@ model members {
   autonomous_sourcing_role_brain_suggestions                                                              autonomous_sourcing_role_brain_suggestions[]
   autonomous_sourcing_role_persona_actions                                                                autonomous_sourcing_role_persona_actions[]
   autonomous_sourcing_role_persona_versions                                                               autonomous_sourcing_role_persona_versions[]
-  autonomous_sourcing_role_starts                                                                         autonomous_sourcing_role_starts[]
   autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_held_by_member_idTomembers          autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_held_by_member_idTomembers")
   autonomous_sourcing_role_personas_autonomous_sourcing_role_personas_retired_by_member_idTomembers       autonomous_sourcing_role_personas[]           @relation("autonomous_sourcing_role_personas_retired_by_member_idTomembers")
+  autonomous_sourcing_role_starts                                                                         autonomous_sourcing_role_starts[]
   autonomous_sourcing_settings                                                                            autonomous_sourcing_settings[]
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_added_by_member_idTomembers   autonomous_sourcing_target_companies[]        @relation("autonomous_sourcing_target_companies_added_by_member_idTomembers")
   autonomous_sourcing_target_companies_autonomous_sourcing_target_companies_pinned_by_member_idTomembers  autonomous_sourcing_target_companies[]        @relation("autonomous_sourcing_target_companies_pinned_by_member_idTomembers")
