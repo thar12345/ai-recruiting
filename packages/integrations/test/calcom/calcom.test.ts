@@ -160,6 +160,7 @@ describe("cal.com API adapter", () => {
     const api = createCalcomApi({ fetchApi, oauth: null });
     await expect(api.getProfile("k")).resolves.toEqual({
       outcome: "unauthorized",
+      status: 401,
     });
     await expect(api.getProfile("k")).resolves.toEqual({
       outcome: "failed",
