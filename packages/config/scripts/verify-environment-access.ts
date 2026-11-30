@@ -133,6 +133,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-autonomous-sourcing-review-decision-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/operators/production-sending-credential.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
