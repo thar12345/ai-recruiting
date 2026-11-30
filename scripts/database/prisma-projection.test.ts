@@ -175,6 +175,12 @@ model person_profile_snapshots {
   @@schema("app")
 }
 
+model people {
+  person_profile_refreshes person_profile_refreshes?
+
+  @@schema("app")
+}
+
 model sourcing_run_results {
   id             String @id
   review_actions review_actions?
@@ -362,6 +368,10 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /sequence_send_plans\s+sequence_send_plans\[\]/u);
   assert.match(
     sanitized,
+    /model people \{\n\s+person_profile_refreshes\s+person_profile_refreshes\[\]/u,
+  );
+  assert.match(
+    sanitized,
     /reply_label_event_notes\s+reply_label_event_notes\[\]/u,
   );
   assert.match(sanitized, /slack_channels\s+slack_channels\[\]/u);
@@ -393,7 +403,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    33,
+    34,
   );
   const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
   assert.doesNotThrow(() => verify(checked, sanitized, sanitized));
