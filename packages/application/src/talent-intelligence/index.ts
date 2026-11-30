@@ -123,6 +123,20 @@ export {
   type RestampOutcomeEventsPortResult,
 } from "./outcome-events.ts";
 export {
+  loadMarketOpennessForFunction,
+  loadMarketOpennessForFunctionForMember,
+  loadMarketOpennessForPeople,
+  type LoadMarketOpennessForFunctionCommand,
+  type LoadMarketOpennessForFunctionForMemberResult,
+  type LoadMarketOpennessForFunctionResult,
+  type LoadMarketOpennessForPeopleCommand,
+  type LoadMarketOpennessForPeopleResult,
+  type MarketOpennessForFunctionPortResult,
+  type MarketOpennessForPeoplePortResult,
+  type MarketOpennessMemberPort,
+  type MarketOpennessWorkerPort,
+} from "./market-openness.ts";
+export {
   loadTalentIntelligencePolicy,
   saveTalentIntelligencePolicy,
   type SaveTalentIntelligencePolicyCommand,

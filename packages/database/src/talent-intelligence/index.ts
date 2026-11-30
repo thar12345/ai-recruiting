@@ -15,6 +15,10 @@ export {
   type MarketCompanyTrackingQueryExecutor,
 } from "./company-tracking-repository.ts";
 export {
+  createMarketOpennessRepository,
+  type MarketOpennessQueryExecutor,
+} from "./market-openness-repository.ts";
+export {
   createMarketRefreshRepository,
   type MarketRefreshQueryExecutor,
 } from "./market-refresh-repository.ts";

@@ -175,6 +175,8 @@ import type {
   ClientCompanyStagePort,
   MarketCompanyAsOfWorkerPort,
   MarketCompanyEnrichmentWorkerPort,
+  MarketOpennessMemberPort,
+  MarketOpennessWorkerPort,
   OutcomeProjectionWorkerPort,
   PersonCareerFactsWorkerPort,
   PersonProfileRefreshMemberPort,
@@ -374,6 +376,7 @@ import {
   createMarketCompanyAsOfRepository,
   createMarketCompanyEnrichmentRepository,
   createMarketCompanyTrackingRepository,
+  createMarketOpennessRepository,
   createMarketRefreshRepository,
   createOutcomeEventsRepository,
   createPersonCareerFactsRepository,
@@ -652,6 +655,8 @@ export interface Database
     MarketHeadcountBackfillWorkerPort,
     MarketCompanyAsOfWorkerPort,
     MarketCompanyEnrichmentWorkerPort,
+    MarketOpennessMemberPort,
+    MarketOpennessWorkerPort,
     OutcomeProjectionWorkerPort,
     PersonCareerFactsWorkerPort,
     PersonProfileRefreshMemberPort,
@@ -1399,6 +1404,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const marketCompanyAsOf = createMarketCompanyAsOfRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketOpenness = createMarketOpennessRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6430,6 +6439,34 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return marketCompanyAsOf.loadMarketCompanyAsOfHistories(...arguments_);
+    },
+    readMarketOpennessForFunction: async (
+      ...arguments_: Parameters<
+        MarketOpennessWorkerPort["readMarketOpennessForFunction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketOpenness.readMarketOpennessForFunction(...arguments_);
+    },
+    readMarketOpennessForPeople: async (
+      ...arguments_: Parameters<
+        MarketOpennessWorkerPort["readMarketOpennessForPeople"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketOpenness.readMarketOpennessForPeople(...arguments_);
+    },
+    readMarketOpennessForFunctionForMember: async (
+      ...arguments_: Parameters<
+        MarketOpennessMemberPort["readMarketOpennessForFunctionForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketOpenness.readMarketOpennessForFunctionForMember(
+        ...arguments_,
+      );
     },
     claimPeopleForCareerFacts: async (
       ...arguments_: Parameters<
