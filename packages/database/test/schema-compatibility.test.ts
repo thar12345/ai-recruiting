@@ -1227,8 +1227,9 @@ describe("schema compatibility", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
     // and refuses a door that returns fourteen or a signal with no function key, so it must not run against
     // a database from before the revision that widened them. A worker before it cannot read the enrichment
-    // or apply a derivation of schema 2.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129184629");
+    // or apply a derivation of schema 2. The web minimum has moved on since, so the revision that widened
+    // them is named here and the minimum is at least it.
+    expect(WEB_MIN_SCHEMA_REVISION >= "20261129184629").toBe(true);
     const before = {
       currentRevision: "20261129171438",
       minimumRuntimeRevision: "20261129125525",
