@@ -63,7 +63,7 @@ The adapter reads the settings document by exact keys: the catalogue's keys and 
 
 The view model groups the settings by the group the catalogue gives each, in the catalogue's order, with the catalogue's takes-effect label. Money is shown in dollars, a switch as On or Off, and a date as written, or as not set. The seeded version shows as "Default settings", and any other version shows its number, the day it was written in UTC and the reason as plain text. The rules appear as the fade of each signal kind and the weight of each strength. The thresholds of the three data rules are not listed.
 
-The panel adds no route and no action. Its only controls are the disclosure buttons of the groups. The web build that reads the document needs the revision that gave it its last key, so `WEB_MIN_SCHEMA_REVISION` is that revision and an older database fails the web readiness probe.
+The panel also states that approval weeks run Monday to Sunday in the sending policy's time zone, which `loadAutonomousSourcingWeekRule` reads through `private.load_autonomous_sourcing_week_rule` beside the settings, so either read failing is `unavailable`. The panel adds no route and no action. Its only controls are the disclosure buttons of the groups. The web build that reads the document needs the revision that gave it its last key, so `WEB_MIN_SCHEMA_REVISION` is that revision and an older database fails the web readiness probe.
 
 ## The set door
 
