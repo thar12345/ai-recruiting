@@ -255,7 +255,9 @@ update app.company_brains set current_version_id = pg_temp.tid(51) where id = pg
 update app.company_brains set current_version_id = pg_temp.tid(52) where id = pg_temp.tid(42);
 
 -- A Role whose approved Role Brain (version 1) holds two must-haves and an
--- anti-pattern, beside a newer draft (version 2) with other text.
+-- anti-pattern, beside a newer draft (version 2) with other text. Its weekly approval target is
+-- the maximum: the decisions below land in the current week, and a Role at its target holds its
+-- next round, which would make the cycles these tests request depend on the day they run.
 create function pg_temp.mk_role(p_n integer, p_company integer default 21)
 returns void language plpgsql as $function$
 declare
@@ -264,9 +266,9 @@ declare
   draft_id uuid := pg_catalog.gen_random_uuid();
 begin
   insert into app.roles (id, company_id, title, status, time_zone, activated_at,
-    created_by_member_id)
+    created_by_member_id, weekly_approval_target)
   values (pg_temp.tid(p_n * 100), pg_temp.tid(p_company), 'Review Role ' || p_n::text,
-    'active', 'America/Toronto', pg_catalog.now(), pg_temp.tid(11));
+    'active', 'America/Toronto', pg_catalog.now(), pg_temp.tid(11), 50);
   insert into app.role_brains (id, role_id) values (new_brain_id, pg_temp.tid(p_n * 100));
   insert into app.role_brain_versions (id, role_brain_id, version_number, source,
     schema_version, content_checksum, section_coverage_json, created_by_member_id,
