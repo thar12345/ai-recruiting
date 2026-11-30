@@ -26,11 +26,13 @@ A person is asked at most once in `profile_refresh_min_interval_days`, whoever a
 
 ### Ready pool queue
 
-The hourly run tops up the open Ready pool requests to 25. The door looks at no more than 2000 people with an approved candidacy and a Crustdata or Exa snapshot. It keeps those who are refreshable, unblocked and stale, with one Role each: the one whose candidacy changed last, among Roles that are not archived, whose Company is active and does not suppress the person. The oldest profiles come first. The key is `ready-pool:<person>:<UTC day>`.
+The hourly run tops up the open Ready pool requests to 25. It walks the candidacies a window at a time, by candidacy id after the cursor in `app.person_profile_refresh_queue_cursor`. The window is taken by primary key before any join or filter, so a run costs the window and never the pool. The cursor moves to the window's last id whatever the window held, and a window that comes back short starts the walk again from the lowest id. People who cannot be asked therefore never keep an eligible person out of a later window.
+
+Within the window the door keeps the people with an approved candidacy and a Crustdata or Exa snapshot who are not merged, hold a LinkedIn URL identifier, are stale by `private.person_profile_fresh_at` and are not held by the interval, the not-found wait or a failed attempt. Each gets one Role: the one whose candidacy changed last, among Roles that are not archived, whose Company is active and does not suppress the person. The stalest profiles of the window come first, so an Exa crawl date counts as it does in the eligibility rule. The key is `ready-pool:<person>:<UTC day>`. A run that finds the pool full queues nothing and does not move the cursor.
 
 ### Claim
 
-1. `claimPersonProfileRefreshes` runs `private.claim_person_profile_refreshes`. It ends the paid attempts a crash left behind, expires requests nobody worked in 14 days as `not_sent` with `expired`, and names up to 20 pending requests, a Member's first, then the pool match, then the Ready pool.
+1. `claimPersonProfileRefreshes` runs `private.claim_person_profile_refreshes`. It ends the paid attempts a crash left behind, expires requests nobody worked in 14 days as `not_sent` with `expired`, and names up to 20 pending requests, a Member's first, then the pool match, then the Ready pool. Each origin is read in its own order through `person_profile_refreshes_claim_idx`, so the claim never sorts the pending rows.
 2. A dispatching row older than 15 minutes ends `interrupted`, is charged its reserve and is never sent again.
 3. The claim names no person.
 
@@ -67,7 +69,7 @@ The record door writes the identifiers, the snapshot and the person with the sta
 
 ### Move rule
 
-`detectPersonProfileMove` compares the current stints of both histories, built by `buildPersonCareerFacts`. The employer is the same when the provider company id, the domain or the normalised name matches. The month is stored only when the start precision is month.
+`detectPersonProfileMove` compares the current stints of both histories, built by `buildPersonCareerFacts`. The employer is the same when the provider company id, the domain or the normalised name matches. The month is stored only when the start precision is month and `personProfileMovedMonthIsInRange` accepts it: the first of a month from 1900-01-01 to the first of next month in UTC. A profile that dates the new job outside that range keeps the move with no month, because the door refuses the whole call otherwise and a paid, valid profile would be lost. `private.person_profile_refresh_moved_month_is_valid` is the same rule, and `packages/domain/src/talent-intelligence/profile-refresh.vectors.json` holds the cases for both.
 
 ## Components
 
@@ -87,12 +89,13 @@ The record door writes the identifiers, the snapshot and the person with the sta
 
 ## Data
 
-| Table                          | Purpose                                                                                       | Status                                                                                  |
-| ------------------------------ | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `app.person_profile_refreshes` | One request, its paid attempt and its answer. `person_id -> people`, the Role and the Member. | `pending`, `dispatching`, `completed`, `failed`, `ambiguous`, `interrupted`, `not_sent` |
-| `app.person_moves`             | One change of current employer a refresh found. `refresh_id -> person_profile_refreshes`.     | none                                                                                    |
+| Table                                     | Purpose                                                                                                      | Status                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `app.person_profile_refreshes`            | One request, its paid attempt and its answer. `person_id -> people`, the Role and the Member.                | `pending`, `dispatching`, `completed`, `failed`, `ambiguous`, `interrupted`, `not_sent` |
+| `app.person_moves`                        | One change of current employer a refresh found. `refresh_id -> person_profile_refreshes`.                    | none                                                                                    |
+| `app.person_profile_refresh_queue_cursor` | The one row that keeps the Ready pool queue's place between runs: the last candidacy id and the window size. | none                                                                                    |
 
-A refresh row has an origin (`member`, `pool_match` or `ready_pool`), an outcome once completed (`changed`, `unchanged`, `moved` or `not_found`) and a result code. Partial unique indexes keep one open request per person and one paid attempt per person per UTC day. A move row holds both employers' names and tracked company ids and the month the new job started. Row level security is on, no runtime role holds a table privilege, and the backup role can read both tables. The backup classification marks both `exported`.
+A refresh row has an origin (`member`, `pool_match` or `ready_pool`), an outcome once completed (`changed`, `unchanged`, `moved` or `not_found`) and a result code. Partial unique indexes keep one open request per person and one paid attempt per person per UTC day. A move row holds both employers' names and tracked company ids and the month the new job started. Every foreign key of both tables restricts a delete, so a person, Role, snapshot or company that a refresh names is never removed from under it, and an erasure deletes the moves and then the refreshes. Row level security is on, no runtime role holds a table privilege, and the backup role can read all three tables. The backup classification marks the refresh and move tables `exported` and the cursor `migration-recreated`, because the migration seeds its one row.
 
 ## Doors and settings
 
@@ -130,12 +133,12 @@ The event carries ids only. A step's output is ids, codes and counts. See [backg
 
 ## Gates and authority
 
-| Gate or rule                      | What it guards                                                                             | Fail-closed behaviour                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `TALENT_INTELLIGENCE_ENABLED`     | `createPersonProfileRefreshProvider` in `apps/workflows/src/lib/person-profile-refresh.ts` | Without the gate and `CRUSTDATA_API_KEY` the function answers `configuration_unavailable` and claims nothing. |
-| Active Member pair                | The two Member doors                                                                       | A wrong or inactive pair answers `actor_forbidden`.                                                           |
-| Company suppression               | Request, begin and record, for the request's Role                                          | A suppressed person is never asked and an answer for one is never stored.                                     |
-| Spend cap and refresh daily share | Begin                                                                                      | `cap_reached` and `daily_limit_reached` write nothing.                                                        |
+| Gate or rule                      | What it guards                                                                             | Fail-closed behaviour                                                                                                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TALENT_INTELLIGENCE_ENABLED`     | `createPersonProfileRefreshProvider` in `apps/workflows/src/lib/person-profile-refresh.ts` | Without the gate and `CRUSTDATA_API_KEY` the function answers `configuration_unavailable` and claims no request. It ends abandoned work only: crashed attempts and requests nobody worked in 14 days. |
+| Active Member pair                | The two Member doors                                                                       | A wrong or inactive pair answers `actor_forbidden`.                                                                                                                                                   |
+| Company suppression               | Request, begin and record, for the request's Role                                          | A suppressed person is never asked and an answer for one is never stored.                                                                                                                             |
+| Spend cap and refresh daily share | Begin                                                                                      | `cap_reached` and `daily_limit_reached` write nothing.                                                                                                                                                |
 
 ## Invariants
 

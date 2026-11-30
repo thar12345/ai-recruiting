@@ -375,3 +375,36 @@ test("no helper reads free text, a label or an enum type", async () => {
     ["reasonCodes"],
   );
 });
+
+test("an event holds the ids of a person, Role and Company without a foreign key, and the doors take the locks the record relies on", async () => {
+  const sql = await outcomeMigration();
+  const table = sql.slice(
+    sql.indexOf("create table app.outcome_events ("),
+    sql.indexOf("comment on table app.outcome_events"),
+  );
+  assert.deepEqual(
+    [...table.matchAll(/references (app\.[a-z_]+)/gu)].map((match) => match[1]),
+    ["app.outcome_events"],
+  );
+  assert.ok(
+    functionBody(sql, "project_outcome_events").includes(
+      "pg_catalog.pg_advisory_xact_lock(\n    pg_catalog.hashtextextended('outcome-events-projection', 0))",
+    ),
+    "every walk takes one advisory lock before it inserts",
+  );
+  const detach = functionBody(sql, "detach_person_from_outcome_events");
+  const cursorLock = detach.slice(
+    detach.indexOf("from app.outcome_projection_cursors"),
+    detach.indexOf("for update;"),
+  );
+  assert.deepEqual(
+    quotedWords(cursorLock).sort(),
+    [...outcomeEventSourceKinds].sort(),
+    "the erasure door takes every source cursor",
+  );
+  assert.ok(cursorLock.includes("order by cursor_row.source_kind"));
+  assert.ok(
+    detach.indexOf("for update;") < detach.indexOf("with locked as"),
+    "the cursor rows come before the person's events",
+  );
+});

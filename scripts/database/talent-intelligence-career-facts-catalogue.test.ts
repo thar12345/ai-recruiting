@@ -7,9 +7,9 @@ import {
   careerDatePrecisions,
   careerFactsBuildStatuses,
   careerFactsClaimActions,
-  careerFactsClaimExcludedMaximum,
   careerFactsClaimLimitMaximum,
   careerFactsClaimOutcomes,
+  careerFactsClaimScanLimitMaximum,
   careerFactsClaimReasons,
   careerFactsDeleteOutcomes,
   careerFactsExaCompanyIdMaximum,
@@ -22,6 +22,9 @@ import {
   careerFactsTextMaximum,
   careerFactsUnlinkedGroupLimitMaximum,
   careerFactsUnlinkedMinimumPeopleMaximum,
+  careerFactsWalkAdvanceOutcomes,
+  careerFactsWalkReadOutcomes,
+  careerFactsWalks,
   careerFactsWriteOutcomes,
   careerFactsYearMaximum,
   careerHistoryClaimKeys,
@@ -178,33 +181,23 @@ test("the claim names the domain's reasons and actions", async () => {
     await careerFactsMigration(),
     "claim_people_for_career_facts",
   );
-  const reasonStart = body.indexOf("'reason', case picked_row.band");
-  assert.notEqual(reasonStart, -1);
-  const reasonText = body.slice(
-    reasonStart,
-    body.indexOf("'profileSnapshotId'", reasonStart),
-  );
+  const words = (text: string) =>
+    Array.from(
+      text.matchAll(/(?:then|else) '([a-z_]+)'/gu),
+      (match) => match[1]!,
+    );
+  const reasonEnd = body.indexOf("as reason");
+  const reasonStart = body.lastIndexOf("case", reasonEnd);
+  assert.notEqual(reasonEnd, -1);
   assert.deepEqual(
-    unique(
-      Array.from(
-        reasonText.matchAll(/(?:then|else) '([a-z_]+)'/gu),
-        (match) => match[1]!,
-      ),
-    ),
+    unique(words(body.slice(reasonStart, reasonEnd))),
     sorted(careerFactsClaimReasons),
   );
-  const actionStart = body.indexOf("case\n        when state_row.has_facts");
-  const actionText = body.slice(
-    actionStart,
-    body.indexOf("as action", actionStart),
-  );
+  const actionEnd = body.indexOf("as action");
+  const actionStart = body.lastIndexOf("case", actionEnd);
+  assert.notEqual(actionEnd, -1);
   assert.deepEqual(
-    unique(
-      Array.from(
-        actionText.matchAll(/(?:then|else) '([a-z_]+)'/gu),
-        (match) => match[1]!,
-      ),
-    ),
+    unique(words(body.slice(actionStart, actionEnd))),
     sorted(careerFactsClaimActions),
   );
 });
@@ -214,7 +207,7 @@ test("every door answers the domain's outcomes and says so in its comment", asyn
   const doors = [
     [
       "claim_people_for_career_facts",
-      "private.claim_people_for_career_facts(integer, integer, date, uuid[])",
+      "private.claim_people_for_career_facts(integer, integer, integer, date, uuid)",
       careerFactsClaimOutcomes,
     ],
     [
@@ -229,8 +222,18 @@ test("every door answers the domain's outcomes and says so in its comment", asyn
     ],
     [
       "relink_person_employment_stints",
-      "private.relink_person_employment_stints(integer)",
+      "private.relink_person_employment_stints(integer, uuid)",
       careerFactsRelinkOutcomes,
+    ],
+    [
+      "read_career_facts_walk",
+      "private.read_career_facts_walk(text)",
+      careerFactsWalkReadOutcomes,
+    ],
+    [
+      "advance_career_facts_walk",
+      "private.advance_career_facts_walk(text, uuid, uuid)",
+      careerFactsWalkAdvanceOutcomes,
     ],
   ] as const;
   for (const [name, signature, outcomes] of doors) {
@@ -260,10 +263,35 @@ test("the doors' bounds are the domain's", async () => {
   assert.match(
     claim,
     new RegExp(
-      `cardinality\\(excluded_ids\\) > ${String(careerFactsClaimExcludedMaximum)}`,
+      `p_scan_limit not between 1 and ${String(careerFactsClaimScanLimitMaximum)}`,
       "u",
     ),
   );
+  // The claim reads its people through a window of at most the scan limit, after the cursor, and the
+  // cursor condition is a plain range of the key: a null cursor is the smallest uuid, never `is null or`.
+  assert.match(claim, /scan_window as materialized/u);
+  assert.match(
+    claim,
+    /person_row\.id > coalesce\(p_after, '00000000-0000-0000-0000-000000000000'::uuid\)/u,
+  );
+  assert.match(claim, /limit p_scan_limit/u);
+  assert.doesNotMatch(claim, /p_after is null/u);
+  // The relink takes its window of stints by primary key first, and reads an identifier only inside it.
+  const relink = functionBody(sql, "relink_person_employment_stints");
+  assert.equal(relink.match(/limit p_limit/gu)?.length, 1);
+  // The signature and the one cursor condition.
+  assert.equal(relink.match(/\bp_after\b/gu)?.length, 2);
+  assert.match(
+    relink,
+    /from app\.person_employment_stints as window_row\s+where window_row\.id > coalesce\(p_after, '00000000-0000-0000-0000-000000000000'::uuid\)\s+order by window_row\.id\s+limit p_limit/u,
+  );
+  assert.doesNotMatch(relink, /p_after is null/u);
+  assert.ok(
+    relink.indexOf("stint_window as materialized") <
+      relink.indexOf("app.market_company_identifiers"),
+    "the window is taken before an identifier is read",
+  );
+  assert.match(relink, /for update of stint_row skip locked/u);
   assert.match(
     functionBody(sql, "relink_person_employment_stints"),
     new RegExp(
@@ -340,6 +368,28 @@ test("the doors' bounds are the domain's", async () => {
       "u",
     ),
   );
+});
+
+test("the walk table and both walk doors name the domain's walks", async () => {
+  const sql = await careerFactsMigration();
+  assert.deepEqual(
+    wordsAfter(
+      tableBody(sql, "career_facts_walks"),
+      "career_facts_walks_walk_check",
+    ),
+    [...careerFactsWalks],
+  );
+  for (const name of ["read_career_facts_walk", "advance_career_facts_walk"]) {
+    assert.deepEqual(
+      wordsAfter(functionBody(sql, name), "p_walk not in"),
+      [...careerFactsWalks],
+      `${name} knows the same walks`,
+    );
+  }
+  // A cursor only moves forward, from the cursor a step started at.
+  const advance = functionBody(sql, "advance_career_facts_walk");
+  assert.match(advance, /p_to <= p_from/u);
+  assert.match(advance, /walk_row\.after_id is not distinct from p_from/u);
 });
 
 test("the claim projects exactly the keys the reader reads", async () => {

@@ -8,7 +8,7 @@ A tenure baseline says how long people usually stay at an employer: for one trac
 
 1. `compute-tenure-baselines-v1` runs every Monday. A round is one step. `runTenureBaselineBatch` in `packages/application/src/talent-intelligence/tenure-baseline.ts` calls `private.claim_tenure_baseline_groups` for at most 500 groups, leaving out the keys the run has set aside. A run ends after twenty rounds with `round_limit`.
 2. The claim is a predicate over `app.person_employment_stints`, not a queue. It takes no lock and writes nothing, and every write compares against current state, so a run that stops or a step that is retried claims again whatever is still due.
-3. A group is due when it has stays and no row (`missing`), when its row has a lower rule version (`rule_changed`), another policy version (`policy_changed`) or another fingerprint (`inputs_changed`), and when its row has no stays left (`empty`, the row is deleted). A row with a higher rule version is never due.
+3. A group is due when it has stays and no row (`missing`), when its row has a lower rule version (`rule_changed`), other run settings (`policy_changed`: the two minimums and the age limit, not any other policy setting) or another fingerprint (`inputs_changed`), and when its row has no stays left (`empty`, the row is deleted). A row with a higher rule version is never due.
 4. The fingerprint is the md5 of the histogram the row was computed from, so only the groups whose stays changed are recomputed.
 5. The claim orders `empty`, `missing`, `rule_changed`, `policy_changed` and `inputs_changed`, then the key.
 
@@ -76,7 +76,7 @@ The result carries the baseline it used or saw, so a figure never travels withou
 
 ## Data
 
-`app.tenure_baselines` has one row per group. It holds the level, the company or the band, the team, the status, the median in months (null exactly when `insufficient`), the stint count, the input fingerprint, the rule version, the policy version and the day it was computed. Partial unique indexes keep one row per company and team and one per band and team. The team `other` never has a row, and a row never has a stint count of 0. A row names no person, title or employer.
+`app.tenure_baselines` has one row per group. It holds the level, the company or the band, the team, the status, the median in months (null exactly when `insufficient`), the stint count, the input fingerprint, a digest of the run settings it was computed under, the rule version, the policy version and the day it was computed. Partial unique indexes keep one row per company and team and one per band and team. The team `other` never has a row, and a row never has a stint count of 0. A row names no person, title or employer.
 
 The row is aggregate and rebuildable. Row level security is on, no runtime role holds a table privilege, and the backup role can read it. The backup classification marks it `exported`, and the training dataset does not read it.
 
@@ -116,7 +116,8 @@ The job calls no provider, so it runs without `TALENT_INTELLIGENCE_ENABLED`. Sti
 ## Known gaps
 
 - The people are those Provena sourced, who were findable and in a role, so very short stays are under-counted.
-- Only completed stays count, so people who are still there pull nothing up and the median under-states the usual stay.
+- Only completed stays count, so people who are still there are left out and the median leans short.
+- A person who left and came back is one span, so the time away counts as tenure and leans the median long.
 - A redaction or a rebuild shows in the baselines at the next weekly run.
 - A company's band comes from the latest headcount on `app.market_companies` only.
 - No vendor tenure data is used, and no web door exists for a Member.

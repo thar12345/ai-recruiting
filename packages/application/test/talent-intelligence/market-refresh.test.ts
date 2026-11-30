@@ -32,6 +32,7 @@ const estimate = (
   manualRunsToday: 0,
   newsTaskCount: 0,
   remainingMicroUsd: 50_000_000,
+  scheduledRunPending: false,
   spentMicroUsd: 0,
   today: "2026-11-29",
   ...overrides,
@@ -105,6 +106,11 @@ describe("estimateMarketRefresh", () => {
         },
       },
       "already_running",
+    ],
+    [{ scheduledRunPending: true }, "scheduled_run_pending"],
+    [
+      { scheduledRunPending: true, manualRunsToday: 3 },
+      "scheduled_run_pending",
     ],
     [{ manualRunsToday: 3 }, "rate_limited"],
     [

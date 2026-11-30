@@ -686,9 +686,16 @@ function earlyJoinerRoundPart(
   if (reached !== undefined) {
     return { verdict: "no", namedStage, deciding: describe(reached) };
   }
-  const notYet = events.find(
-    (event) => event.rank <= rank && event.announcedOn > bounds.latest,
+  // The stage can only be shown not to be reached when no event of that rank or above could fall before the
+  // start: one inside the start's own month or year leaves the answer open, whatever follows it.
+  const reachedWithinStart = events.some(
+    (event) => event.rank >= rank && event.announcedOn <= bounds.latest,
   );
+  const notYet = reachedWithinStart
+    ? undefined
+    : events.find(
+        (event) => event.rank <= rank && event.announcedOn > bounds.latest,
+      );
   if (notYet !== undefined) {
     return { verdict: "yes", namedStage, deciding: describe(notYet) };
   }

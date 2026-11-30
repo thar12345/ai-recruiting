@@ -21,8 +21,10 @@ import {
  * writes nothing to any database and prints no text the model wrote beyond codes and the addresses its
  * search returned.
  *
- * Preview is the default: nothing is called and nothing is spent. `--execute` calls the provider, and
- * stops before a call that could take the run past the spend limit.
+ * Preview is the default: nothing is called and nothing is spent. `--execute` calls the provider. The
+ * spend limit is a gate before each call and not a cap on a call: a call starts only while what is spent
+ * plus a $0.50 allowance for it is within the limit, and nothing bounds what one call then costs, so the
+ * total can pass the limit by the excess of one call over the allowance, and no more than one call.
  */
 
 export const marketNewsCheckLimits = Object.freeze({
@@ -31,7 +33,10 @@ export const marketNewsCheckLimits = Object.freeze({
   subjects: 5,
   /** The longest research window, in days: the daily task's own lookback. */
   windowDays: 90,
-  /** What one call may reserve under the daily cap: the check stops before it could pass the limit. */
+  /**
+   * The worker's per-call reservation under the daily cap. A call starts only while the amount spent
+   * plus this stays within the limit; the call's real cost is not bounded by it.
+   */
   callReserveUsd: 0.5,
 });
 
@@ -284,9 +289,11 @@ function windowDays(subject: MarketNewsCheckSubject): number {
 
 /**
  * Runs the check. Each subject is researched once, in order. Before a call, the run stops if what is
- * spent plus the reserve of one call would pass the limit, and every later subject is `not_run`. A call
- * that returns no usable usage counts at its reserve. The answer is read against the contract and
- * grounded with the daily task's own rules and company scope.
+ * spent plus the reserve of one call would pass the limit, and every later subject is `not_run`. That is
+ * a gate and not a cap: a call that costs more than the reserve takes the total past the limit by the
+ * excess, and the gate then stops every later call. A call that returns no usable usage counts at its
+ * reserve. The answer is read against the contract and grounded with the daily task's own rules and
+ * company scope.
  */
 export async function runMarketNewsCheck(
   options: Readonly<{
@@ -475,14 +482,10 @@ export function formatMarketNewsCheckPreview(
   maximumUsd: number,
 ): readonly string[] {
   const reserve = marketNewsCheckLimits.callReserveUsd;
-  const calls = Math.min(
-    subjects.length,
-    Math.floor(maximumUsd / reserve + 1e-9),
-  );
   return Object.freeze([
     "Preview. No call is made and nothing is spent. Add --execute to run the check.",
     `${subjects.length} ${subjects.length === 1 ? "company" : "companies"}, one research call each, at most ${marketNewsCheckLimits.windowDays} days a window.`,
-    `Each call reserves $${reserve.toFixed(2)}; with a limit of $${maximumUsd.toFixed(2)} the run makes at most ${calls} ${calls === 1 ? "call" : "calls"}.`,
+    `A call starts only while what is spent plus $${reserve.toFixed(2)} stays within the limit of $${maximumUsd.toFixed(2)}. The limit gates each call and does not cap one: a call dearer than $${reserve.toFixed(2)} can take the total past it by the excess, and then no further call starts.`,
     ...subjects.map(
       (subject, index) =>
         `Subject ${index + 1}: ${subject.from} to ${subject.to}, ${subject.expected.length} expected event${subject.expected.length === 1 ? "" : "s"}.`,
