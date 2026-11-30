@@ -70,6 +70,8 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const roleTargetRankingIntegrationModule =
+  "./apps/workflows/testkit/verify-role-target-ranking-integration.ts";
 const sourcingChatIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const sourcingRunIntegrationModule =
@@ -1392,6 +1394,18 @@ async function verifyRoleBrainDiff(): Promise<void> {
   );
 }
 
+/** Rank a fixture Role from its brief to its list through the real dispatcher
+ * and worker; it reads stored rows only and calls no provider. */
+async function verifyRoleTargetRanking(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "role-target-ranking",
+    integrationModuleArguments(
+      roleTargetRankingIntegrationModule,
+      "verifyRoleTargetRankingIntegration",
+    ),
+  );
+}
+
 /** Run persisted chat turns through the real dispatcher and worker with a fake
  * agent and fake tool ports. */
 async function verifySourcingChat(): Promise<void> {
@@ -1662,6 +1676,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
+    await verifyRoleTargetRanking();
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();

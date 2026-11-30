@@ -19,6 +19,7 @@ export const workflowRuntimeChecks = [
   "company-brain-retry-dispatch",
   "role-brain-generation",
   "role-brain-diff",
+  "role-target-ranking",
   "sourcing-chat",
   "sourcing-run",
   "enrichment",
