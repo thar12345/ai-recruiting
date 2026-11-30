@@ -178,6 +178,8 @@ import type {
   MarketOpennessMemberPort,
   MarketOpennessWorkerPort,
   OutcomeProjectionWorkerPort,
+  OutcomeStatsMemberPort,
+  OutcomeStatsWorkerPort,
   PersonCareerFactsWorkerPort,
   PersonProfileRefreshMemberPort,
   PersonProfileRefreshWorkerPort,
@@ -381,6 +383,7 @@ import {
   createMarketOpennessRepository,
   createMarketRefreshRepository,
   createOutcomeEventsRepository,
+  createOutcomeStatsRepository,
   createPersonCareerFactsRepository,
   createPersonProfileRefreshRepository,
   createRoleTalentStudyRepository,
@@ -661,6 +664,8 @@ export interface Database
     MarketOpennessMemberPort,
     MarketOpennessWorkerPort,
     OutcomeProjectionWorkerPort,
+    OutcomeStatsMemberPort,
+    OutcomeStatsWorkerPort,
     PersonCareerFactsWorkerPort,
     PersonProfileRefreshMemberPort,
     PersonProfileRefreshWorkerPort,
@@ -1409,6 +1414,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const outcomeEvents = createOutcomeEventsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const outcomeStats = createOutcomeStatsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6753,6 +6762,90 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return outcomeEvents.restampOutcomeEvents(...arguments_);
+    },
+    loadOutcomeFunnelForRole: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadOutcomeFunnelForRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadOutcomeFunnelForRole(...arguments_);
+    },
+    loadCompanyOutcomesForRole: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadCompanyOutcomesForRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadCompanyOutcomesForRole(...arguments_);
+    },
+    loadRejectReasonsForRole: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadRejectReasonsForRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadRejectReasonsForRole(...arguments_);
+    },
+    loadClientSaidVersusDid: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadClientSaidVersusDid"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadClientSaidVersusDid(...arguments_);
+    },
+    loadTalentRoleKindInputs: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadTalentRoleKindInputs"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadTalentRoleKindInputs(...arguments_);
+    },
+    recordTalentRoleKinds: async (
+      ...arguments_: Parameters<OutcomeStatsWorkerPort["recordTalentRoleKinds"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.recordTalentRoleKinds(...arguments_);
+    },
+    loadOutcomeFunnelForRoleForMember: async (
+      ...arguments_: Parameters<
+        OutcomeStatsMemberPort["loadOutcomeFunnelForRoleForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return outcomeStats.loadOutcomeFunnelForRoleForMember(...arguments_);
+    },
+    loadCompanyOutcomesForRoleForMember: async (
+      ...arguments_: Parameters<
+        OutcomeStatsMemberPort["loadCompanyOutcomesForRoleForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return outcomeStats.loadCompanyOutcomesForRoleForMember(...arguments_);
+    },
+    loadRejectReasonsForRoleForMember: async (
+      ...arguments_: Parameters<
+        OutcomeStatsMemberPort["loadRejectReasonsForRoleForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return outcomeStats.loadRejectReasonsForRoleForMember(...arguments_);
+    },
+    loadClientSaidVersusDidForMember: async (
+      ...arguments_: Parameters<
+        OutcomeStatsMemberPort["loadClientSaidVersusDidForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return outcomeStats.loadClientSaidVersusDidForMember(...arguments_);
     },
     estimateMarketRefresh: async (
       ...arguments_: Parameters<MarketRefreshWebPort["estimateMarketRefresh"]>

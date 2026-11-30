@@ -27,6 +27,10 @@ export {
   type OutcomeEventsQueryExecutor,
 } from "./outcome-events-repository.ts";
 export {
+  createOutcomeStatsRepository,
+  type OutcomeStatsQueryExecutor,
+} from "./outcome-stats-repository.ts";
+export {
   createPersonProfileRefreshRepository,
   type PersonProfileRefreshQueryExecutor,
 } from "./profile-refresh-repository.ts";
