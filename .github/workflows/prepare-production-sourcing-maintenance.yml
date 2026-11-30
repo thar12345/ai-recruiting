@@ -21,6 +21,7 @@ on:
           - company_brain
           - chat_sourcing_exa
           - client_mailbox_production
+          - linkedin
       confirm_project_ref:
         description: Exact production Supabase project reference
         required: true

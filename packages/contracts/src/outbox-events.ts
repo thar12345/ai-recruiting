@@ -40,6 +40,76 @@ export const outboxEventEnvelopeSchema = z
 
 export type OutboxEventEnvelope = z.infer<typeof outboxEventEnvelopeSchema>;
 
+export const linkedInAdmissionRequestedEventName =
+  "provena/linkedin.admission.requested.v1" as const;
+export const linkedInEnrollmentAdmittedEventName =
+  "provena/linkedin.enrollment.admitted.v1" as const;
+export const linkedInStagePrepareRequestedEventName =
+  "provena/linkedin.stage.prepare.requested.v1" as const;
+
+/**
+ * Admission wakes name one membership or the Role whose eligible pool must be
+ * rechecked. Candidate profiles, copy and sender credentials stay in PostgreSQL.
+ */
+export const linkedInAdmissionRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      companyId: z.uuid(),
+      membershipId: z.uuid().nullable(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict()
+    .refine(
+      (value) => value.recordId === (value.membershipId ?? value.roleId),
+      {
+        message: "recordId must identify the admission membership or Role",
+        path: ["recordId"],
+      },
+    );
+
+/** A committed enrollment wakes downstream preparation by its immutable ID. */
+export const linkedInEnrollmentAdmittedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.uuid(),
+      companyId: z.uuid(),
+      enrollmentId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict()
+    .refine((value) => value.recordId === value.enrollmentId, {
+      message: "recordId must identify the admitted enrollment",
+      path: ["recordId"],
+    });
+
+/** Stage configuration is reloaded under the durable stage ID before I/O. */
+export const linkedInStagePrepareRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+      stageId: z.uuid(),
+    })
+    .strict()
+    .refine((value) => value.recordId === value.stageId, {
+      message: "recordId must identify the provider stage",
+      path: ["recordId"],
+    });
+
+export type LinkedInAdmissionRequestedEnvelope = z.infer<
+  typeof linkedInAdmissionRequestedEnvelopeSchema
+>;
+export type LinkedInEnrollmentAdmittedEnvelope = z.infer<
+  typeof linkedInEnrollmentAdmittedEnvelopeSchema
+>;
+export type LinkedInStagePrepareRequestedEnvelope = z.infer<
+  typeof linkedInStagePrepareRequestedEnvelopeSchema
+>;
+
 /**
  * Company creation, explicit retries, and fenced recovery produce this event.
  * `recordId` is the pending Company Brain `app.job_runs.id`; `causationId`
@@ -668,6 +738,21 @@ export type CalcomConnectionSetupRequestedEnvelope = z.infer<
   typeof calcomConnectionSetupRequestedEnvelopeSchema
 >;
 
+export const landingSearchNotifyRequestedEventName =
+  "provena/landing-search.notify.requested.v1" as const;
+
+/** The intake door enqueues only the request row id. Contact details stay in PostgreSQL. */
+export const landingSearchNotifyRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
 export const calcomBookingAlertRequestedEventName =
   "provena/calcom.booking.alert.requested.v1" as const;
 
@@ -691,6 +776,19 @@ export type CalcomBookingAlertRequestedEnvelope = z.infer<
   typeof calcomBookingAlertRequestedEnvelopeSchema
 >;
 
+export type LinkedInReplySendRequestedEnvelope = z.infer<
+  typeof linkedInReplySendRequestedEnvelopeSchema
+>;
+
+export const linkedInReplySendRequestedEventName =
+  "provena/linkedin-reply.send.requested.v1" as const;
+/**
+ * `recordId` is the `app.linkedin_triage_replies.id`. The Member's text, the
+ * original sender account and the provider conversation are frozen on that row
+ * before the event exists; the event carries none of them.
+ */
+export const linkedInReplySendRequestedEnvelopeSchema =
+  triageClassificationRunRequestedEnvelopeSchema;
 export const interestedReplyNotifyRequestedEventName =
   "provena/interested-reply.notify.requested.v1" as const;
 
@@ -863,6 +961,11 @@ const outboxEventRegistrySource = {
     schema: autonomousSourcingTargetListBuildRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [landingSearchNotifyRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: landingSearchNotifyRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/calcom.booking.alert.requested.v1": Object.freeze({
     lane: "integration",
     schema: calcomBookingAlertRequestedEnvelopeSchema,
@@ -901,6 +1004,26 @@ const outboxEventRegistrySource = {
   "provena/linkedin-import.requested.v1": Object.freeze({
     lane: "bulk",
     schema: linkedinImportRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [linkedInAdmissionRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: linkedInAdmissionRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [linkedInEnrollmentAdmittedEventName]: Object.freeze({
+    lane: "integration",
+    schema: linkedInEnrollmentAdmittedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [linkedInReplySendRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: linkedInReplySendRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [linkedInStagePrepareRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: linkedInStagePrepareRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [marketCompanyRefreshRequestedEventName]: Object.freeze({

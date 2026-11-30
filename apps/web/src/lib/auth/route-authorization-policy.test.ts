@@ -36,6 +36,7 @@ describe("web authorization inventory", () => {
       "connect/calcom/[token]/page.tsx",
       "connect/email/[token]/page.tsx",
       "connect/email/admin/[token]/page.tsx",
+      "connect/linkedin/[token]/page.tsx",
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 
@@ -85,7 +86,6 @@ describe("web authorization inventory", () => {
 
   it("requires every Route Handler to enter the reviewed route matrix", () => {
     expect(relativeFiles(appDirectory, (name) => name === "route.ts")).toEqual([
-      "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
       "api/beta/autonomous-sourcing/[roleId]/profile/route.ts",
       "api/chat/conversations/[conversationId]/jobs/route.ts",
       "api/chat/conversations/[conversationId]/packs/[packId]/route.ts",
@@ -97,6 +97,7 @@ describe("web authorization inventory", () => {
       "api/roles/[roleId]/candidates/detail/route.ts",
       "api/roles/[roleId]/role-brain/status/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
+      "api/search-requests/route.ts",
       "api/sending-domain-suggestions/route.ts",
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
@@ -135,25 +136,6 @@ describe("web authorization inventory", () => {
     expect(guard).toBeLessThan(source.indexOf("await request.json()"));
     expect(guard).toBeLessThan(
       source.indexOf("await requestSendingOrderCheck("),
-    );
-  });
-
-  it("guards the private export attachment before resolving params or opening resources", () => {
-    const source = readFileSync(
-      path.join(
-        appDirectory,
-        "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
-      ),
-      "utf8",
-    );
-    expect(source).toContain(
-      'import { requireActiveMember } from "@/lib/auth/require-member";',
-    );
-    expect(source.indexOf("await requireActiveMember()")).toBeLessThan(
-      source.indexOf("await context.params"),
-    );
-    expect(source.indexOf("await requireActiveMember()")).toBeLessThan(
-      source.indexOf("database = createDatabase("),
     );
   });
 
@@ -487,6 +469,7 @@ describe("web authorization inventory", () => {
       "features/chat/sourcing-brief-actions.ts",
       "features/companies/client-stage-actions.ts",
       "features/companies/company-creation-actions.ts",
+      "features/companies/company-linkedin-incident-actions.ts",
       "features/companies/company-logo-actions.ts",
       "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",
@@ -494,13 +477,15 @@ describe("web authorization inventory", () => {
       "features/company-brain/company-brain-actions.ts",
       "features/market-signals/market-signals-actions.ts",
       "features/outreach/campaign-review-actions.ts",
+      "features/outreach/client-linkedin-actions.ts",
       "features/outreach/client-mailbox-actions.ts",
       "features/outreach/company-sending-actions.ts",
       "features/outreach/enrichment-actions.ts",
-      "features/outreach/heyreach-export-actions.ts",
-      "features/outreach/heyreach-export-preview-actions.ts",
+      "features/outreach/linkedin-control-actions.ts",
+      "features/outreach/linkedin-sequence-actions.ts",
       "features/outreach/member-sending-control-actions.ts",
       "features/outreach/members-actions.ts",
+      "features/outreach/public-linkedin-actions.ts",
       "features/outreach/public-mailbox-actions.ts",
       "features/outreach/publish-selection-actions.ts",
       "features/outreach/resume-mailbox-sends-actions.ts",
@@ -516,11 +501,14 @@ describe("web authorization inventory", () => {
       "features/roles/role-scheduling-actions.ts",
       "features/roles/sourcing-calibration-actions.ts",
       "features/settings/member-actions.ts",
+      "features/tasks/linkedin-task-actions.ts",
       "features/tasks/tasks-actions.ts",
       "features/triage/submission-correction-actions.ts",
       "features/triage/submission-delivery-actions.ts",
       "features/triage/triage-actions.ts",
       "features/triage/triage-decision-actions.ts",
+      "features/triage/triage-linkedin-reply-actions.ts",
+      "features/triage/triage-linkedin-review-actions.ts",
       "features/triage/triage-reply-actions.ts",
       "features/triage/triage-submit-actions.ts",
       "features/triage/triage-unmatched-actions.ts",
@@ -551,17 +539,19 @@ describe("web authorization inventory", () => {
       "features/company-brain/company-brain-actions.ts",
       "features/companies/client-stage-actions.ts",
       "features/companies/company-creation-actions.ts",
+      "features/companies/company-linkedin-incident-actions.ts",
       "features/companies/company-logo-actions.ts",
       "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
       "features/market-signals/market-signals-actions.ts",
       "features/outreach/campaign-review-actions.ts",
+      "features/outreach/client-linkedin-actions.ts",
       "features/outreach/client-mailbox-actions.ts",
       "features/outreach/company-sending-actions.ts",
       "features/outreach/enrichment-actions.ts",
-      "features/outreach/heyreach-export-actions.ts",
-      "features/outreach/heyreach-export-preview-actions.ts",
+      "features/outreach/linkedin-control-actions.ts",
+      "features/outreach/linkedin-sequence-actions.ts",
       "features/outreach/member-sending-control-actions.ts",
       "features/outreach/members-actions.ts",
       "features/outreach/publish-selection-actions.ts",
@@ -578,11 +568,14 @@ describe("web authorization inventory", () => {
       "features/roles/role-scheduling-actions.ts",
       "features/roles/sourcing-calibration-actions.ts",
       "features/settings/member-actions.ts",
+      "features/tasks/linkedin-task-actions.ts",
       "features/tasks/tasks-actions.ts",
       "features/triage/submission-correction-actions.ts",
       "features/triage/submission-delivery-actions.ts",
       "features/triage/triage-actions.ts",
       "features/triage/triage-decision-actions.ts",
+      "features/triage/triage-linkedin-reply-actions.ts",
+      "features/triage/triage-linkedin-review-actions.ts",
       "features/triage/triage-reply-actions.ts",
       "features/triage/triage-submit-actions.ts",
       "features/triage/triage-unmatched-actions.ts",

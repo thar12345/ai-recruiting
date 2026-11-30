@@ -12,10 +12,7 @@ import {
   companyBrainResearchJsonSchema,
   companyBrainResearchSectionNames,
 } from "../../packages/contracts/src/company-brain-research.js";
-import {
-  MAX_SCHEMA_REVISION,
-  MINIMUM_RUNTIME_SCHEMA_REVISION,
-} from "../../packages/database/src/schema-compatibility.js";
+import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import {
   planReviewedPromptLifecycle,
   reviewedLocalPrompts,
@@ -23,6 +20,11 @@ import {
   selectReviewedLocalPrompts,
   type PromptLifecycleRepository,
 } from "./ai-prompts.js";
+
+// The ledger floor the autonomous sourcing and market migrations recorded when
+// they were written. A later revision may raise the floor, but these files keep
+// the value they shipped with.
+const autonomousSourcingLedgerFloor = "20261117030958";
 
 const promptId = "b7000000-0000-4000-8000-000000000003";
 const expected = reviewedLocalPrompts.find((row) => row.id === promptId)!;
@@ -291,7 +293,7 @@ test("the autonomous sourcing target companies prompt version 1 is the reviewed 
   assert.match(
     migration,
     new RegExp(
-      `values \\('20261121065835', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      `values \\('20261121065835', '${autonomousSourcingLedgerFloor}', null\\);`,
       "u",
     ),
   );
@@ -402,7 +404,7 @@ test("the autonomous sourcing learning prompt is pinned to the reviewed inactive
   assert.match(
     migration,
     new RegExp(
-      `values \\('20261121232126', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      `values \\('20261121232126', '${autonomousSourcingLedgerFloor}', null\\);`,
       "u",
     ),
   );
@@ -534,7 +536,7 @@ test("the market news research prompt is pinned to the reviewed inactive seed", 
   assert.match(
     migration,
     new RegExp(
-      `values \\('20261123072852', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      `values \\('20261123072852', '${autonomousSourcingLedgerFloor}', null\\);`,
       "u",
     ),
   );
@@ -1121,7 +1123,7 @@ for (const activation of autonomousActivations) {
     assert.match(
       migration,
       new RegExp(
-        `values \\('${activation.revision}', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+        `values \\('${activation.revision}', '${autonomousSourcingLedgerFloor}', null\\);`,
         "u",
       ),
     );
@@ -1398,7 +1400,7 @@ test("the feedback prompts activation is data only and keeps the ledger floor", 
   assert.match(
     migration,
     new RegExp(
-      `values \\('20261123132103', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      `values \\('20261123132103', '${autonomousSourcingLedgerFloor}', null\\);`,
       "u",
     ),
   );
@@ -1597,7 +1599,7 @@ test("the feedback prompts migration is data only and keeps the ledger floor", (
   assert.match(
     migration,
     new RegExp(
-      `values \\('20261122031757', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      `values \\('20261122031757', '${autonomousSourcingLedgerFloor}', null\\);`,
       "u",
     ),
   );

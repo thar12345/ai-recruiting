@@ -1,10 +1,32 @@
 import { randomUUID } from "node:crypto";
+import { createPollLinkedInInbox } from "../../../inngest/poll-linkedin-inbox";
+import { createHeyReachInboxPolling } from "../../../lib/heyreach-inbox";
+import {
+  createAdmitLinkedInCandidates,
+  createRequestLinkedInEnrollmentStage,
+} from "../../../inngest/admit-linkedin-candidates";
+import { createPrepareLinkedInStage } from "../../../inngest/prepare-linkedin-stage";
+import { createHeyReachStagePreparation } from "../../../lib/heyreach-stage-preparation";
+import { createProcessLinkedInControls } from "../../../inngest/process-linkedin-controls";
+import { createHeyReachControls } from "../../../lib/heyreach-controls";
+import { createDeliverLinkedInActions } from "../../../inngest/deliver-linkedin-actions";
+import { createObserveLinkedInDelivery } from "../../../inngest/observe-linkedin-delivery";
+import {
+  createHeyReachPositiveDelivery,
+  heyReachDeliveryObservationProvider,
+} from "../../../lib/heyreach-delivery";
+import {
+  createSendLinkedInReply,
+  createSweepLinkedInReplies,
+} from "../../../inngest/send-linkedin-reply";
+import { createHeyReachManualReply } from "../../../lib/heyreach-manual-reply";
 import {
   loadWorkflowsConfig,
   type WorkflowsConfig,
 } from "@provena/config/workflows";
 import type { NextRequest } from "next/server";
 import { serve } from "inngest/next";
+import { createHeyReachAccountHealth } from "../../../lib/heyreach-account-health";
 import {
   createDatabase,
   sendingDayAuthorizationStoreFor,
@@ -130,6 +152,7 @@ import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-conne
 import { createProcessCalcomInbox } from "../../../inngest/process-calcom-inbox";
 import { createRaiseUnbookedCandidateTasks } from "../../../inngest/raise-unbooked-candidate-tasks";
 import { createReconcileCalcomBookings } from "../../../inngest/reconcile-calcom-bookings";
+import { createNotifyLandingSearchRequest } from "../../../inngest/notify-landing-search-request";
 import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-booking";
 import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
@@ -137,7 +160,11 @@ import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
 import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
 import { createSlackThreadRuntime } from "../../../lib/slack-threads";
 import { createProvisionSlackChannel } from "../../../inngest/provision-slack-channel";
-import { createInternalSlack, createSlack } from "../../../lib/slack";
+import {
+  createInternalSlack,
+  createLandingSearchSlack,
+  createSlack,
+} from "../../../lib/slack";
 import { createInterestedReplyAlertPorts } from "../../../lib/interested-reply-alert";
 import {
   createSendingInfrastructure,
@@ -321,6 +348,11 @@ function createHandlers(config: WorkflowsConfig) {
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
   const triageReply = createTriageReplySendPort(config, { fetchApi: fetch });
+  const linkedInReply = {
+    store: database,
+    idempotency: providerIdempotencyFor(database),
+    ...createHeyReachManualReply(config, fetch),
+  };
   const clientMailboxProviders = createClientMailboxProviders(config);
   const calcom = createCalcomRuntime(config, database);
   const sendingInfrastructure = createSendingInfrastructure(config, {
@@ -426,6 +458,9 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
+  // Null provider unless HEYREACH_DELIVERY_ENABLED, key and workspace are all
+  // set; both workers then return `disabled` without claiming anything.
+  const linkedInDelivery = createHeyReachPositiveDelivery(config, fetch);
   return {
     database,
     // Handed back so a test can read which adapters were composed.
@@ -448,13 +483,46 @@ function createHandlers(config: WorkflowsConfig) {
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
+        createAdmitLinkedInCandidates(client, database),
+        createRequestLinkedInEnrollmentStage(client, database),
+        createPrepareLinkedInStage(client, {
+          repository: database,
+          idempotency: providerIdempotencyFor(database),
+          ...createHeyReachStagePreparation(config, fetch),
+        }),
+        createProcessLinkedInControls(client, {
+          store: database,
+          ...createHeyReachControls(config, fetch),
+        }),
+        createDeliverLinkedInActions(client, {
+          store: database,
+          idempotency: providerIdempotencyFor(database),
+          ...linkedInDelivery,
+        }),
+        createObserveLinkedInDelivery(client, {
+          store: database,
+          provider: heyReachDeliveryObservationProvider(linkedInDelivery),
+          workspaceId: linkedInDelivery.workspaceId,
+        }),
+        createPollLinkedInInbox(client, {
+          store: database,
+          ...createHeyReachInboxPolling(config, fetch),
+        }),
+        createSendLinkedInReply(client, linkedInReply),
+        createSweepLinkedInReplies(client, linkedInReply),
         createReconcileProvider(
           client,
           database,
           sendingInfrastructure,
           undefined,
           crustDiscovery,
-          { observeSendingOnly: config.sendingScopedAcceptance !== undefined },
+          {
+            observeSendingOnly: config.sendingScopedAcceptance !== undefined,
+            linkedInHealth: {
+              repository: database,
+              ...createHeyReachAccountHealth(config, fetch),
+            },
+          },
         ),
         createReconcileSending(
           client,
@@ -691,6 +759,15 @@ function createHandlers(config: WorkflowsConfig) {
           slack,
           channelId: config.slackBookingAlertChannelId ?? null,
           appOrigin: config.appOrigin,
+          claimToken: randomUUID,
+        }),
+        createNotifyLandingSearchRequest(client, {
+          store: database,
+          slack: createLandingSearchSlack(config, { fetchApi: fetch }),
+          channelId:
+            config.slackBotToken === undefined
+              ? null
+              : (config.slackSearchRequestChannelId ?? null),
           claimToken: randomUUID,
         }),
         createRaiseUnbookedCandidateTasks(client, database),

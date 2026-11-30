@@ -7,6 +7,7 @@ const operationalPaths = new Set(["/api/health", "/api/ready"]);
  * JSON 401 would answer Slack's retry loop instead.
  */
 const providerIngressPaths = new Set(["/api/slack/events"]);
+const publicIntakePaths = new Set(["/api/search-requests"]);
 const publicSessionPaths = new Set(["/", "/auth/callback", "/not-authorized"]);
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
@@ -56,15 +57,18 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (
     isStaticPath(pathname) ||
     operationalPaths.has(pathname) ||
-    providerIngressPaths.has(pathname)
+    providerIngressPaths.has(pathname) ||
+    publicIntakePaths.has(pathname)
   ) {
     return NextResponse.next();
   }
 
   // These exact leaves use distinct, expiring database capabilities rather
-  // than a Provena Member session. Neither prefix opens other product routes.
+  // than a Provena Member session. No prefix opens other product routes.
   if (
-    /^\/connect\/email\/(?:admin\/)?[A-Za-z0-9_-]{43}$/u.test(pathname) ||
+    /^\/connect\/(?:email\/(?:admin\/)?|linkedin\/)[A-Za-z0-9_-]{43}$/u.test(
+      pathname,
+    ) ||
     /^\/connect\/calcom\/(?:[A-Za-z0-9_-]{43}|callback)$/u.test(pathname)
   ) {
     const response = NextResponse.next();
@@ -140,6 +144,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
 export const config = {
   matcher: [
-    "/((?!_next/|brand/|landing-assets/|api/health$|api/ready$|api/slack/events$).*)",
+    "/((?!_next/|brand/|landing-assets/|api/health$|api/ready$|api/slack/events$|api/search-requests$).*)",
   ],
 };

@@ -180,6 +180,9 @@ export type ReleaseSafetyReason =
   | "day_not_authorized"
   | "outside_window"
   | "suppression_found"
+  | "prior_role_contact"
+  | "concurrent_outreach"
+  | "outcome_uncertain"
   | "connection_unavailable"
   | "unavailable";
 

@@ -155,6 +155,8 @@ function submitRefusalText(
       return t("actions.reason.submission_in_flight");
     case "intro_already_sent":
       return t("actions.reason.intro_already_sent");
+    case "channel_unsupported":
+      return t("actions.reason.submit_channel_unsupported");
     case "role_brain_unapproved":
       return t("submit.roleBrainUnapproved");
     case "draft_not_usable":

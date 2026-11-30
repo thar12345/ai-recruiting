@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 90;
+export const workflowRuntimeFunctionCount = 100;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -90,6 +90,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
   Object.freeze([
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
+    ["admit-linkedin-candidates-v1", 2],
     ["advance-autonomous-sourcing-v1", 1],
     ["backfill-market-headcount-v1", 2],
     ["backfill-market-headcount-v1-failure", 1],
@@ -101,6 +102,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["confirm-autonomous-sourcing-target-company-v1", 1],
     ["confirm-autonomous-sourcing-target-company-v1-failure", 1],
     ["connect-client-mailboxes-v1", 1],
+    ["deliver-linkedin-actions-v1", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
@@ -140,8 +142,13 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
+    ["notify-landing-search-request-v1", 2],
+    ["observe-linkedin-delivery-v1", 1],
+    ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
     ["process-calcom-inbox-v1", 2],
+    ["prepare-linkedin-stage-v1", 2],
+    ["process-linkedin-controls-v1", 1],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
     ["provision-role-sending-v1", 2],
@@ -162,6 +169,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["renew-sending-days-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1-failure", 1],
+    ["request-linkedin-enrollment-stage-v1", 2],
     ["rescore-sourcing-run-v1", 1],
     ["rescore-sourcing-run-v1-failure", 1],
     ["research-market-news-v1", 1],
@@ -170,10 +178,12 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["respond-sourcing-chat-v1-failure", 1],
     ["run-autonomous-sourcing-cycle-v1", 1],
     ["run-autonomous-sourcing-cycle-v1-failure", 1],
+    ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
     ["setup-calcom-connection-v1", 2],
     ["stop-enrollment-v1", 2],
+    ["sweep-linkedin-replies-v1", 1],
     ["sync-slack-threads-v1", 1],
     ["update-autonomous-sourcing-learnings-v1", 1],
     ["update-autonomous-sourcing-learnings-v1-failure", 1],

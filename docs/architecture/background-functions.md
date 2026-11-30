@@ -49,42 +49,52 @@ Schedules are in each function definition.
 
 ## Enrichment and sending
 
-| Id                                | Trigger                                    | Purpose                                                                                                              |
-| --------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `enrich-publication-v1`           | `publication.enrich.requested.v1`          | Fan out per-member enrichment work.                                                                                  |
-| `enrich-campaign-member-v1` F     | `campaign-member.enrich.requested.v1`      | Enrich one member under SQL admission. Not an outbox event; schema in `packages/contracts/src/enrichment-events.ts`. |
-| `draft-campaign-copy-v1` F        | `campaign-copy.draft.requested.v1`         | AI sequence draft.                                                                                                   |
-| `provision-role-sending-v1`       | `role-sending.setup` and `.mailbox` events | Order a done-for-you domain or mailbox.                                                                              |
-| `connect-client-mailboxes-v1`     | cron                                       | Advance durable Google connection or disconnect intent, then observe newly connected accounts.                       |
-| `launch-campaign-v1` F            | `provider-campaign.launch.requested.v1`    | Create inactive provider campaigns.                                                                                  |
-| `join-ready-sending-mailboxes-v1` | cron                                       | Join ready mailboxes to campaigns.                                                                                   |
-| `execute-provider-command-v1` F   | `provider-command.execute.requested.v1`    | Ordered campaign controls and day authorization.                                                                     |
-| `renew-sending-days-v1`           | cron                                       | Renew current sending-day authorizations.                                                                            |
-| `release-sends-v1`                | cron                                       | Recover open batches, then release new leads.                                                                        |
-| `stop-enrollment-v1`              | `enrollment.stop` and `.resume` events     | Lead-level stop or resume at the provider.                                                                           |
-| `recover-scoped-sending-stops-v1` | cron                                       | Recover scoped-sending stop obligations.                                                                             |
-| `reconcile-provider-v1`           | `provider.reconcile.requested.v1`, cron    | Provider probes, mailbox observation and configuration alignment, enrichment recovery.                               |
-| `reconcile-sending-v1`            | `sending.reconcile.requested.v1`, cron     | Full sending recovery owner, including triage sweeps.                                                                |
-| `process-webhook-inbox-v1`        | `webhook.process.requested.v1`, cron       | Reduce Instantly deliveries from `app.webhook_inbox`.                                                                |
-| `redact-webhook-payloads-v1`      | cron                                       | Redact expired webhook payloads and outbound evidence.                                                               |
+| Id                                     | Trigger                                     | Purpose                                                                                                                  |
+| -------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `enrich-publication-v1`                | `publication.enrich.requested.v1`           | Fan out per-member enrichment work.                                                                                      |
+| `enrich-campaign-member-v1` F          | `campaign-member.enrich.requested.v1`       | Enrich one member under SQL admission. Not an outbox event; schema in `packages/contracts/src/enrichment-events.ts`.     |
+| `draft-campaign-copy-v1` F             | `campaign-copy.draft.requested.v1`          | AI sequence draft.                                                                                                       |
+| `provision-role-sending-v1`            | `role-sending.setup` and `.mailbox` events  | Order a done-for-you domain or mailbox.                                                                                  |
+| `connect-client-mailboxes-v1`          | cron                                        | Advance durable Google connection or disconnect intent, then observe newly connected accounts.                           |
+| `admit-linkedin-candidates-v1`         | `linkedin.admission.requested.v1`, cron     | Admit eligible no-email memberships under current SQL authority.                                                         |
+| `request-linkedin-enrollment-stage-v1` | `linkedin.enrollment.admitted.v1`, cron     | Request inactive stage intent and recover admitted enrollments missing it.                                               |
+| `prepare-linkedin-stage-v1`            | `linkedin.stage.prepare.requested.v1`, cron | Prepare and verify empty, fixed-sender provider drafts with durable effects.                                             |
+| `process-linkedin-controls-v1`         | cron                                        | Execute retained LinkedIn pause and Stop intents at HeyReach, then read back. Gated by `HEYREACH_CONTROLS_ENABLED`.      |
+| `deliver-linkedin-actions-v1`          | cron                                        | Claim fair per-sender slots, then admit, mark and run one-lead imports and Starts. Gated by `HEYREACH_DELIVERY_ENABLED`. |
+| `observe-linkedin-delivery-v1`         | cron                                        | Bounded campaign-lead readback of imported participations. Gated by `HEYREACH_DELIVERY_ENABLED`.                         |
+| `poll-linkedin-inbox-v1`               | cron                                        | Discover managed threads, retain attributable observations and redact expired raw content.                               |
+| `launch-campaign-v1` F                 | `provider-campaign.launch.requested.v1`     | Create inactive provider campaigns.                                                                                      |
+| `join-ready-sending-mailboxes-v1`      | cron                                        | Join ready mailboxes to campaigns.                                                                                       |
+| `execute-provider-command-v1` F        | `provider-command.execute.requested.v1`     | Ordered campaign controls and day authorization.                                                                         |
+| `renew-sending-days-v1`                | cron                                        | Renew current sending-day authorizations.                                                                                |
+| `release-sends-v1`                     | cron                                        | Recover open batches, then release new leads.                                                                            |
+| `stop-enrollment-v1`                   | `enrollment.stop` and `.resume` events      | Lead-level stop or resume at the provider.                                                                               |
+| `recover-scoped-sending-stops-v1`      | cron                                        | Recover scoped-sending stop obligations.                                                                                 |
+| `reconcile-provider-v1`                | `provider.reconcile.requested.v1`, cron     | Provider probes, mailbox configuration, enrichment recovery and scoped LinkedIn account health.                          |
+| `reconcile-sending-v1`                 | `sending.reconcile.requested.v1`, cron      | Full sending recovery owner, including triage sweeps.                                                                    |
+| `process-webhook-inbox-v1`             | `webhook.process.requested.v1`, cron        | Reduce Instantly deliveries from `app.webhook_inbox`.                                                                    |
+| `redact-webhook-payloads-v1`           | cron                                        | Redact expired webhook payloads and outbound evidence.                                                                   |
 
 ## Triage and Slack
 
-| Id                                 | Trigger                                      | Purpose                                                   |
-| ---------------------------------- | -------------------------------------------- | --------------------------------------------------------- |
-| `accept-reply-v1` F                | `reply.classify.requested.v1`                | Accept a reply handoff into Triage.                       |
-| `classify-reply-v1` F              | `triage-classification.run.requested.v1`     | AI reply classification.                                  |
-| `generate-message-draft-v1` F      | `message-draft.generate.requested.v1`        | AI reply draft or submission note.                        |
-| `send-triage-reply-v1` F           | `triage-reply.send.requested.v1`             | Send a reply at most once as a provider effect.           |
-| `process-slack-inbox-v1`           | `webhook.process.requested.v1`, cron         | Process Slack events from the inbox.                      |
-| `provision-slack-channel-v1` F     | `slack-channel.provision.requested.v1`       | Create the Company channel.                               |
-| `invite-slack-channel-member-v1` F | `slack-channel.invite.requested.v1`          | Invite by email or user id.                               |
-| `check-slack-channels-v1`          | `slack-channel.check.requested.v1`, cron     | Token probe and channel observation.                      |
-| `post-submission-card-v1`          | `submission.delivery.requested.v1`, cron     | Post the client decision card.                            |
-| `notify-interested-reply-v1` F     | `interested-reply.notify.requested.v1`, cron | Alert the internal channel to an interested reply.        |
-| `update-submission-card-v1`        | `submission.card.update.requested.v1`        | Rewrite the card after a decision or withdrawal.          |
-| `sync-slack-threads-v1`            | cron                                         | Catch up Slack thread replies.                            |
-| `raise-pending-client-chases-v1`   | cron                                         | Raise client chase tasks past the business-day threshold. |
+| Id                                 | Trigger                                                    | Purpose                                                                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accept-reply-v1` F                | `reply.classify.requested.v1`                              | Accept a reply handoff into Triage.                                                                                                                            |
+| `classify-reply-v1` F              | `triage-classification.run.requested.v1`                   | AI reply classification.                                                                                                                                       |
+| `generate-message-draft-v1` F      | `message-draft.generate.requested.v1`                      | AI reply draft or submission note.                                                                                                                             |
+| `send-triage-reply-v1` F           | `triage-reply.send.requested.v1`                           | Send a reply at most once as a provider effect.                                                                                                                |
+| `send-linkedin-reply-v1`           | `linkedin-reply.send.requested.v1`                         | Send a manual LinkedIn reply at most once.                                                                                                                     |
+| `sweep-linkedin-replies-v1`        | cron                                                       | Settle stuck LinkedIn replies; redeliver when gated on.                                                                                                        |
+| `process-slack-inbox-v1`           | `webhook.process.requested.v1`, cron                       | Process Slack events from the inbox.                                                                                                                           |
+| `provision-slack-channel-v1` F     | `slack-channel.provision.requested.v1`                     | Create the Company channel.                                                                                                                                    |
+| `invite-slack-channel-member-v1` F | `slack-channel.invite.requested.v1`                        | Invite by email or user id.                                                                                                                                    |
+| `check-slack-channels-v1`          | `slack-channel.check.requested.v1`, cron                   | Token probe and channel observation.                                                                                                                           |
+| `post-submission-card-v1`          | `submission.delivery.requested.v1`, cron                   | Post the client decision card.                                                                                                                                 |
+| `notify-interested-reply-v1` F     | `interested-reply.notify.requested.v1`, cron               | Alert the internal channel to an interested reply.                                                                                                             |
+| `update-submission-card-v1`        | `submission.card.update.requested.v1`                      | Rewrite the card after a decision or withdrawal.                                                                                                               |
+| `notify-landing-search-request-v1` | `provena/landing-search.notify.requested.v1`, every minute | Claims a public search request and delivers it to the configured private Slack channel. See [Search request intake](web-application.md#search-request-intake). |
+| `sync-slack-threads-v1`            | cron                                                       | Catch up Slack thread replies.                                                                                                                                 |
+| `raise-pending-client-chases-v1`   | cron                                                       | Raise client chase tasks past the business-day threshold.                                                                                                      |
 
 ## Booking sync
 
@@ -117,4 +127,5 @@ The files `enrichment-connection-probe.ts`, `enrichment-delivery.ts`,
 `scoped-sending-stop.ts` define no function. Their callers are the functions
 above. Subsystem docs give concurrency and retry detail:
 [sourcing.md](sourcing.md), [outreach-and-sending.md](outreach-and-sending.md),
-[triage.md](triage.md) and [slack-client-approval.md](slack-client-approval.md).
+[linkedin-outreach.md](linkedin-outreach.md), [triage.md](triage.md) and
+[slack-client-approval.md](slack-client-approval.md).

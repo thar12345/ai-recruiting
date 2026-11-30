@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { LinkedInControlInventoryIncompleteError } from "@provena/application";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -301,4 +302,14 @@ describe("closeTriageThreadNotInterestedAction", () => {
       "triage_command_failed",
     );
   });
+});
+
+it("reports incomplete LinkedIn scope without closing or refreshing the thread", async () => {
+  mocks.closeTriageThreadNotInterested.mockRejectedValue(
+    new LinkedInControlInventoryIncompleteError(),
+  );
+  expect(
+    await closeTriageThreadNotInterestedAction(notInterestedInput),
+  ).toEqual({ status: "error", code: "linkedin_control_incomplete" });
+  expectNotRefreshed();
 });

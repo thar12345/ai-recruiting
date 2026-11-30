@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SlackOperatorTask } from "@provena/application";
 import { composeTaskSentence } from "@provena/domain";
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
@@ -13,16 +14,25 @@ vi.mock("../tasks-actions", () => ({
   dismissTaskAction: mocks.dismiss,
   restoreTaskAction: mocks.restore,
 }));
+vi.mock("../linkedin-task-actions", () => ({
+  dismissLinkedInTaskAction: vi.fn(),
+  restoreLinkedInTaskAction: vi.fn(),
+}));
 vi.mock("./tasks-refresher", () => ({ TasksRefresher: () => null }));
 import { renderWithIntl } from "@/test/render-with-intl";
 import { taskFixture } from "../tasks-test-fixture";
 import type { TasksPageState } from "../tasks-state";
 import { TasksScreen } from "./tasks-screen";
 const generatedAt = "2026-09-23T12:00:00Z";
-function ready(
-  rows: Extract<TasksPageState, { status: "ready" }>["rows"],
-): TasksPageState {
-  return { status: "ready", generatedAt, rows, truncated: false };
+/** A Slack-only page: the LinkedIn gate is closed, as before LinkedIn tasks. */
+function ready(rows: readonly SlackOperatorTask[]): TasksPageState {
+  return {
+    status: "ready",
+    generatedAt,
+    rows: rows.map((task) => ({ source: "slack", task })),
+    truncated: false,
+    sources: { slack: "ready", linkedin: "closed" },
+  };
 }
 describe("TasksScreen", () => {
   beforeEach(() => {

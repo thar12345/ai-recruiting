@@ -49,12 +49,21 @@ describe("provider-free test environment", () => {
       OPENAI_API_KEY: "",
       SLACK_CLIENT_APPROVAL_ENABLED: "",
       SLACK_SIGNING_SECRET: "",
+      HEYREACH_WORKSPACE_ID: "",
+      HEYREACH_API_KEY: "",
+      HEYREACH_CONNECTION_ENABLED: "",
+      HEYREACH_PREPARATION_ENABLED: "",
+      HEYREACH_INBOX_ENABLED: "",
+      HEYREACH_CONTROLS_ENABLED: "",
+      HEYREACH_DELIVERY_ENABLED: "",
+      HEYREACH_MANUAL_REPLY_ENABLED: "",
       SLACK_BOT_TOKEN: "",
       SLACK_CORE_MEMBER_USER_IDS: "",
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
       CALCOM_OAUTH_CLIENT_ID: "",
       CALCOM_OAUTH_CLIENT_SECRET: "",
       SLACK_BOOKING_ALERT_CHANNEL_ID: "",
+      SLACK_SEARCH_REQUEST_CHANNEL_ID: "",
     });
     const inherited = createWorkflowsTestEnv({
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
@@ -70,9 +79,18 @@ describe("provider-free test environment", () => {
       MARKET_REFRESH_ENABLED: "1",
       OPENAI_API_KEY: "synthetic-openai-key",
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
+      HEYREACH_WORKSPACE_ID: "123456",
+      HEYREACH_API_KEY: "synthetic-heyreach-key",
+      HEYREACH_CONNECTION_ENABLED: "1",
+      HEYREACH_PREPARATION_ENABLED: "1",
+      HEYREACH_INBOX_ENABLED: "1",
+      HEYREACH_CONTROLS_ENABLED: "1",
+      HEYREACH_DELIVERY_ENABLED: "1",
+      HEYREACH_MANUAL_REPLY_ENABLED: "1",
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
       SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "C0INTERNAL1",
+      SLACK_SEARCH_REQUEST_CHANNEL_ID: "C0SEARCH1",
       SLACK_SIGNING_SECRET: "synthetic-slack-signing-secret",
     });
     const isolated = providerFreeTestEnvironment({
@@ -84,6 +102,14 @@ describe("provider-free test environment", () => {
 
     expect(inherited.OPENAI_API_KEY).toBe("synthetic-openai-key");
     expect(isolated).toMatchObject(PROVIDER_FREE_TEST_OVERRIDES);
+    expect(parsed.heyReachWorkspaceId).toBeUndefined();
+    expect(parsed.heyReachApiKey).toBeUndefined();
+    expect(parsed.heyReachConnectionEnabled).toBe(false);
+    expect(parsed.heyReachPreparationEnabled).toBe(false);
+    expect(parsed.heyReachInboxEnabled).toBe(false);
+    expect(parsed.heyReachControlsEnabled).toBe(false);
+    expect(parsed.heyReachDeliveryEnabled).toBe(false);
+    expect(parsed.heyReachManualReplyEnabled).toBe(false);
     expect(parsed.openAiApiKey).toBeUndefined();
     expect(parsed.instantlyApiKey).toBeUndefined();
     expect(parsed.instantlyProviderExecutionEnabled).toBe(false);
@@ -99,6 +125,7 @@ describe("provider-free test environment", () => {
     expect(parsed.marketRefreshEnabled).toBe(false);
     expect(parsed.slackClientApprovalEnabled).toBe(false);
     expect(parsed.slackBotToken).toBeUndefined();
+    expect(parsed.slackSearchRequestChannelId).toBeUndefined();
     expect(parsed.slackCoreMemberUserIds).toEqual([]);
     expect(inherited.SLACK_BOT_TOKEN).toBe("synthetic-slack-bot-token");
   });

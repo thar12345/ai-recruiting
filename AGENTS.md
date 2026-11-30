@@ -145,7 +145,8 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   states at relevant viewport sizes.
 - For database objects or background jobs, run `pnpm check:database:core`
   against a disposable local stack. It mirrors the blocking Database workflow's
-  stateful sequence, including its resets after Candidate Review and drift.
+  stateful sequence, including its resets after Candidate Review, drift and
+  Slack decision concurrency; the LinkedIn lanes share that last reset.
   Run `pnpm check:foundation` for full local regression, including the recovery
   drill and workflow integration. It mirrors the nightly/manual Regression
   database sequence after `pnpm check`; `scripts/infrastructure/database-workflow.test.ts`

@@ -1,3 +1,4 @@
+import { rethrowLinkedInControlInventoryIncomplete } from "./linkedin-control-errors.ts";
 import {
   triageSuppressionOutcomes,
   type CloseTriageThreadNotInterestedCommand,
@@ -210,6 +211,7 @@ function mapSubmit(value: unknown): SubmitFromTriagePortResult {
     "submission_in_flight",
     "client_passed_for_role",
     "intro_already_sent",
+    "channel_unsupported",
   ]);
   assertBareRefusal(row, "submissionId");
   return Object.freeze({ outcome });
@@ -370,7 +372,8 @@ export function createTriageDecisionRepository(
           )
         `;
         return mapNotInterested(rows);
-      } catch {
+      } catch (error) {
+        rethrowLinkedInControlInventoryIncomplete(error);
         throw createError();
       }
     },

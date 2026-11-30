@@ -113,6 +113,7 @@ async function main() {
   assert.equal("./exa" in integrationsManifest.exports, true);
   assert.equal("./exa/contract" in integrationsManifest.exports, true);
   assert.equal("./agent-chat/ai-sdk" in integrationsManifest.exports, true);
+  assert.equal("./heyreach/connection" in integrationsManifest.exports, true);
   assert.equal(
     "./autonomous-sourcing/openai-target-company-agent" in
       integrationsManifest.exports,
@@ -492,6 +493,21 @@ async function main() {
         ruleId: "no-restricted-syntax",
         source:
           'export { createPublicJobDescriptionResolver } from "@provena/integrations/jd-extraction";',
+      },
+      ...["campaigns", "campaign-contract"].map((subpath) => ({
+        allowed: false,
+        name: `HeyReach ${subpath} stays outside web`,
+        source: `import "@provena/integrations/heyreach/${subpath}";`,
+      })),
+      {
+        allowed: false,
+        name: "HeyReach inbox stays outside web",
+        source: 'import "@provena/integrations/heyreach/inbox";',
+      },
+      {
+        allowed: false,
+        name: "HeyReach delivery stays outside web",
+        source: 'import "@provena/integrations/heyreach/delivery";',
       },
       {
         allowed: false,
@@ -939,6 +955,53 @@ async function main() {
       ]);
     }
 
+    await verifyEslintCases(webEslint, "src/server/heyreach-connection.ts", [
+      {
+        allowed: true,
+        name: "HeyReach server connection composition",
+        source: 'import "@provena/integrations/heyreach/connection";',
+      },
+      {
+        allowed: false,
+        name: "HeyReach adapter client composition",
+        ruleId: "no-restricted-syntax",
+        source:
+          '"use client";\nimport "@provena/integrations/heyreach/connection";',
+      },
+      {
+        allowed: false,
+        name: "HeyReach dynamic client composition",
+        ruleId: "no-restricted-syntax",
+        source:
+          '"use client";\nvoid import("@provena/integrations/heyreach/connection");',
+      },
+      {
+        allowed: false,
+        name: "HeyReach adapter reexport",
+        ruleId: "no-restricted-syntax",
+        source: 'export * from "@provena/integrations/heyreach/connection";',
+      },
+    ]);
+    for (const file of [
+      "src/features/outreach/fixture.ts",
+      "src/features/outreach/components/fixture.tsx",
+      "src/server/fixture.ts",
+      "src/server/agent-chat-model.ts",
+    ]) {
+      await verifyEslintCases(webEslint, file, [
+        {
+          allowed: false,
+          name: `${file} cannot compose HeyReach`,
+          source: 'import "@provena/integrations/heyreach/connection";',
+        },
+        {
+          allowed: false,
+          name: `${file} cannot dynamically compose HeyReach`,
+          ruleId: "no-restricted-syntax",
+          source: 'void import("@provena/integrations/heyreach/connection");',
+        },
+      ]);
+    }
     await verifyEslintCases(webEslint, "src/server/agent-chat-model.ts", [
       {
         allowed: true,
@@ -1114,6 +1177,16 @@ async function main() {
         allowed: true,
         name: "workflows readiness config",
         source: 'import "@provena/config/workflows-readiness";',
+      },
+      {
+        allowed: true,
+        name: "workflows scoped HeyReach inbox",
+        source: 'import "@provena/integrations/heyreach/inbox";',
+      },
+      {
+        allowed: true,
+        name: "workflows HeyReach delivery adapter",
+        source: 'import "@provena/integrations/heyreach/delivery";',
       },
       {
         allowed: true,

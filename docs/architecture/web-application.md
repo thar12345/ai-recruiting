@@ -9,7 +9,7 @@ and `OPENAI_API_KEY`.
 
 | Path                                                 | File under `apps/web/src/app/`                             | Purpose                                                                                                                                                                                                                  |
 | ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`                                                  | `route.ts`                                                 | Public marketing page. Its account link reflects the active Member status.                                                                                                                                               |
+| `/`                                                  | `route.ts`                                                 | Public marketing page with search intake and a shared Member sign-in link.                                                                                                                                               |
 | `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx`  | Google sign-in form and denial copy.                                                                                                                                                                                     |
 | `/auth/callback`                                     | `auth/callback/route.ts`                                   | OAuth code exchange, Member binding, redirect.                                                                                                                                                                           |
 | `/dashboard`                                         | `dashboard/page.tsx`                                       | Requires a Member. Opens `/chat` for every active Member.                                                                                                                                                                |
@@ -18,7 +18,6 @@ and `OPENAI_API_KEY`.
 | `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`          | Overview with Role Brain.                                                                                                                                                                                                |
 | `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                               | Role tabs. The Sourcing tab is the chat landing with Calibration, and the Candidates tab names the chat that found a candidate as text.                                                                                  |
 | `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`               | Redirect into Sourcing.                                                                                                                                                                                                  |
-| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                          | Private CSV download from Storage.                                                                                                                                                                                       |
 | `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                   | Register and Company page. The parameter holds a slug.                                                                                                                                                                   |
 | `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                              | Settings, operator tasks, reply inbox.                                                                                                                                                                                   |
 | `/beta/autonomous-sourcing`                          | `(workspace)/beta/autonomous-sourcing/page.tsx`            | Beta page. Active Roles with an autonomous sourcing switch. See [autonomous-sourcing.md](autonomous-sourcing.md).                                                                                                        |
@@ -47,6 +46,7 @@ and `OPENAI_API_KEY`.
 | `/api/sending-domain-suggestions`                    | `api/sending-domain-suggestions/route.ts`                  | Lookalike sending-domain suggestions for Setup sending, asked of the workflows sending-orders route. See [outreach-and-sending.md](outreach-and-sending.md).                                                             |
 | `/api/shell/badges`                                  | `api/shell/badges/route.ts`                                | Triage and Tasks badge counts for the shell.                                                                                                                                                                             |
 | `/api/slack/events`                                  | `api/slack/events/`                                        | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).                                                                                                                                                 |
+| `/api/search-requests`                               | `api/search-requests/`                                     | Public POST from the landing-page search form. See [Search request intake](#search-request-intake).                                                                                                                      |
 
 Chat:
 
@@ -97,8 +97,10 @@ The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
   finished candidate packs from `private.list_agent_waiting_jobs`, the unread
   triage replies and the open operator tasks (where Slack client decisions
   arrive), on one database handle. The triage read runs only when the triage
-  inbox gate is open and the tasks read only when Slack client approval is open,
-  so a closed gate shows nothing. The two counts come from
+  inbox gate is open. The tasks count adds the Slack read when Slack client
+  approval is open and the LinkedIn sender task read when that gate is open, so
+  a closed gate shows nothing. With both open, either failed read makes the
+  tasks group unavailable. The two counts come from
   `components/product/shell-badge-reads.server.ts`, which the shell badges route
   shares. A group whose read failed adds no item and the list says that some
   items could not be loaded, rather than claiming nothing is waiting. Failed and
@@ -131,7 +133,8 @@ Layouts:
   each pathname change when either gate is open. A count from a newer layout
   render replaces an earlier read. A failed read leaves the badge absent. The
   route verifies the Member once and opens one database handle for the enabled
-  reads. The request runs independently of the router's action queue.
+  reads. The request runs independently of the router's action queue. The Tasks
+  gate is open when either the Slack or the LinkedIn sender task source is open.
 - `(role-tabs)/layout.tsx` loads the Role workspace, calls `notFound()` on
   `not_found` and renders the header.
 - State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.
@@ -165,13 +168,15 @@ check. The authoritative Member check runs on the server.
   (session check, claims check, Member check, answered as `active`,
   `unauthenticated`, `forbidden` or `unavailable`), `requireActiveMember` (the
   same check with redirects) and `requireMember` (shell identity only, projected
-  from `requireActiveMember`). Pages use `requireMember`. Actions, loaders and the
-  export route use `requireActiveMember`. The chat turn route uses
+  from `requireActiveMember`). Pages use `requireMember`. Actions and loaders use `requireActiveMember`. The chat turn route uses
   `readActiveMember` so it can answer JSON 401, 403 or 503.
 - The public home and the `/landing-assets` route serve files from `landing-page`.
-  `readActiveMember` selects the link to `/dashboard` for an active Member or
-  `/login` otherwise. The response is private and uncached, and contains no
-  Member data. The dashboard performs its own Member check.
+  The footer sign-in link points to `/login` for every visitor. The public
+  home response is private and uncached and contains no Member data.
+  The login route handles the redirect for signed-in Members.
+- The public search form builds a draft in the visitor's email client. The
+  visitor sends it from there. The home route accepts only reads, and Provena
+  OS receives and stores none of the form data.
 - The session check calls `getClaims()`. With asymmetric signing keys it verifies
   the signature against the cached JWKS and the expiry locally, with no Auth
   network call while the token's signing key is in the cache. With symmetric keys,
@@ -254,15 +259,15 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
 
 | Feature directory              | Surface                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `features/companies`           | Register, Company page, logo upload, manual suppression, Slack channel card.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `features/companies`           | Register, Company page, logo upload, manual suppression, Slack channel card, LinkedIn sender incidents card.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `features/chat`                | Chat shell (sidebar, home, conversation view, details panel, loaders, `conversation-actions.ts`), the component kit (tool result renderer, view models, notices, proposal card shell, side panel, stored call mapper, suppression gate that offers a contact action only for a checked person who is not suppressed) and `runtime/`: `turn-request.ts`, `turn-stream.ts`, `turn-client.ts`, `use-agent-turn.ts`, `stop-agent-turn-actions.ts`.                                                                                                                           |
 | `features/company-brain`       | Panel, editor, start, retry, refresh, edit actions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `features/autonomous-sourcing` | Beta page, Role switch, Role page with cycle panel, company list, Searches list, Review queue, Activity page with the cap form and the Metrics pages, loaders, actions. See [autonomous-sourcing.md](autonomous-sourcing.md), [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md), [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md), [autonomous-sourcing-review.md](autonomous-sourcing-review.md), [autonomous-sourcing-activity.md](autonomous-sourcing-activity.md) and [autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md). |
 | `features/market-signals`      | Market signals page and company page, the listing day dialog and action, the score and signal components, loaders. See [market-signal-screens.md](market-signal-screens.md).                                                                                                                                                                                                                                                                                                                                                                                             |
 | `features/roles`               | Dashboard, create dialog, Role workspace, Role Brain, sourcing, candidate decisions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `features/outreach`            | Members, publish, enrichment retry, sequence, sending setup, review, launch, exports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `features/outreach`            | Members, publish, enrichment retry, sequence, sending setup, review, launch, LinkedIn authoring and account setup.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `features/settings`            | Member allowlist and read-only loaders.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `features/tasks`               | Operator task list, dismiss, restore, badge.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `features/tasks`               | Operator task list from Slack and LinkedIn sender sources, dismiss, restore, badge.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `features/triage`              | Inbox, decisions, drafts, submission and unmatched handling. Three gates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Details are in the subsystem docs: [roles-companies-and-brains.md](roles-companies-and-brains.md),
@@ -399,3 +404,18 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 ## Known gaps
 
 - The `[companyId]` route parameter holds a slug.
+
+## Search request intake
+
+The public landing form posts JSON to `/api/search-requests`. It checks the
+request origin, bounds and validates the body, and renders the receipt or a retry
+notice in the dialog. The web database role can enqueue but cannot read submitted
+contact details. Repeating the same submission identifier and data returns the
+existing receipt. Intake applies an hourly total limit and a per-email limit.
+
+The enqueue door writes the request and its identifier-only outbox event in one
+transaction. The workflow claims the row, verifies the configured Slack channel
+is private and unshared, and posts plain text. It records Slack's receipt and
+does not replay a send with an uncertain outcome. The workflow's periodic sweep
+recovers due requests after an explicit rate limit or while configuration was
+missing. `SLACK_SEARCH_REQUEST_CHANNEL_ID` and the Slack bot token are worker-only.

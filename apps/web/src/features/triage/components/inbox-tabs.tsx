@@ -32,7 +32,7 @@ export function InboxTabs({ query, tabs }: InboxTabsProps) {
   return (
     <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden pb-1">
       <TabsList variant="line" aria-label={t("ariaLabel")}>
-        {tabs.map(({ count, tab }) => {
+        {tabs.map(({ count, linkedinReviewCount, tab }) => {
           const href = triageHref({ ...query, tab });
           return (
             <TabsTrigger
@@ -51,9 +51,20 @@ export function InboxTabs({ query, tabs }: InboxTabsProps) {
                 />
               }
             >
-              {count === null || listPending
+              {listPending
                 ? t(`${tab}.label`)
-                : t(`${tab}.withCount`, { count })}
+                : tab === "unmatched" && linkedinReviewCount !== null
+                  ? count === null
+                    ? t("unmatched.linkedInReviewsOnly", {
+                        reviews: linkedinReviewCount,
+                      })
+                    : t("unmatched.withLinkedInReviews", {
+                        count,
+                        reviews: linkedinReviewCount,
+                      })
+                  : count === null
+                    ? t(`${tab}.label`)
+                    : t(`${tab}.withCount`, { count })}
             </TabsTrigger>
           );
         })}

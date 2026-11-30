@@ -139,9 +139,14 @@ export {
   calcomBookingAlertRequestedEnvelopeSchema,
   calcomBookingAlertRequestedEventName,
   type CalcomBookingAlertRequestedEnvelope,
+  landingSearchNotifyRequestedEnvelopeSchema,
+  landingSearchNotifyRequestedEventName,
   calcomConnectionSetupRequestedEnvelopeSchema,
   calcomConnectionSetupRequestedEventName,
   type CalcomConnectionSetupRequestedEnvelope,
+  linkedInReplySendRequestedEnvelopeSchema,
+  linkedInReplySendRequestedEventName,
+  type LinkedInReplySendRequestedEnvelope,
   interestedReplyNotifyRequestedEnvelopeSchema,
   interestedReplyNotifyRequestedEventName,
   type InterestedReplyNotifyRequestedEnvelope,
@@ -843,6 +848,18 @@ export {
   type AgentCompanyLookupRequest,
   type AgentCompanyLookupResponse,
 } from "./agent-company-lookup.ts";
+
+export {
+  linkedInAdmissionRequestedEnvelopeSchema,
+  linkedInAdmissionRequestedEventName,
+  linkedInEnrollmentAdmittedEnvelopeSchema,
+  linkedInEnrollmentAdmittedEventName,
+  linkedInStagePrepareRequestedEnvelopeSchema,
+  linkedInStagePrepareRequestedEventName,
+  type LinkedInAdmissionRequestedEnvelope,
+  type LinkedInEnrollmentAdmittedEnvelope,
+  type LinkedInStagePrepareRequestedEnvelope,
+} from "./outbox-events.ts";
 export {
   calcomBookingProjectionSchema,
   calcomBookingStatus,
@@ -939,3 +956,9 @@ export {
   type AutonomousSourcingPolicyRequestProblemCode,
   type AutonomousSourcingPolicyRequestResult,
 } from "./autonomous-sourcing-policy.ts";
+
+export {
+  landingSearchRequestSchema,
+  landingSearchSubmissionSchema,
+  type LandingSearchRequest,
+} from "./landing-search-request.ts";

@@ -1,9 +1,13 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import { screen } from "@testing-library/react";
 import type {
   SendingMemberClientDecisionDelivery,
   SendingMemberClientDelivery,
 } from "@provena/application";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 import type { MemberView } from "../members-view-model";
@@ -23,6 +27,7 @@ const delivery: SendingMemberClientDelivery = {
 };
 function draw(overrides: Partial<SendingMemberClientDecisionDelivery>) {
   const member: MemberView = {
+    managedLinkedIn: false,
     id,
     fullName: "Alex Kim",
     title: null,
@@ -36,8 +41,6 @@ function draw(overrides: Partial<SendingMemberClientDecisionDelivery>) {
     failureReason: null,
     failureAttempts: 0,
     missReason: null,
-    exportId: null,
-    exportedAt: null,
     sending: { kind: "unavailable" },
     clientDelivery: { ...delivery, ...overrides },
     clientDeliveryObservedAt: "2026-01-01T00:00:00Z",

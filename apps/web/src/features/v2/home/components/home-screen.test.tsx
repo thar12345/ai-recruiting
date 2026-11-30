@@ -37,118 +37,146 @@ function card(label: string) {
   return within(container);
 }
 
+function list(title: string) {
+  return screen.getByRole("region", { name: title });
+}
+
 describe("HomeScreen with the default sample data", () => {
-  it("shows the four counts with their detail and links", () => {
+  it("shows exactly the two count cards and the two lists", () => {
+    renderHome("default");
+
+    expect(
+      within(
+        screen.getByRole("region", { name: copy.cards.label }),
+      ).getAllByText(/to review$/u),
+    ).toHaveLength(2);
+    expect(screen.getAllByRole("region")).toHaveLength(3);
+    for (const removed of ["Client decisions", "Approvals", "Active roles"]) {
+      expect(screen.queryByText(removed)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("shows the candidates to review from the Sourcing queues", () => {
     renderHome("default");
 
     const candidates = card(copy.cards.candidates.label);
-    expect(candidates.getByText("24")).toBeInTheDocument();
+    expect(candidates.getByText("7")).toBeInTheDocument();
     expect(
-      candidates.getByText("14 strong · 7 maybe · 3 second looks"),
+      candidates.getByText("3 strong · 2 maybe · 2 second looks"),
     ).toBeInTheDocument();
     expect(
       candidates.getByRole("link", { name: copy.cards.candidates.action }),
     ).toHaveAttribute("href", "/v2/sourcing?view=queue");
-
-    const held = card(copy.cards.held.label);
-    expect(held.getByText("2")).toBeInTheDocument();
-    expect(
-      held.getByRole("link", { name: copy.cards.held.action }),
-    ).toHaveAttribute("href", "/v2/triage?view=held");
-
-    const decisions = card(copy.cards.decisions.label);
-    expect(decisions.getByText("3")).toBeInTheDocument();
-    expect(decisions.getByText("1 past its chase date")).toBeInTheDocument();
-    expect(
-      decisions.getByRole("link", { name: copy.cards.decisions.action }),
-    ).toHaveAttribute("href", "/v2/candidates");
-
-    const approvals = card(copy.cards.approvals.label);
-    expect(approvals.getByText("3")).toBeInTheDocument();
-    expect(
-      approvals.getByText(
-        "1 outreach template · 1 held message · 1 brief change",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      approvals.getByRole("link", { name: copy.cards.approvals.action }),
-    ).toHaveAttribute("href", "/v2/outreach");
   });
 
-  it("follows the held-reply count in the shell and drops the link at zero", () => {
+  it("shows held replies and held outreach together and opens Triage", () => {
+    renderHome("default");
+
+    const messages = card(copy.cards.messages.label);
+    expect(messages.getByText("3")).toBeInTheDocument();
+    expect(
+      messages.getByText("2 held replies · 1 held outreach email"),
+    ).toBeInTheDocument();
+    expect(
+      messages.getByRole("link", { name: copy.cards.messages.action }),
+    ).toHaveAttribute("href", "/v2/triage?view=held");
+  });
+
+  it("follows the held-reply count in the shell and drops that part at zero", () => {
     renderHome("default", 5);
 
-    const held = card(copy.cards.held.label);
-    expect(held.getByText("5")).toBeInTheDocument();
+    const messages = card(copy.cards.messages.label);
+    expect(messages.getByText("6")).toBeInTheDocument();
+    expect(
+      messages.getByText("5 held replies · 1 held outreach email"),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "set held" }));
 
-    const cleared = card(copy.cards.held.label);
-    expect(cleared.getByText("0")).toBeInTheDocument();
-    expect(cleared.queryByRole("link")).not.toBeInTheDocument();
-    expect(cleared.queryByText(copy.cards.held.detail)).not.toBeInTheDocument();
+    const cleared = card(copy.cards.messages.label);
+    expect(cleared.getByText("1")).toBeInTheDocument();
+    expect(cleared.getByText("1 held outreach email")).toBeInTheDocument();
+    expect(cleared.getByRole("link")).toBeInTheDocument();
   });
 
-  it("lists the active roles with stage, approvals and next step", () => {
+  it("lists the dated tasks, overdue first, each tagged in text and linked", () => {
     renderHome("default");
 
-    const region = screen.getByRole("region", { name: copy.roles.title });
-    expect(within(region).getAllByRole("row")).toHaveLength(4);
-    expect(within(region).getByText("Founding Engineer")).toBeInTheDocument();
-    expect(within(region).getByText("Round 3 · sourcing")).toBeInTheDocument();
-    expect(within(region).getByText("Round 1 · outreach")).toBeInTheDocument();
-    expect(within(region).getByText("Interviewing")).toBeInTheDocument();
-    expect(within(region).getByText("Review 9 candidates")).toBeInTheDocument();
-    expect(within(region).getByText("2 of 3")).toBeInTheDocument();
-    expect(within(region).getByText(copy.roles.progress.reached)).toBeVisible();
+    const region = list(copy.due.title);
+    const rows = within(region).getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    expect(within(region).getByText("4 tasks")).toBeInTheDocument();
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "OverdueChase client decisionFounding Engineer · String · 4 business days",
+      "TodayApprove outreach templateSenior Account Executive · Northwind · drafted yesterday",
+      "TodayChase interview bookingHead of Design · Lumen · intro sent 3 days ago",
+      "TodayReview brief changeFounding Engineer · backed by 6 of your decisions",
+    ]);
     expect(
-      within(region).getByRole("link", { name: copy.roles.allRoles }),
-    ).toHaveAttribute("href", "/v2/roles");
-    expect(
-      within(region).getByRole("region", { name: copy.roles.scrollLabel }),
-    ).toHaveAttribute("tabindex", "0");
+      within(region)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "/v2/candidates?company=string&role=fe",
+      "/v2/outreach?company=northwind&role=ae",
+      "/v2/candidates?company=lumen&role=hod",
+      "/v2/sourcing?company=string&role=fe&view=learnings",
+    ]);
   });
 
-  it("exposes each role's approvals against its target", () => {
+  it("lists the alerts, errors first, each tagged in text and linked", () => {
     renderHome("default");
 
-    const bar = screen.getByRole("progressbar", {
-      name: "Founding Engineer: 2 of 3 approvals this week",
-    });
-    expect(bar).toHaveAttribute("aria-valuenow", "2");
-    expect(bar).toHaveAttribute("aria-valuemax", "3");
+    const region = list(copy.attention.title);
+    const rows = within(region).getAllByRole("listitem");
+    expect(rows).toHaveLength(5);
+    expect(within(region).getByText("5 alerts")).toBeInTheDocument();
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "ErrorLumen connector disconnectedAccess was removed in Claude on Nov 21",
+      "ErrorContact enrichment failedOliver Grant · the provider timed out, nothing was charged",
+      "WarningSourcing pausedProduct Engineer · String · approvals stayed low for 2 rounds",
+      "WarningBounce rate risingNorthwind mailbox · sends slowed until it recovers",
+      "InfoNew signal: Quillpay layoffsOpenness 30 → 60 · moves up the Founding Engineer target list",
+    ]);
     expect(
-      screen.getByRole("progressbar", {
-        name: "Head of Design: 3 of 3 approvals this week",
+      within(region)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "/v2/mcp?company=lumen",
+      "/v2/candidates?company=string&role=fe",
+      "/v2/sourcing?company=string&role=pe",
+      "/v2/settings?view=sending",
+      "/v2/sourcing?company=string&role=fe&view=targets",
+    ]);
+  });
+
+  it("names each row link by its tag, title and detail", () => {
+    renderHome("default");
+
+    expect(
+      screen.getByRole("link", {
+        name: /^Overdue\s*Chase client decision\s*Founding Engineer/u,
       }),
-    ).toHaveAttribute("aria-valuenow", "3");
+    ).toBeInTheDocument();
   });
 
-  it("lists what is due today and spells out the overdue item in text", () => {
+  it("keeps tasks out of Needs attention and alerts out of Due today", () => {
     renderHome("default");
 
-    const region = screen.getByRole("region", { name: copy.due.title });
-    expect(within(region).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(region).getByText(copy.due.overdue)).toBeInTheDocument();
+    const due = within(list(copy.due.title));
+    const attention = within(list(copy.attention.title));
+    expect(due.queryByText(copy.attention.tags.error)).not.toBeInTheDocument();
+    expect(due.queryByText("Sourcing paused")).not.toBeInTheDocument();
     expect(
-      within(region).getByText("Founding Engineer · String · 4 business days"),
-    ).toBeInTheDocument();
+      attention.queryByText(copy.due.tags.overdue),
+    ).not.toBeInTheDocument();
+    expect(attention.queryByText(copy.due.tags.today)).not.toBeInTheDocument();
     expect(
-      within(region).getByText(
-        "Head of Design · Lumen · intro sent 3 days ago",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(region).getByText(
-        "Founding Engineer · backed by 6 of your decisions",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(region).getByText("Round 4 ready to start"),
-    ).toBeInTheDocument();
-    expect(
-      within(region).getByText("Founding Engineer · 80% of round 3 reviewed"),
-    ).toBeInTheDocument();
+      attention.queryByText("Chase client decision"),
+    ).not.toBeInTheDocument();
   });
 
   it("has one level-one heading", () => {
@@ -159,41 +187,44 @@ describe("HomeScreen with the default sample data", () => {
 });
 
 describe("HomeScreen with ?state=empty", () => {
-  it("shows zero with no detail and no link on every card", () => {
+  it("shows zero with no detail and no link on both cards", () => {
     renderHome("empty");
 
     for (const label of [
       copy.cards.candidates.label,
-      copy.cards.held.label,
-      copy.cards.decisions.label,
-      copy.cards.approvals.label,
+      copy.cards.messages.label,
     ]) {
       const scoped = card(label);
       expect(scoped.getByText("0")).toBeInTheDocument();
       expect(scoped.queryByRole("link")).not.toBeInTheDocument();
     }
-    expect(screen.getByText(copy.roles.empty)).toBeInTheDocument();
+  });
+
+  it("says nothing is due and nothing needs attention, with no header count", () => {
+    renderHome("empty");
+
     expect(screen.getByText(copy.due.empty)).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByText(copy.attention.empty)).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: copy.roles.allRoles }),
-    ).toBeInTheDocument();
+      screen.queryByText(/\d+ (?:tasks?|alerts?)$/u),
+    ).not.toBeInTheDocument();
   });
 });
 
 describe("HomeScreen with ?state=loading", () => {
-  it("keeps the title, marks every section busy and shows no figure", () => {
+  it("keeps the title, marks all four sections busy and shows no figure", () => {
     const { container } = renderHome("loading");
 
     expect(
       screen.getByRole("heading", { level: 1, name: copy.title }),
     ).toBeInTheDocument();
-    expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(6);
-    expect(screen.getAllByText(copy.status.loading)).toHaveLength(6);
-    expect(screen.queryByText("24")).not.toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(4);
+    expect(screen.getAllByText(copy.status.loading)).toHaveLength(4);
+    expect(screen.queryByText("7")).not.toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
     expect(screen.getByText(copy.cards.candidates.label)).toBeInTheDocument();
+    expect(screen.getByText(copy.cards.messages.label)).toBeInTheDocument();
   });
 });
 
@@ -206,55 +237,44 @@ describe("HomeScreen with ?state=error", () => {
     vi.useRealTimers();
   });
 
-  it("fails the Client decisions card and Due today but not the rest", () => {
+  it("fails both lists but not the counts", () => {
     renderHome("error");
 
-    const decisions = card(copy.cards.decisions.label);
-    expect(decisions.getByRole("alert")).toHaveTextContent(copy.status.error);
-    expect(decisions.queryByText("3")).not.toBeInTheDocument();
+    for (const title of [copy.due.title, copy.attention.title]) {
+      const region = within(list(title));
+      expect(region.getByRole("alert")).toHaveTextContent(copy.status.error);
+      expect(region.queryByRole("list")).not.toBeInTheDocument();
+      expect(
+        region.getByRole("button", { name: `Try again: ${title}` }),
+      ).toBeInTheDocument();
+    }
     expect(
-      decisions.getByRole("button", {
-        name: "Try again: Client decisions",
-      }),
+      card(copy.cards.candidates.label).getByText("7"),
     ).toBeInTheDocument();
-
-    const due = screen.getByRole("region", { name: copy.due.title });
-    expect(within(due).getByRole("alert")).toHaveTextContent(copy.status.error);
-    expect(within(due).queryByRole("list")).not.toBeInTheDocument();
-
-    expect(
-      card(copy.cards.candidates.label).getByText("24"),
-    ).toBeInTheDocument();
-    expect(card(copy.cards.approvals.label).getByText("3")).toBeInTheDocument();
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    expect(card(copy.cards.messages.label).getByText("3")).toBeInTheDocument();
   });
 
-  it("retries one section at a time and moves focus to the restored card", async () => {
+  it("retries one list at a time and moves focus to the restored list", async () => {
     renderHome("error");
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Try again: Client decisions" }),
+      screen.getByRole("button", { name: "Try again: Needs attention" }),
     );
 
     expect(screen.getAllByText(copy.status.loading)).toHaveLength(1);
-    expect(
-      screen.getByRole("region", { name: copy.due.title }),
-    ).toHaveTextContent(copy.status.error);
+    expect(list(copy.due.title)).toHaveTextContent(copy.status.error);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(600);
     });
 
-    const decisions = card(copy.cards.decisions.label);
-    expect(decisions.getByText("3")).toBeInTheDocument();
-    expect(document.activeElement).toBe(
-      screen
-        .getByText(copy.cards.decisions.label)
-        .closest('[data-slot="v2-card"]')?.parentElement,
-    );
+    const attention = list(copy.attention.title);
+    expect(within(attention).getAllByRole("listitem")).toHaveLength(5);
+    expect(list(copy.due.title)).toHaveTextContent(copy.status.error);
+    expect(document.activeElement).toBe(attention.parentElement);
   });
 
-  it("restores Due today and focuses its section", async () => {
+  it("restores Due today and focuses its list", async () => {
     renderHome("error");
 
     fireEvent.click(
@@ -264,7 +284,7 @@ describe("HomeScreen with ?state=error", () => {
       await vi.advanceTimersByTimeAsync(600);
     });
 
-    const due = screen.getByRole("region", { name: copy.due.title });
+    const due = list(copy.due.title);
     expect(within(due).getAllByRole("listitem")).toHaveLength(4);
     expect(document.activeElement).toBe(due.parentElement);
   });

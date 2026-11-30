@@ -1,3 +1,4 @@
+import { LinkedInControlInventoryIncompleteError } from "../src/linkedin-controls.ts";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CompanySuppressionRecord } from "@provena/domain";
@@ -439,6 +440,15 @@ describe("addManualCompanySuppression", () => {
     expect(port.applyCompanySuppression).not.toHaveBeenCalled();
   });
 
+  it("preserves a rolled-back LinkedIn control inventory refusal", async () => {
+    const error = new LinkedInControlInventoryIncompleteError();
+    const applyCompanySuppression = vi.fn().mockRejectedValue(error);
+    await expect(
+      addManualCompanySuppression({ applyCompanySuppression }, context, intent),
+    ).rejects.toBe(error);
+    expect(applyCompanySuppression).toHaveBeenCalledOnce();
+  });
+
   it("never reports success when the write is unavailable", async () => {
     const result = await addManualCompanySuppression(
       {
@@ -629,6 +639,23 @@ describe("applyTriggeredCompanySuppression", () => {
       queuedProviderStopCount: 2,
       stoppedSequenceMemberCount: 3,
     });
+  });
+
+  it("preserves a rolled-back control refusal from the reply-driven cascade", async () => {
+    const error = new LinkedInControlInventoryIncompleteError();
+    const applyCompanySuppression = vi.fn().mockRejectedValue(error);
+    await expect(
+      applyTriggeredCompanySuppression(
+        { applyCompanySuppression },
+        {
+          ...base,
+          kind: "not_interested",
+          confirmedByMemberId: memberId,
+          replyId,
+        },
+      ),
+    ).rejects.toBe(error);
+    expect(applyCompanySuppression).toHaveBeenCalledOnce();
   });
 
   it("never reports success when the write is unavailable", async () => {

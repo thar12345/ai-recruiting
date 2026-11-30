@@ -352,6 +352,7 @@ export async function sendTriageReplyAction(
         case "recipient_unverified":
         case "reply_send_disabled":
         case "send_in_flight":
+        case "channel_unsupported":
           return blocked(result.outcome);
         case "thread_closed":
         case "thread_unmatched":

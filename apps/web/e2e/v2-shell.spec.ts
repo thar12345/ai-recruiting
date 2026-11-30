@@ -13,16 +13,10 @@ const screens = [
     documentTitle: v2.Home.documentTitle,
   },
   {
-    path: "/v2/roles",
-    nav: v2.Shell.nav.roles,
-    title: v2.Roles.title,
-    documentTitle: v2.Roles.documentTitle,
-  },
-  {
-    path: "/v2/companies",
-    nav: v2.Shell.nav.companies,
-    title: v2.Companies.title,
-    documentTitle: v2.Companies.documentTitle,
+    path: "/v2/clients",
+    nav: v2.Shell.nav.clients,
+    title: v2.Clients.title,
+    documentTitle: v2.Clients.documentTitle,
   },
   {
     path: "/v2/sourcing",
@@ -61,6 +55,12 @@ const screens = [
     documentTitle: v2.Database.documentTitle,
   },
   {
+    path: "/v2/mcp",
+    nav: v2.Shell.nav.mcp,
+    title: v2.Mcp.title,
+    documentTitle: v2.Mcp.documentTitle,
+  },
+  {
     path: "/v2/settings",
     nav: v2.Shell.nav.settings,
     title: v2.Settings.title,
@@ -84,7 +84,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 anonymousTest(
   "v2 shell sends an anonymous visitor to the login page",
   async ({ request }) => {
-    const response = await request.get("/v2/roles", { maxRedirects: 0 });
+    const response = await request.get("/v2/clients", { maxRedirects: 0 });
 
     expect(response.status()).toBe(307);
     expect(
@@ -135,14 +135,14 @@ test.describe("v2 shell on desktop", () => {
     }
   });
 
-  test("v2 shell keeps Roles current with a query and Home current only at /v2", async ({
+  test("v2 shell keeps Clients current with a query and Home current only at /v2", async ({
     page,
   }) => {
-    await page.goto("/v2/roles?view=draft");
+    await page.goto("/v2/clients?view=draft");
 
     const navigation = primaryNavigation(page);
     await expect(
-      navigation.getByRole("link", { name: v2.Shell.nav.roles }),
+      navigation.getByRole("link", { name: v2.Shell.nav.clients }),
     ).toHaveAttribute("aria-current", "page");
     await expect(
       navigation.getByRole("link", { name: v2.Shell.nav.home, exact: true }),
@@ -152,7 +152,7 @@ test.describe("v2 shell on desktop", () => {
   test("v2 shell sets the sidebar at 248px with the refresh type and accent", async ({
     page,
   }) => {
-    await page.goto("/v2/roles");
+    await page.goto("/v2/clients");
 
     const navigation = primaryNavigation(page);
     const box = await navigation.boundingBox();
@@ -161,13 +161,13 @@ test.describe("v2 shell on desktop", () => {
 
     const title = page.getByRole("heading", {
       level: 1,
-      name: v2.Roles.title,
+      name: v2.Clients.title,
     });
     await expect(title).toHaveCSS("font-family", /Fraunces/iu);
     await expect(title).toHaveCSS("font-size", "40px");
     await expect(title).toHaveCSS("font-weight", "350");
 
-    const link = navigation.getByRole("link", { name: v2.Shell.nav.roles });
+    const link = navigation.getByRole("link", { name: v2.Shell.nav.clients });
     await expect(link).toHaveCSS("font-weight", "600");
     await expect(link).toHaveCSS("font-family", /Figtree/iu);
     await expect(link).toHaveCSS("font-size", "14px");
@@ -176,7 +176,11 @@ test.describe("v2 shell on desktop", () => {
     await expect(link).toHaveCSS("color", "rgb(42, 59, 38)");
 
     await expect(
-      page.getByRole("columnheader", { name: v2.Roles.columns.role }),
+      page
+        .getByRole("list", {
+          name: englishMessages.Product.Roles.table.views.active.title,
+        })
+        .getByText("Founding Engineer"),
     ).toHaveCSS("font-family", /Figtree/iu);
   });
 

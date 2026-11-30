@@ -180,6 +180,7 @@ export type CloseTriageThreadNotInterestedActionState =
   | TriageConflictActionState
   | TriageStaleActionState
   | Refusal<
+      | "linkedin_control_incomplete"
       | ClosingDecisionRefusalCode
       /** The Person has no email or profile to suppress; nothing was written. */
       | "no_suppression_identifier"
@@ -331,6 +332,8 @@ export type SubmitFromTriageActionState =
       | "submission_in_flight"
       | "client_passed_for_role"
       | "intro_already_sent"
+      /** A LinkedIn conversation: Submit is not offered from one yet. */
+      | "channel_unsupported"
     >;
 
 /**
@@ -426,7 +429,9 @@ export type TriageReplyBlockReason =
   | "provider_disconnected"
   | "recipient_unverified"
   | "reply_send_disabled"
-  | "send_in_flight";
+  | "send_in_flight"
+  /** A LinkedIn thread: answered on LinkedIn, not from Provena. */
+  | "channel_unsupported";
 
 export type SendTriageReplyInput = Readonly<{
   /** Plain text; the domain reply sanitiser decides again on the server. */
@@ -509,6 +514,7 @@ export type LinkUnmatchedReplyActionState =
   /** Already matched elsewhere, closed, or gone: the refresh draws it. */
   | TriageStaleActionState
   | Refusal<
+      | "linkedin_control_incomplete"
       | CommonRefusalCode
       /** The candidacy belongs to another Role than the reply's mailbox. */
       | "candidate_not_on_role"
@@ -534,6 +540,7 @@ export type DismissUnmatchedReplyActionState =
   /** Already dismissed, or no longer unmatched. */
   | TriageStaleActionState
   | Refusal<
+      | "linkedin_control_incomplete"
       | CommonRefusalCode
       | "idempotency_conflict"
       | "invalid"
@@ -594,6 +601,7 @@ export type ReviewHistoricalReplyActionState =
   | TriageConflictActionState
   | TriageStaleActionState
   | Refusal<
+      | "linkedin_control_incomplete"
       | CommonRefusalCode
       | "invalid"
       | "candidate_not_eligible"

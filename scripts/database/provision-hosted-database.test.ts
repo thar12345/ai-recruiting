@@ -3234,6 +3234,114 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 489"]),
     version: "20261127071815",
   }),
+  Object.freeze({
+    filename: "20261127080100_linkedin_sequence_authoring.sql",
+    name: "linkedin_sequence_authoring",
+    statements: Object.freeze(["select 490"]),
+    version: "20261127080100",
+  }),
+  Object.freeze({
+    filename: "20261127080200_client_linkedin_connection_lifecycle.sql",
+    name: "client_linkedin_connection_lifecycle",
+    statements: Object.freeze(["select 491"]),
+    version: "20261127080200",
+  }),
+  Object.freeze({
+    filename: "20261127080300_install_verified_linkedin_sequence_contexts.sql",
+    name: "install_verified_linkedin_sequence_contexts",
+    statements: Object.freeze(["select 492"]),
+    version: "20261127080300",
+  }),
+  Object.freeze({
+    filename: "20261127080400_linkedin_candidate_admission.sql",
+    name: "linkedin_candidate_admission",
+    statements: Object.freeze(["select 493"]),
+    version: "20261127080400",
+  }),
+  Object.freeze({
+    filename: "20261127080500_linkedin_inactive_stage_preparation.sql",
+    name: "linkedin_inactive_stage_preparation",
+    statements: Object.freeze(["select 494"]),
+    version: "20261127080500",
+  }),
+  Object.freeze({
+    filename: "20261127080600_retire_heyreach_csv_runtime.sql",
+    name: "retire_heyreach_csv_runtime",
+    statements: Object.freeze(["select 495"]),
+    version: "20261127080600",
+  }),
+  Object.freeze({
+    filename: "20261127080700_linkedin_members_facts.sql",
+    name: "linkedin_members_facts",
+    statements: Object.freeze(["select 496"]),
+    version: "20261127080700",
+  }),
+  Object.freeze({
+    filename: "20261127080800_linkedin_inbox_polling_transport.sql",
+    name: "linkedin_inbox_polling_transport",
+    statements: Object.freeze(["select 497"]),
+    version: "20261127080800",
+  }),
+  Object.freeze({
+    filename: "20261127080900_linkedin_delivery_participation_ledger.sql",
+    name: "linkedin_delivery_participation_ledger",
+    statements: Object.freeze(["select 498"]),
+    version: "20261127080900",
+  }),
+  Object.freeze({
+    filename: "20261127081000_linkedin_local_control_authority.sql",
+    name: "linkedin_local_control_authority",
+    statements: Object.freeze(["select 499"]),
+    version: "20261127081000",
+  }),
+  Object.freeze({
+    filename: "20261127081100_linkedin_remote_control_execution.sql",
+    name: "linkedin_remote_control_execution",
+    statements: Object.freeze(["select 500"]),
+    version: "20261127081100",
+  }),
+  Object.freeze({
+    filename: "20261127081200_linkedin_sender_incident_tasks.sql",
+    name: "linkedin_sender_incident_tasks",
+    statements: Object.freeze(["select 501"]),
+    version: "20261127081200",
+  }),
+  Object.freeze({
+    filename: "20261127081300_linkedin_reply_capture.sql",
+    name: "linkedin_reply_capture",
+    statements: Object.freeze(["select 502"]),
+    version: "20261127081300",
+  }),
+  Object.freeze({
+    filename: "20261127081400_linkedin_triage_reply.sql",
+    name: "linkedin_triage_reply",
+    statements: Object.freeze(["select 503"]),
+    version: "20261127081400",
+  }),
+  Object.freeze({
+    filename: "20261127081500_linkedin_delivery_authority_and_capacity.sql",
+    name: "linkedin_delivery_authority_and_capacity",
+    statements: Object.freeze(["select 504"]),
+    version: "20261127081500",
+  }),
+  Object.freeze({
+    filename: "20261127081600_linkedin_delivery_dispatch.sql",
+    name: "linkedin_delivery_dispatch",
+    statements: Object.freeze(["select 505"]),
+    version: "20261127081600",
+  }),
+  Object.freeze({
+    filename: "20261127081700_linkedin_company_workspace_link.sql",
+    name: "linkedin_company_workspace_link",
+    statements: Object.freeze(["select 506"]),
+    version: "20261127081700",
+  }),
+  Object.freeze({
+    filename: "20261129093717_landing_search_requests.sql",
+    name: "landing_search_requests",
+    statements: Object.freeze(["select 507"]),
+    version: "20261129093717",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4316,7 +4424,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge|--verify-linkedin-staging-bridge|--apply-linkedin-staging-bridge|--verify-linkedin-production-bridge|--apply-linkedin-production-bridge]",
     ),
   ]);
 });
@@ -4771,7 +4879,17 @@ test("production Sourcing preview reads project and compatibility without changi
       _inventory: readonly MigrationFile[],
       ...flags: (boolean | undefined)[]
     ) => {
-      assert.deepEqual(flags, [false, false, false, false, true, false, false]);
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+      ]);
     },
     waitForSsl: async () => {
       assert.fail("preview must not change SSL");
@@ -4797,6 +4915,8 @@ test("production Sourcing preview reads project and compatibility without changi
             false,
             false,
             true,
+            false,
+            false,
             false,
           ]);
         },
@@ -4956,7 +5076,9 @@ test("client-mailbox maintenance admits all reviewed intermediate boundaries", (
     const minimum =
       floors.get(version) ?? (version < "20261117024934" ? sourceFloor : floor);
     for (const environment of ["staging", "production"] as const) {
-      const reviewed = environment === "production" || version >= stagingSource;
+      const reviewed =
+        version <= target &&
+        (environment === "production" || version >= stagingSource);
       assert.equal(
         isReviewedClientMailboxContractBridge(
           environment,
@@ -5012,7 +5134,7 @@ test("client-mailbox maintenance admits all reviewed intermediate boundaries", (
   );
 });
 
-test("client-mailbox bridge verifies the populated ledger and rejects historical sources", async () => {
+test("admits only the reviewed LinkedIn staging bridge and keeps older bridges closed", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261030235629";
   let floor = "20261030202059";
@@ -5076,9 +5198,40 @@ test("client-mailbox bridge verifies the populated ledger and rejects historical
       false,
       true,
     );
+  const verifyLinkedInStaging = (
+    target: HostedDatabaseProvisioningConfig = staging,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  const verifyLinkedInProduction = (
+    target: HostedDatabaseProvisioningConfig = production,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261127071815");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117030958");
+    assert.equal(MAX_SCHEMA_REVISION, "20261129093717");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081500");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
@@ -5102,15 +5255,72 @@ test("client-mailbox bridge verifies the populated ledger and rejects historical
     }
     revision = "20261116101100";
     floor = "20261101021046";
-    await verifyProduction();
+    await assert.rejects(verifyProduction());
     await assert.rejects(verifyProduction(staging));
     revision = "20261116181739";
-    await verifyProduction(staging);
+    await assert.rejects(verifyProduction(staging));
     revision = MAX_SCHEMA_REVISION;
     floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
-    await verifyProduction(staging);
-    await verifyProduction();
+    await assert.rejects(verifyProduction(staging));
+    await assert.rejects(verifyProduction());
     await verifyHostedReleaseCompatibility(production, inventory);
+    await assert.rejects(verifyLinkedInStaging(production));
+    await assert.rejects(verifyLinkedInStaging({ ...staging, projectRef }));
+    for (const [head, minimum] of [
+      ["20261127080900", "20261117030958"],
+      ["20261127081000", "20261117030958"],
+      ["20261127081100", "20261117030958"],
+      ["20261127081200", "20261117030958"],
+      ["20261127081300", "20261127081300"],
+      ["20261127081400", "20261127081300"],
+      ["20261127081500", "20261127081500"],
+      ["20261127081600", "20261127081500"],
+      ["20261127081700", "20261127081500"],
+      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await verifyLinkedInStaging();
+      await verifyLinkedInProduction();
+      floor = "20261117094324";
+      await assert.rejects(verifyLinkedInStaging());
+      await assert.rejects(verifyLinkedInProduction());
+    }
+    // The production bridge is pinned to the production project and refuses
+    // staging, another project, and any bridge flag combined with it.
+    revision = "20261127080900";
+    floor = "20261117030958";
+    await assert.rejects(verifyLinkedInProduction(staging));
+    await assert.rejects(
+      verifyLinkedInProduction({ ...production, projectRef }),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        production,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        true,
+      ),
+    );
+    revision = "20261127071815";
+    await assert.rejects(verifyLinkedInProduction());
+    floor = "20261117030958";
+    await assert.rejects(verifyLinkedInStaging());
+    revision = "20261127080900";
+    await assert.rejects(verifyHostedReleaseCompatibility(staging, inventory));
+    ledger = false;
+    await assert.rejects(verifyLinkedInStaging());
+    ledger = true;
+    stateFunction = false;
+    await assert.rejects(verifyLinkedInStaging());
+    stateFunction = true;
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),
     );
@@ -5220,7 +5430,17 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
       ...flags: (boolean | undefined)[]
     ) => {
       calls.push("compatibility");
-      assert.deepEqual(flags, [false, false, false, false, false, false, true]);
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+      ]);
     },
     waitForSsl: async () => {
       assert.fail("SSL is already enforced");
@@ -5297,4 +5517,186 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
     1,
   );
   assert.deepEqual(calls, ["projects list"]);
+});
+
+test("the LinkedIn staging CLI verifies and applies only in staging", async () => {
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      calls.push("provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(
+        args.slice(0, 2).join(" ") +
+          (args.includes("--dry-run") ? " --dry-run" : ""),
+      );
+      if (args[0] === "projects") return { status: 0, stdout: projectOutput() };
+      if (args[0] === "ssl-enforcement")
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            currentConfig: { database: true },
+            appliedSuccessfully: true,
+          }),
+        };
+      return { status: 0 };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      calls.push("compatibility");
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+      ]);
+    },
+    waitForSsl: async () => {
+      assert.fail("SSL is already enforced");
+    },
+  };
+  for (const mode of [
+    "--verify-linkedin-staging-bridge",
+    "--apply-linkedin-staging-bridge",
+  ]) {
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(
+        ["production", mode],
+        dependencies,
+      ),
+      2,
+    );
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--verify-linkedin-staging-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, ["projects list", "compatibility"]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--apply-linkedin-staging-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "db push",
+    "provision",
+  ]);
+});
+
+test("the LinkedIn production CLI verifies and applies only in production", async () => {
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => production,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      calls.push("provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(
+        args.slice(0, 2).join(" ") +
+          (args.includes("--dry-run") ? " --dry-run" : ""),
+      );
+      if (args[0] === "projects")
+        return {
+          status: 0,
+          stdout: projectOutput({ id: production.projectRef }),
+        };
+      if (args[0] === "ssl-enforcement")
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            currentConfig: { database: true },
+            appliedSuccessfully: true,
+          }),
+        };
+      return { status: 0 };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      calls.push("compatibility");
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      ]);
+    },
+    waitForSsl: async () => {
+      assert.fail("SSL is already enforced");
+    },
+  };
+  for (const mode of [
+    "--verify-linkedin-production-bridge",
+    "--apply-linkedin-production-bridge",
+  ]) {
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(["staging", mode], dependencies),
+      2,
+    );
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--verify-linkedin-production-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, ["projects list", "compatibility"]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--apply-linkedin-production-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "db push",
+    "provision",
+  ]);
 });

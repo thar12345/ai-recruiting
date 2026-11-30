@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import {
+  maintenanceProjectDomainsMatch,
   prepareStagingMaintenance,
   protectedBootstrapCurlArguments,
   stagingMaintenanceProjectRef,
@@ -167,6 +168,17 @@ function fixture(
           data = {
             domains: [
               { name: `${name}.vercel.app`, verified: true, redirect: null },
+              ...(name === "provena-web-production"
+                ? [
+                    { name: "useprovena.ai", verified: true, redirect: null },
+                    {
+                      name: "www.useprovena.ai",
+                      verified: true,
+                      redirect: "useprovena.ai",
+                      redirectStatusCode: 308,
+                    },
+                  ]
+                : []),
               ...(fault === "domain"
                 ? [{ name: "production.example.com" }]
                 : []),
@@ -200,7 +212,8 @@ function fixture(
           const sendingReleaseEnabled =
             profile !== "sending" &&
             profile !== "submissions" &&
-            profile !== "client_mailbox_staging";
+            profile !== "client_mailbox_staging" &&
+            (profile !== "linkedin" || production);
           data = {
             status: "ready",
             schemaRevision: sourceHead,
@@ -221,7 +234,8 @@ function fixture(
                         profile === "company_brain" ||
                         profile === "chat_sourcing_exa" ||
                         profile === "client_mailbox_staging" ||
-                        profile === "client_mailbox_production"
+                        profile === "client_mailbox_production" ||
+                        profile === "linkedin"
                       ? stagingMaintenanceSources[profile][
                           runtime === "worker" ? "workerMinimum" : "webMinimum"
                         ]
@@ -269,11 +283,13 @@ test("verifies both destinations before restoring workflows then web, and stops 
   );
 });
 
-test("prepares each client-mailbox source with its recorded sending gate", async () => {
-  for (const production of [false, true]) {
-    const profile = production
-      ? "client_mailbox_production"
-      : "client_mailbox_staging";
+test("prepares each client-mailbox and LinkedIn source with its recorded sending gate", async () => {
+  for (const [production, profile] of [
+    [false, "client_mailbox_staging"],
+    [true, "client_mailbox_production"],
+    [false, "linkedin"],
+    [true, "linkedin"],
+  ] as const) {
     const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
     const surface = {
       ...env,
@@ -304,6 +320,28 @@ test("prepares each client-mailbox source with its recorded sending gate", async
     );
     assert.deepEqual(changedGate.posts, []);
   }
+});
+
+test("prepares the exact LinkedIn staging source and rejects an enabled sending gate", async () => {
+  const profile = "linkedin";
+  const accepted = fixture("", profile);
+  await prepareStagingMaintenance(
+    { ...request, sourceProfile: profile },
+    env,
+    accepted.ports,
+  );
+  assert.equal(accepted.posts.length, 2);
+
+  const refused = fixture("source_gate", profile);
+  await assert.rejects(
+    prepareStagingMaintenance(
+      { ...request, sourceProfile: profile },
+      env,
+      refused.ports,
+    ),
+    /source_readiness_sending_release/u,
+  );
+  assert.deepEqual(refused.posts, []);
 });
 test("prepares only the exact Slack current-main source with the hosted Slack gate off", async () => {
   const f = fixture("", "slack");
@@ -641,4 +679,82 @@ test("production cannot admit legacy maintenance profiles or a substituted proje
     assert.equal(f.posts.length, 0);
     assert.equal(f.gets.length, 0);
   }
+});
+
+test("maintenance admits only the canonical route, plus the public origin on production web", () => {
+  const route = (name: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    verified: true,
+    redirect: null,
+    ...extra,
+  });
+  const www = route("www.useprovena.ai", {
+    redirect: "useprovena.ai",
+    redirectStatusCode: 308,
+  });
+  const web = "provena-web-production";
+  const publicDomains = [
+    route(`${web}.vercel.app`),
+    route("useprovena.ai"),
+    www,
+  ];
+  for (const project of [
+    "provena-web-staging",
+    "provena-workflows-staging",
+    "provena-workflows-production",
+    web,
+  ])
+    assert.equal(
+      maintenanceProjectDomainsMatch(project, {
+        domains: [route(`${project}.vercel.app`)].concat(
+          project === web ? [route("useprovena.ai")] : [],
+        ),
+      }),
+      true,
+    );
+  assert.equal(
+    maintenanceProjectDomainsMatch(web, { domains: publicDomains }),
+    true,
+  );
+  assert.equal(
+    maintenanceProjectDomainsMatch(web, {
+      domains: publicDomains,
+      pagination: { next: null },
+    }),
+    true,
+  );
+  for (const domains of [
+    [route(`${web}.vercel.app`)],
+    [route("useprovena.ai"), www],
+    [...publicDomains, route("production.example.com")],
+    [...publicDomains, route("useprovena.ai")],
+    [route(`${web}.vercel.app`), route("useprovena.ai", { verified: false })],
+    [route(`${web}.vercel.app`), route("useprovena.ai", { redirect: "x" })],
+    [route(`${web}.vercel.app`), route("useprovena.ai", { gitBranch: "main" })],
+    [
+      route(`${web}.vercel.app`),
+      route("useprovena.ai"),
+      route("www.useprovena.ai"),
+    ],
+    [
+      route(`${web}.vercel.app`),
+      route("useprovena.ai"),
+      { ...www, redirectStatusCode: 307 },
+    ],
+  ])
+    assert.equal(maintenanceProjectDomainsMatch(web, { domains }), false);
+  assert.equal(
+    maintenanceProjectDomainsMatch(web, {
+      domains: publicDomains,
+      pagination: { next: 1 },
+    }),
+    false,
+  );
+  for (const project of ["provena-web-staging", "provena-workflows-production"])
+    assert.equal(
+      maintenanceProjectDomainsMatch(project, {
+        domains: [route(`${project}.vercel.app`), route("useprovena.ai")],
+      }),
+      false,
+    );
 });

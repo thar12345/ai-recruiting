@@ -1,4 +1,8 @@
 import type { HistoricalReplyReviewsState } from "./triage-action-state";
+import type {
+  LinkedInReplyBlockReason,
+  LinkedInReplyPanel,
+} from "./linkedin-reply-view-model";
 import type { TriageMessageBodies } from "./message-body-view";
 
 import { triageReplySendUnknownOutcomeCode } from "@provena/application";
@@ -6,12 +10,14 @@ import type { SubmissionClientState } from "@provena/application";
 import type { SubmissionDeliveryState } from "./submission-delivery-state";
 import type {
   ReplyClassificationErrorCode,
+  TriageChannel,
   TriageBadgeResult,
   TriageCountsResult,
   TriageInboxCursor,
   TriageInboxPageResult,
   TriageInboxRow,
   TriageInboxScope,
+  TriageThreadActionRow,
   TriageThreadView,
 } from "@provena/application";
 import {
@@ -237,6 +243,7 @@ export type TriageRowSecondLine =
 export type TriageInboxRowView = Readonly<{
   pendingHistoricalReplyReview?: true;
   candidateName: string | null;
+  channel: TriageChannel;
   conversationId: string;
   lastActivityAt: string;
   pill: TriageStatePill | null;
@@ -285,6 +292,7 @@ export function toTriageInboxRowView(
       ? { pendingHistoricalReplyReview: true as const }
       : {}),
     candidateName: row.candidateName,
+    channel: row.channel,
     conversationId: row.conversationId,
     lastActivityAt: row.lastActivityAt,
     pill: toTriageStatePill(row.facts, options),
@@ -399,6 +407,8 @@ export type TriageCountsView = Readonly<{
   actorHasAssignedRoles: boolean;
   counts: Readonly<Record<TriageInboxTab, number>>;
   generatedAt: string;
+  /** Pending LinkedIn reviews, drawn beside the Unmatched count, never in it. */
+  linkedinReviewCount: number;
   scope: TriageInboxScope;
 }>;
 
@@ -410,6 +420,7 @@ export function toTriageCountsView(
     actorHasAssignedRoles: result.actorHasAssignedRoles,
     counts: result.counts,
     generatedAt: result.generatedAt,
+    linkedinReviewCount: result.linkedinReviewCount,
     scope,
   });
 }
@@ -417,6 +428,8 @@ export function toTriageCountsView(
 export type TriageTabView = Readonly<{
   /** Null draws the tab name alone: zero, loading (TS51) or unavailable (TS55). */
   count: number | null;
+  /** Unmatched only: pending LinkedIn reviews, null at zero or unknown. */
+  linkedinReviewCount: number | null;
   tab: TriageInboxTab;
 }>;
 
@@ -427,8 +440,13 @@ export function toTriageTabs(
   return Object.freeze(
     triageInboxTabs.map((tab) => {
       const count = counts?.status === "ready" ? counts.view.counts[tab] : null;
+      const reviews =
+        tab === "unmatched" && counts?.status === "ready"
+          ? counts.view.linkedinReviewCount
+          : 0;
       return Object.freeze({
         count: count === null || count === 0 ? null : count,
+        linkedinReviewCount: reviews === 0 ? null : reviews,
         tab,
       });
     }),
@@ -456,7 +474,8 @@ export function isTriageInboxEmpty(
     query.roleId === null &&
     !query.includeClosed &&
     (query.search?.trim() ?? "") === "" &&
-    triageInboxTabs.every((tab) => counts.view.counts[tab] === 0)
+    triageInboxTabs.every((tab) => counts.view.counts[tab] === 0) &&
+    counts.view.linkedinReviewCount === 0
   );
 }
 
@@ -465,8 +484,10 @@ export type TriageBadgeView = Readonly<{ count: number; generatedAt: string }>;
 export function toTriageBadgeView(
   result: Extract<TriageBadgeResult, { outcome: "loaded" }>,
 ): TriageBadgeView {
+  // A pending LinkedIn review is waiting work in Triage too, so the sidebar
+  // counts it; it is never inside the email count it sits beside.
   return Object.freeze({
-    count: result.count,
+    count: result.count + result.linkedinReviewCount,
     generatedAt: result.generatedAt,
   });
 }
@@ -617,7 +638,8 @@ export type TriageReplyNotSentReason =
   | "provider_disconnected"
   | "provider_refused"
   | "recipient_unverified"
-  | "thread_closed";
+  | "thread_closed"
+  | "channel_unsupported";
 
 /**
  * Every code TS58 can name. The dwell's code is excluded rather than mapped: an
@@ -626,7 +648,7 @@ export type TriageReplyNotSentReason =
  */
 type ReplySendErrorCode = Exclude<
   NonNullable<
-    NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>["errorCode"]
+    NonNullable<TriageThreadActionRow["latestReplySend"]>["errorCode"]
   >,
   typeof triageReplySendUnknownOutcomeCode
 >;
@@ -641,6 +663,7 @@ export function toTriageReplyNotSentReason(
     case "provider_disconnected":
     case "recipient_unverified":
     case "thread_closed":
+    case "channel_unsupported":
       return code;
     case "send_expired":
       return "expired";
@@ -663,6 +686,7 @@ export function toTriageReplyNotSentReason(
  * reply sending is available. A sibling thread's send is that thread's to show.
  */
 function replySendBanner(thread: TriageThreadView): TriageBanner | null {
+  if (thread.channel === "linkedin") return null;
   const send = thread.actionRow.latestReplySend;
   if (!thread.availability.replySend || send === null || !send.onThisThread) {
     return null;
@@ -696,10 +720,14 @@ export type TriageKeptReply = Readonly<{ sendId: string; text: string }>;
 
 /** Only the current protected read can fill closing facts while turning Submit off. */
 export function isTriageOwnerInactive(thread: TriageThreadView): boolean {
+  // A LinkedIn thread's read turns Submit off for the channel, so it carries
+  // the owner's state as its own fact.
+  if (thread.channel === "linkedin") return !thread.ownerActive;
   return thread.availability.closingDetails && !thread.availability.submission;
 }
 
 function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {
+  if (thread.channel === "linkedin") return null;
   const send = thread.actionRow.latestReplySend;
   if (
     isTriageOwnerInactive(thread) ||
@@ -899,7 +927,20 @@ export type TriageActionDisabledReason =
   /** The reply came from an address nobody stored, so suppression cannot be checked. */
   | Readonly<{ kind: "recipient_unverified" }>
   /** No inbound reply with a subject to answer under. */
-  | Readonly<{ kind: "no_inbound_to_answer" }>;
+  | Readonly<{ kind: "no_inbound_to_answer" }>
+  /** Reply: a LinkedIn thread is answered in LinkedIn, not from Provena. */
+  | Readonly<{ kind: "channel_unsupported" }>
+  /**
+   * Reply on a LinkedIn thread (PRO-619): the gate, this conversation's own
+   * sends, or the database's admission refusal, each with its own line.
+   */
+  | Readonly<{
+      candidateName: string | null;
+      companyName: string | null;
+      kind: "linkedin_reply_blocked";
+      reason: LinkedInReplyBlockReason;
+      senderName: string | null;
+    }>;
 
 export type TriageActionButton =
   | Readonly<{ enabled: true }>
@@ -1011,6 +1052,8 @@ export type TriageThreadViewModel = Readonly<{
   recognition: TriageStateRecognition;
   /** The web runtime's reply-send gate, carried so a re-derivation keeps it. */
   replySendEnabled: boolean;
+  /** A LinkedIn thread's reply state (PRO-619); null on an email thread. */
+  linkedInReply: LinkedInReplyPanel | null;
   /** Header pill; TS56 draws Status unavailable with its raw code. */
   statePill: TriageStatePill | null;
   /** Null for an unrecognised state: the screen does not guess a tab. */
@@ -1090,11 +1133,40 @@ function toRecordedReasons(
  * confirmed, then what would refuse a new one. A health halt or a paused
  * campaign blocks nothing (T24): the read's `mailboxUsable` already allows both.
  */
+function linkedInReplyButton(
+  thread: TriageThreadView,
+  panel: LinkedInReplyPanel | null,
+): TriageActionButton {
+  if (isTriageOwnerInactive(thread)) {
+    return disabled({ kind: "owner_inactive" });
+  }
+  const reason: LinkedInReplyBlockReason | null =
+    panel === null || panel.status === "unavailable"
+      ? "state_unavailable"
+      : panel.block;
+  if (reason === null) return enabled;
+  return disabled({
+    candidateName: thread.candidate?.name ?? null,
+    companyName: thread.companyName,
+    kind: "linkedin_reply_blocked",
+    reason,
+    senderName:
+      panel?.status === "ready" ? panel.originalSenderDisplayName : null,
+  });
+}
+
 function sendButton(
   thread: TriageThreadView,
   replySendEnabled: boolean,
   kind: "reply" | "intro",
+  linkedInReply: LinkedInReplyPanel | null = null,
 ): TriageActionButton {
+  if (thread.channel === "linkedin") {
+    // The approved intro is an email send; nothing LinkedIn offers it.
+    return kind === "intro"
+      ? disabled({ kind: "channel_unsupported" })
+      : linkedInReplyButton(thread, linkedInReply);
+  }
   const { actionRow } = thread;
   if (isTriageOwnerInactive(thread)) {
     return disabled({ kind: "owner_inactive" });
@@ -1153,8 +1225,9 @@ function sendButton(
 export function replyButton(
   thread: TriageThreadView,
   replySendEnabled: boolean,
+  linkedInReply: LinkedInReplyPanel | null = null,
 ): TriageActionButton {
-  return sendButton(thread, replySendEnabled, "reply");
+  return sendButton(thread, replySendEnabled, "reply", linkedInReply);
 }
 
 /** The approved intro has its own server-side eligibility on a handled thread. */
@@ -1170,6 +1243,7 @@ function toFooter(
   recognition: TriageStateRecognition,
   conflict: TriageThreadConflict | null,
   replySendEnabled: boolean,
+  linkedInReply: LinkedInReplyPanel | null,
 ): TriageThreadFooter {
   if (recognition.kind === "unrecognised") {
     return allDisabled({ kind: "unknown_state" });
@@ -1219,12 +1293,16 @@ function toFooter(
             kind: "already_suppressed",
           })
         : enabled,
-    reply: replyButton(thread, replySendEnabled),
+    reply: replyButton(thread, replySendEnabled, linkedInReply),
     submit: !availability.submission
       ? notAvailableYet
       : thread.introSentAt !== null
         ? disabled({ kind: "intro_already_sent" })
-        : thread.actionRow.submissionInFlight === true
+        : (
+              thread.channel === "linkedin"
+                ? thread.submissionInFlight
+                : thread.actionRow.submissionInFlight === true
+            )
           ? disabled({ kind: "submission_in_flight" })
           : enabled,
   });
@@ -1293,9 +1371,12 @@ export function toTriageThreadView(
     replySendEnabled?: boolean;
     clientDelivery?: SubmissionDeliveryState;
     clientState?: SubmissionClientState | null;
+    linkedInReply?: LinkedInReplyPanel | null;
   }> = {},
 ): TriageThreadViewModel {
   const conflict = options.conflict ?? null;
+  const linkedInReply =
+    thread.channel === "linkedin" ? (options.linkedInReply ?? null) : null;
   const replySendEnabled = options.replySendEnabled ?? false;
   const recognition = recogniseTriageThreadFacts(thread.facts);
   const recognised = recognition.kind === "recognised";
@@ -1305,10 +1386,17 @@ export function toTriageThreadView(
     banners: recognised ? toTriageBanners(thread, conflict) : Object.freeze([]),
     classifyAgainOffered:
       recognised && isClassifyAgainOffered(thread, conflict),
-    footer: toFooter(thread, recognition, conflict, replySendEnabled),
+    footer: toFooter(
+      thread,
+      recognition,
+      conflict,
+      replySendEnabled,
+      linkedInReply,
+    ),
     generatedAt,
     keptReply: recognised ? toKeptReply(thread) : null,
     labelControl: toLabelControl(thread, recognition, conflict),
+    linkedInReply,
     recognition,
     replySendEnabled,
     statePill: toTriageStatePill(thread.facts, { showClosed: true }),

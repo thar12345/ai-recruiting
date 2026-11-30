@@ -11,6 +11,13 @@ import {
 
 /** One revision past what this build knows how to talk to. */
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
+// The runtime minimum main's band revisions were written under; a later LinkedIn
+// layer raises MINIMUM_RUNTIME_SCHEMA_REVISION past every one of them.
+const bandRuntimeMinimum = "20261117030958";
+
+// The ledger floor a database at an autonomous sourcing revision recorded. Reply
+// capture later raised the floor, which those databases never applied.
+const autonomousSourcingLedgerFloor = "20261117030958";
 
 describe("schema compatibility", () => {
   it("requires the combined Sourcing and Sending runtime floor", () => {
@@ -1132,10 +1139,42 @@ describe("schema compatibility", () => {
     // batch begin, its settle, the replay's begin and the review queue read. Every old door keeps its
     // signature and shape and writes nulls, so the ledger floor stays. The new worker calls three of the
     // new doors and the new web build one, so both minimums move to this revision, which is also the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261127071815");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127071815");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261127071815");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
+    // LinkedIn Members adds versioned web read doors; legacy readers and the
+    // worker contract remain compatible, so only the web minimum and maximum move.
+    // Polling transport adds worker-only fenced doors; the web minimum and
+    // ledger floor remain compatible while the worker requires those doors.
+    // The delivery ledger adds worker-only bookkeeping doors with no send permit;
+    // its worker minimum moves while the web and ledger floor remain compatible.
+    // Local control doors add web and worker contracts; existing parent
+    // signatures and restrictive rollback retain the ledger runtime floor.
+    // Remote control execution adds worker claim/record doors and web read and
+    // Resume doors; both runtimes call them, so both minimums move, while the
+    // additive tables and same-shape subject registration keep the ledger floor.
+    // Sender incident Tasks add web-only read, dismiss/restore and owner doors;
+    // the worker's health settlement keeps its signature and only gains an
+    // internal trigger, so the web minimum moves while the worker minimum and
+    // ledger floor stay.
+    // LinkedIn reply capture adds a channel key to every Triage inbox and
+    // thread document, a review count to counts and badge, and reply facts to
+    // Members; strict older web readers would refuse them, and the worker now
+    // calls the reducer door, so the ledger floor and both minimums move.
+    // LinkedIn Triage replies add web request/read doors and worker claim,
+    // dispatch, record, sweep and poll doors; both runtimes call them, so both
+    // minimums move, while the additive table and the same-signature inbox
+    // settlement keep the ledger floor.
+    // The web build calls the new reject and switch doors, so its minimum moves.
+    // LinkedIn delivery authority retires the three-argument Triage reply mark:
+    // it now always answers stale because only the credential-bound overload
+    // can spend the message budget. An older worker would leave every reply
+    // unsent, so the ledger floor rises to it and a pre-450 build fails
+    // readiness instead; the web minimum follows the floor.
+    // LinkedIn delivery dispatch adds worker-only claim, admit, mark, record
+    // and observation doors, so only the worker minimum moves while the ledger
+    // floor stays at the authority migration.
+    // The company workspace link adds one operator-only door that no runtime
+    // role calls, so every runtime minimum stays where it was.
+    // Landing intake adds both runtime doors. Older deployments keep reading the additive schema.
+    expect(MAX_SCHEMA_REVISION).toBe("20261129093717");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1150,7 +1189,7 @@ describe("schema compatibility", () => {
         evaluateSchemaCompatibility(
           {
             currentRevision,
-            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            minimumRuntimeRevision: autonomousSourcingLedgerFloor,
           },
           settingsReadRevision,
         ).status,
@@ -1169,7 +1208,7 @@ describe("schema compatibility", () => {
         evaluateSchemaCompatibility(
           {
             currentRevision,
-            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            minimumRuntimeRevision: autonomousSourcingLedgerFloor,
           },
           reviewMetricsRevision,
         ).status,
@@ -1183,12 +1222,15 @@ describe("schema compatibility", () => {
     for (const [currentRevision, status] of [
       ["20261124163534", "incompatible"],
       [WEB_MIN_SCHEMA_REVISION, "compatible"],
+      // The LinkedIn Members facts revision later raised the web minimum past
+      // the outcome metrics one, so a compatible database is at that minimum.
+      [WEB_MIN_SCHEMA_REVISION, "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
           {
             currentRevision,
-            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            minimumRuntimeRevision: autonomousSourcingLedgerFloor,
           },
           outcomeMetricsRevision,
         ).status,
@@ -1208,7 +1250,7 @@ describe("schema compatibility", () => {
         evaluateSchemaCompatibility(
           {
             currentRevision,
-            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+            minimumRuntimeRevision: bandRuntimeMinimum,
           },
           seniorityBandRevision,
         ).status,
@@ -1230,7 +1272,7 @@ describe("schema compatibility", () => {
           evaluateSchemaCompatibility(
             {
               currentRevision,
-              minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+              minimumRuntimeRevision: bandRuntimeMinimum,
             },
             minimum,
           ).status,
@@ -1246,7 +1288,7 @@ describe("schema compatibility", () => {
     const personaBandRevision = "20261127053514";
     const state = (currentRevision: string) => ({
       currentRevision,
-      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      minimumRuntimeRevision: bandRuntimeMinimum,
     });
     expect(
       evaluateSchemaCompatibility(state(bandGatesRevision), personaBandRevision)
@@ -1269,11 +1311,12 @@ describe("schema compatibility", () => {
     // load_autonomous_sourcing_review_queue_v4, so a database before them must fail either one's
     // readiness and not a cycle's judging step or a Member's review page.
     const personaBandRevision = "20261127053514";
+    const judgeBandRevision = "20261127071815";
     for (const minimum of [
       WEB_MIN_SCHEMA_REVISION,
       WORKER_MIN_SCHEMA_REVISION,
     ]) {
-      expect(minimum).toBe(MAX_SCHEMA_REVISION);
+      expect(minimum >= judgeBandRevision).toBe(true);
       expect(
         evaluateSchemaCompatibility(
           {
@@ -1304,6 +1347,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129093717");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129093717");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

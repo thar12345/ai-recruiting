@@ -1003,11 +1003,9 @@ export {
 export {
   campaignPublicationRefusalCodes,
   prepareCampaignPublicationRequest,
-  prepareHeyReachExportRequest,
   type CampaignPublicationActor,
   type CampaignPublicationRefusalCode,
   type PreparedCampaignPublicationRequest,
-  type PreparedHeyReachExportRequest,
   type PublicationPreparation,
   type PublishCampaignMembersCommand,
   type PublishCampaignMembersPort,
@@ -1034,8 +1032,6 @@ export type {
   CampaignMembersSnapshot,
   CampaignMembersSnapshotPort,
   CampaignPublicationBatchRead,
-  HeyReachExportHistoryRow,
-  HeyReachExportHistoryQuery,
 } from "./campaign-members.ts";
 export {
   acknowledgeCampaignBounces,
@@ -1276,32 +1272,6 @@ export type {
   SendingMailPageResult,
 } from "./sending-campaign-port.ts";
 export { campaignNewLeadCeiling } from "./sending-campaign-port.ts";
-export {
-  createHeyReachExport,
-  parseHeyReachExportArtifact,
-  parseHeyReachExportReceipt,
-  parseHeyReachExportDownloadDescriptor,
-  parseHeyReachExportSnapshot,
-  heyReachExportMaximumBytes,
-  type HeyReachExportArtifact,
-  type HeyReachExportDownloadQuery,
-  type HeyReachExportDownloadDescriptor,
-  type HeyReachExportDownloadRead,
-  type HeyReachExportReadPort,
-  type HeyReachExportCandidate,
-  type HeyReachExportCandidateRead,
-  type HeyReachExportCommit,
-  type HeyReachExportCommitResult,
-  type HeyReachExportPorts,
-  type HeyReachExportQuery,
-  type HeyReachExportReceipt,
-  type HeyReachExportRefusal,
-  type HeyReachExportReplayRead,
-  type HeyReachExportResult,
-  type HeyReachExportSkippedMember,
-  type HeyReachExportSnapshot,
-  type HeyReachExportUpload,
-} from "./heyreach-export.ts";
 
 export {
   runEnrichmentMember,
@@ -1647,12 +1617,35 @@ export {
   type InterestedReplyAlertStorePort,
 } from "./triage/interested-reply-alert.ts";
 export {
+  linkedInReplyQuarantineNoteMaxLength,
+  linkedInReplyQuarantinePageLimit,
+  linkedInReplyQuarantineReasons,
+  resolveLinkedInReplyQuarantineOutcomes,
+  triageChannels,
   triageCloseReasonSources,
   triageClosingChipKinds,
   triageInboxPageLimit,
   triageInboxScopes,
   triageReplyHandoffStates,
   triageThreadMessageSenderKinds,
+  type LinkedInReplyQuarantine,
+  type LinkedInReplyQuarantineChoice,
+  type LinkedInReplyQuarantineDetail,
+  type LinkedInReplyQuarantineReadPort,
+  type LinkedInReplyQuarantineReason,
+  type LinkedInReplyQuarantineStorePort,
+  type LoadLinkedInReplyQuarantineDetailQuery,
+  type LoadLinkedInReplyQuarantineDetailResult,
+  type LoadLinkedInReplyQuarantinesQuery,
+  type LoadLinkedInReplyQuarantinesResult,
+  type ResolveLinkedInReplyQuarantineCommand,
+  type ResolveLinkedInReplyQuarantineOutcome,
+  type ResolveLinkedInReplyQuarantineResult,
+  type TriageChannel,
+  type TriageEmailInboxRow,
+  type TriageEmailThreadView,
+  type TriageLinkedInInboxRow,
+  type TriageLinkedInThreadView,
   type LoadTriageCountsQuery,
   type LoadTriageInboxQuery,
   type TriageBadgeResult,
@@ -1670,6 +1663,7 @@ export {
   type TriageThreadMessage,
   type TriageThreadMessageSenderKind,
   type TriageThreadResult,
+  type TriageThreadActionRow,
   type TriageThreadReplySendView,
   type TriageThreadView,
 } from "./triage/inbox.ts";
@@ -1801,6 +1795,16 @@ export {
   type TriageReplySendStatus,
   type TriageReplySendStorePort,
 } from "./triage/reply-send.ts";
+export {
+  linkedInTriageReplyComposerRefusalCodes,
+  type LinkedInTriageReplyComposerRefusalCode,
+  type LinkedInTriageReplySend,
+  type LinkedInTriageReplyWebPort,
+  type LoadLinkedInTriageReplyStateQuery,
+  type LoadLinkedInTriageReplyStateResult,
+  type RequestLinkedInTriageReplyCommand,
+  type RequestLinkedInTriageReplyResult,
+} from "./triage/linkedin-reply.ts";
 export {
   composeTriageReplyDeliveredText,
   sendTriageReply,
@@ -2914,6 +2918,37 @@ export {
 } from "./slack-operator-tasks.ts";
 
 export {
+  type LinkedInSenderAffectedRole,
+  type LinkedInSenderTask,
+  parseLinkedInSenderTask,
+  type LoadLinkedInSenderTasksResult,
+  parseLoadLinkedInSenderTasksResult,
+  type CountOpenLinkedInSenderTasksResult,
+  parseCountOpenLinkedInSenderTasksResult,
+  type DismissLinkedInSenderTaskResult,
+  parseDismissLinkedInSenderTaskResult,
+  type RestoreLinkedInSenderTaskResult,
+  parseRestoreLinkedInSenderTaskResult,
+  type LinkedInSenderIncidentView,
+  type LinkedInSenderIncidentEligibleMember,
+  type CompanyLinkedInSenderIncidents,
+  parseCompanyLinkedInSenderIncidents,
+  type RoleLinkedInSenderIncidentView,
+  type RoleLinkedInSenderIncident,
+  parseRoleLinkedInSenderIncident,
+  type LinkedInSenderIncidentActor,
+  type LinkedInSenderCompanyScope,
+  parseLinkedInSenderCompanyScope,
+  type LinkedInSenderRoleScope,
+  parseLinkedInSenderRoleScope,
+  type ChangeLinkedInSenderIncidentOwnerCommand,
+  parseChangeLinkedInSenderIncidentOwnerCommand,
+  type ChangeLinkedInSenderIncidentOwnerResult,
+  parseChangeLinkedInSenderIncidentOwnerResult,
+  type LinkedInSenderTasksPort,
+} from "./linkedin-sender-tasks.ts";
+
+export {
   type SendingMemberClientDecisionDelivery,
   type SendingMemberFacetsWithClientDecisions,
   parseSendingMemberFacetsWithClientDecisions,
@@ -3114,6 +3149,143 @@ export {
   type BeginAgentCompanyLookupOutcome,
   type RecordAgentCompanyLookupCostOutcome,
 } from "./agent-company-lookup.ts";
+export type {
+  HeyReachLoginFailure,
+  HeyReachLoginMutationResult,
+  HeyReachLoginPort,
+  HeyReachAccountObservation,
+} from "./heyreach-login-port.ts";
+export type {
+  ClientLinkedInStatus,
+  ClientLinkedInInvitationCommand,
+  ClientLinkedInInvitationResult,
+  ClientLinkedInRefusal,
+  PublicClientLinkedInInvitation,
+  ClientLinkedInProviderObservation,
+  ClientLinkedInAttemptClaim,
+  ClientLinkedInClaimResult,
+  ClientLinkedInSetup,
+  ClientLinkedInPort,
+  AttachClientLinkedInSenderCommand,
+  AttachClientLinkedInSenderResult,
+} from "./client-linkedin.ts";
+
+export type {
+  LinkedInAccountHealthClaim,
+  LinkedInAccountHealthPort,
+} from "./client-linkedin-health.ts";
+export {
+  reconcileLinkedInAccounts,
+  type LinkedInHealthCounts,
+} from "./reconcile-linkedin-accounts.ts";
+
+export type {
+  LinkedInSequenceActor,
+  LinkedInSequenceVersion,
+  LinkedInSequenceSnapshot,
+  LoadLinkedInSequenceResult,
+  SaveLinkedInSequenceCommand,
+  SaveLinkedInSequenceResult,
+  LinkedInSequencePort,
+} from "./linkedin-sequence.ts";
+
+export {
+  saveLinkedInSequence,
+  type SaveLinkedInSequenceApplicationResult,
+} from "./linkedin-sequence.ts";
+
+export type {
+  HeyReachCampaignStage,
+  HeyReachCampaignExclusions,
+  HeyReachDraftSpecification,
+  HeyReachDraftInspection,
+  HeyReachCampaignPort,
+} from "./heyreach-campaign-port.ts";
+export type {
+  LinkedInAdmissionRefusal,
+  ActivateLinkedInRoleCommand,
+  ActivateLinkedInRoleResult,
+  AdmitLinkedInCandidateResult,
+  LinkedInAdmissionPort,
+} from "./linkedin-admission.ts";
+
+export {
+  prepareLinkedInStage,
+  renderLinkedInStageProviderText,
+  buildLinkedInStageSpecification,
+} from "./linkedin-stage-preparation.ts";
+export type {
+  LinkedInStageSpecificationInputs,
+  LinkedInStageSummary,
+  LinkedInStagePreparationPort,
+  LinkedInStageClaim,
+  LinkedInStageIdentity,
+  LinkedInStageRequest,
+  LinkedInStageRequestResult,
+  LinkedInStagePreparationResult,
+  LinkedInPreparationOperation,
+  LinkedInPreparationState,
+} from "./linkedin-stage-preparation.ts";
+
+export type {
+  LinkedInMemberFactsRead,
+  LinkedInMembersPort,
+} from "./linkedin-members.ts";
+export type {
+  HeyReachInboxFailure,
+  HeyReachInboxCursor,
+  HeyReachConversationScope,
+  HeyReachConversationDiscovery,
+  HeyReachConversationFact,
+  HeyReachMessageFact,
+  HeyReachDiscoveryResult,
+  HeyReachThreadResult,
+  HeyReachInboxPort,
+} from "./heyreach-inbox-port.ts";
+export {
+  pollLinkedInInboxOnce,
+  type LinkedInInboxPollResult,
+} from "./poll-linkedin-inbox.ts";
+
+export type {
+  LinkedInInboxStore,
+  LinkedInInboxClaim,
+  LinkedInInboxFence,
+  LinkedInInboxSettlement,
+} from "./linkedin-inbox.ts";
+export type {
+  LinkedInInboundDisposition,
+  LinkedInInboundQuarantineReason,
+  LinkedInInboundReduction,
+  LinkedInInboundReducerStore,
+} from "./linkedin-inbound.ts";
+export {
+  reduceLinkedInInboundObservations,
+  type LinkedInInboundReductionCounts,
+} from "./reduce-linkedin-inbound.ts";
+export type {
+  HeyReachDeliveryTarget,
+  HeyReachDeliveryLead,
+  HeyReachDeliveryFailure,
+  HeyReachDeliveryUnavailable,
+  HeyReachDeliveryMutationResult,
+  HeyReachCampaignState,
+  HeyReachCampaignObservation,
+  HeyReachSequenceObservation,
+  HeyReachCampaignLeadFact,
+  HeyReachCampaignLeadPage,
+  HeyReachListLeadObservation,
+  HeyReachDeliveryPort,
+} from "./heyreach-delivery-port.ts";
+
+export type {
+  LinkedInDeliveryOperation,
+  LinkedInStageParticipation,
+  LinkedInDeliveryEffectSubject,
+  LinkedInDeliveryEvidence,
+  LinkedInDeliveryControlTarget,
+  LinkedInDeliveryLedgerPort,
+} from "./linkedin-delivery-ledger.ts";
 export {
   calcomWebhookTriggers,
   processCalcomConnectionWork,
@@ -3174,6 +3346,15 @@ export type {
   UnbookedCandidateSweepResult,
   UnbookedCandidateSweepStore,
 } from "./calcom-booking-review.ts";
+export {
+  linkedInControlInventoryIncompleteCode,
+  LinkedInControlInventoryIncompleteError,
+  type LinkedInControlCause,
+  type LinkedInControlTarget,
+  type LinkedInControlIntent,
+  type LinkedInLocalControlResult,
+  type LinkedInControlsPort,
+} from "./linkedin-controls.ts";
 export {
   advanceAutonomousSourcing,
   autonomousSourcingAdvanceSweepLimit,
@@ -3830,3 +4011,132 @@ export {
   type MarketNewsResearchPrompt,
   type MarketNewsResearchRequest,
 } from "./market-news-research-port.ts";
+export type {
+  LinkedInControlOperation,
+  LinkedInControlExecutionState,
+  LinkedInControlUnknownReason,
+  LinkedInControlOperatorReason,
+  LinkedInControlExecutionClaim,
+  LinkedInControlExecutionResult,
+  LinkedInControlFencedOutcome,
+  LinkedInRemoteControlStorePort,
+  LinkedInControlExecutionView,
+  LinkedInRoleResumeResult,
+  LinkedInRemoteControlReadPort,
+  LinkedInControlSpecificationInputs,
+  LinkedInControlSpecificationPort,
+  LinkedInControlDraftPort,
+  LinkedInRemoteControlProcessorPorts,
+  LinkedInControlProcessingOutcome,
+  LinkedInControlProcessingResult,
+} from "./linkedin-remote-controls.ts";
+export {
+  processLinkedInControlExecutions,
+  linkedInControlMaximumExecutionsPerRun,
+  linkedInControlLeaseSeconds,
+  linkedInControlLeadScanPages,
+  linkedInControlLeadScanPageSize,
+} from "./linkedin-remote-controls.ts";
+
+export {
+  linkedInDeliveryImportProviderEffectName,
+  linkedInDeliveryStartProviderEffectName,
+  linkedInDeliveryEffectKinds,
+  linkedInDeliveryCapabilities,
+  unprovenLinkedInDeliveryCapabilities,
+  linkedInDeliveryAuthorizationMaximumDays,
+  linkedInDeliveryRefusalCodes,
+  linkedInDeliveryDeferralCodes,
+  linkedInDeliveryDispatchStates,
+  type LinkedInDeliveryEffectKind,
+  type LinkedInDeliveryCapability,
+  type LinkedInDeliveryCapabilitySet,
+  type LinkedInDeliveryRefusalCode,
+  type LinkedInDeliveryDeferralCode,
+  type LinkedInDeliveryDispatchState,
+  type LinkedInDeliveryUnknownReason,
+  type LinkedInDeliveryOperatorReason,
+  type LinkedInDeliveryDispatchFence,
+  type LinkedInDeliveryDispatchClaim,
+  type LinkedInDeliveryClaimResult,
+  type LinkedInDeliveryAdmission,
+  type LinkedInDeliveryDispatchMark,
+  type LinkedInDeliveryLeadReadback,
+  type LinkedInDeliveryDispatchResult,
+  type LinkedInDeliveryRecordOutcome,
+  type LinkedInDeliveryStorePort,
+  type LinkedInDeliveryObservationClaim,
+  type LinkedInDeliveryObservationFence,
+  type LinkedInDeliveryObservationResult,
+  type LinkedInDeliveryObservationSettlement,
+  type LinkedInDeliveryObservationStorePort,
+  type LinkedInDeliveryCapabilityEvidenceCommand,
+  type LinkedInDeliveryAuthorizationCommand,
+  type LinkedInDeliveryRevocationCommand,
+} from "./linkedin-delivery-ports.ts";
+export {
+  processLinkedInDeliverySlots,
+  observeLinkedInDelivery,
+  linkedInDeliveryMaximumSlotsPerRun,
+  linkedInDeliveryLeaseSeconds,
+  linkedInDeliveryEffectLeaseSeconds,
+  linkedInDeliveryObservationLimit,
+  linkedInDeliveryObservationLeaseSeconds,
+  linkedInDeliveryLeadScanPages,
+  linkedInDeliveryLeadScanPageSize,
+  type LinkedInDeliveryProcessorPorts,
+  type LinkedInDeliverySlotOutcome,
+  type LinkedInDeliveryProcessingResult,
+  type LinkedInDeliveryObservationPorts,
+  type LinkedInDeliveryObservationOutcome,
+  type LinkedInDeliveryObservationRunResult,
+} from "./linkedin-delivery.ts";
+
+export {
+  heyReachReplyRejectionCodes,
+  heyReachReplyAmbiguousCodes,
+  type HeyReachReplyRequest,
+  type HeyReachReplyRejectionCode,
+  type HeyReachReplyAmbiguousCode,
+  type HeyReachReplyResult,
+  type HeyReachReplyPort,
+} from "./heyreach-reply-port.ts";
+export {
+  linkedInTriageReplyProviderEffectName,
+  linkedInTriageReplyBodyMaximumLength,
+  linkedInTriageReplyStates,
+  linkedInTriageReplyRefusalCodes,
+  linkedInTriageReplyClaimRefusalCodes,
+  type LinkedInTriageReplyState,
+  type LinkedInTriageReplyRefusalCode,
+  type LinkedInTriageReplyClaimRefusalCode,
+  type LinkedInTriageReplyUnknownCode,
+  type LinkedInTriageReplyFailureCode,
+  type LinkedInTriageReplyClaim,
+  type LinkedInTriageReplyFence,
+  type LinkedInTriageReplyClaimResult,
+  type LinkedInTriageReplyDispatchMark,
+  type LinkedInTriageReplyResult,
+  type LinkedInTriageReplyRecordOutcome,
+  type LinkedInTriageReplyDue,
+  type LinkedInTriageReplySweepCounts,
+  type LinkedInTriageReplyStorePort,
+} from "./linkedin-reply/ports.ts";
+export {
+  sendLinkedInTriageReply,
+  linkedInTriageReplyLeaseSeconds,
+  linkedInTriageReplyEffectLeaseSeconds,
+  LinkedInTriageReplyRetryableError,
+  type SendLinkedInTriageReplyPorts,
+  type SendLinkedInTriageReplyResult,
+} from "./linkedin-reply/send.ts";
+
+export {
+  deliverLandingSearchRequest,
+  readLandingSearchRequest,
+  type LandingSearchDeliveryPort,
+  type LandingSearchDeliveryPorts,
+  type LandingSearchDeliveryStatus,
+  type LandingSearchIntakePort,
+  type LandingSearchIntakeResult,
+} from "./landing-search-request.ts";

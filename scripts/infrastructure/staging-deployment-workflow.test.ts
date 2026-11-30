@@ -21,16 +21,16 @@ function step(name: string, nextName: string): string {
   return workflow.slice(start, end);
 }
 
-test("client-mailbox staging release requires a same-commit snapshot and maintenance routing", () => {
-  assert.match(workflow, /outreach_contract_bridge:[\s\S]*?default: false/u);
+test("LinkedIn staging release requires a same-commit snapshot and maintenance routing", () => {
+  assert.match(workflow, /linkedin_staging_bridge:[\s\S]*?default: false/u);
   const preflight = step(
     "Prepare reviewed staging contract bridge",
     "Select staging serving deployments",
   );
-  assert.match(preflight, /TARGET_SCHEMA_HEAD\}" = "20261127071815"/u);
+  assert.match(preflight, /TARGET_SCHEMA_HEAD\}" = "20261129093717"/u);
   assert.match(
     preflight,
-    /TARGET_SCHEMA_MINIMUM_RUNTIME\}" = "20261117030958"/u,
+    /TARGET_SCHEMA_MINIMUM_RUNTIME\}" = "20261127081500"/u,
   );
   assert.match(
     preflight,
@@ -42,7 +42,7 @@ test("client-mailbox staging release requires a same-commit snapshot and mainten
   );
   assert.match(
     preflight,
-    /[.]data[.]isArchived == true[\s\S]*--verify-outreach-contract-bridge/u,
+    /[.]data[.]isArchived == true[\s\S]*--verify-linkedin-staging-bridge/u,
   );
   assert.match(
     preflight,
@@ -58,11 +58,11 @@ test("client-mailbox staging release requires a same-commit snapshot and mainten
   );
   assert.match(
     apply,
-    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then[\s\S]*elif \[\[ "\$\{OUTREACH_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyStagingMaintenance[\s\S]+pnpm db:hosted:provision -- staging --apply-outreach-contract-bridge/u,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then[\s\S]*elif \[\[ "\$\{LINKEDIN_STAGING_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyStagingMaintenance[\s\S]+pnpm db:hosted:provision -- staging --apply-linkedin-staging-bridge/u,
   );
   assert.match(
     workflow,
-    /name: Wait for staging operator unarchive\s+if: \$\{\{ inputs.resume_archived_workflows \|\| inputs.outreach_contract_bridge \}\}/u,
+    /name: Wait for staging operator unarchive\s+if: \$\{\{ inputs.resume_archived_workflows \|\| inputs.linkedin_staging_bridge \}\}/u,
   );
 });
 
@@ -449,8 +449,8 @@ test("authenticates cloud Inngest registry probes", () => {
   );
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
-  assert.match(candidate, /[.]function_count == 90/u);
-  assert.match(canonical, /[.]function_count == 90/u);
+  assert.match(candidate, /[.]function_count == 100/u);
+  assert.match(canonical, /[.]function_count == 100/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",
@@ -650,10 +650,11 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
       );
       assert.doesNotMatch(source, /SLACK_INTERESTED_REPLY_CHANNEL_ID/u);
       assert.doesNotMatch(source, /SLACK_BOOKING_ALERT_CHANNEL_ID/u);
+      assert.doesNotMatch(source, /SLACK_SEARCH_REQUEST_CHANNEL_ID/u);
     } else {
       assert.match(
         source,
-        /SLACK_BOT_TOKEN: \$\{\{ \(vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' \|\| vars[.]SLACK_INTERESTED_REPLY_CHANNEL_ID != '' \|\| vars[.]SLACK_BOOKING_ALERT_CHANNEL_ID != ''\) && secrets[.]SLACK_BOT_TOKEN \|\| '' \}\}/u,
+        /SLACK_BOT_TOKEN: \$\{\{ \(vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' \|\| vars[.]SLACK_INTERESTED_REPLY_CHANNEL_ID != '' \|\| vars[.]SLACK_BOOKING_ALERT_CHANNEL_ID != '' \|\| vars[.]SLACK_SEARCH_REQUEST_CHANNEL_ID != ''\) && secrets[.]SLACK_BOT_TOKEN \|\| '' \}\}/u,
       );
       assert.match(
         source,
@@ -743,7 +744,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.match(
     provision,
-    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{OUTREACH_CONTRACT_BRIDGE\}" == "true" \]\]; then\n[\s\S]+?verifyStagingMaintenance[\s\S]+?\n\s+pnpm db:hosted:provision -- staging --apply-outreach-contract-bridge\n\s+elif \[\[ "\$\{SLACK_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-slack-contract-bridge\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{LINKEDIN_STAGING_BRIDGE\}" == "true" \]\]; then\n[\s\S]+?verifyStagingMaintenance[\s\S]+?\n\s+pnpm db:hosted:provision -- staging --apply-linkedin-staging-bridge\n\s+elif \[\[ "\$\{SLACK_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-slack-contract-bridge\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
   );
 });
 
@@ -811,7 +812,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     bridge,
-    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]outreach_contract_bridge \}\}/u,
+    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]linkedin_staging_bridge \}\}/u,
   );
   assert.match(bridge, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
   assert.match(bridge, /test "\$\{EMPTY_STAGING_UPGRADE\}" = "false"/u);
@@ -842,7 +843,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     selection,
-    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]outreach_contract_bridge \}\}/u,
+    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]linkedin_staging_bridge \}\}/u,
   );
   assert.match(selection, /web_id=\$\{BRIDGE_WEB_ID\}/u);
   assert.match(selection, /workflow_id=\$\{BRIDGE_WORKFLOW_ID\}/u);
@@ -859,7 +860,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   ]) {
     assert.match(
       source,
-      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]outreach_contract_bridge \}\}/u,
+      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]linkedin_staging_bridge \}\}/u,
     );
   }
 
@@ -903,7 +904,7 @@ test("blank-subject staging bridge requires prepared maintenance aliases and clo
   );
   assert.match(
     workflow,
-    /failure\(\) && \(inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]outreach_contract_bridge\)/u,
+    /failure\(\) && \(inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]linkedin_staging_bridge\)/u,
   );
 });
 
@@ -974,6 +975,14 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "CRUSTDATA_API_KEY",
     "EXA_API_KEY",
     "HEALTHCHECK_TOKEN",
+    "HEYREACH_API_KEY",
+    "HEYREACH_CONNECTION_ENABLED",
+    "HEYREACH_CONTROLS_ENABLED",
+    "HEYREACH_DELIVERY_ENABLED",
+    "HEYREACH_INBOX_ENABLED",
+    "HEYREACH_MANUAL_REPLY_ENABLED",
+    "HEYREACH_PREPARATION_ENABLED",
+    "HEYREACH_WORKSPACE_ID",
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
@@ -996,6 +1005,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SLACK_CLIENT_APPROVAL_ENABLED",
     "SLACK_CORE_MEMBER_USER_IDS",
     "SLACK_INTERESTED_REPLY_CHANNEL_ID",
+    "SLACK_SEARCH_REQUEST_CHANNEL_ID",
     "SLACK_SIGNING_SECRET",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
@@ -1104,6 +1114,10 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "DATABASE_URL",
     "EXA_SEARCH_AVAILABLE",
     "HEALTHCHECK_TOKEN",
+    "HEYREACH_API_KEY",
+    "HEYREACH_CONNECTION_ENABLED",
+    "HEYREACH_MANUAL_REPLY_ENABLED",
+    "HEYREACH_WORKSPACE_ID",
     "INNGEST_EVENT_KEY",
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
@@ -1224,10 +1238,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.doesNotMatch(workflow, /X-Inngest-Env/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 90/u);
+  assert.match(sync, /\.data[.]functionCount == 100/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=90/u);
-  assert.match(sync, /\([.]data \| length\) == 90/u);
+  assert.match(sync, /functions\?limit=100/u);
+  assert.match(sync, /\([.]data \| length\) == 100/u);
   assert.match(sync, /app_verified=false/u);
   assert.match(sync, /test "\$\{app_verified\}" = true/u);
   assert.match(sync, /functions_verified=false/u);
@@ -1246,10 +1260,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     /\(\[[.]data\[\][.]id\] \| sort\) == \[([\s\S]*?)\n\s+\] and/u,
   )?.[1];
   assert.ok(expectedFunctionIds);
-  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 90);
+  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 100);
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"advance-autonomous-sourcing-v1",\s*"backfill-market-headcount-v1",\s*"backfill-market-headcount-v1-failure",\s*"build-autonomous-sourcing-target-list-v1",\s*"build-autonomous-sourcing-target-list-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"confirm-autonomous-sourcing-target-company-v1",\s*"confirm-autonomous-sourcing-target-company-v1-failure",\s*"connect-client-mailboxes-v1",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"draw-sourcing-label-samples-v1",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enqueue-market-data-refresh-v1",\s*"enqueue-market-news-research-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"import-linkedin-profiles-v1",\s*"import-linkedin-profiles-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"notify-calcom-booking-v1",\s*"notify-interested-reply-v1",\s*"notify-interested-reply-v1-failure",\s*"post-submission-card-v1",\s*"process-calcom-inbox-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"raise-unbooked-candidate-tasks-v1",\s*"reconcile-calcom-bookings-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-agent-transcripts-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"refresh-market-company-v1",\s*"refresh-market-company-v1-failure",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"replay-autonomous-sourcing-judgement-v1",\s*"replay-autonomous-sourcing-judgement-v1-failure",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"research-market-news-v1",\s*"research-market-news-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"run-autonomous-sourcing-cycle-v1",\s*"run-autonomous-sourcing-cycle-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"setup-calcom-connection-v1",\s*"stop-enrollment-v1",\s*"sync-slack-threads-v1",\s*"update-autonomous-sourcing-learnings-v1",\s*"update-autonomous-sourcing-learnings-v1-failure",\s*"update-submission-card-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"admit-linkedin-candidates-v1",\s*"advance-autonomous-sourcing-v1",\s*"backfill-market-headcount-v1",\s*"backfill-market-headcount-v1-failure",\s*"build-autonomous-sourcing-target-list-v1",\s*"build-autonomous-sourcing-target-list-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"confirm-autonomous-sourcing-target-company-v1",\s*"confirm-autonomous-sourcing-target-company-v1-failure",\s*"connect-client-mailboxes-v1",\s*"deliver-linkedin-actions-v1",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"draw-sourcing-label-samples-v1",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enqueue-market-data-refresh-v1",\s*"enqueue-market-news-research-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"import-linkedin-profiles-v1",\s*"import-linkedin-profiles-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"notify-calcom-booking-v1",\s*"notify-interested-reply-v1",\s*"notify-interested-reply-v1-failure",\s*"notify-landing-search-request-v1",\s*"observe-linkedin-delivery-v1",\s*"poll-linkedin-inbox-v1",\s*"post-submission-card-v1",\s*"prepare-linkedin-stage-v1",\s*"process-calcom-inbox-v1",\s*"process-linkedin-controls-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"raise-unbooked-candidate-tasks-v1",\s*"reconcile-calcom-bookings-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-agent-transcripts-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"refresh-market-company-v1",\s*"refresh-market-company-v1-failure",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"replay-autonomous-sourcing-judgement-v1",\s*"replay-autonomous-sourcing-judgement-v1-failure",\s*"request-linkedin-enrollment-stage-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"research-market-news-v1",\s*"research-market-news-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"run-autonomous-sourcing-cycle-v1",\s*"run-autonomous-sourcing-cycle-v1-failure",\s*"send-linkedin-reply-v1",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"setup-calcom-connection-v1",\s*"stop-enrollment-v1",\s*"sweep-linkedin-replies-v1",\s*"sync-slack-threads-v1",\s*"update-autonomous-sourcing-learnings-v1",\s*"update-autonomous-sourcing-learnings-v1-failure",\s*"update-submission-card-v1"\s*\]/u,
   );
   assert.match(sync, /\["advance-autonomous-sourcing-v1", 1\]/u);
   assert.match(sync, /\["backfill-market-headcount-v1", 2\]/u);
@@ -1269,6 +1283,11 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     sync,
     /\["confirm-autonomous-sourcing-target-company-v1-failure", 1\]/u,
   );
+  assert.match(sync, /\["admit-linkedin-candidates-v1", 2\]/u);
+  assert.match(sync, /\["poll-linkedin-inbox-v1", 1\]/u);
+  assert.match(sync, /\["prepare-linkedin-stage-v1", 2\]/u);
+  assert.match(sync, /\["process-linkedin-controls-v1", 1\]/u);
+  assert.match(sync, /\["request-linkedin-enrollment-stage-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-outbox-v1", 2\]/u);
@@ -1293,6 +1312,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["process-calcom-inbox-v1", 2\]/u);
   assert.match(sync, /\["reconcile-calcom-bookings-v1", 1\]/u);
   assert.match(sync, /\["notify-calcom-booking-v1", 2\]/u);
+  assert.match(sync, /\["notify-landing-search-request-v1", 2\]/u);
   assert.match(sync, /\["raise-unbooked-candidate-tasks-v1", 1\]/u);
   assert.match(sync, /\["notify-interested-reply-v1", 2\]/u);
   assert.match(sync, /\["notify-interested-reply-v1-failure", 1\]/u);
@@ -1677,7 +1697,7 @@ test("archived staging resumption is opt-in and brackets canonical readiness bef
   for (const source of [admission, wait]) {
     assert.match(
       source,
-      /if: \$\{\{ inputs[.]resume_archived_workflows(?: \|\| inputs[.]outreach_contract_bridge)? \}\}/u,
+      /if: \$\{\{ inputs[.]resume_archived_workflows(?: \|\| inputs[.]linkedin_staging_bridge)? \}\}/u,
     );
     assert.match(
       source,

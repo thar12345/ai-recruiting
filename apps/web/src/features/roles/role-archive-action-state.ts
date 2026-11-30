@@ -5,6 +5,7 @@
  */
 
 export type RoleArchiveActionErrorCode =
+  | "linkedin_control_incomplete"
   | "invalid"
   | "not_found"
   | "outreach_in_flight"

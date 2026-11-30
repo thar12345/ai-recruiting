@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   ),
   loadCampaignSequenceData: vi.fn(async () => ({ status: "unavailable" })),
   loadMembersData: vi.fn(),
+  loadRoleLinkedInIncidentData: vi.fn(async () => ({
+    status: "unavailable",
+  })) as ReturnType<typeof vi.fn>,
   loadOutreachSendingData: vi.fn(async () => ({ status: "unavailable" })),
   loadRoleMailboxHealthData: vi.fn(async () => ({ kind: "unavailable" })),
   loadRoleWorkspaceData: vi.fn(async () => ({
@@ -32,8 +35,38 @@ const mocks = vi.hoisted(() => ({
   triageInboxEnabled: vi.fn(() => false),
 }));
 
+vi.mock("@provena/config/web-server", () => ({
+  loadWebServerConfig: () => ({ heyReachConnectionEnabled: false }),
+}));
+vi.mock("@/features/outreach/linkedin-control-data", () => ({
+  loadLinkedInControlData: vi.fn(async () => ({ status: "unavailable" })),
+}));
+vi.mock("@/features/outreach/components/linkedin-controls", () => ({
+  LinkedInRoleControls: () => null,
+  LinkedInEnrollmentControlStates: () => null,
+}));
+
+vi.mock("@/features/outreach/client-linkedin-data", () => ({
+  loadClientLinkedInSetupData: vi.fn(async () => ({ status: "unavailable" })),
+  clientLinkedInConnectionAvailable: () => false,
+}));
+vi.mock("@/features/outreach/components/client-linkedin-setup-card", () => ({
+  ClientLinkedInSetupCard: () => null,
+}));
+
+vi.mock("@/features/companies/company-linkedin-incident-data", () => ({
+  loadRoleLinkedInIncidentData: mocks.loadRoleLinkedInIncidentData,
+}));
+vi.mock("@/features/outreach/components/linkedin-members-summary", () => ({
+  LinkedInSenderIncidentProvider: () => null,
+}));
+
 vi.mock("@/features/outreach/client-mailbox-data", () => ({
   loadClientMailboxesData: vi.fn(async () => ({ status: "unavailable" })),
+}));
+
+vi.mock("@/features/outreach/linkedin-sequence-data", () => ({
+  loadLinkedInSequenceData: vi.fn(async () => ({ status: "unavailable" })),
 }));
 
 vi.mock("@/features/outreach/campaign-runtime-availability.server", () => ({
@@ -79,6 +112,76 @@ vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 import RoleOutreachPage from "./page";
 
 describe("Role Outreach route", () => {
+  it.each([
+    [
+      "10000000-0000-4000-8000-000000000077",
+      "10000000-0000-4000-8000-000000000077",
+    ],
+    ["not-a-uuid", null],
+    [
+      [
+        "10000000-0000-4000-8000-000000000077",
+        "10000000-0000-4000-8000-000000000078",
+      ],
+      null,
+    ],
+    [undefined, null],
+  ])(
+    "passes only a single UUID reconnect request to the setup card (%#)",
+    async (linkedinReconnect, expected) => {
+      const result = await RoleOutreachPage({
+        params: Promise.resolve({
+          roleId: "10000000-0000-4000-8000-000000000001",
+        }),
+        searchParams: Promise.resolve(
+          linkedinReconnect === undefined ? {} : { linkedinReconnect },
+        ),
+      });
+      expect(result.props.linkedinSetup.props.reconnectSenderAccountId).toBe(
+        expected,
+      );
+    },
+  );
+
+  it("hands the Role's sender incident to the Members section", async () => {
+    mocks.loadRoleLinkedInIncidentData.mockResolvedValueOnce({
+      status: "ready",
+      incident: {
+        senderAccountId: "10000000-0000-4000-8000-000000000077",
+        senderFullName: "Synthetic Sender",
+        companySlug: "synthetic-company",
+        incidentCount: 1,
+      },
+    });
+    const result = await RoleOutreachPage({
+      params: Promise.resolve({
+        roleId: "10000000-0000-4000-8000-000000000001",
+      }),
+      searchParams: Promise.resolve({}),
+    });
+    expect(mocks.loadRoleLinkedInIncidentData).toHaveBeenCalledWith(
+      "10000000-0000-4000-8000-000000000001",
+    );
+    expect(result.props.linkedinSetup.props.incidentSenderAccountId).toBe(
+      "10000000-0000-4000-8000-000000000077",
+    );
+    expect(result.props.members.props.children.props.senderIncident).toEqual({
+      roleId: "10000000-0000-4000-8000-000000000001",
+      senderAccountId: "10000000-0000-4000-8000-000000000077",
+      senderFullName: "Synthetic Sender",
+    });
+  });
+
+  it("offers no sender incident link when the incident read fails", async () => {
+    const result = await RoleOutreachPage({
+      params: Promise.resolve({
+        roleId: "10000000-0000-4000-8000-000000000001",
+      }),
+      searchParams: Promise.resolve({}),
+    });
+    expect(result.props.members.props.children.props.senderIncident).toBeNull();
+  });
+
   it("passes the server-validated release decision into the client tree", async () => {
     const result = await RoleOutreachPage({
       params: Promise.resolve({
@@ -134,7 +237,12 @@ describe("Role Outreach route", () => {
     });
     const section = result.props.members.props.children;
     expect(section.props.refreshSending).toBe(true);
-    const card = await section.type(section.props);
+    expect(section.props.linkedinControlItems).toEqual([]);
+    const incidentProvider = await section.type(section.props);
+    expect(incidentProvider.props.incident).toBeNull();
+    const states = incidentProvider.props.children;
+    expect(states.props.items).toEqual([]);
+    const card = states.props.children;
     expect(card.props).toMatchObject({
       data: { status: "unavailable" },
       refreshSending: true,

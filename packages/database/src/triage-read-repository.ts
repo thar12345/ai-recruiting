@@ -1,6 +1,9 @@
 import {
+  linkedInReplyQuarantinePageLimit,
+  linkedInReplyQuarantineReasons,
   replyClassificationErrorCodes,
   roleSubmissionsAwaitingDeliveryLimit,
+  triageChannels,
   triageCloseReasonSources,
   triageInboxPageLimit,
   triageInboxScopes,
@@ -10,6 +13,12 @@ import {
   triageReplySendFailureCodes,
   triageReplySendStatuses,
   triageThreadMessageSenderKinds,
+  type LinkedInReplyQuarantine,
+  type LinkedInReplyQuarantineReadPort,
+  type LoadLinkedInReplyQuarantineDetailQuery,
+  type LoadLinkedInReplyQuarantineDetailResult,
+  type LoadLinkedInReplyQuarantinesQuery,
+  type LoadLinkedInReplyQuarantinesResult,
   type LoadTriageCountsQuery,
   type RoleSubmissionsAwaitingDeliveryResult,
   type RoleSubmissionsReadPort,
@@ -188,6 +197,7 @@ function isSendableCursor(cursor: TriageInboxCursor): boolean {
 
 const inboxRowKeys = [
   "candidateName",
+  "channel",
   "companyId",
   "companyName",
   "conversationId",
@@ -220,6 +230,20 @@ function readInboxRow(value: unknown, query: LoadTriageInboxQuery) {
   const unread = readBoolean(row.unread);
   const companyId = readNullableUuid(row.companyId);
   const roleId = readNullableUuid(row.roleId);
+  const channel = readMember(row.channel, triageChannels);
+  // A LinkedIn reply is never unmatched (an unattributed message is held for
+  // review, not given a conversation) and has none of email's address facts.
+  if (
+    channel === "linkedin" &&
+    (row.receivingMailboxAddress !== null ||
+      row.senderAddress !== null ||
+      row.subject !== null ||
+      facts.status === "unmatched" ||
+      facts.latestReplyFromDifferentAddress ||
+      facts.providerStopPending)
+  ) {
+    fail();
+  }
   if (
     (snippet !== null && [...snippet].length > maximumSnippetLength) ||
     unread !== (facts.triageState === "unread") ||
@@ -235,7 +259,7 @@ function readInboxRow(value: unknown, query: LoadTriageInboxQuery) {
   ) {
     fail();
   }
-  return Object.freeze({
+  const shared = {
     ...(hasPendingReview
       ? { pendingHistoricalReplyReview: true as const }
       : {}),
@@ -249,14 +273,30 @@ function readInboxRow(value: unknown, query: LoadTriageInboxQuery) {
       row.latestMessageDirection,
       replyMessageDirections,
     ),
-    receivingMailboxAddress: readNullableString(row.receivingMailboxAddress),
     roleId,
     roleTitle: readNullableString(row.roleTitle),
-    senderAddress: readNullableString(row.senderAddress),
     snippet,
-    subject: readNullableString(row.subject),
     unread,
-  } satisfies TriageInboxRow);
+  };
+  return Object.freeze(
+    channel === "linkedin"
+      ? ({
+          ...shared,
+          channel,
+          receivingMailboxAddress: null,
+          senderAddress: null,
+          subject: null,
+        } satisfies TriageInboxRow)
+      : ({
+          ...shared,
+          channel,
+          receivingMailboxAddress: readNullableString(
+            row.receivingMailboxAddress,
+          ),
+          senderAddress: readNullableString(row.senderAddress),
+          subject: readNullableString(row.subject),
+        } satisfies TriageInboxRow),
+  );
 }
 
 function mapInbox(
@@ -309,6 +349,7 @@ function mapCounts(value: unknown): TriageCountsResult {
     "actorHasAssignedRoles",
     "counts",
     "generatedAt",
+    "linkedinReviewCount",
     "outcome",
     "schemaVersion",
   ]);
@@ -322,6 +363,7 @@ function mapCounts(value: unknown): TriageCountsResult {
       unmatched: readInteger(counts.unmatched, 0),
     }),
     generatedAt: readTimestampText(document.generatedAt),
+    linkedinReviewCount: readInteger(document.linkedinReviewCount, 0),
     outcome: "loaded",
   });
 }
@@ -331,10 +373,17 @@ function mapBadge(value: unknown): TriageBadgeResult {
   if (document.outcome !== "loaded") {
     return readRefusal(document, ["actor_forbidden"]);
   }
-  readRecord(document, ["count", "generatedAt", "outcome", "schemaVersion"]);
+  readRecord(document, [
+    "count",
+    "generatedAt",
+    "linkedinReviewCount",
+    "outcome",
+    "schemaVersion",
+  ]);
   return Object.freeze({
     count: readInteger(document.count, 0),
     generatedAt: readTimestampText(document.generatedAt),
+    linkedinReviewCount: readInteger(document.linkedinReviewCount, 0),
     outcome: "loaded",
   });
 }
@@ -566,6 +615,7 @@ const threadKeys = [
   "availability",
   "candidacyId",
   "candidate",
+  "channel",
   "classification",
   "closing",
   "companyId",
@@ -593,7 +643,18 @@ const threadKeys = [
 ] as const;
 
 function readThread(value: unknown, conversationId: string): TriageThreadView {
-  const thread = readRecord(value, threadKeys);
+  // A LinkedIn thread adds the owner fact and the one submission fact its
+  // missing Email action row would otherwise carry.
+  const channel = readMember(
+    isRecord(value) ? value.channel : undefined,
+    triageChannels,
+  );
+  const thread = readRecord(
+    value,
+    channel === "linkedin"
+      ? [...threadKeys, "ownerActive", "submissionInFlight"]
+      : threadKeys,
+  );
   const facts = readFacts(thread.facts);
   const status = readMember(thread.status, triageConversationStatuses);
   const triageState = readMember(thread.triageState, triageThreadStates);
@@ -666,17 +727,21 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
           "taggedByDisplayName",
           "type",
         ]);
-  const actionRow = readRecord(thread.actionRow, [
-    "latestReplySend",
-    "introSendEligible",
-    "mailboxUsable",
-    "providerConnected",
-    "recipientSuppressed",
-    "recipientUnverified",
-    "replyComposer",
-    "replySendBlockedBySiblingThread",
-    "submissionInFlight",
-  ]);
+  // A LinkedIn thread has no reply-send or submission facts at all.
+  const actionRow =
+    channel === "linkedin"
+      ? readNull(thread.actionRow)
+      : readRecord(thread.actionRow, [
+          "latestReplySend",
+          "introSendEligible",
+          "mailboxUsable",
+          "providerConnected",
+          "recipientSuppressed",
+          "recipientUnverified",
+          "replyComposer",
+          "replySendBlockedBySiblingThread",
+          "submissionInFlight",
+        ]);
   const availability = readRecord(thread.availability, [
     "closingDetails",
     "replySend",
@@ -723,11 +788,26 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       ? null
       : readBoolean(operatorTasks.stopUnconfirmedOpen);
   const submissionInFlight =
-    actionRow.submissionInFlight === null
+    actionRow === null || actionRow.submissionInFlight === null
       ? null
       : readBoolean(actionRow.submissionInFlight);
   const replySendAvailable = readBoolean(availability.replySend);
-  const replySendFacts = readReplySendFacts(actionRow);
+  const replySendFacts =
+    actionRow === null ? null : readReplySendFacts(actionRow);
+  if (
+    channel === "linkedin" &&
+    (status === "unmatched" ||
+      replySendAvailable ||
+      readBoolean(availability.unmatchedLinking) ||
+      thread.subject !== null ||
+      thread.receivingMailboxAddress !== null ||
+      messages.some(
+        (message) =>
+          message.senderAddress !== null || message.recipientAddress !== null,
+      ))
+  ) {
+    fail();
+  }
   const companyId = readNullableUuid(thread.companyId);
   const companySlug = readNullableString(thread.companySlug);
   if (!Array.isArray(thread.declineAntiPatterns)) {
@@ -774,10 +854,11 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
     (stopUnconfirmedOpen === true && closeOutcome !== "not_interested") ||
     (status === "unmatched" &&
       (submissionInFlight !== null || declineAntiPatterns !== null)) ||
-    // Reply-send facts exist exactly for a matched thread once reply sending
-    // is available.
-    (replySendFacts !== null) !==
-      (replySendAvailable && status !== "unmatched") ||
+    // Reply-send facts exist exactly for a matched email thread once reply
+    // sending is available.
+    (channel === "email" &&
+      (replySendFacts !== null) !==
+        (replySendAvailable && status !== "unmatched")) ||
     (companyId === null && companySlug !== null) ||
     (declineAntiPatterns !== null &&
       new Set(declineAntiPatterns.map((item) => item.itemId)).size !==
@@ -797,7 +878,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
     fail();
   }
 
-  return Object.freeze({
+  const shared = {
     acknowledgement: Object.freeze({
       handoffState: readNullableMember(
         acknowledgement.handoffState,
@@ -808,18 +889,6 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
         acknowledgementOutcomes,
       ),
       refused: readBoolean(acknowledgement.refused),
-    }),
-    actionRow: Object.freeze({
-      latestReplySend: replySendFacts?.latestReplySend ?? null,
-      introSendEligible: replySendFacts?.introSendEligible ?? false,
-      mailboxUsable: replySendFacts?.mailboxUsable ?? null,
-      providerConnected: replySendFacts?.providerConnected ?? null,
-      recipientSuppressed: replySendFacts?.recipientSuppressed ?? null,
-      recipientUnverified: replySendFacts?.recipientUnverified ?? null,
-      replyComposer: replySendFacts?.replyComposer ?? null,
-      replySendBlockedBySiblingThread:
-        replySendFacts?.replySendBlockedBySiblingThread ?? null,
-      submissionInFlight,
     }),
     availability: Object.freeze({
       closingDetails: closingDetailsAvailable,
@@ -912,7 +981,6 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       ),
     }),
     personId: readNullableUuid(thread.personId),
-    receivingMailboxAddress: readNullableString(thread.receivingMailboxAddress),
     roleId: readNullableUuid(thread.roleId),
     roleSchedulingUrl: readNullableString(thread.roleSchedulingUrl),
     roleTitle: readNullableString(thread.roleTitle),
@@ -930,9 +998,37 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       stoppedAt: readNullableTimestampText(sequence.stoppedAt),
     }),
     status,
-    subject: readNullableString(thread.subject),
     triageLockVersion: readInteger(thread.triageLockVersion, 0),
     triageState,
+  };
+  if (channel === "linkedin") {
+    return Object.freeze({
+      ...shared,
+      actionRow: null,
+      channel,
+      ownerActive: readBoolean(thread.ownerActive),
+      receivingMailboxAddress: null,
+      subject: null,
+      submissionInFlight: readBoolean(thread.submissionInFlight),
+    });
+  }
+  return Object.freeze({
+    ...shared,
+    actionRow: Object.freeze({
+      latestReplySend: replySendFacts?.latestReplySend ?? null,
+      introSendEligible: replySendFacts?.introSendEligible ?? false,
+      mailboxUsable: replySendFacts?.mailboxUsable ?? null,
+      providerConnected: replySendFacts?.providerConnected ?? null,
+      recipientSuppressed: replySendFacts?.recipientSuppressed ?? null,
+      recipientUnverified: replySendFacts?.recipientUnverified ?? null,
+      replyComposer: replySendFacts?.replyComposer ?? null,
+      replySendBlockedBySiblingThread:
+        replySendFacts?.replySendBlockedBySiblingThread ?? null,
+      submissionInFlight,
+    }),
+    channel,
+    receivingMailboxAddress: readNullableString(thread.receivingMailboxAddress),
+    subject: readNullableString(thread.subject),
   });
 }
 
@@ -990,6 +1086,183 @@ function mapAwaitingDelivery(
   });
 }
 
+/** The quarantine doors answer one `result` document with no schema version. */
+function readQuarantineDocument(
+  value: unknown,
+): Readonly<Record<string, unknown>> {
+  if (!Array.isArray(value) || value.length !== 1) fail();
+  const row = readRecord(value[0], ["result"]);
+  if (!isRecord(row.result)) fail();
+  return row.result;
+}
+
+function readQuarantineVersion(value: unknown): number {
+  return readInteger(value, 1);
+}
+
+const quarantineChoiceKeys = [
+  "candidacyId",
+  "candidateName",
+  "companyId",
+  "companyName",
+  "enrollmentId",
+  "enrollmentStatus",
+  "roleId",
+  "roleTitle",
+] as const;
+
+const quarantineRowKeys = [
+  "candidateName",
+  "candidates",
+  "companyId",
+  "companyName",
+  "contentAvailable",
+  "observationId",
+  "occurredAt",
+  "reasonCode",
+  "reducedAt",
+  "roleId",
+  "roleTitle",
+  "version",
+] as const;
+
+function readQuarantineChoices(value: unknown) {
+  if (!Array.isArray(value)) fail();
+  const choices = value.map((candidate) => {
+    const choice = readRecord(candidate, quarantineChoiceKeys);
+    return Object.freeze({
+      candidacyId: readUuid(choice.candidacyId),
+      candidateName: readString(choice.candidateName),
+      companyId: readUuid(choice.companyId),
+      companyName: readString(choice.companyName),
+      enrollmentId: readUuid(choice.enrollmentId),
+      enrollmentStatus: readNonEmptyString(choice.enrollmentStatus),
+      roleId: readUuid(choice.roleId),
+      roleTitle: readString(choice.roleTitle),
+    });
+  });
+  if (
+    new Set(choices.map((choice) => choice.enrollmentId)).size !==
+    choices.length
+  ) {
+    fail();
+  }
+  return Object.freeze(choices);
+}
+
+function readQuarantineRow(
+  value: unknown,
+  query: LoadLinkedInReplyQuarantinesQuery,
+): LinkedInReplyQuarantine {
+  const row = readRecord(value, quarantineRowKeys);
+  const choices = readQuarantineChoices(row.candidates);
+  const companyId = readUuid(row.companyId);
+  const roleId = readUuid(row.roleId);
+  if (
+    (query.companyId !== null && companyId !== query.companyId) ||
+    (query.roleId !== null && roleId !== query.roleId)
+  ) {
+    fail();
+  }
+  return Object.freeze({
+    candidateName: readNullableString(row.candidateName),
+    choices,
+    companyId,
+    companyName: readString(row.companyName),
+    contentAvailable: readBoolean(row.contentAvailable),
+    observationId: readUuid(row.observationId),
+    occurredAt: readTimestampText(row.occurredAt),
+    reasonCode: readMember(row.reasonCode, linkedInReplyQuarantineReasons),
+    reducedAt: readTimestampText(row.reducedAt),
+    roleId,
+    roleTitle: readString(row.roleTitle),
+    version: readQuarantineVersion(row.version),
+  });
+}
+
+function mapQuarantines(
+  value: unknown,
+  query: LoadLinkedInReplyQuarantinesQuery,
+): LoadLinkedInReplyQuarantinesResult {
+  const document = readQuarantineDocument(value);
+  if (document.outcome !== "loaded") {
+    readRecord(document, ["outcome"]);
+    return Object.freeze({
+      outcome: readMember(document.outcome, [
+        "actor_forbidden",
+        "invalid_request",
+      ] as const),
+    });
+  }
+  readRecord(document, ["outcome", "rows", "truncated"]);
+  if (!Array.isArray(document.rows) || document.rows.length > query.limit) {
+    fail();
+  }
+  const rows = document.rows.map((row) => readQuarantineRow(row, query));
+  if (new Set(rows.map((row) => row.observationId)).size !== rows.length) {
+    fail();
+  }
+  return Object.freeze({
+    outcome: "loaded",
+    rows: Object.freeze(rows),
+    truncated: readBoolean(document.truncated),
+  });
+}
+
+function mapQuarantineDetail(
+  value: unknown,
+  observationId: string,
+): LoadLinkedInReplyQuarantineDetailResult {
+  const document = readQuarantineDocument(value);
+  if (document.outcome !== "loaded") {
+    readRecord(document, ["outcome"]);
+    return Object.freeze({
+      outcome: readMember(document.outcome, [
+        "actor_forbidden",
+        "invalid_request",
+        "not_found",
+      ] as const),
+    });
+  }
+  readRecord(document, [
+    "body",
+    "candidates",
+    "companyId",
+    "companyName",
+    "contentAvailable",
+    "observationId",
+    "occurredAt",
+    "outcome",
+    "reasonCode",
+    "roleId",
+    "roleTitle",
+    "version",
+  ]);
+  const choices = readQuarantineChoices(document.candidates);
+  const body = readNullableString(document.body);
+  const contentAvailable = readBoolean(document.contentAvailable);
+  if (
+    readUuid(document.observationId) !== observationId ||
+    (body !== null && (!contentAvailable || body.trim() === ""))
+  ) {
+    fail();
+  }
+  return Object.freeze({
+    body,
+    choices,
+    companyId: readUuid(document.companyId),
+    companyName: readString(document.companyName),
+    contentAvailable,
+    observationId,
+    occurredAt: readTimestampText(document.occurredAt),
+    outcome: "loaded",
+    reasonCode: readMember(document.reasonCode, linkedInReplyQuarantineReasons),
+    roleId: readUuid(document.roleId),
+    roleTitle: readString(document.roleTitle),
+    version: readQuarantineVersion(document.version),
+  });
+}
+
 export function mapTriageThreadDocument(
   value: unknown,
   conversationId: string,
@@ -1014,7 +1287,9 @@ export function createTriageReadRepository(
   execute: TriageReadQueryExecutor,
   createError: TriageErrorFactory = () =>
     new Error("Triage read database unavailable."),
-): TriageInboxReadPort & RoleSubmissionsReadPort {
+): TriageInboxReadPort &
+  RoleSubmissionsReadPort &
+  LinkedInReplyQuarantineReadPort {
   return Object.freeze({
     async loadTriageInbox(query: LoadTriageInboxQuery) {
       try {
@@ -1142,6 +1417,67 @@ export function createTriageReadRepository(
           ) as result
         `;
         return mapTriageThreadDocument(rows, conversationId);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async loadLinkedInReplyQuarantines(
+      query: LoadLinkedInReplyQuarantinesQuery,
+    ) {
+      try {
+        const actor = readActor(query.actor);
+        if (actor === null) {
+          return Object.freeze({ outcome: "actor_forbidden" as const });
+        }
+        const companyId = readNullableFilterId(query.companyId);
+        const roleId = readNullableFilterId(query.roleId);
+        if (
+          companyId === undefined ||
+          roleId === undefined ||
+          !(triageInboxScopes as readonly string[]).includes(query.scope) ||
+          !Number.isSafeInteger(query.limit) ||
+          query.limit < 1 ||
+          query.limit > linkedInReplyQuarantinePageLimit
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select private.load_linkedin_reply_quarantines(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${query.scope}::pg_catalog.text,
+            ${companyId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${query.limit}::pg_catalog.int4
+          ) as result
+        `;
+        return mapQuarantines(rows, { ...query, companyId, roleId });
+      } catch {
+        throw createError();
+      }
+    },
+
+    async loadLinkedInReplyQuarantineDetail(
+      query: LoadLinkedInReplyQuarantineDetailQuery,
+    ) {
+      try {
+        const actor = readActor(query.actor);
+        if (actor === null) {
+          return Object.freeze({ outcome: "actor_forbidden" as const });
+        }
+        const observationId = normalizeUuidInput(query.observationId);
+        if (observationId === null) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select private.load_linkedin_reply_quarantine_detail(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${observationId}::pg_catalog.uuid
+          ) as result
+        `;
+        return mapQuarantineDetail(rows, observationId);
       } catch {
         throw createError();
       }

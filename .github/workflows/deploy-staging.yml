@@ -37,8 +37,8 @@ on:
         required: true
         default: false
         type: boolean
-      outreach_contract_bridge:
-        description: Apply the reviewed client-mailbox maintenance bridge from the exact staging source
+      linkedin_staging_bridge:
+        description: Apply the reviewed LinkedIn schema bridge from the exact staging source
         required: true
         default: false
         type: boolean
@@ -104,7 +104,7 @@ jobs:
         env:
           RELEASE_BATCH: ${{ inputs.release_batch }}
           RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
-          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
@@ -139,7 +139,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BATCH: ${{ inputs.release_batch }}
           RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
-          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
         run: |
           if [[ -n "${RELEASE_BATCH}" ]]; then
             test "${MAINTENANCE_REQUESTED}" = "false"
@@ -187,9 +187,18 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '' || vars.SLACK_SEARCH_REQUEST_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
+          HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
+          HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
+          HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
+          HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
+          HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
+          SLACK_SEARCH_REQUEST_CHANNEL_ID: ${{ vars.SLACK_SEARCH_REQUEST_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           MARKET_REFRESH_ENABLED: ${{ vars.MARKET_REFRESH_ENABLED }}
@@ -562,11 +571,12 @@ jobs:
           echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
 
       - name: Prepare reviewed staging contract bridge
-        if: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+        if: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
         id: contract_bridge
         env:
           GH_TOKEN: ${{ github.token }}
-          OUTREACH_CONTRACT_BRIDGE: ${{ inputs.outreach_contract_bridge }}
+          LINKEDIN_STAGING_BRIDGE: ${{ inputs.linkedin_staging_bridge }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
           BACKUP_RUN_ID: ${{ vars.SOURCING_MAINTENANCE_BACKUP_RUN_ID }}
           RESTORE_EVIDENCE: ${{ vars.SOURCING_MAINTENANCE_RESTORE_EVIDENCE }}
           SCOPED_SENDING_CONTRACT_BRIDGE: ${{ inputs.scoped_sending_contract_bridge }}
@@ -609,13 +619,15 @@ jobs:
           test "${GITHUB_REF}" = "refs/heads/main"
           test "${BOOTSTRAP_FOUNDATION}" = "false"
           test "${EMPTY_STAGING_UPGRADE}" = "false"
-          if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" || "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
+          if [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" || "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
+            if [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
               test "${SLACK_CONTRACT_BRIDGE}" = "false"
-              test "${TARGET_SCHEMA_HEAD}" = "20261127071815"
-              test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261117030958"
+              test "${TARGET_SCHEMA_HEAD}" = "20261129093717"
+              test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261127081500"
+              test "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" != "1"
+              test "${HEYREACH_DELIVERY_ENABLED}" != "1"
               [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
               [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
               gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}" | jq --exit-status --arg sha "${GITHUB_SHA}" '
@@ -688,8 +700,8 @@ jobs:
           ' "${auth_file}" > /dev/null
           rm "${auth_file}"
 
-          if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
-            pnpm db:hosted:provision -- staging --verify-outreach-contract-bridge
+          if [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
+            pnpm db:hosted:provision -- staging --verify-linkedin-staging-bridge
           elif [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --verify-slack-contract-bridge
           elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
@@ -698,7 +710,7 @@ jobs:
             pnpm db:hosted:provision -- staging --verify-staging-contract-bridge
           fi
 
-          if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" || "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
+          if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" || "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
             test "${PREVIOUS_WEB_DEPLOYMENT_ID}" = "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"
             test "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" = "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"
           elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
@@ -982,7 +994,7 @@ jobs:
       - name: Select staging serving deployments
         id: serving
         env:
-          CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           BRIDGE_WEB_ID: ${{ steps.contract_bridge.outputs.web_id }}
           BRIDGE_WEB_URL: ${{ steps.contract_bridge.outputs.web_url }}
           BRIDGE_WORKFLOW_ID: ${{ steps.contract_bridge.outputs.workflow_id }}
@@ -1048,7 +1060,7 @@ jobs:
         id: previous_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           RESUME_ARCHIVED_WORKFLOWS: ${{ inputs.resume_archived_workflows }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
@@ -1168,7 +1180,7 @@ jobs:
         id: previous_workflows_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           RESUME_ARCHIVED_WORKFLOWS: ${{ inputs.resume_archived_workflows }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.workflow_id }}
@@ -1339,7 +1351,7 @@ jobs:
       - name: Provision hosted database
         id: database
         env:
-          OUTREACH_CONTRACT_BRIDGE: ${{ inputs.outreach_contract_bridge }}
+          LINKEDIN_STAGING_BRIDGE: ${{ inputs.linkedin_staging_bridge }}
           APP_ENV: staging
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
@@ -1374,13 +1386,13 @@ jobs:
           ' "${deployment_file}" > /dev/null
           if [[ "${EMPTY_STAGING_UPGRADE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade
-          elif [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
+          elif [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
             node --import tsx -e '
               const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
               const {verifyStagingMaintenance} = require("./scripts/backup/staging-maintenance-snapshot.ts");
-              void verifyStagingMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("staging_outreach_maintenance_preflight_failed");});
+              void verifyStagingMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("staging_linkedin_maintenance_preflight_failed");});
             '
-            pnpm db:hosted:provision -- staging --apply-outreach-contract-bridge
+            pnpm db:hosted:provision -- staging --apply-linkedin-staging-bridge
           elif [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-slack-contract-bridge
           elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
@@ -1644,9 +1656,18 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '' || vars.SLACK_SEARCH_REQUEST_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
+          HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
+          HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
+          HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
+          HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
+          HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
+          SLACK_SEARCH_REQUEST_CHANNEL_ID: ${{ vars.SLACK_SEARCH_REQUEST_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           MARKET_REFRESH_ENABLED: ${{ vars.MARKET_REFRESH_ENABLED }}
@@ -1697,9 +1718,18 @@ jobs:
             --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
             --env="SLACK_CORE_MEMBER_USER_IDS=${SLACK_CORE_MEMBER_USER_IDS}" \
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
+            --env="HEYREACH_WORKSPACE_ID=${HEYREACH_WORKSPACE_ID}" \
+            --env="HEYREACH_API_KEY=${HEYREACH_API_KEY}" \
+            --env="HEYREACH_CONNECTION_ENABLED=${HEYREACH_CONNECTION_ENABLED}" \
+            --env="HEYREACH_MANUAL_REPLY_ENABLED=${HEYREACH_MANUAL_REPLY_ENABLED}" \
+            --env="HEYREACH_PREPARATION_ENABLED=${HEYREACH_PREPARATION_ENABLED}" \
+            --env="HEYREACH_INBOX_ENABLED=${HEYREACH_INBOX_ENABLED}" \
+            --env="HEYREACH_CONTROLS_ENABLED=${HEYREACH_CONTROLS_ENABLED}" \
+            --env="HEYREACH_DELIVERY_ENABLED=${HEYREACH_DELIVERY_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="SLACK_INTERESTED_REPLY_CHANNEL_ID=${SLACK_INTERESTED_REPLY_CHANNEL_ID}" \
             --env="SLACK_BOOKING_ALERT_CHANNEL_ID=${SLACK_BOOKING_ALERT_CHANNEL_ID}" \
+            --env="SLACK_SEARCH_REQUEST_CHANNEL_ID=${SLACK_SEARCH_REQUEST_CHANNEL_ID}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="EXA_API_KEY=${EXA_API_KEY}" \
             --env="MARKET_REFRESH_ENABLED=${MARKET_REFRESH_ENABLED}" \
@@ -1835,7 +1865,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 90 and
+            .function_count == 100 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -2027,7 +2057,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 90 and
+              .function_count == 100 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2050,7 +2080,7 @@ jobs:
           fi
 
       - name: Wait for staging operator unarchive
-        if: ${{ inputs.resume_archived_workflows || inputs.outreach_contract_bridge }}
+        if: ${{ inputs.resume_archived_workflows || inputs.linkedin_staging_bridge }}
         env:
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
@@ -2166,7 +2196,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 90 and
+                .data.functionCount == 100 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2192,9 +2222,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=90" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=100" && \
               jq --exit-status '
-                (.data | length) == 90 and
+                (.data | length) == 100 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2202,6 +2232,7 @@ jobs:
                 ([.data[].id] | sort) == [
               "accept-reply-v1",
               "accept-reply-v1-failure",
+              "admit-linkedin-candidates-v1",
               "advance-autonomous-sourcing-v1",
               "backfill-market-headcount-v1",
               "backfill-market-headcount-v1-failure",
@@ -2213,6 +2244,7 @@ jobs:
               "confirm-autonomous-sourcing-target-company-v1",
               "confirm-autonomous-sourcing-target-company-v1-failure",
               "connect-client-mailboxes-v1",
+              "deliver-linkedin-actions-v1",
               "dispatch-a2-outbox-v1",
               "dispatch-a3-company-brain-outbox-v1",
               "dispatch-outbox-v1",
@@ -2252,8 +2284,13 @@ jobs:
               "notify-calcom-booking-v1",
               "notify-interested-reply-v1",
               "notify-interested-reply-v1-failure",
+              "notify-landing-search-request-v1",
+              "observe-linkedin-delivery-v1",
+              "poll-linkedin-inbox-v1",
               "post-submission-card-v1",
+              "prepare-linkedin-stage-v1",
               "process-calcom-inbox-v1",
+              "process-linkedin-controls-v1",
               "process-slack-inbox-v1",
               "process-webhook-inbox-v1",
               "provision-role-sending-v1",
@@ -2274,6 +2311,7 @@ jobs:
               "renew-sending-days-v1",
               "replay-autonomous-sourcing-judgement-v1",
               "replay-autonomous-sourcing-judgement-v1-failure",
+              "request-linkedin-enrollment-stage-v1",
               "rescore-sourcing-run-v1",
               "rescore-sourcing-run-v1-failure",
               "research-market-news-v1",
@@ -2282,10 +2320,12 @@ jobs:
               "respond-sourcing-chat-v1-failure",
               "run-autonomous-sourcing-cycle-v1",
               "run-autonomous-sourcing-cycle-v1-failure",
+              "send-linkedin-reply-v1",
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
               "setup-calcom-connection-v1",
               "stop-enrollment-v1",
+              "sweep-linkedin-replies-v1",
               "sync-slack-threads-v1",
               "update-autonomous-sourcing-learnings-v1",
               "update-autonomous-sourcing-learnings-v1-failure",
@@ -2294,6 +2334,7 @@ jobs:
                 ([.data[] | [.id, (.triggers | length)]] | sort) == [
               ["accept-reply-v1", 1],
               ["accept-reply-v1-failure", 1],
+              ["admit-linkedin-candidates-v1", 2],
               ["advance-autonomous-sourcing-v1", 1],
               ["backfill-market-headcount-v1", 2],
               ["backfill-market-headcount-v1-failure", 1],
@@ -2305,6 +2346,7 @@ jobs:
               ["confirm-autonomous-sourcing-target-company-v1", 1],
               ["confirm-autonomous-sourcing-target-company-v1-failure", 1],
               ["connect-client-mailboxes-v1", 1],
+              ["deliver-linkedin-actions-v1", 1],
               ["dispatch-a2-outbox-v1", 2],
               ["dispatch-a3-company-brain-outbox-v1", 2],
               ["dispatch-outbox-v1", 2],
@@ -2344,8 +2386,13 @@ jobs:
               ["notify-calcom-booking-v1", 2],
               ["notify-interested-reply-v1", 2],
               ["notify-interested-reply-v1-failure", 1],
+              ["notify-landing-search-request-v1", 2],
+              ["observe-linkedin-delivery-v1", 1],
+              ["poll-linkedin-inbox-v1", 1],
               ["post-submission-card-v1", 2],
+              ["prepare-linkedin-stage-v1", 2],
               ["process-calcom-inbox-v1", 2],
+              ["process-linkedin-controls-v1", 1],
               ["process-slack-inbox-v1", 2],
               ["process-webhook-inbox-v1", 2],
               ["provision-role-sending-v1", 2],
@@ -2366,6 +2413,7 @@ jobs:
               ["renew-sending-days-v1", 1],
               ["replay-autonomous-sourcing-judgement-v1", 1],
               ["replay-autonomous-sourcing-judgement-v1-failure", 1],
+              ["request-linkedin-enrollment-stage-v1", 2],
               ["rescore-sourcing-run-v1", 1],
               ["rescore-sourcing-run-v1-failure", 1],
               ["research-market-news-v1", 1],
@@ -2374,10 +2422,12 @@ jobs:
               ["respond-sourcing-chat-v1-failure", 1],
               ["run-autonomous-sourcing-cycle-v1", 1],
               ["run-autonomous-sourcing-cycle-v1-failure", 1],
+              ["send-linkedin-reply-v1", 1],
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
               ["setup-calcom-connection-v1", 2],
               ["stop-enrollment-v1", 2],
+              ["sweep-linkedin-replies-v1", 1],
               ["sync-slack-threads-v1", 1],
               ["update-autonomous-sourcing-learnings-v1", 1],
               ["update-autonomous-sourcing-learnings-v1-failure", 1],
@@ -2479,6 +2529,10 @@ jobs:
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
+          HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
+          HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
+          HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           CALCOM_TOKEN_ENCRYPTION_KEY: ${{ secrets.CALCOM_TOKEN_ENCRYPTION_KEY }}
@@ -2523,6 +2577,10 @@ jobs:
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
+            --env="HEYREACH_WORKSPACE_ID=${HEYREACH_WORKSPACE_ID}" \
+            --env="HEYREACH_API_KEY=${HEYREACH_API_KEY}" \
+            --env="HEYREACH_CONNECTION_ENABLED=${HEYREACH_CONNECTION_ENABLED}" \
+            --env="HEYREACH_MANUAL_REPLY_ENABLED=${HEYREACH_MANUAL_REPLY_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="CALCOM_TOKEN_ENCRYPTION_KEY=${CALCOM_TOKEN_ENCRYPTION_KEY}" \
@@ -2819,7 +2877,7 @@ jobs:
       - name: Record deployment evidence
         env:
           EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
-          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
@@ -2863,16 +2921,16 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Record staging contract bridge recovery
-        if: ${{ failure() && (inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge) }}
+        if: ${{ failure() && (inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge) }}
         env:
-          OUTREACH_CONTRACT_BRIDGE: ${{ inputs.outreach_contract_bridge }}
+          LINKEDIN_STAGING_BRIDGE: ${{ inputs.linkedin_staging_bridge }}
         run: |
           {
             echo "### Staging contract bridge requires forward recovery"
             echo
             echo "The canonical domains may be held by the database-independent bridge and the database may have advanced."
             echo "Preserve every hosted row and applied migration; do not restore incompatible database-backed applications after migration starts."
-            if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
+            if [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
               echo "If Inngest was unarchived, archive the staging app and verify its runs have drained."
               echo "If recovery retained the new workflow deployment after registry sync, restore the recorded database-independent staging workflow alias after the drain. Verify both maintenance aliases are active."
             fi

@@ -190,6 +190,7 @@ export async function linkUnmatchedReplyAction(
       }
     },
     refused("unavailable"),
+    refused("linkedin_control_incomplete"),
   );
   if (
     state.status === "linked" ||
@@ -330,6 +331,7 @@ export async function reviewHistoricalReplyAction(
       }
     },
     refused("unavailable"),
+    refused("linkedin_control_incomplete"),
   );
   if (state.status === "reviewed" || state.status === "stale") {
     // A refresh failure must not turn a committed review into an apparent failure.

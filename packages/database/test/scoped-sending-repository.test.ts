@@ -257,6 +257,17 @@ describe("scoped Sending protected repository", () => {
     ).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
   });
+  it.each([
+    "prior_role_contact",
+    "concurrent_outreach",
+    "outcome_uncertain",
+  ] as const)("preserves scoped contact-policy denial %s", async (reason) => {
+    expect(
+      await store([
+        { value: { outcome: "denied", reason } },
+      ]).repository.admitScopedSendingControl(admission),
+    ).toEqual({ outcome: "denied", reason });
+  });
   it("keeps named admission refusal and rejects invented vocabulary", async () => {
     expect(
       await store([

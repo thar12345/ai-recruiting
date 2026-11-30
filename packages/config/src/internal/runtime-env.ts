@@ -56,6 +56,10 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "TRIAGE_REPLY_SEND_ENABLED",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_SIGNING_SECRET",
+  "HEYREACH_WORKSPACE_ID",
+  "HEYREACH_API_KEY",
+  "HEYREACH_CONNECTION_ENABLED",
+  "HEYREACH_MANUAL_REPLY_ENABLED",
   "SLACK_BOT_TOKEN",
   "OPENAI_API_KEY",
   "CALCOM_TOKEN_ENCRYPTION_KEY",
@@ -98,10 +102,19 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "EXA_API_KEY",
   "MARKET_REFRESH_ENABLED",
   "SLACK_CLIENT_APPROVAL_ENABLED",
+  "HEYREACH_WORKSPACE_ID",
+  "HEYREACH_API_KEY",
+  "HEYREACH_CONNECTION_ENABLED",
+  "HEYREACH_PREPARATION_ENABLED",
+  "HEYREACH_INBOX_ENABLED",
+  "HEYREACH_CONTROLS_ENABLED",
+  "HEYREACH_DELIVERY_ENABLED",
+  "HEYREACH_MANUAL_REPLY_ENABLED",
   "SLACK_BOT_TOKEN",
   "SLACK_CORE_MEMBER_USER_IDS",
   "SLACK_INTERESTED_REPLY_CHANNEL_ID",
   "SLACK_BOOKING_ALERT_CHANNEL_ID",
+  "SLACK_SEARCH_REQUEST_CHANNEL_ID",
   "SLACK_SIGNING_SECRET",
   "CALCOM_TOKEN_ENCRYPTION_KEY",
   "CALCOM_OAUTH_CLIENT_ID",
@@ -137,6 +150,16 @@ const webServerSchema = z.object({
   TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
+  HEYREACH_WORKSPACE_ID: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z
+      .string()
+      .regex(/^[1-9][0-9]{0,18}$/u)
+      .optional(),
+  ),
+  HEYREACH_API_KEY: optionalStringSchema,
+  HEYREACH_CONNECTION_ENABLED: optionalEnabledSchema,
+  HEYREACH_MANUAL_REPLY_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   OPENAI_API_KEY: optionalStringSchema,
   CALCOM_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
@@ -175,10 +198,25 @@ const workflowsSchema = z.object({
   EXA_API_KEY: optionalStringSchema,
   MARKET_REFRESH_ENABLED: optionalEnabledSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
+  HEYREACH_WORKSPACE_ID: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z
+      .string()
+      .regex(/^[1-9][0-9]{0,18}$/u)
+      .optional(),
+  ),
+  HEYREACH_API_KEY: optionalStringSchema,
+  HEYREACH_CONNECTION_ENABLED: optionalEnabledSchema,
+  HEYREACH_PREPARATION_ENABLED: optionalEnabledSchema,
+  HEYREACH_INBOX_ENABLED: optionalEnabledSchema,
+  HEYREACH_CONTROLS_ENABLED: optionalEnabledSchema,
+  HEYREACH_DELIVERY_ENABLED: optionalEnabledSchema,
+  HEYREACH_MANUAL_REPLY_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
   SLACK_INTERESTED_REPLY_CHANNEL_ID: optionalStringSchema,
   SLACK_BOOKING_ALERT_CHANNEL_ID: optionalStringSchema,
+  SLACK_SEARCH_REQUEST_CHANNEL_ID: optionalStringSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   CALCOM_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
   CALCOM_OAUTH_CLIENT_ID: optionalStringSchema,
@@ -239,6 +277,15 @@ export interface WebServerConfig {
    */
   readonly slackClientApprovalEnabled: boolean;
   readonly slackSigningSecret?: string;
+  /** Worker/server-only HeyReach credential for connection and status operations. */
+  readonly heyReachApiKey?: string;
+  /** Canonical positive identifier of the workspace scoped to this credential. */
+  readonly heyReachWorkspaceId?: string;
+  /** Exact-`1` gate for account login mutations. Requires the HeyReach key. */
+  readonly heyReachConnectionEnabled: boolean;
+  /** Exact-`1` gate for manual LinkedIn replies from Triage through the
+   * original sender's account. Independent of every other HeyReach gate. */
+  readonly heyReachManualReplyEnabled: boolean;
   readonly slackBotToken?: string;
   /**
    * The key for the agent chat turn, the only model call web makes. Unset, the
@@ -321,6 +368,27 @@ export interface WorkflowsConfig
    * Slack call answers `provider_not_configured`.
    */
   readonly slackClientApprovalEnabled: boolean;
+  /** Worker/server-only HeyReach credential for connection and status operations. */
+  readonly heyReachApiKey?: string;
+  /** Canonical positive identifier of the workspace scoped to this credential. */
+  readonly heyReachWorkspaceId?: string;
+  /** Exact-`1` gate for account login mutations. Requires the HeyReach key. */
+  readonly heyReachConnectionEnabled: boolean;
+  /** Permits inactive campaign preparation only. Requires the configured key and workspace. */
+  readonly heyReachPreparationEnabled: boolean;
+  /** Exact-`1` scoped polling gate. Requires the configured HeyReach key and workspace. */
+  readonly heyReachInboxEnabled: boolean;
+  /** Exact-`1` remote negative-control gate (stop, pause, readback). Requires the
+   * key and workspace; independent of preparation and every sending gate. */
+  readonly heyReachControlsEnabled: boolean;
+  /** Exact-`1` positive LinkedIn delivery gate (one-lead import, campaign Start,
+   * delivery readback). Requires the key and workspace; independent of every
+   * other HeyReach gate. Database authority, budgets and the calendar-proof
+   * fence still refuse every effect while it is on. */
+  readonly heyReachDeliveryEnabled: boolean;
+  /** Exact-`1` gate for manual LinkedIn replies from Triage through the
+   * original sender's account. Independent of every other HeyReach gate. */
+  readonly heyReachManualReplyEnabled: boolean;
   readonly slackBotToken?: string;
   /** Ordered Thar, Hayk, Shivam user IDs in the bot's own Slack workspace. */
   readonly slackCoreMemberUserIds?: readonly string[];
@@ -338,6 +406,8 @@ export interface WorkflowsConfig
    * skipped and nothing is sent; it needs `SLACK_BOT_TOKEN`.
    */
   readonly slackBookingAlertChannelId?: string;
+  /** Private internal Slack channel for public landing-page requests. */
+  readonly slackSearchRequestChannelId?: string;
   readonly slackSigningSecret?: string;
   /**
    * `CALCOM_TOKEN_ENCRYPTION_KEY`: 32 bytes in base64, the AES-256-GCM key
@@ -566,6 +636,10 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
+    HEYREACH_WORKSPACE_ID: environment.HEYREACH_WORKSPACE_ID,
+    HEYREACH_API_KEY: environment.HEYREACH_API_KEY,
+    HEYREACH_CONNECTION_ENABLED: environment.HEYREACH_CONNECTION_ENABLED,
+    HEYREACH_MANUAL_REPLY_ENABLED: environment.HEYREACH_MANUAL_REPLY_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     OPENAI_API_KEY: environment.OPENAI_API_KEY,
     CALCOM_TOKEN_ENCRYPTION_KEY: environment.CALCOM_TOKEN_ENCRYPTION_KEY,
@@ -648,6 +722,16 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     issues,
     validateInternalServiceToken(parsed.APP_ENV, parsed.INTERNAL_SERVICE_TOKEN),
   );
+  if (parsed.HEYREACH_API_KEY !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "HEYREACH_API_KEY",
+        parsed.HEYREACH_API_KEY,
+      ),
+    );
+  }
   validateSlackClientApproval(
     parsed.APP_ENV,
     parsed.SLACK_CLIENT_APPROVAL_ENABLED,
@@ -702,6 +786,14 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
       : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),
+    ...(parsed.HEYREACH_WORKSPACE_ID === undefined
+      ? {}
+      : { heyReachWorkspaceId: parsed.HEYREACH_WORKSPACE_ID }),
+    heyReachConnectionEnabled: parsed.HEYREACH_CONNECTION_ENABLED === "1",
+    heyReachManualReplyEnabled: parsed.HEYREACH_MANUAL_REPLY_ENABLED === "1",
+    ...(parsed.HEYREACH_API_KEY === undefined
+      ? {}
+      : { heyReachApiKey: parsed.HEYREACH_API_KEY }),
     ...(parsed.SLACK_BOT_TOKEN === undefined
       ? {}
       : { slackBotToken: parsed.SLACK_BOT_TOKEN }),
@@ -758,11 +850,21 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     EXA_API_KEY: environment.EXA_API_KEY,
     MARKET_REFRESH_ENABLED: environment.MARKET_REFRESH_ENABLED,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
+    HEYREACH_WORKSPACE_ID: environment.HEYREACH_WORKSPACE_ID,
+    HEYREACH_API_KEY: environment.HEYREACH_API_KEY,
+    HEYREACH_CONNECTION_ENABLED: environment.HEYREACH_CONNECTION_ENABLED,
+    HEYREACH_PREPARATION_ENABLED: environment.HEYREACH_PREPARATION_ENABLED,
+    HEYREACH_INBOX_ENABLED: environment.HEYREACH_INBOX_ENABLED,
+    HEYREACH_CONTROLS_ENABLED: environment.HEYREACH_CONTROLS_ENABLED,
+    HEYREACH_DELIVERY_ENABLED: environment.HEYREACH_DELIVERY_ENABLED,
+    HEYREACH_MANUAL_REPLY_ENABLED: environment.HEYREACH_MANUAL_REPLY_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     SLACK_CORE_MEMBER_USER_IDS: environment.SLACK_CORE_MEMBER_USER_IDS,
     SLACK_INTERESTED_REPLY_CHANNEL_ID:
       environment.SLACK_INTERESTED_REPLY_CHANNEL_ID,
     SLACK_BOOKING_ALERT_CHANNEL_ID: environment.SLACK_BOOKING_ALERT_CHANNEL_ID,
+    SLACK_SEARCH_REQUEST_CHANNEL_ID:
+      environment.SLACK_SEARCH_REQUEST_CHANNEL_ID,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     CALCOM_TOKEN_ENCRYPTION_KEY: environment.CALCOM_TOKEN_ENCRYPTION_KEY,
     CALCOM_OAUTH_CLIENT_ID: environment.CALCOM_OAUTH_CLIENT_ID,
@@ -816,6 +918,16 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (
+    parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID !== undefined &&
+    !/^[CG][A-Z0-9]{1,31}$/u.test(parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID)
+  )
+    issues.push(
+      configIssue(
+        "SLACK_SEARCH_REQUEST_CHANNEL_ID",
+        "must be a Slack channel ID",
+      ),
+    );
 
   validateCommonRuntime(
     parsed.APP_ENV,
@@ -951,6 +1063,16 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       rejectPlaceholder(parsed.APP_ENV, "EXA_API_KEY", parsed.EXA_API_KEY),
     );
   }
+  if (parsed.HEYREACH_API_KEY !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "HEYREACH_API_KEY",
+        parsed.HEYREACH_API_KEY,
+      ),
+    );
+  }
   validateSlackClientApproval(
     parsed.APP_ENV,
     parsed.SLACK_CLIENT_APPROVAL_ENABLED,
@@ -1025,9 +1147,26 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.SLACK_BOOKING_ALERT_CHANNEL_ID === undefined
       ? {}
       : { slackBookingAlertChannelId: parsed.SLACK_BOOKING_ALERT_CHANNEL_ID }),
+    ...(parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID === undefined
+      ? {}
+      : {
+          slackSearchRequestChannelId: parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID,
+        }),
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
       : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),
+    ...(parsed.HEYREACH_WORKSPACE_ID === undefined
+      ? {}
+      : { heyReachWorkspaceId: parsed.HEYREACH_WORKSPACE_ID }),
+    heyReachConnectionEnabled: parsed.HEYREACH_CONNECTION_ENABLED === "1",
+    heyReachPreparationEnabled: parsed.HEYREACH_PREPARATION_ENABLED === "1",
+    heyReachInboxEnabled: parsed.HEYREACH_INBOX_ENABLED === "1",
+    heyReachControlsEnabled: parsed.HEYREACH_CONTROLS_ENABLED === "1",
+    heyReachDeliveryEnabled: parsed.HEYREACH_DELIVERY_ENABLED === "1",
+    heyReachManualReplyEnabled: parsed.HEYREACH_MANUAL_REPLY_ENABLED === "1",
+    ...(parsed.HEYREACH_API_KEY === undefined
+      ? {}
+      : { heyReachApiKey: parsed.HEYREACH_API_KEY }),
     ...(parsed.SLACK_BOT_TOKEN === undefined
       ? {}
       : { slackBotToken: parsed.SLACK_BOT_TOKEN }),

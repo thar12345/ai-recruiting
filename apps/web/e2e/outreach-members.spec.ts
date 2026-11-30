@@ -151,30 +151,16 @@ test.describe("stored Outreach Members", () => {
     await expect(
       card.getByRole("button", { name: members.publish.openMore, exact: true }),
     ).toBeVisible();
-    // Export became reachable with PUB-08, so its absence here is about this
-    // campaign's population rather than about the controls not existing:
-    // nobody published is LinkedIn-only or bounced, and no export is stored.
-    for (const name of [
-      members.export.open,
-      members.export.openBatch,
-      members.export.openMember,
-      members.export.openBounced,
-    ])
-      await expect(card.getByRole("button", { name, exact: true })).toHaveCount(
-        0,
-      );
-    // The history download is an anchor, so a button-scoped matcher never sees it.
     await expect(
-      card.getByRole("link", { name: /^Download the export of/u }),
+      card.getByRole("button", { name: /export|download/iu }),
     ).toHaveCount(0);
-    // Every term in this pattern asserts that a control does not exist yet, so a
-    // term has to leave the moment its slice ships: left behind, it makes this
-    // assertion pass while guarding nothing, which is how the export controls
-    // above came to need naming individually. `publish` has now left, for the
-    // positive assertion at the top of this block. `stop` and `resume` are
-    // Sending's row actions, and they are anchored because the campaign's own
-    // Pause and Resume live on the Launch card, outside this region but not by
-    // much.
+    await expect(
+      card.getByRole("link", { name: /export|download/iu }),
+    ).toHaveCount(0);
+    const retiredDownload = await page.request.get(
+      `/roles/${fixture.roleId}/outreach/exports/00000000-0000-4000-8000-000000000001`,
+    );
+    expect(retiredDownload.status()).toBe(404);
     await expect(
       card.getByRole("button", { name: /^stop$|^resume$/i }),
     ).toHaveCount(0);
@@ -215,13 +201,6 @@ test.describe("stored Outreach Members", () => {
       card.getByText("Saved excluded synthetic candidate"),
     ).toBeVisible();
     await expect(card.getByText(members.exclusions.notReady)).toBeVisible();
-    await card
-      .getByRole("button", { name: members.exports, exact: true })
-      .click();
-    // M6 installs the export reader, so this Role's empty history now loads
-    // instead of failing: the honest empty state, not an unavailable one.
-    await expect(card.getByText(members.noExports)).toBeVisible();
-    await expect(card.getByText(members.exportsUnavailable)).toHaveCount(0);
 
     await page.goto(`/roles/${fixture.roleId}/outreach?membersPage=4`);
     await expect(card).toContainText("101 members");
@@ -859,10 +838,16 @@ test.describe("stored Outreach Members", () => {
       .click();
     await disclosure.focus();
     await page.clock.runFor(20_000);
+    const settledRow = card.getByRole("row").filter({
+      hasText: "Synthetic pending person",
+    });
     await expect(
-      card
-        .getByRole("table")
-        .getByText(members.status.linkedinOnly, { exact: true }),
+      settledRow.getByText(members.linkedin.stages.not_enrolled, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      settledRow.getByText(members.linkedin.channel, { exact: true }),
     ).toBeVisible();
     await expect(disclosure).toBeFocused();
     await expect(disclosure).toHaveAttribute("aria-expanded", "true");
@@ -1112,7 +1097,19 @@ test.describe("stored Outreach Members", () => {
     );
     expect(cardWidth).toBeGreaterThan(0);
     expect(cardWidth).toBeLessThanOrEqual(405);
-    const caption = card.getByText(members.noVerifiedEmail, { exact: true });
+    const linkedInRow = card.getByRole("row").filter({
+      hasText: "Synthetic LinkedIn-only person",
+    });
+    await expect(
+      linkedInRow.getByText(members.linkedin.stages.not_enrolled, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const caption = linkedInRow
+      .getByRole("cell")
+      .getByText(members.linkedin.observed.replace("{date}", "").trim(), {
+        exact: false,
+      });
     await expect(caption).toBeVisible();
     const metrics = await caption.evaluate((element) => {
       const cell = element.closest("td");

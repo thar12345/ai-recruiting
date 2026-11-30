@@ -181,6 +181,51 @@ const livePorts: StagingMaintenancePorts = {
 };
 
 /** Only restores two recorded staging maintenance deployments. Never migrates or syncs. */
+/**
+ * The canonical project URL is the only route, except that production web also
+ * serves the public workspace origin and its www redirect. This mirrors
+ * `production-project-domains.jq`, which the production release checks.
+ */
+export function maintenanceProjectDomainsMatch(
+  project: string,
+  value: Record<string, unknown>,
+): boolean {
+  const pagination = value.pagination;
+  if (
+    pagination !== undefined &&
+    (typeof pagination !== "object" ||
+      pagination === null ||
+      ((pagination as Record<string, unknown>).next ?? null) !== null)
+  )
+    return false;
+  if (!Array.isArray(value.domains)) return false;
+  const domains = value.domains.map(asRecord);
+  const names = domains.map((domain) => domain.name);
+  const canonical = `${project}.vercel.app`;
+  const publicWeb = project === "provena-web-production";
+  const allowed = publicWeb
+    ? [canonical, "useprovena.ai", "www.useprovena.ai"]
+    : [canonical];
+  if (
+    new Set(names).size !== names.length ||
+    !names.includes(canonical) ||
+    (publicWeb && !names.includes("useprovena.ai"))
+  )
+    return false;
+  return domains.every((domain) => {
+    if (
+      !allowed.includes(String(domain.name)) ||
+      domain.verified !== true ||
+      (domain.gitBranch ?? null) !== null ||
+      (domain.customEnvironmentId ?? null) !== null
+    )
+      return false;
+    return domain.name === "www.useprovena.ai"
+      ? domain.redirect === "useprovena.ai" && domain.redirectStatusCode === 308
+      : domain.redirect === null;
+  });
+}
+
 export async function prepareStagingMaintenance(
   request: StagingMaintenanceRequest,
   environment: Environment = loadStagingBackupEnvironment(),
@@ -408,14 +453,7 @@ export async function prepareStagingMaintenance(
         vercel(`/v9/projects/${encodeURIComponent(runtime.projectId)}/domains`),
         env.VERCEL_TOKEN!,
       );
-      if (!Array.isArray(domainList.domains) || domainList.domains.length !== 1)
-        throw failure();
-      const domain = asRecord(domainList.domains[0]);
-      if (
-        domain.name !== `${runtime.name}.vercel.app` ||
-        domain.verified !== true ||
-        domain.redirect !== null
-      )
+      if (!maintenanceProjectDomainsMatch(runtime.name, domainList))
         throw failure();
       stage = "bootstrap_identity";
       const bootstrap = await deployment(runtime.bootstrap);
@@ -481,7 +519,10 @@ export async function prepareStagingMaintenance(
           readiness.sendingReleaseEnabled !==
           (profile !== "sending" &&
             profile !== "submissions" &&
-            profile !== "client_mailbox_staging")
+            profile !== "client_mailbox_staging" &&
+            // Staging serves LinkedIn with sending closed; production serves
+            // it with sending open, like the client-mailbox source.
+            (profile !== "linkedin" || env.APP_ENV === "production"))
         )
           throw failure();
       }

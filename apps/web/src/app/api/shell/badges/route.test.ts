@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
+  countOpenLinkedInSenderTasks: vi.fn(),
   countOpenOperatorTasks: vi.fn(),
   createDatabase: vi.fn(),
+  linkedInTasksEnabled: vi.fn(),
   loadTriageBadge: vi.fn(),
   requireActiveMember: vi.fn(),
   slackClientApprovalEnabled: vi.fn(),
@@ -26,6 +28,9 @@ vi.mock("@/features/triage/triage-runtime-availability.server", () => ({
 }));
 vi.mock("@/features/companies/company-slack-channel-data", () => ({
   slackClientApprovalEnabled: mocks.slackClientApprovalEnabled,
+}));
+vi.mock("@/features/tasks/linkedin-tasks-runtime.server", () => ({
+  linkedInTasksEnabled: mocks.linkedInTasksEnabled,
 }));
 
 import { shellBadgesResponseSchema } from "@/components/product/shell-badges-contract";
@@ -49,8 +54,10 @@ describe("shell badges route", () => {
     mocks.requireActiveMember.mockResolvedValue(actor);
     mocks.triageInboxEnabled.mockReturnValue(true);
     mocks.slackClientApprovalEnabled.mockReturnValue(true);
+    mocks.linkedInTasksEnabled.mockReturnValue(false);
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
+      countOpenLinkedInSenderTasks: mocks.countOpenLinkedInSenderTasks,
       countOpenOperatorTasks: mocks.countOpenOperatorTasks,
       loadTriageBadge: mocks.loadTriageBadge,
     });
@@ -58,6 +65,7 @@ describe("shell badges route", () => {
     mocks.loadTriageBadge.mockResolvedValue({
       count: 4,
       generatedAt: "2026-10-14T12:00:00.000Z",
+      linkedinReviewCount: 0,
       outcome: "loaded",
     });
     mocks.countOpenOperatorTasks.mockResolvedValue({
@@ -123,6 +131,7 @@ describe("shell badges route", () => {
     mocks.loadTriageBadge.mockResolvedValue({
       count: 0,
       generatedAt: "2026-10-14T12:00:00.000Z",
+      linkedinReviewCount: 0,
       outcome: "loaded",
     });
     mocks.countOpenOperatorTasks.mockResolvedValue({
@@ -157,6 +166,49 @@ describe("shell badges route", () => {
 
   it("keeps one count when the other read fails", async () => {
     mocks.countOpenOperatorTasks.mockRejectedValue(new Error("down"));
+
+    const { body } = await read();
+
+    expect(body).toMatchObject({ tasksOpen: null, triageUnread: 4 });
+  });
+
+  it("never reads LinkedIn tasks while their gate is closed", async () => {
+    await read();
+    expect(mocks.countOpenLinkedInSenderTasks).not.toHaveBeenCalled();
+  });
+
+  it("adds the LinkedIn sender count to the Tasks badge on the same handle", async () => {
+    mocks.linkedInTasksEnabled.mockReturnValue(true);
+    mocks.countOpenLinkedInSenderTasks.mockResolvedValue({
+      count: 1,
+      outcome: "loaded",
+    });
+
+    const { body } = await read();
+
+    expect(body).toMatchObject({ tasksOpen: 3, triageUnread: 4 });
+    expect(mocks.countOpenLinkedInSenderTasks).toHaveBeenCalledWith(pair);
+    expect(mocks.createDatabase).toHaveBeenCalledOnce();
+  });
+
+  it("reads LinkedIn tasks alone when only their gate is open", async () => {
+    mocks.triageInboxEnabled.mockReturnValue(false);
+    mocks.slackClientApprovalEnabled.mockReturnValue(false);
+    mocks.linkedInTasksEnabled.mockReturnValue(true);
+    mocks.countOpenLinkedInSenderTasks.mockResolvedValue({
+      count: 2,
+      outcome: "loaded",
+    });
+
+    const { body } = await read();
+
+    expect(body).toMatchObject({ tasksOpen: 2, triageUnread: null });
+    expect(mocks.countOpenOperatorTasks).not.toHaveBeenCalled();
+  });
+
+  it("draws no Tasks number when either task read fails", async () => {
+    mocks.linkedInTasksEnabled.mockReturnValue(true);
+    mocks.countOpenLinkedInSenderTasks.mockRejectedValue(new Error("down"));
 
     const { body } = await read();
 

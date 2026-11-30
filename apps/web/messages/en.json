@@ -1229,8 +1229,12 @@
       "tasksOpen": "My Tasks, {count, number} open"
     },
     "Landing": {
-      "getStarted": "Join the waitlist",
-      "viewDashboard": "View dashboard"
+      "searchRequestSubmitting": "Sending your request…",
+      "searchRequestReceived": "Request received. We’ll be in touch.",
+      "searchRequestInvalid": "Check your details and try again.",
+      "searchRequestRateLimited": "Too many requests. Please try again later.",
+      "searchRequestUnavailable": "We couldn’t send your request. Please try again.",
+      "memberSignIn": "Member sign-in"
     },
     "Auth": {
       "appName": "Provena OS",
@@ -1813,7 +1817,8 @@
             "introSendInFlight": "An introduction email for this role is being sent. Try again once it has finished.",
             "notFound": "This role could not be found. Refresh the page and try again.",
             "invalid": "The archive request was not valid. Refresh the page and try again.",
-            "unavailable": "Archiving could not be confirmed. Refresh the page to see whether the role is archived, then try again if it is not."
+            "unavailable": "Archiving could not be confirmed. Refresh the page to see whether the role is archived, then try again if it is not.",
+            "linkedinControlIncomplete": "LinkedIn outreach could not be safely stopped. The role was not archived. Ask Provena to check it before continuing."
           }
         },
         "submissions": {
@@ -2417,6 +2422,65 @@
           "conflict": "This request changed. Edit a field and try again.",
           "unavailable": "The company could not be created. Try again."
         }
+      },
+      "linkedinSenders": {
+        "title": "LinkedIn senders to reconnect",
+        "description": "HeyReach reports these hiring manager LinkedIn accounts for {company} as disconnected. LinkedIn outreach from an account cannot continue until it reconnects. Reconnecting does not lift other holds, such as client review or a pause.",
+        "disconnected": "Disconnected",
+        "openedAt": "Disconnected since {date}",
+        "owner": "Owner: {name}",
+        "ownerYou": "Owner: you",
+        "needsHandoff": {
+          "title": "Needs a new owner",
+          "description": "{name} no longer has access to Provena. They remain the owner until a Member claims this or assigns it to someone else."
+        },
+        "affectedRoles": "Affected roles",
+        "roleCurrent": "Uses this account",
+        "rolePast": "Earlier outreach used this account",
+        "rolesTruncated": "More roles are affected than are shown here.",
+        "noRoles": "No active role uses this account.",
+        "reconnect": "Reconnect account",
+        "reconnectFrom": "Reconnect from {role}",
+        "reconnectNoRole": "No active role uses this account. It can be reconnected from an active role’s Outreach tab for this company. If that role has no LinkedIn sender yet, the reconnected account becomes its sender.",
+        "incidentsTruncated": "Older disconnections are not shown here.",
+        "unavailable": {
+          "title": "LinkedIn senders could not be loaded",
+          "description": "Refresh to try again. The rest of this company remains available."
+        },
+        "ownerChange": {
+          "trigger": "Claim or reassign",
+          "triggerReassign": "Reassign",
+          "title": "Change the owner for {sender}",
+          "description": "The owner is responsible for getting this account reconnected, now and if it disconnects again later.",
+          "noAuthority": "Changing the owner does not grant permission to send from this account and does not clear any holds on outreach.",
+          "current": "Current owner: {name}",
+          "memberLabel": "New owner",
+          "memberPlaceholder": "Choose a Member",
+          "you": "{name} (you)",
+          "membersTruncated": "Only the first 100 Members are listed.",
+          "noEligible": "No other Member can take this over right now.",
+          "confirm": "Make {name} the owner",
+          "confirmClaim": "Claim as owner",
+          "confirmEmpty": "Choose a new owner",
+          "refresh": "Refresh",
+          "conflictOwner": "The owner is now {name}.",
+          "success": {
+            "claimed": "You are now the owner.",
+            "reassigned": "The new owner is saved.",
+            "replayed": "This owner change was already saved."
+          },
+          "errors": {
+            "invalid": "Choose a Member and try again.",
+            "forbidden": "You no longer have access to change this owner.",
+            "not_found": "This disconnection could not be found. Refresh to see the latest list.",
+            "resolved": "This account has reconnected, so there is no owner to change.",
+            "target_ineligible": "That Member can no longer own this. Choose someone else.",
+            "conflict": "Someone changed the owner while you were deciding. Refresh and review the current owner before trying again.",
+            "unavailable": "The change could not be confirmed. Refresh to see whether it was saved."
+          },
+          "unchanged": "{name} is already the owner. Nothing changed.",
+          "unchangedUnknown": "That Member is already the owner. Nothing changed."
+        }
       }
     },
     "Company": {
@@ -2858,7 +2922,8 @@
           "description": "{company} — applies to every role, instantly.",
           "close": "Close add to suppression list",
           "confirm": "Suppress",
-          "consequence": "Suppression is immediate and company-wide: in-flight sequences stop, future sourcing runs skip this person, and the send-time check blocks them even if they are surfaced elsewhere."
+          "consequence": "Suppression is immediate and company-wide: in-flight sequences stop, future sourcing runs skip this person, and the send-time check blocks them even if they are surfaced elsewhere.",
+          "saving": "Saving…"
         },
         "form": {
           "name": "Name",
@@ -2875,7 +2940,9 @@
           "email": "That is not an email address we can match on. Check it and try again.",
           "linkedInUrl": "That is not a LinkedIn profile URL. Use the linkedin.com/in/ address.",
           "identifierRequired": "Enter an email address, a LinkedIn URL, or both.",
-          "reason": "That reason is too long to store. Shorten it and try again."
+          "reason": "That reason is too long to store. Shorten it and try again.",
+          "linkedinControlIncomplete": "LinkedIn outreach could not be safely stopped. The do-not-contact entry was not saved. Ask Provena to check it before continuing.",
+          "saveUnavailable": "The entry could not be confirmed. Refresh to check the saved list before trying again."
         },
         "feedback": {
           "added": "{name} is now suppressed across every role at this company.",
@@ -3154,7 +3221,7 @@
         },
         "heyReach": {
           "name": "HeyReach",
-          "description": "Read-only LinkedIn reply sync and campaign exports."
+          "description": "Hiring-manager LinkedIn connections and outreach setup."
         },
         "slack": {
           "name": "Slack — Provena agent",
@@ -3325,7 +3392,6 @@
         "findingDurationSlow": "{minutes, number} min · taking longer than usual",
         "enrichmentFailed": "Enrichment failed",
         "noVerifiedEmail": "No verified email",
-        "exportedAt": "Exported to HeyReach {date}",
         "enrichmentDetailUnavailable": "Enrichment details unavailable",
         "sendingDetailUnavailable": "Sending details unavailable",
         "eligibleDetail": "Enters the sequence at launch",
@@ -3377,72 +3443,8 @@
           "forbidden": "Your membership could not be confirmed. Reload the page."
         },
         "batches": "Batches",
-        "exports": "Exports",
         "batchesUnavailable": "Batches could not be loaded",
-        "exportsUnavailable": "Exports could not be loaded",
         "noBatches": "No batches yet",
-        "noExports": "No exports yet",
-        "exportRows": "{count, plural, one {# candidate exported} other {# candidates exported}}",
-        "export": {
-          "open": "Export {count, plural, one {# LinkedIn-only candidate} other {# LinkedIn-only candidates}} to HeyReach",
-          "openBatch": "Export LinkedIn-only from this batch",
-          "openMember": "Export to HeyReach",
-          "openBounced": "Add to export",
-          "downloadMember": "Download export",
-          "close": "Close",
-          "title": "New export",
-          "titleMember": "Export one candidate",
-          "description": "Write a CSV of candidates for a HeyReach campaign you run by hand.",
-          "loading": "Reading who is in this export",
-          "previewUnavailable": "Who is in this export could not be read. Close the sheet and open it again — nothing was exported.",
-          "scope": {
-            "campaign": "{count, plural, one {# LinkedIn-only member not yet exported} other {# LinkedIn-only members not yet exported}}",
-            "batch": "{count, number} from the batch of {date}",
-            "member": "This export covers {name}.",
-            "bouncedNote": "This person was emailed once and the address bounced. Exporting adds them to a HeyReach campaign you run by hand.",
-            "noUrl": "{name} — no LinkedIn URL on record",
-            "export": "{count, plural, one {# eligible candidate} other {# eligible candidates}} from this earlier export, using current names and details."
-          },
-          "alreadyExported": "Everyone LinkedIn-only has already been exported",
-          "noneWithUrl": "No one here has a LinkedIn URL on record, so there is nothing to export.",
-          "formatNote": "Format v1 · first_name, last_name, linkedin_url, company, position, location. HeyReach maps columns by hand at import; the order is what you will recognise.",
-          "movesNobody": "Exporting records who went to HeyReach. It does not mark anyone as contacted; replies match on the LinkedIn URL.",
-          "submit": "Export {count, number} to HeyReach",
-          "submitting": "Exporting…",
-          "retryUnconfirmed": "Retry to check",
-          "result": {
-            "counts": "Exported {exported, number} · Skipped {skipped, number}",
-            "skipped": "{name} — no LinkedIn URL on record",
-            "skipsStay": "Skipped people stay awaiting export.",
-            "download": "Download this export"
-          },
-          "unconfirmed": {
-            "title": "Outcome could not be confirmed",
-            "description": "We could not confirm whether the export was saved. Retry to check; this will not create a duplicate export."
-          },
-          "failure": {
-            "title": "Nothing was exported",
-            "invalidRequest": "The request was not valid. Close the sheet and open it again.",
-            "idempotencyConflict": "This export was already requested with a different selection. Close and open the sheet again.",
-            "roleNotFound": "This Role is no longer available for export.",
-            "actorForbidden": "Your membership could not be confirmed. Reload the page.",
-            "staleSelection": "The people in this export changed while it was being written. Close the sheet and open it again.",
-            "nothingToExport": "No one in this selection has a LinkedIn URL on record.",
-            "tooLarge": "This selection is too large to write as one file.",
-            "precommitUnavailable": "The export could not be prepared. Try again.",
-            "uploadUnavailable": "The file could not be stored. Try again."
-          },
-          "past": {
-            "title": "Past exports",
-            "empty": "No exports yet",
-            "unavailable": "Past exports could not be loaded",
-            "line": "{date} UTC · {name} · {count, plural, one {# row} other {# rows}}",
-            "lineUnattributed": "{date} UTC · Member name unavailable · {count, plural, one {# row} other {# rows}}",
-            "downloadLabel": "Download",
-            "download": "Download the export of {date}",
-            "regenerate": "Regenerate CSV"
-          }
-        },
         "archived": "This Role is archived, so nothing more can be published to it.",
         "reviewNeeded": "Client review needed before publishing — mark the current sequence as client-reviewed first.",
         "gateUnavailable": "Sequence and client-review readiness could not be confirmed.",
@@ -3503,6 +3505,66 @@
             "precommit_unavailable": "Publishing is unavailable right now — nothing was published.",
             "outcome_unknown": "We could not confirm whether these candidates were published. Retry to check."
           }
+        },
+        "linkedin": {
+          "channel": "LinkedIn",
+          "summaryTitle": "LinkedIn progress",
+          "summaryDescription": "Stages reflect confirmed activity. Pauses and other holds can apply at the same time.",
+          "unavailable": "LinkedIn progress could not be loaded. Other member details remain available.",
+          "summaryCount": "{count, number} {stage}",
+          "holdCount": "{count, number} {hold}",
+          "sender": "Sender: {name}",
+          "senderWithTitle": "Sender: {name} · {title}",
+          "senderUnavailable": "Original sender could not be verified",
+          "version": "Sequence v{number, number}",
+          "lastActivity": "Last activity: {date}",
+          "replyActivity": "{count, plural, one {# LinkedIn reply} other {# LinkedIn replies}} · latest {date}",
+          "openInTriage": "Open the reply in Triage",
+          "eligibleFrom": "Eligible from {date}",
+          "accountChecked": "Sender checked: {date}",
+          "observed": "Status read: {date}",
+          "stages": {
+            "not_enrolled": "Not queued",
+            "excluded": "Excluded from LinkedIn",
+            "queued": "Queued",
+            "waiting_acceptance": "Waiting for acceptance",
+            "followup_queued": "Follow-up queued",
+            "message_sent": "Message sent",
+            "replied": "Replied",
+            "unavailable": "LinkedIn status unavailable"
+          },
+          "holds": {
+            "paused": "Paused",
+            "stopped": "Stopped",
+            "suppressed": "Suppressed",
+            "sender_unavailable": "Original sender unavailable",
+            "role_inactive": "Role inactive",
+            "attention": "Needs attention",
+            "reply_detected": "Outreach held after a reply",
+            "stopping": "Stop requested"
+          },
+          "reasons": {
+            "not_found": "This member could not be found.",
+            "not_activated": "This role has not been activated for LinkedIn outreach.",
+            "role_unavailable": "This role is not active for LinkedIn outreach.",
+            "review_required": "The LinkedIn sequence needs client review.",
+            "sender_unavailable": "The hiring manager’s LinkedIn account is unavailable.",
+            "not_linkedin_only": "This member is not eligible for the LinkedIn-only sequence.",
+            "enrichment_incomplete": "Contact enrichment is still incomplete.",
+            "personal_email_available": "A usable personal email is available.",
+            "profile_unavailable": "A usable LinkedIn profile could not be verified.",
+            "suppressed": "This person is on a suppression list.",
+            "replied": "This person has already replied.",
+            "prior_role_contact": "Already contacted for another role at this company.",
+            "concurrent_outreach": "Outreach for another role at this company is still active.",
+            "outcome_uncertain": "Earlier outreach has an uncertain outcome.",
+            "sender_profile_conflict": "Another role already owns outreach from this hiring manager to this profile.",
+            "rendering_invalid": "The approved copy could not be rendered for this person.",
+            "unknown": "LinkedIn eligibility could not be verified.",
+            "email_outreach_exists": "Email outreach already exists for this role. This person cannot enter a fresh LinkedIn sequence."
+          },
+          "holdTitle": "Current holds",
+          "senderIncidentLink": "Reconnect {name}’s LinkedIn account"
         }
       },
       "enrichment": {
@@ -4195,7 +4257,7 @@
             "nonePublished": "No candidates published yet",
             "findingEmail": "{count, number} still finding an email",
             "noneEligible": "{count, number} published, none eligible for email",
-            "noneEligibleWithLinkedIn": "{count, number} published, none eligible for email — export {linkedinCount, number} LinkedIn-only {linkedinCount, plural, one {candidate} other {candidates}} to HeyReach",
+            "noneEligibleWithLinkedIn": "{count, number} published, none eligible for email · {linkedinCount, number} LinkedIn-only {linkedinCount, plural, one {candidate} other {candidates}}",
             "missingNames": "{count, plural, one {# candidate needs a first name} other {# candidates need first names}}",
             "sendingApproval": "Sending approval",
             "approvalRecorded": "Approval recorded",
@@ -4707,6 +4769,273 @@
         "targetRole": "New role",
         "noTargetRoles": "Create another active role before moving this email.",
         "rolesUnavailable": "Roles could not be loaded. Refresh the Company page to try again."
+      },
+      "linkedin": {
+        "emailTab": "Email",
+        "tab": "LinkedIn",
+        "title": "LinkedIn sequence",
+        "description": "Write the invitation note and the recruiting message sent after acceptance.",
+        "note": "Connection note",
+        "message": "Message after acceptance",
+        "save": "Save sequence",
+        "saving": "Saving…",
+        "saved": "Sequence saved.",
+        "history": "History",
+        "historyDescription": "Read previous versions or restore one as a new draft.",
+        "emptyHistory": "No saved versions yet.",
+        "restore": "Restore as new version",
+        "restoreConfirm": "Restore this version? It will create a new version that needs client review.",
+        "confirmRestore": "Confirm restore",
+        "version": "Version {number}",
+        "author": "Saved by {name} on {date}",
+        "unknownAuthor": "a team member",
+        "current": "Current",
+        "reviewed": "Client reviewed",
+        "restored": "Restored version",
+        "edited": "CPL written",
+        "truncated": "More versions are retained. Older versions are currently outside this history view.",
+        "preview": "Sample preview",
+        "previewDescription": "Sample candidate and sender values are shown here. Actual values are validated before outreach.",
+        "noteAllowance": "HeyReach may send the invitation without its note when LinkedIn limits personalized invitations.",
+        "futureVersions": "Edits and restored versions apply to future enrollments. Existing enrollments keep their reviewed version.",
+        "senderRequired": "Connect the hiring manager’s LinkedIn account before recording client review.",
+        "needsReview": "Needs client review",
+        "staleReview": "Copy has changed since client review.",
+        "unavailable": "LinkedIn sequences could not be loaded. Refresh to try again.",
+        "missing": "This role is unavailable.",
+        "variables": "Available variables: {variables}",
+        "emptyPreview": "Write both messages to preview them.",
+        "validation": "Check both messages and their variables. The expanded note supports up to 300 characters and the message up to 8,000.",
+        "sampleFirstName": "Alex",
+        "sampleSenderFirstName": "Jordan",
+        "sampleSenderTitle": "Hiring manager",
+        "errors": {
+          "invalid": "Check your messages and try again.",
+          "conflict": "This sequence changed while you were editing. Refresh to load the latest version.",
+          "forbidden": "You do not have access to change this sequence.",
+          "locked": "This sequence is locked for editing.",
+          "unavailable": "Your change could not be confirmed. Refresh before trying again.",
+          "sender_unavailable": "The hiring manager’s account is unavailable. Connect it before recording client review."
+        },
+        "attest": "Client reviewed this saved version and sender",
+        "reviewDiff": "Review the previous and current saved copy before confirming.",
+        "previousCopy": "Previously reviewed copy",
+        "currentCopy": "Current saved copy",
+        "sender": "Sender: {name}, {title}",
+        "confirmReview": "Confirm client review",
+        "reviewRecorded": "Client review recorded.",
+        "fieldEmpty": "{field} cannot be empty.",
+        "fieldLength": "{field} has {count} characters after substitution. Maximum {maximum}.",
+        "noteCount": "About {count} of {maximum} characters with sample values. LinkedIn may cut notes from free accounts at 200.",
+        "fieldToken": "{field} has an unsupported, unavailable or invalid variable: {token}.",
+        "fieldPlainText": "{field} must be plain text with valid variable syntax."
+      },
+      "linkedinConnection": {
+        "brand": "Provena",
+        "title": "Connect your LinkedIn",
+        "context": "For the {role} role at {company}.",
+        "profile": "Sign in as",
+        "username": "LinkedIn email",
+        "password": "LinkedIn password",
+        "connect": "Connect LinkedIn",
+        "working": "Checking…",
+        "pin": "Verification code",
+        "submitPin": "Submit verification code",
+        "refresh": "Check connection status",
+        "reconnect": "Reconnect LinkedIn",
+        "forgotPassword": "Sign in to LinkedIn with Google or Apple?",
+        "openLinkedIn": "Set a LinkedIn password first",
+        "privacyTitle": "Private and secure",
+        "privacy": "Your login goes to HeyReach, our LinkedIn partner, which keeps it so your account stays connected. Provena never stores your password.",
+        "noSend": "Connecting sends nothing. Your recruiting partner starts outreach separately.",
+        "unavailableTitle": "This link is unavailable",
+        "unavailable": "It may have expired. Ask the person who sent it for a new link.",
+        "connectedHint": "All set. You can close this page.",
+        "footer": "Questions? Contact the person who sent you this link.",
+        "requestUnavailable": "The result could not be confirmed. Check the connection status before trying again.",
+        "status": {
+          "pending": "Ready to connect",
+          "connecting": "Connecting your account",
+          "awaiting_pin": "Check your email or phone for a LinkedIn verification code",
+          "verifying": "Verifying your account",
+          "connected": "Your LinkedIn account is connected",
+          "rejected": "Connection needs attention. Check your LinkedIn access or ask your recruiting partner for help.",
+          "unknown": "The connection result is still being checked.",
+          "revoked": "This link was revoked. Ask your recruiting partner for a new link.",
+          "expired": "This link has expired. Ask your recruiting partner for a new link.",
+          "disconnected": "Disconnected",
+          "restricted": "Restricted"
+        },
+        "senderConflict": "This change could not be saved. Once LinkedIn outreach has contacted candidates, the role's sender and title stay fixed; reconnect the same account if it disconnected. Otherwise, refresh to load the latest state.",
+        "senderStatus": {
+          "connected": "Connected",
+          "disconnected": "Disconnected. The hiring manager needs to reconnect this account.",
+          "restricted": "Restricted by LinkedIn",
+          "unknown": "Connection not confirmed yet"
+        },
+        "setupTitle": "LinkedIn account",
+        "setupDescription": "Share a private link with the hiring manager to connect their account.",
+        "expectedProfile": "Hiring manager’s LinkedIn profile URL",
+        "senderTitle": "Hiring manager’s title (optional)",
+        "country": "LinkedIn account country code",
+        "countryHint": "Use the two-letter country code where the hiring manager normally uses LinkedIn, such as CA.",
+        "createLink": "Create connection link",
+        "createdLink": "Share this private link with the hiring manager.",
+        "copyLink": "Copy link",
+        "copied": "Link copied",
+        "revoke": "Revoke link",
+        "expiry": "Expires {date}",
+        "errors": {
+          "invalid": "Check the profile URL, title and country code.",
+          "forbidden": "You do not have access to change this role’s LinkedIn connection.",
+          "conflict": "The connection setup changed. Refresh to load the latest state.",
+          "workspace_unavailable": "LinkedIn setup is awaiting workspace configuration.",
+          "unavailable": "Connection setup could not be confirmed. Refresh to try again."
+        },
+        "attach": "Use this LinkedIn account",
+        "updateTitle": "Update title",
+        "assignedToRole": "Selected for this role",
+        "attached": "LinkedIn sender selected",
+        "owner": "Account setup owner: {name}",
+        "unknownOwner": "Unassigned",
+        "verified": "Last verified {date}",
+        "historyTruncated": "Older invitations are retained beyond this view.",
+        "copiedFailed": "Select the link text to copy it.",
+        "optionalPin": "If LinkedIn sent you a verification code, enter it here.",
+        "pinNotPending": "LinkedIn is no longer requesting that code. Check the connection status. Ask your recruiting partner for help if access remains blocked.",
+        "recoverLink": "If a link was created but its result was lost, revoke that pending link below and create a new one.",
+        "revokedNotice": "Link revoked.",
+        "refreshSetup": "Refresh connection setup",
+        "reconnectSender": {
+          "title": "Reconnect {name}",
+          "description": "Creates a private link for the hiring manager to reconnect this same LinkedIn account. The profile cannot be changed. Reconnecting does not start or resume outreach.",
+          "otherSenderNotice": "This role uses {current}. Reconnecting {name} restores that account but does not change this role’s sender.",
+          "unknownSender": "another LinkedIn account",
+          "submit": "Create reconnection link",
+          "created": "Share this private link with the hiring manager to reconnect their account.",
+          "statusNotice": {
+            "disconnected": "HeyReach reports this account as disconnected.",
+            "restricted": "HeyReach reports this account as restricted. Reconnecting may not lift a LinkedIn restriction.",
+            "unknown": "This account’s connection could not be confirmed recently.",
+            "connected": "This account still has an open disconnection that only a verified reconnection closes."
+          },
+          "bindsRoleNotice": "This role has no LinkedIn sender yet. If the connection succeeds, {name} becomes this role’s sender. Nothing is sent until outreach is reviewed and started."
+        }
+      },
+      "linkedinControls": {
+        "title": "LinkedIn outreach controls",
+        "description": "Pause LinkedIn outreach for this role, or stop individual candidates in Members.",
+        "unavailable": "LinkedIn controls could not be loaded. Refresh the page to try again.",
+        "notActivated": "This role has not been activated for LinkedIn outreach.",
+        "activate": {
+          "trigger": "Start LinkedIn outreach",
+          "title": "Start LinkedIn outreach for this role?",
+          "description": "Qualifying LinkedIn-only candidates are queued with the client-reviewed sequence and sender. Invitations go out only after Provena's delivery checks pass, within the sender's daily limits. You can pause LinkedIn outreach at any time.",
+          "confirm": "Start outreach",
+          "activated": "LinkedIn outreach started. Qualifying candidates are being queued.",
+          "needsReview": "Record the client's review of the LinkedIn sequence and sender to start outreach.",
+          "errors": {
+            "reviewRequired": "The sequence or sender changed since the client reviewed it. Record a new review, then try again.",
+            "senderUnavailable": "The LinkedIn sender is not connected or has not been checked recently. Check the LinkedIn account, then try again.",
+            "roleUnavailable": "This role cannot start LinkedIn outreach. It may be inactive or paused."
+          }
+        },
+        "roleInactive": "This role is inactive for LinkedIn outreach.",
+        "pauseTrigger": "Pause LinkedIn",
+        "stopTrigger": "Stop LinkedIn",
+        "pauseTitle": "Pause LinkedIn outreach for this role?",
+        "stopTitle": "Stop LinkedIn outreach to {name}?",
+        "pauseDescription": "Pause new LinkedIn outreach and request a pause for activity already in progress. Sent invitations can still be accepted.",
+        "stopDescription": "Stop future LinkedIn outreach to this candidate for this role. Activity already in progress may still finish.",
+        "pauseConfirm": "Pause LinkedIn outreach",
+        "stopConfirm": "Stop LinkedIn outreach",
+        "cancel": "Cancel",
+        "close": "Close",
+        "pending": "Saving…",
+        "pauseRequested": "LinkedIn pause requested. New outreach is paused; activity already in progress may still finish.",
+        "stopRequested": "Stop requested. Activity already in progress may still finish.",
+        "stopped": "LinkedIn outreach stopped before contact was attempted.",
+        "noAction": "—",
+        "errors": {
+          "invalid": "This request could not be read. Refresh and try again.",
+          "forbidden": "You do not have access to change this outreach.",
+          "notFound": "This LinkedIn outreach could not be found.",
+          "notActivated": "This role has not been activated for LinkedIn outreach.",
+          "conflict": "This outreach changed while you were reviewing it. Refresh before trying again.",
+          "incomplete": "LinkedIn outreach could not be safely paused or stopped. Nothing was changed. Ask Provena to check it before continuing.",
+          "unavailable": "This request could not be confirmed. Refresh to check its saved state before trying again."
+        },
+        "remote": {
+          "title": "HeyReach control state",
+          "description": "What HeyReach has reported for this role’s pause and stop requests. A paused campaign or candidate does not prove that queued contact was cancelled.",
+          "unavailable": "HeyReach control state could not be loaded. Refresh the page to try again.",
+          "empty": "No HeyReach pause or stop requests are recorded for this role yet.",
+          "stagesLabel": "Campaign pauses",
+          "stageStatus": "HeyReach campaign: {status}",
+          "pendingPauseIntents": "{count, plural, one {# HeyReach pause request is} other {# HeyReach pause requests are}} still being prepared. Requests reach HeyReach only while Provena’s HeyReach controls are running.",
+          "candidatesLabel": "Candidate stops",
+          "candidateGroup": "{count, plural, one {# candidate} other {# candidates}}: {status}",
+          "enrollment": "HeyReach: {status}",
+          "progress": {
+            "requested": "Requested — Provena has not sent this to HeyReach yet.",
+            "retrying": "Retrying — an earlier request may already have reached HeyReach.",
+            "sent": "Sent — waiting for HeyReach to respond.",
+            "acknowledged": "Acknowledged — HeyReach accepted the request; this does not prove queued contact was cancelled.",
+            "observedPaused": "HeyReach shows paused — queued contact is not proven cancelled.",
+            "observedInactive": "HeyReach shows this as not running — this does not prove queued contact was cancelled.",
+            "contradiction": "HeyReach still shows activity — Provena is asking again.",
+            "unknown": "Unknown — {reason}",
+            "noRemoteResource": "Not in HeyReach — no HeyReach campaign was created for this stage.",
+            "needsReview": "Needs review — {reason}"
+          },
+          "unknownReasons": {
+            "mutationUnresolved": "HeyReach did not confirm whether it received the request.",
+            "readUnavailable": "HeyReach could not be read to check the result.",
+            "scopeMismatchCampaign": "HeyReach returned a campaign that does not match this role.",
+            "scopeMismatchLead": "HeyReach returned a candidate record that does not match this candidate.",
+            "leadNotVisible": "HeyReach did not list this candidate in the campaign.",
+            "memberUnresolved": "The candidate’s HeyReach record could not be identified."
+          },
+          "operatorReasons": {
+            "participationUnresolved": "Provena could not tell which HeyReach campaign holds this candidate.",
+            "stageResourceUnknown": "Provena could not tell whether a HeyReach campaign exists for this stage.",
+            "providerNotFound": "HeyReach reported the campaign or candidate as not found.",
+            "providerRejected": "HeyReach rejected the request.",
+            "unauthorizedExhausted": "HeyReach refused access after repeated attempts.",
+            "specUnbuildable": "The stop request could not be built from the saved LinkedIn messages.",
+            "contradictionExhausted": "HeyReach kept showing activity after repeated requests.",
+            "unknownExhausted": "The HeyReach result stayed unknown after repeated checks."
+          }
+        },
+        "resume": {
+          "trigger": "Resume LinkedIn",
+          "title": "Resume LinkedIn outreach for this role?",
+          "description": "Provena will be able to prepare new LinkedIn outreach for this role again. Resuming does not restart HeyReach campaigns or send anything. Candidates who were stopped stay stopped.",
+          "reviewHeading": "HeyReach results to review",
+          "noReviewItems": "No HeyReach results need review.",
+          "notConfirmedPaused": "Some of these items were not confirmed paused in HeyReach.",
+          "reviewCandidatesHint": "Each candidate’s HeyReach result is also shown on their row in Members.",
+          "confirmLabel": "I reviewed these HeyReach results",
+          "confirmHint": "Confirm that you reviewed the HeyReach results to resume.",
+          "confirm": "Resume LinkedIn outreach",
+          "pending": "Resuming…",
+          "blockedPending": "Resume is unavailable while HeyReach pause requests are still being prepared. They progress only while Provena’s HeyReach controls are running. Refresh to check again.",
+          "blockedInFlight": "Resume is unavailable while a HeyReach pause is still in progress, its result is unknown or HeyReach still shows activity. Refresh to check again.",
+          "blockedUnavailable": "Resume is unavailable because the HeyReach control state could not be loaded. Refresh to try again.",
+          "resumed": "LinkedIn resumed in Provena. HeyReach campaigns were not restarted and nothing was sent.",
+          "refresh": "Refresh HeyReach results",
+          "errors": {
+            "invalid": "This request could not be read. Refresh and try again.",
+            "forbidden": "You do not have access to resume this outreach.",
+            "notFound": "This LinkedIn outreach could not be found.",
+            "conflict": "This role’s LinkedIn outreach changed while you were reviewing it. Refresh before trying again.",
+            "notResumable": "This role’s LinkedIn outreach cannot be resumed. Archived roles and stopped candidates stay stopped.",
+            "controlsInFlight": "A HeyReach pause is still being prepared or in progress, its result is unknown or HeyReach still shows activity. Nothing was changed. Refresh to check again.",
+            "reviewStale": "The HeyReach results changed since you reviewed them. Nothing was changed. Refresh and review them again.",
+            "incomplete": "LinkedIn outreach could not be safely resumed. Nothing was changed. Ask Provena to check it before continuing.",
+            "unavailable": "Resume could not be confirmed. Refresh to check its saved state before trying again."
+          }
+        }
       }
     },
     "Triage": {
@@ -4733,7 +5062,9 @@
         },
         "unmatched": {
           "label": "Unmatched",
-          "withCount": "Unmatched · {count, number}"
+          "withCount": "Unmatched · {count, number}",
+          "withLinkedInReviews": "Unmatched · {count, number} · {reviews, number} LinkedIn to review",
+          "linkedInReviewsOnly": "Unmatched · {reviews, number} LinkedIn to review"
         }
       },
       "labels": {
@@ -4779,6 +5110,7 @@
         "moreUnavailable": "More replies could not be loaded.",
         "row": {
           "pendingHistoricalReview": "Reply needs role review",
+          "linkedin": "LinkedIn",
           "unread": "Unread",
           "unnamed": "Unknown sender",
           "youPrefix": "You: {snippet}",
@@ -4808,7 +5140,7 @@
           },
           "unmatched": {
             "title": "Nothing to match.",
-            "description": "Email replies Instantly could not tie to a candidate land here."
+            "description": "Email and LinkedIn replies Provena could not tie to a candidate land here."
           },
           "inbox": {
             "title": "No replies yet.",
@@ -4861,6 +5193,7 @@
         "regionUnnamed": "Thread",
         "loading": "Loading the thread",
         "channelEmail": "Email",
+        "channelLinkedIn": "LinkedIn",
         "meta": {
           "full": "{title} at {company} · <role>{companyName}, {roleTitle}</role>",
           "titleOnly": "{title} · <role>{companyName}, {roleTitle}</role>",
@@ -4914,6 +5247,7 @@
       "messages": {
         "region": "Message history",
         "noSubject": "No subject",
+        "linkedinConversation": "LinkedIn conversation",
         "subjectCount": "{count, plural, one {# message} other {# messages}}",
         "outboundSender": "{name} · {address} · {date} · Step {position, number} of {count, number}",
         "outboundSenderNoStep": "{name} · {address} · {date}",
@@ -4987,7 +5321,8 @@
           "lost": "Instantly did not confirm it and no sent copy was found",
           "provider_refused": "Instantly refused it",
           "could_not_send": "it could not be sent",
-          "mailbox_daily_limit": "this inbox has reached its daily outreach limit. Try again after the daily allowance resets"
+          "mailbox_daily_limit": "this inbox has reached its daily outreach limit. Try again after the daily allowance resets",
+          "channel_unsupported": "Provena cannot send LinkedIn replies"
         },
         "editAndResend": "Edit and resend"
       },
@@ -5015,7 +5350,9 @@
           "reply_in_flight": "Reply is off while we confirm the last one.",
           "reply_in_flight_elsewhere": "Reply is off while we confirm a reply on another thread with this candidate.",
           "recipient_unverified": "Reply is off: they wrote from an address we never wrote to, so suppression cannot be checked.",
-          "no_inbound_to_answer": "Reply is off: there is no reply here to answer."
+          "no_inbound_to_answer": "Reply is off: there is no reply here to answer.",
+          "channel_unsupported": "Reply is off: Provena cannot send LinkedIn replies yet. Answer them on LinkedIn.",
+          "submit_channel_unsupported": "Submit is off: submitting from a LinkedIn conversation is not available yet."
         },
         "reload": "Reload",
         "submittedReceipt": "Submitted by {name} · {date}",
@@ -5206,9 +5543,75 @@
         "templatePill": "Intro from the template",
         "editFreely": "Edit freely",
         "sendBelow": "Send the intro below.",
+        "linkedinApproved": "The client approved. Introduce the candidate with a LinkedIn reply below.",
         "noSchedulingLink": "This Role has no scheduling link yet.",
         "addSchedulingLink": "Add one on the Role overview",
         "sent": "Intro sent {date}."
+      },
+      "linkedinReply": {
+        "heading": "Reply on LinkedIn",
+        "replyAs": "Sends from {sender}'s LinkedIn account, in this conversation.",
+        "replyAsUnnamed": "Sends from the LinkedIn account this conversation started from, in this conversation.",
+        "bodyLabel": "Your message",
+        "counter": "{count, number} of {max, number} characters",
+        "plainText": "Plain text only. Nothing is added: no subject, signature or intro.",
+        "bodyEmpty": "Write a message before sending.",
+        "bodyTooLong": "Shorten the message to {max, number} characters or fewer.",
+        "bodyControl": "Remove the hidden control characters from the message.",
+        "send": "Send on LinkedIn",
+        "pending": "Sending…",
+        "cancel": "Cancel",
+        "anyHour": "Sent when you press Send, at any hour. Suppression and the sender are checked again before it goes.",
+        "changed": "A new message arrived or someone else changed this conversation. Your text is kept; read the new message, then send again.",
+        "theOriginalSender": "the original hiring manager",
+        "errors": {
+          "invalid": "That message could not be read. Check it and try again.",
+          "idempotency_conflict": "This send was already used for different text. Press Send again.",
+          "not_found": "This conversation is no longer available.",
+          "not_enabled": "Triage is not available here.",
+          "unavailable": "Provena could not confirm whether the reply was queued. Reload the conversation before writing again."
+        },
+        "blocked": {
+          "reply_disabled": "Reply is off: replying to LinkedIn conversations from Provena is not available yet. Answer on LinkedIn for now.",
+          "authority_unavailable": "Reply is off: replying to LinkedIn conversations from Provena is not available yet. Answer on LinkedIn for now.",
+          "original_sender_unavailable": "Reply is off: {sender}'s LinkedIn account is not available, and Provena never replies from a different account. The history stays readable.",
+          "sender_incident_open": "Reply is off: {sender}'s LinkedIn account has an open sender incident. Replies resume once it is resolved.",
+          "person_suppressed": "Reply is off: this person is suppressed at {company}.",
+          "inbound_unreviewed": "Reply is off: a LinkedIn message from this person needs review first. Resolve it in Needs review, then reply.",
+          "thread_contested": "Reply is off: Provena cannot confirm which Role this LinkedIn thread belongs to.",
+          "thread_binding_unproven": "Reply is off: Provena cannot confirm this is the LinkedIn conversation it started.",
+          "history_unavailable": "Reply is off: this conversation's LinkedIn history is no longer held.",
+          "send_in_flight": "Reply is off while the last LinkedIn reply is being sent.",
+          "send_outcome_unknown": "Reply is off: the last reply may have been sent. Check LinkedIn before writing again.",
+          "state_unavailable": "Reply is off: the LinkedIn reply status could not be loaded. Reload to try again.",
+          "thread_unmatched": "Reply is off: this conversation is not linked to a candidate.",
+          "thread_closed": "Reply is off: this conversation is closed."
+        },
+        "bubble": {
+          "label": "Your LinkedIn reply, {status}",
+          "sentBy": "{member} · {date}",
+          "sentByUnnamed": "A Member · {date}",
+          "sending": "Sending…",
+          "sent": "Sent",
+          "delivered": "Delivered on LinkedIn",
+          "not_sent": "Not sent: {reason}",
+          "maybe_sent": "May have been sent. Check LinkedIn before writing again."
+        },
+        "notSent": {
+          "thread_binding_unproven": "Provena could not confirm the conversation.",
+          "history_unavailable": "the conversation history is no longer held.",
+          "original_sender_unavailable": "the original LinkedIn account was not available.",
+          "sender_incident_open": "the sender has an open incident.",
+          "person_suppressed": "this person is suppressed.",
+          "inbound_unreviewed": "a new message needs review first.",
+          "thread_contested": "the Role for this thread could not be confirmed.",
+          "authority_unavailable": "replying from Provena is not available yet.",
+          "expired": "it waited too long to send.",
+          "rate_limited": "LinkedIn's sending limit was reached.",
+          "provider_refused": "HeyReach refused it.",
+          "could_not_send": "it could not be sent.",
+          "thread_changed": "the candidate wrote again before it went out. Review the conversation and reply again."
+        }
       },
       "historicalReview": {
         "open": "Review this reply's role",
@@ -5223,6 +5626,76 @@
         "empty": "No eligible historical conversation remains. You can dismiss this reply if it is not from a candidate.",
         "reviewed": "This reply has been reviewed. Follow-ups have not been resumed.",
         "unavailable": "Reply ownership reviews could not be loaded."
+      },
+      "linkedinReview": {
+        "groupTitle": "LinkedIn · needs review",
+        "groupDescription": "Messages Provena could not confirm as a candidate's reply. They are not in Triage yet.",
+        "truncated": "More LinkedIn messages need review than are listed here. Resolve these to see the rest.",
+        "unavailable": "LinkedIn messages that need review could not be loaded.",
+        "row": {
+          "unnamed": "LinkedIn message",
+          "linkedin": "LinkedIn",
+          "needsReview": "Needs review",
+          "placement": "{company} · {role}"
+        },
+        "panel": {
+          "region": "LinkedIn message review",
+          "title": "LinkedIn message needs review",
+          "linkedin": "LinkedIn",
+          "needsReview": "Needs review",
+          "status": "Needs review — LinkedIn outreach for {count, plural, one {this candidate} other {these candidates}} is stopped and does not resume on its own.",
+          "notAReply": "Provena could not confirm this is a reply from a candidate, so it is not in Triage and nobody has been told it is a reply.",
+          "received": "Received {date} · polled from {company} · {role}",
+          "reasons": {
+            "direction_unproven": "Provena could not confirm who sent this message.",
+            "thread_contested": "More than one outreach was using this LinkedIn conversation when it arrived.",
+            "poll_conflict": "The LinkedIn inbox read disagreed with an earlier read of this conversation.",
+            "evidence_redacted": "The message content was removed before it could be checked.",
+            "control_inventory_incomplete": "LinkedIn outreach could not be fully checked when this arrived.",
+            "scope_mismatch": "This conversation no longer matches the outreach it was read for.",
+            "reduction_failed": "Provena could not finish checking this message, so it held LinkedIn outreach and asked an operator to look."
+          },
+          "messageHeading": "Message",
+          "bodyUnavailable": "The message content is not available.",
+          "link": {
+            "heading": "Attach it to a candidate",
+            "description": "Linking attaches this message to the chosen candidate's original Role conversation as their reply. It then appears in Triage for that Role. This cannot be undone.",
+            "legend": "Candidate",
+            "choice": "{name} · {role} at {company}",
+            "noChoices": "No candidate can be chosen for this message. You can dismiss it.",
+            "chooseFirst": "Choose a candidate first.",
+            "confirm": "Link message",
+            "pending": "Linking…"
+          },
+          "dismiss": {
+            "heading": "Not from a candidate",
+            "description": "Dismissing records that this message needs no reply. LinkedIn outreach for these candidates does not resume.",
+            "noteLabel": "Why (optional)",
+            "confirm": "Dismiss",
+            "pending": "Dismissing…"
+          },
+          "linked": "Linked. The message is now in the candidate's Role conversation.",
+          "openConversation": "Open the conversation",
+          "dismissed": "Dismissed. LinkedIn outreach did not resume.",
+          "resolvedTitle": "LinkedIn message reviewed",
+          "conversationPending": "The conversation appears in Triage once Provena has taken in the reply.",
+          "backToUnmatched": "Back to Unmatched",
+          "reload": "Reload",
+          "errors": {
+            "conflict": "Another Member changed this review since you opened it. Reload to see it.",
+            "already_resolved": "This message was already reviewed. Reload to see what was decided.",
+            "choice_not_offered": "That candidate can no longer be chosen. Reload and choose again.",
+            "incomplete": "LinkedIn outreach could not be fully checked, so nothing was linked. Try again in a few minutes.",
+            "idempotency_conflict": "That did not save. Reload and try again.",
+            "invalid": "Check the highlighted field and try again.",
+            "note_too_long": "Keep the note to {max, number} characters or fewer.",
+            "not_enabled": "Triage is not available in this environment.",
+            "not_found": "This review is no longer pending. Reload to see the list.",
+            "unavailable": "That did not save. Try again."
+          },
+          "unavailableState": "This message could not be loaded.",
+          "notFound": "That review does not exist, or it is no longer pending."
+        }
       },
       "unmatched": {
         "header": "{name} · {address}",
@@ -5278,7 +5751,8 @@
         "notEnabled": "Triage is not available in this environment.",
         "retryLimit": "Classify again was already tried three times. Set the label yourself.",
         "alreadyAnnotated": "A note is already saved for this change.",
-        "noteNotYours": "A newer label change replaced this one, so the note was not saved."
+        "noteNotYours": "A newer label change replaced this one, so the note was not saved.",
+        "linkedinControlIncomplete": "LinkedIn outreach could not be safely stopped. This change was not saved. Ask Provena to check it before continuing."
       },
       "client": {
         "unavailable": "Client delivery status could not be loaded.",
@@ -5364,6 +5838,12 @@
       "title": "My Tasks",
       "emptyTitle": "Nothing needs you right now.",
       "emptyDescription": "Client decisions, deliveries that failed and cards waiting too long show up here.",
+      "emptyDescriptionLinkedIn": "LinkedIn senders that disconnect show up here.",
+      "emptyDescriptionWithLinkedIn": "Client decisions, deliveries that failed, cards waiting too long and LinkedIn senders that disconnect show up here.",
+      "sourceUnavailable": {
+        "slack": "Slack tasks could not be loaded. The tasks below may not be all of them.",
+        "linkedin": "LinkedIn sender tasks could not be loaded. The tasks below may not be all of them."
+      },
       "unavailable": "My tasks could not be loaded.",
       "tryAgain": "Try again",
       "dismissed": "Dismissed this week ({count, number})",
@@ -5426,7 +5906,25 @@
         "idempotency_conflict": "That task changed. Reload and try again."
       },
       "taskDismissed": "Task dismissed.",
-      "taskRestored": "Task restored."
+      "taskRestored": "Task restored.",
+      "linkedin": {
+        "sentence": "{sender}'s LinkedIn account is disconnected",
+        "roles": "{company} · {roles}",
+        "rolesMore": "{company} · {roles} and more",
+        "noRoles": "{company} · No open Role uses this account",
+        "ownerYou": "You own this.",
+        "ownerNamed": "Owner: {name}",
+        "needsHandoff": "{name} no longer has an active Provena account, so this needs a new owner. Anyone with access to {company} can take it over on the Company page.",
+        "takeOver": "Take over on the Company page",
+        "reconnect": "Reconnect on {role}",
+        "reconnectUnnamed": "Reconnect the account",
+        "openCompany": "Open {company}",
+        "noRoleExplanation": "No open Role is using this account, so there is no Outreach tab to reconnect it from.",
+        "truth": "Only reconnecting the account closes this task. Dismissing hides it; the account stays disconnected and nothing resumes.",
+        "errors": {
+          "work_completed": "This account has reconnected, so the task is already closed."
+        }
+      }
     },
     "AutonomousSourcing": {
       "title": "Autonomous sourcing",
@@ -7246,14 +7744,15 @@
       "triageCount": "Triage, {count, plural, one {# held reply} other {# held replies}}",
       "nav": {
         "home": "Home",
-        "roles": "Roles",
-        "companies": "Companies",
+        "chat": "Chat",
+        "clients": "Clients",
         "sourcing": "Sourcing",
         "candidates": "Candidates",
         "outreach": "Outreach",
         "triage": "Triage",
         "metrics": "Metrics",
         "database": "Database",
+        "mcp": "MCP",
         "settings": "Settings"
       },
       "environment": {
@@ -7283,6 +7782,677 @@
         "rows": "{count, plural, one {# row} other {# rows}}"
       }
     },
+    "Chat": {
+      "screen": {
+        "documentTitle": "Chat – Provena OS",
+        "title": "Chat",
+        "newChat": "New chat",
+        "history": {
+          "trigger": "Chat history",
+          "heading": "Past 30 days",
+          "search": "Search chats",
+          "searchLabel": "Search chats",
+          "clear": "Clear search",
+          "noMatch": "No chats match.",
+          "justNow": "Just now",
+          "time": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {Earlier, {time}}}"
+        },
+        "empty": {
+          "heading": "How can I help, {name}",
+          "headingNoName": "How can I help",
+          "suggestionsLabel": "Try asking",
+          "suggestions": {
+            "attention": "What needs my attention today?",
+            "review": "Who's waiting for review?",
+            "heldReply": "Reply to the held message",
+            "roleHealth": "How is this role doing?",
+            "signals": "Which tracked companies picked up new signals?",
+            "createRole": "Create a role called Founding Designer at Harbor"
+          }
+        },
+        "composer": {
+          "label": "Message",
+          "placeholder": "Ask anything about your roles, candidates or outreach",
+          "send": "Send",
+          "company": "Company",
+          "role": "Role",
+          "noRoles": "No roles",
+          "companyOptions": "Choose a company",
+          "roleOptions": "Choose a role"
+        },
+        "log": {
+          "label": "Conversation",
+          "you": "You",
+          "assistant": "Provena",
+          "working": "Working…"
+        }
+      },
+      "message": {
+        "checked": "Checked",
+        "loading": "Getting the answer…",
+        "openIn": "Open in",
+        "openInScreen": "Open in {screen}",
+        "unsupported": {
+          "title": "This part can't be shown",
+          "description": "It may come from a newer version. Nothing was changed."
+        }
+      },
+      "parts": {
+        "candidateComparison": {
+          "candidateMeta": "{verdict} · {company}",
+          "differentRoles": {
+            "candidateRole": "{name}: {role}",
+            "text": "A comparison uses one role's must-haves. Pick candidates on the same role.",
+            "title": "These candidates are on different roles"
+          },
+          "label": "Candidate comparison",
+          "mustHave": "Must-have",
+          "quoted": "“{quote}”",
+          "status": {
+            "met": "Met",
+            "notMet": "Not met",
+            "unclear": "Unclear"
+          },
+          "title": "Candidates compared for {role}",
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
+          }
+        },
+        "candidateProfile": {
+          "approve": "Approve",
+          "approveLabel": "Approve {name}",
+          "contact": {
+            "channel": {
+              "email": "Email",
+              "linkedin": "LinkedIn",
+              "phone": "Phone",
+              "x": "X"
+            },
+            "chip": "{channel} · {status}",
+            "label": "Contact details",
+            "status": {
+              "found": "Found",
+              "notFound": "Not found",
+              "pending": "Pending",
+              "risky": "Risky",
+              "verified": "Verified"
+            }
+          },
+          "label": "Candidate profile",
+          "linkedin": "LinkedIn",
+          "linkedinLabel": "Open {name} on LinkedIn (opens in a new tab)",
+          "meta": "{location} · found by the {persona} persona",
+          "mustHaves": "Must-haves",
+          "reasons": {
+            "cancel": "Cancel",
+            "company_too_strong": "Company too strong",
+            "job_hopper": "Changes jobs too often",
+            "label": "Why reject {name}?",
+            "location": "Location",
+            "wrong_background": "Wrong background",
+            "wrong_company_type": "Wrong type of company",
+            "wrong_level": "Wrong level"
+          },
+          "reject": "Reject",
+          "rejectChange": "{name} leaves the review queue",
+          "rejectLabel": "Reject {name}",
+          "rejectReasonChange": "Reason: {reason}",
+          "requested": {
+            "approve": "Approval for {name} is waiting for your confirmation below.",
+            "reject": "Rejection of {name} is waiting for your confirmation below."
+          },
+          "stage": {
+            "contacted": "Contacted",
+            "declined": "Declined",
+            "interviewing": "Interviewing",
+            "label": "Stage:",
+            "optedOut": "Opted out",
+            "ready": "Ready for outreach",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "stageDetail": "{stage} · {detail}",
+          "status": {
+            "met": "Met",
+            "notMet": "Not met",
+            "unclear": "Unclear"
+          },
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
+          },
+          "verdictLabel": "Judge verdict:"
+        },
+        "clarifyingQuestion": {
+          "label": "Choose one"
+        },
+        "companyCard": {
+          "brain": {
+            "heading": "From the Company Brain",
+            "label": "Company Brain",
+            "separator": "·",
+            "settingUp": "Not built yet. Add a kickoff call transcript or client documents.",
+            "sourceDated": "{document}, {date}",
+            "sourceLabel": "Source:",
+            "topic": {
+              "benefits": "Benefits",
+              "compensation": "Compensation",
+              "culture": "Culture",
+              "pitch": "Pitch",
+              "process": "Process"
+            },
+            "topicLabel": "{topic}:"
+          },
+          "facts": {
+            "headcount": "Headcount",
+            "industry": "Industry",
+            "location": "Location",
+            "stage": "Stage"
+          },
+          "label": "Client company",
+          "open": "Open company",
+          "roles": "{count, plural, =0 {No roles yet} one {# role} other {# roles}}"
+        },
+        "confirmation": {
+          "cancel": "Cancel",
+          "cancelled": "Cancelled. Nothing was changed.",
+          "confirm": "Confirm",
+          "done": "Done.",
+          "failed": "That didn't go through. Nothing was changed.",
+          "label": "Confirm this change",
+          "quote": "Quote",
+          "running": "Working…",
+          "tryAgain": "Try again"
+        },
+        "contactDetails": {
+          "byline": "{name} · {headline}",
+          "channel": {
+            "email": "Email",
+            "linkedin": "LinkedIn",
+            "phone": "Phone",
+            "x": "X"
+          },
+          "checked": "{date, date, dayMonth}",
+          "checkedPrefix": "Checked",
+          "doNotContact": {
+            "clear": "Not on the list",
+            "label": "Do-not-contact:",
+            "listed": "On the list since {date, date, dayMonth}. Contact details are hidden and enrichment is off."
+          },
+          "enrichNow": "Enrich now",
+          "enrichRequested": "Confirm the enrichment below. Nothing runs until you do.",
+          "label": "Contact details",
+          "notYet": "Not yet",
+          "rowsLabel": "Contact details for {name}",
+          "status": {
+            "found": "Found",
+            "notFound": "Not found",
+            "pending": "Pending",
+            "risky": "Risky",
+            "verified": "Verified"
+          },
+          "value": {
+            "hidden": "Hidden",
+            "noResult": "No result",
+            "notLookedUp": "Not looked up yet"
+          }
+        },
+        "emailThread": {
+          "answered": {
+            "item": "{brain, select, role {Role Brain} other {Company Brain}} › {item}",
+            "used": "AI answer used:"
+          },
+          "conversation": "Conversation with {name}",
+          "date": "{day} {month}",
+          "held": {
+            "missing": "Not in the Brains:",
+            "tag": "Held"
+          },
+          "label": "Email thread",
+          "labelPrefix": "Label:",
+          "labels": {
+            "interested": "Interested",
+            "other": "Other",
+            "question": "Question"
+          },
+          "meta": {
+            "ai": "{at} · sent automatically",
+            "at": "{day, select, today {Today, {time}} yesterday {Yesterday, {time}} other {{date}, {time}}}",
+            "outbound": "Step {step, number} · {source, select, approvedTemplate {sent by the AI from the approved template} other {sent by the AI}} · {date}"
+          },
+          "sender": {
+            "ai": "AI on your behalf"
+          },
+          "suppressed": {
+            "tag": "Do not contact",
+            "text": "{name} is on the do-not-contact list. Nothing more will be sent, and there is nothing to reply to."
+          },
+          "title": "{role} at {company}"
+        },
+        "followUpSuggestions": {
+          "label": "Suggested next questions",
+          "next": "Next"
+        },
+        "inlineForm": {
+          "cancelled": "Cancelled. Nothing was created.",
+          "errors": {
+            "invalid": "Enter a valid {field}.",
+            "required": "Enter {field}."
+          },
+          "failed": "That did not go through.",
+          "label": "A few details",
+          "requiredMark": "*",
+          "running": "Working…",
+          "submitted": {
+            "company": "{name} was added.",
+            "draftRole": "{title} at {company} was created as a Draft."
+          },
+          "toast": {
+            "company": "{name} was added.",
+            "draftRole": "{title} at {company} was created as a Draft."
+          }
+        },
+        "interview": {
+          "bookingLink": "Booking link",
+          "bookingLinkLabel": "Booking link for {name}, opens in a new tab",
+          "datePlaceholder": "Date",
+          "label": "Interview",
+          "linkSent": "Booking link sent {date}",
+          "noDate": "–",
+          "reminderRequested": "Confirm the reminder below. Nothing is sent until you do.",
+          "sendReminder": "Send a reminder",
+          "status": {
+            "booked": "Booked",
+            "waiting": "Not booked yet"
+          },
+          "withInterviewer": "With {name} ({title}) · booked through cal.com"
+        },
+        "jobProgress": {
+          "footer": {
+            "charged": "{amount} was charged.",
+            "finishedAt": "Finished at {time}",
+            "finishedJustNow": "Finished just now",
+            "next": "next {job, select, refresh {refresh} sourcingCycle {cycle} other {run}} {day, select, today {today} tomorrow {tomorrow} other {on {date}}} at {time}",
+            "nothingCharged": "Nothing was charged.",
+            "separator": "·",
+            "spent": "{amount} spent",
+            "spentSoFar": "{amount} spent so far",
+            "started": "Started {minutes, plural, =0 {just now} one {# minute ago} other {# minutes ago}}"
+          },
+          "label": "Job progress",
+          "status": {
+            "announcement": "{title}: {status}",
+            "completed": "Completed",
+            "failed": "Failed",
+            "running": "Running"
+          },
+          "step": {
+            "done": "Done",
+            "failed": "Failed",
+            "inProgress": "In progress",
+            "pending": "Pending"
+          },
+          "stepsLabel": "Steps"
+        },
+        "metricTiles": {
+          "approval": {
+            "label": "Approval rate",
+            "sample": "{approved, number} of {decided, number} decided",
+            "tooFew": "rates show from {needed, number} decided"
+          },
+          "cost": {
+            "label": "Cost per approval",
+            "spent": "{amount} spent"
+          },
+          "decisionTime": {
+            "label": "Time to decide",
+            "sample": "median · p90 {time}"
+          },
+          "label": "Role health for {role}, last {days, number} days",
+          "ofCount": "{count, number} of {total, number}",
+          "reply": {
+            "label": "Reply rate",
+            "sample": "{replied, number} of {contacted, number} contacted",
+            "tooFew": "rates show from {needed, number} contacted"
+          }
+        },
+        "needsYouDigest": {
+          "action": {
+            "open": "Open",
+            "review": "Review"
+          },
+          "empty": {
+            "paused": "Nothing needs you on this role right now. Sourcing is paused, and no replies are held.",
+            "running": "Nothing needs you on this role right now."
+          },
+          "kind": {
+            "brief": "Brief",
+            "client": "Client",
+            "paused": "Paused",
+            "reply": "Reply",
+            "review": "Review",
+            "template": "Template"
+          },
+          "label": "Needs you",
+          "linkLabel": {
+            "open": "Open {title}",
+            "review": "Review {title}"
+          },
+          "listLabel": "Waiting on you for {role}",
+          "urgent": "Urgent"
+        },
+        "notice": {
+          "label": "Notice",
+          "open": "Open {screen}",
+          "tone": {
+            "error": "Error",
+            "info": "Info",
+            "unavailable": "Unavailable",
+            "warning": "Warning"
+          },
+          "tonePrefix": "{tone}:",
+          "tryAgain": "Try again"
+        },
+        "outreachSequence": {
+          "label": "Outreach sequence",
+          "sentAfter": "Sent {days, plural, one {# day} other {# days}} after step {step, number} if there's no reply",
+          "sentFirst": "Sent first",
+          "status": {
+            "approved": "Approved · sending",
+            "awaitingApproval": "Awaiting approval"
+          },
+          "step": "Step {step, number}",
+          "steps": "Steps",
+          "subject": "Subject",
+          "title": "{role} · Version {version, number}"
+        },
+        "persona": {
+          "changeArrow": "→",
+          "changeField": "{field}:",
+          "changeNow": "now",
+          "changeWas": "was",
+          "changes": "Changed in this version",
+          "fields": {
+            "employment": "Employment",
+            "experience": "Experience",
+            "locations": "Locations",
+            "tenure": "Minimum tenure",
+            "titles": "Titles"
+          },
+          "label": "Persona",
+          "origin": {
+            "rewritten": "Rewritten by the agent in cycle {cycle, number}",
+            "rewrittenAfterBrain": "Rewritten by the agent in cycle {cycle, number} after Role Brain v{version, number}",
+            "written": "Written by the agent in cycle {cycle, number}",
+            "writtenAfterBrain": "Written by the agent in cycle {cycle, number} after Role Brain v{version, number}"
+          },
+          "version": "Version {version, number}"
+        },
+        "pipelineFunnel": {
+          "conversion": "{rate} of previous",
+          "label": "Pipeline stages",
+          "stage": {
+            "approved": "Approved",
+            "contacted": "Contacted",
+            "interested": "Interested",
+            "interviewing": "Interviewing",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "title": "{role}, last {days, number} days",
+          "tooFew": "Too few for a rate"
+        },
+        "replyDraft": {
+          "cancel": "Cancel",
+          "cancelled": "Not sent. Nothing was changed.",
+          "edit": "Edit",
+          "editLabel": "Your reply to {name}",
+          "empty": "Write a reply before sending.",
+          "heading": "To {name} · Re: {role} at {company}",
+          "label": "Draft reply",
+          "saveAndSend": "Save and send",
+          "send": "Send",
+          "sending": "Sending…",
+          "tryAgain": "Try again"
+        },
+        "resultList": {
+          "ask": "Ask this",
+          "label": "Results",
+          "open": "Open",
+          "suggestedLabel": "Suggested prompts"
+        },
+        "reviewBatch": {
+          "approveSelected": "Approve selected",
+          "empty": "Nobody is waiting for review. New candidates appear here as sourcing finds them.",
+          "hint": "Select candidates to decide on several at once",
+          "label": "Candidates waiting for review",
+          "mustHaves": "{met, number} of {total, number} met",
+          "mustHavesLong": "{met, number} of {total, number} must-haves met",
+          "rejectSelected": "Reject selected",
+          "selected": "{count, number} selected",
+          "verdict": {
+            "maybe": "Maybe",
+            "secondLook": "Second look",
+            "strong": "Strong"
+          },
+          "waiting": "{count, number} waiting"
+        },
+        "roleBrain": {
+          "citation": {
+            "label": "Source:",
+            "quoted": "“{quote}” {source}"
+          },
+          "label": "Role Brain",
+          "showAll": "Show all {count, plural, one {# section} other {# sections}}",
+          "showLess": "Show less",
+          "updated": "Version {version, number} · Updated {date} {via, select, kickoffCall {from the kickoff call} clientDocument {from a client document} member {by you} other {}}"
+        },
+        "roleSummary": {
+          "approvals": {
+            "count": "{approved, number} of {target, number}",
+            "label": "Approved this week"
+          },
+          "counts": {
+            "awaitingReview": "Awaiting review",
+            "contacted": "Contacted",
+            "replied": "Replied",
+            "withClient": "With client"
+          },
+          "cycle": "Cycle {number, number, integer} · {state, select, reviewing {reviewing} other {completed}}",
+          "draftSetup": {
+            "awaitingJobDescription": "Waiting for the job description",
+            "roleBrainBuilding": "Role Brain building"
+          },
+          "eyebrow": "Role",
+          "label": "Role summary",
+          "missing": {
+            "hiringManager": "hiring manager",
+            "jobDescription": "job description",
+            "salaryBand": "salary band",
+            "schedulingLink": "scheduling link"
+          },
+          "next": {
+            "addCompanies": "Add or pin a company on the Companies page",
+            "approveTemplate": "Approve the outreach template",
+            "checkBrief": "Check the Role Brain or personas",
+            "completeDraft": "Add the {items}",
+            "cycleReviewed": "When {percent, number}% of cycle {cycle, number, integer} is reviewed",
+            "label": "Next:"
+          },
+          "openRole": "Open role",
+          "sourcing": {
+            "label": "Sourcing:",
+            "notStarted": "Not started",
+            "paused": {
+              "low_approval": "Paused: approvals stayed low for {cycles, plural, one {# cycle} other {# cycles}}",
+              "monthly_cap_reached": "Paused: the monthly spending limit was reached, resumes on {date}",
+              "queue_full": "Paused: {count, number} results are waiting, over the limit of {limit, number}",
+              "role_brain_not_approved": "Paused: the Role Brain isn't approved yet",
+              "role_inactive": "Paused: the role isn't active",
+              "targets_exhausted": "Paused: every company on the list has been searched"
+            },
+            "running": "Running"
+          },
+          "status": {
+            "active": "Active",
+            "draft": "Draft",
+            "paused": "Paused"
+          },
+          "subtitle": "{company} · {detail}"
+        },
+        "sourcingSettings": {
+          "approvals": "Approvals per cycle",
+          "changeAction": "Change",
+          "changeApprovalsLabel": "Change approvals per cycle",
+          "changeSpendCapLabel": "Change weekly spend cap",
+          "label": "Sourcing settings",
+          "nextCycle": "Next cycle",
+          "nextCyclePaused": "None while paused",
+          "nextCycleScheduled": "When {percent, number}% of cycle {cycle, number} is reviewed",
+          "on": "On",
+          "pause": "Pause",
+          "pauseLabel": "Pause autonomous sourcing",
+          "paused": "Paused",
+          "resume": "Resume",
+          "resumeLabel": "Resume autonomous sourcing",
+          "sourcing": "Autonomous sourcing",
+          "spendCap": "Weekly spend cap"
+        },
+        "talentCompany": {
+          "chart": {
+            "headcount": "Headcount",
+            "month": "Month",
+            "tableCaption": "Headcount by month",
+            "title": "Headcount, last 12 months"
+          },
+          "checkedOn": "checked {date}",
+          "checkedToday": "checked today",
+          "dormant": "Dormant",
+          "dormantNote": "Dormant since {date}. No new data for 90 days, so it isn't checked daily and has no live signals.",
+          "facts": {
+            "change": "6-month change",
+            "headcount": "Headcount",
+            "lastRound": "Last round",
+            "raised": "Raised",
+            "unknown": "Not known"
+          },
+          "kinds": {
+            "downRound": "Down round",
+            "headcountShrinking": "Headcount shrinking",
+            "hiringFreeze": "Hiring freeze",
+            "layoffs": "Layoffs",
+            "leadershipExits": "Leadership exits",
+            "vestingCohort": "Vesting cohort"
+          },
+          "label": "Talent intelligence",
+          "openness": "Openness {score, number}",
+          "signals": {
+            "heading": "Live signals",
+            "meta": "{source}, {date} · fades {fades}",
+            "none": "No live signals right now.",
+            "title": "{kind} · {strength}",
+            "whileTrue": "while true"
+          },
+          "sources": {
+            "exa": "Exa",
+            "newsResearch": "News research",
+            "ruleOverFunding": "Rule over funding",
+            "ruleOverHeadcount": "Rule over headcount"
+          },
+          "strengths": {
+            "high": "high",
+            "low": "low",
+            "medium": "medium"
+          },
+          "subtitle": "{industry} · {domain} · {checked}"
+        },
+        "targetCompanies": {
+          "columns": {
+            "company": "Company",
+            "openness": "Openness",
+            "rank": "Rank",
+            "rankSymbol": "#",
+            "source": "Source",
+            "status": "Status",
+            "why": "Why"
+          },
+          "heading": "Target companies for {role}",
+          "label": "Target companies",
+          "notRanked": "Not ranked",
+          "notRankedSymbol": "–",
+          "source": {
+            "market": "Market",
+            "member": "Member",
+            "mentioned": "Mentioned",
+            "recommended": "Recommended"
+          },
+          "status": {
+            "dropped": "Dropped",
+            "exhausted": "Exhausted",
+            "queued": "Queued",
+            "searching": "Searching"
+          }
+        },
+        "trendChart": {
+          "gapNote": "A gap means too few to show a rate: under {minimum, number} in that period.",
+          "label": "Trend chart",
+          "legend": "Series",
+          "period": "Period",
+          "showValues": "Show values",
+          "tooFew": "Too few to show"
+        }
+      }
+    },
+    "Clients": {
+      "documentTitle": "Clients – Provena OS",
+      "title": "Clients",
+      "newRole": "New role",
+      "loading": "Loading clients",
+      "retry": "Try again",
+      "unavailable": {
+        "title": "Clients are temporarily unavailable",
+        "description": "The client list could not be loaded. Try again."
+      },
+      "grid": {
+        "label": "Client companies"
+      },
+      "list": {
+        "allRoles": "All roles",
+        "companyRoles": "{company} roles",
+        "emptyForCompany": {
+          "active": "No active roles at {company}.",
+          "draft": "No draft roles at {company}.",
+          "archived": "No archived roles at {company}."
+        }
+      },
+      "detail": {
+        "fields": {
+          "cpl": "CPL",
+          "hiringManager": "Hiring manager",
+          "location": "Location",
+          "salaryBand": "Salary band",
+          "roleBrain": "Role Brain",
+          "opened": "Opened",
+          "setup": "Setup",
+          "missing": "Missing before it can start",
+          "closed": "Closed"
+        },
+        "hiringManagerValue": "{name}, {title}",
+        "roleBrainVersion": "Version {version, number} · updated {date}",
+        "roleBrainUndated": "Version {version, number}",
+        "roleBrainNone": "Not built yet",
+        "unassigned": "Unassigned",
+        "draftTag": "Draft",
+        "openIn": "Open in"
+      },
+      "toast": {
+        "roleCreated": "{title} at {company} was created as a Draft.",
+        "companyCreated": "{name} was created. Company Brain research has started."
+      }
+    },
     "Home": {
       "documentTitle": "Home – Provena OS",
       "title": "Home",
@@ -7293,71 +8463,71 @@
           "detail": "{strong, number} strong · {maybe, number} maybe · {secondLooks, plural, one {# second look} other {# second looks}}",
           "action": "Open review queue"
         },
-        "held": {
-          "label": "Replies held for you",
-          "detail": "Questions the Brains can't answer",
-          "action": "Open triage"
-        },
-        "decisions": {
-          "label": "Client decisions",
-          "detail": "{count, plural, one {# past its chase date} other {# past their chase date}}",
-          "action": "See submissions"
-        },
-        "approvals": {
-          "label": "Approvals",
-          "action": "Review approvals",
+        "messages": {
+          "label": "Messages to review",
+          "heldReplies": "{count, plural, one {# held reply} other {# held replies}}",
+          "heldOutreach": "{count, plural, one {# held outreach email} other {# held outreach emails}}",
           "separator": " · ",
-          "templates": "{count, plural, one {# outreach template} other {# outreach templates}}",
-          "heldMessages": "{count, plural, one {# held message} other {# held messages}}",
-          "briefChanges": "{count, plural, one {# brief change} other {# brief changes}}"
-        }
-      },
-      "roles": {
-        "title": "Active roles",
-        "allRoles": "All roles",
-        "scrollLabel": "Active roles table, scrolls sideways",
-        "empty": "No active roles",
-        "columns": {
-          "role": "Role",
-          "stage": "Stage",
-          "approvedThisWeek": "Approved this week",
-          "nextStep": "Next step"
-        },
-        "stage": {
-          "sourcing": "Round {round, number} · sourcing",
-          "outreach": "Round {round, number} · outreach",
-          "interviewing": "Interviewing"
-        },
-        "progress": {
-          "label": "{role}: {approved, number} of {target, number} approvals this week",
-          "value": "{approved, number} of {target, number}",
-          "reached": "Target reached"
-        },
-        "nextStep": {
-          "review": "Review {count, plural, one {# candidate} other {# candidates}}",
-          "approveTemplate": "Approve outreach template",
-          "chaseBooking": "Chase interview booking"
+          "action": "Open triage"
         }
       },
       "due": {
         "title": "Due today",
-        "overdue": "Overdue",
+        "count": "{count, plural, one {# task} other {# tasks}}",
         "empty": "Nothing due today",
-        "overdueChase": {
-          "title": "Chase client decision",
-          "detail": "{role} · {company} · {businessDays, plural, one {# business day} other {# business days}}"
+        "tags": {
+          "overdue": "Overdue",
+          "today": "Today"
         },
-        "noBooking": {
-          "title": "No interview booked",
-          "detail": "{role} · {company} · intro sent {days, plural, one {# day} other {# days}} ago"
+        "tasks": {
+          "chaseDecision": {
+            "title": "Chase client decision",
+            "detail": "{role} · {company} · {businessDays, plural, one {# business day} other {# business days}}"
+          },
+          "approveTemplate": {
+            "title": "Approve outreach template",
+            "detail": "{role} · {company} · drafted {days, plural, =1 {yesterday} other {# days ago}}"
+          },
+          "chaseBooking": {
+            "title": "Chase interview booking",
+            "detail": "{role} · {company} · intro sent {days, plural, one {# day} other {# days}} ago"
+          },
+          "reviewBrief": {
+            "title": "Review brief change",
+            "detail": "{role} · backed by {count, number} of your decisions"
+          }
+        }
+      },
+      "attention": {
+        "title": "Needs attention",
+        "count": "{count, plural, one {# alert} other {# alerts}}",
+        "empty": "Nothing needs your attention",
+        "tags": {
+          "error": "Error",
+          "warning": "Warning",
+          "info": "Info"
         },
-        "briefChange": {
-          "title": "Brief change suggested",
-          "detail": "{role} · backed by {count, number} of your decisions"
-        },
-        "roundReady": {
-          "title": "Round {round, number} ready to start",
-          "detail": "{role} · {share, number, percent} of round {previousRound, number} reviewed"
+        "alerts": {
+          "connectorDisconnected": {
+            "title": "{company} connector disconnected",
+            "detail": "Access was removed in Claude on {date}"
+          },
+          "enrichmentFailed": {
+            "title": "Contact enrichment failed",
+            "detail": "{name} · the provider timed out, nothing was charged"
+          },
+          "sourcingPaused": {
+            "title": "Sourcing paused",
+            "detail": "{role} · {company} · approvals stayed low for {rounds, plural, one {# round} other {# rounds}}"
+          },
+          "bounceRising": {
+            "title": "Bounce rate rising",
+            "detail": "{company} mailbox · sends slowed until it recovers"
+          },
+          "talentSignal": {
+            "title": "New signal: {company} layoffs",
+            "detail": "Openness {from, number} → {to, number} · moves up the {role} target list"
+          }
         }
       },
       "status": {
@@ -7368,50 +8538,16 @@
       }
     },
     "Roles": {
-      "documentTitle": "Roles – Provena OS",
-      "title": "Roles",
       "tabs": {
         "label": "Role status",
         "active": "Active",
         "draft": "Draft",
         "archived": "Archived"
       },
-      "search": {
-        "label": "Search roles",
-        "placeholder": "Search roles or companies",
-        "noMatches": "No roles match “{query}”."
-      },
-      "columns": {
-        "role": "Role",
-        "stage": "Stage",
-        "readyPool": "Ready pool",
-        "outreach": "Outreach",
-        "withClient": "With client",
-        "cpl": "CPL",
-        "setup": "Setup",
-        "missing": "Missing before it can start",
-        "outcome": "Outcome",
-        "closed": "Closed"
-      },
       "stage": {
         "sourcing": "Round {round, number} · sourcing",
         "outreach": "Round {round, number} · outreach",
         "interviewing": "Interviewing"
-      },
-      "readyPool": {
-        "progress": "{count, number} of {target, number}",
-        "label": "Ready pool for {title}",
-        "targetReached": "Target reached"
-      },
-      "outreach": {
-        "contacted": "{count, number} contacted",
-        "replied": "{count, number} replied",
-        "templateAwaiting": "Template awaiting approval",
-        "nothingSent": "Nothing sent yet"
-      },
-      "withClient": {
-        "overdue": "{days, plural, one {Overdue · # business day} other {Overdue · # business days}}",
-        "age": "{days, plural, one {# business day} other {# business days}}"
       },
       "draft": {
         "setup": {
@@ -7431,28 +8567,17 @@
         "outcome": {
           "hired": "Hired",
           "cancelled": "Cancelled"
+        },
+        "closed": {
+          "hired": "Hired · {day} {month}",
+          "cancelled": "Cancelled · {day} {month}"
         }
       },
-      "retry": "Try again",
-      "loading": "Loading roles",
-      "toast": {
-        "created": "{title} at {company} was created as a Draft."
+      "list": {
+        "row": "{title}, {company}, {status}"
       }
     },
     "Companies": {
-      "documentTitle": "Companies – Provena OS",
-      "title": "Companies",
-      "search": {
-        "label": "Search companies",
-        "placeholder": "Search companies",
-        "noResults": {
-          "title": "No companies match your search",
-          "description": "Try another name or domain."
-        }
-      },
-      "grid": {
-        "label": "Client companies"
-      },
       "card": {
         "activeRoles": "{count, plural, one {# active role} other {# active roles}}",
         "settingUp": "Setting up",
@@ -7467,17 +8592,14 @@
           "chatgpt": "ChatGPT"
         },
         "connected": "{connector} · connected",
+        "accessRemoved": "{connector} · access removed",
         "notConnected": "Not connected",
         "inviteSent": "invite sent",
         "brainVersion": "Version {version, number} · updated {days, plural, =0 {today} =1 {yesterday} =7 {last week} other {# days ago}}",
         "waitingForContext": "Waiting for context",
         "notSetUp": "Not set up",
         "notKnown": "Not known",
-        "size": "{headcount, plural, one {# person} other {# people}} · {round}",
-        "opensSourcing": "Opens Sourcing for this company"
-      },
-      "create": {
-        "toast": "{name} was created. Company Brain research has started."
+        "size": "{headcount, plural, one {# person} other {# people}} · {round}"
       }
     },
     "Sourcing": {
@@ -8233,7 +9355,6 @@
     "Database": {
       "documentTitle": "Database – Provena OS",
       "title": "Talent intelligence",
-      "description": "The companies we track across all clients, their size and funding, and the signals that suggest their people may be open to moving. Refreshed every day.",
       "refresh": {
         "label": "Refresh",
         "lastRefresh": "Last refresh",
@@ -8435,6 +9556,127 @@
       "empty": {
         "title": "Nothing in this table yet",
         "description": "Rows appear here once the daily refresh has run."
+      }
+    },
+    "Mcp": {
+      "documentTitle": "MCP – Provena OS",
+      "title": "MCP",
+      "focus": {
+        "companyOnly": "Company only",
+        "statusLabel": "{name}, connector {status, select, active {active} inactive {inactive} other {not connected}}"
+      },
+      "status": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "notConnected": "Not connected"
+      },
+      "assistant": {
+        "claude": "Claude",
+        "chatgpt": "ChatGPT"
+      },
+      "connection": {
+        "title": "{name} connector",
+        "subtitle": "Provena MCP server in {name}'s {assistant}",
+        "waiting": "Waiting for {name} to add Provena to their assistant",
+        "removedWarning": "Access was removed in {assistant} on {date}. Showing the context pulled before then.",
+        "connectedBy": "Connected by",
+        "person": "{name}, {title}",
+        "connectedOn": "Connected",
+        "lastPull": "Last pull",
+        "requests": "Requests",
+        "requestsThisWeek": "{count, number} this week",
+        "requestsNoneSince": "None since {date}",
+        "sources": "Sources the assistant can reach",
+        "invite": "Invite",
+        "inviteSent": "Sent {date} to {email}",
+        "inviteResent": "Resent {date} to {email}",
+        "reconnectAsked": "Asked today"
+      },
+      "actions": {
+        "pull": "Pull fresh context",
+        "pulling": "Pulling…",
+        "reconnect": "Ask {name} to reconnect",
+        "sending": "Sending…",
+        "resend": "Resend invite",
+        "copyUrl": "Copy connector URL"
+      },
+      "pull": {
+        "running": "Asking {name}'s assistant for fresh context…",
+        "added": "Pulled just now. {count, plural, one {# new source} other {# new sources}}, added to the {brain} as a new version.",
+        "addedElsewhere": "Pulled just now. Nothing new for this view; the new context went into another Brain.",
+        "nothingNew": "Pulled just now. Nothing new since the last pull.",
+        "failed": "The pull didn't go through. Nothing was added. Try again.",
+        "companyBrain": "Company Brain",
+        "roleBrain": "Role Brain"
+      },
+      "toast": {
+        "reconnect": "Asked {name} to reconnect.",
+        "resent": "Invite resent to {name}.",
+        "copied": "Connector URL copied.",
+        "copyFailed": "Couldn't copy the connector URL. Select it and copy it by hand."
+      },
+      "format": {
+        "justNow": "Just now",
+        "today": "Today",
+        "todayAt": "Today, {time}",
+        "yesterdayAt": "Yesterday, {time}",
+        "dateAt": "{date}, {time}",
+        "atToday": "today at {time}",
+        "atYesterday": "yesterday at {time}",
+        "atDate": "{date} at {time}"
+      },
+      "brain": {
+        "companyTitle": "Company Brain · {name}",
+        "roleTitle": "Role Brain · {role}",
+        "updated": "Version {version, number} · Updated {when}",
+        "lastUpdated": "Version {version, number} · Last updated {when}",
+        "updatedJustNow": "Version {version, number} · Updated just now",
+        "updatedViaKickoff": "Version {version, number} · Updated {when} from the kickoff call",
+        "new": "New"
+      },
+      "sections": {
+        "whatTheyDo": "What they do",
+        "customers": "Customers",
+        "competitors": "Competitors",
+        "technology": "Technology",
+        "stageAndFunding": "Stage and funding",
+        "momentum": "Momentum",
+        "team": "Team",
+        "sellingPoints": "Selling points",
+        "mustHaves": "Must-haves",
+        "niceToHaves": "Nice-to-haves",
+        "antiPatterns": "Anti-patterns",
+        "targetCompanies": "Target companies",
+        "seniority": "Seniority",
+        "location": "Location",
+        "salaryBand": "Salary band"
+      },
+      "sourceType": {
+        "doc": "Doc",
+        "transcript": "Transcript",
+        "slack": "Slack",
+        "web": "Web",
+        "orgChart": "Org chart"
+      },
+      "pulled": {
+        "title": "Pulled context",
+        "source": "Source",
+        "type": "Type",
+        "pulled": "Pulled",
+        "usedInHeading": "Used in",
+        "usedIn": "{count, plural, one {# item} other {# items}}",
+        "summary": "{type} · {pulled} · {used}",
+        "kind": {
+          "document": "Document",
+          "jobDescription": "Job description",
+          "transcript": "Transcript",
+          "slackThread": "Slack thread",
+          "orgChart": "Org chart"
+        }
+      },
+      "empty": {
+        "title": "Nothing pulled yet",
+        "description": "{name} hasn't connected yet, so there's no context to show. The Company Brain is built from the first pull."
       }
     },
     "Settings": {
