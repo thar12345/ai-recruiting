@@ -85,3 +85,80 @@ test("the lane opens the pacing before the race and takes the synthetic rows bac
       cleanup.indexOf("delete from app.market_company_enrichment_fetches"),
   );
 });
+
+test("the lane races two Member requests for one person and proves one request and one event", () => {
+  const scenario = lane.slice(
+    lane.indexOf('step = "H setup"'),
+    lane.indexOf('step = "I setup"'),
+  );
+  assert.notEqual(scenario, "");
+  assert.match(
+    lane,
+    /private\.request_person_profile_refresh\(\s*\$1::uuid, \$2::uuid, \$3::uuid, null::uuid, \$4::text, \$5::uuid\)/u,
+  );
+  // The two calls use different keys, so only the person's open request can stop the second.
+  assert.match(
+    scenario,
+    /race\(\s*\(\) => requestRefresh\(first, `tiv-\$\{run\}-h1`\),\s*\(\) => requestRefresh\(second, `tiv-\$\{run\}-h2`\),?\s*\)/u,
+  );
+  assert.match(scenario, /raceH\.held\.outcome, "requested"/u);
+  assert.match(scenario, /raceH\.contended\.outcome, "already_requested"/u);
+  assert.match(
+    scenario,
+    /raceH\.contended\.refreshId, raceH\.held\.refreshId/u,
+  );
+  assert.match(scenario, /requested\.refreshes, "1"/u);
+  assert.match(scenario, /requested\.events, "1"/u);
+  assert.match(lane, /grant provena_web, provena_worker to postgres/u);
+  // The holds of the earlier scenarios are given back before the fixture is built.
+  assert.ok(
+    scenario.indexOf("settleSql") < scenario.indexOf("insert into app.members"),
+  );
+});
+
+test("the lane races two begins of one pending refresh and proves one admission and one reservation", () => {
+  const scenario = lane.slice(
+    lane.indexOf('step = "I setup"'),
+    lane.indexOf('step = "done"'),
+  );
+  assert.notEqual(scenario, "");
+  assert.match(lane, /private\.begin_person_profile_refresh\(\$1::uuid\)/u);
+  assert.match(
+    scenario,
+    /race\(\s*\(\) => beginRefresh\(first\),\s*\(\) => beginRefresh\(second\),?\s*\)/u,
+  );
+  assert.match(
+    scenario,
+    /update app\.crust_token_rate_gate\s+set next_allowed_at = '-infinity', cooldown_until = null/u,
+  );
+  assert.match(scenario, /raceI\.held, "admitted"/u);
+  assert.match(scenario, /raceI\.contended, "not_eligible"/u);
+  assert.match(scenario, /begun\.status, "dispatching"/u);
+  assert.match(scenario, /begun\.reservations, "1"/u);
+  assert.match(scenario, /created\.push\(begun\.reservation_id\)/u);
+});
+
+test("the lane takes the refresh fixture back as the owner, the snapshot only with its immutability trigger off", () => {
+  const cleanup = lane.slice(lane.indexOf("if (refreshFixture !== null)"));
+  assert.notEqual(cleanup, lane);
+  // The holds go back before the rows that name them are deleted.
+  assert.ok(
+    lane.lastIndexOf("for (const reservationId of created)") <
+      lane.indexOf("if (refreshFixture !== null)"),
+  );
+  const order = [
+    "delete from app.outbox_events",
+    "delete from app.person_profile_refreshes",
+    "disable trigger person_profile_snapshots_immutable",
+    "delete from app.person_profile_snapshots",
+    "enable trigger person_profile_snapshots_immutable",
+    "delete from app.people",
+    "delete from app.members",
+    "delete from auth.users",
+  ].map((text) => cleanup.indexOf(text));
+  assert.ok(order.every((index) => index >= 0));
+  assert.deepEqual(
+    [...order].sort((a, b) => a - b),
+    order,
+  );
+});

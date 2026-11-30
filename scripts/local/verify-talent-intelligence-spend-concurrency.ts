@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 import { Client } from "pg";
@@ -41,6 +41,12 @@ const sweepSql = `select outcome, released_count
   from private.release_stale_talent_intelligence_reservations(1000)`;
 const beginEnrichmentSql = `select outcome, fetch_id
   from private.begin_market_company_enrichment($1::uuid, 'enrich', $2::text)`;
+const requestRefreshSql = `select outcome, refresh_json
+  from private.request_person_profile_refresh(
+    $1::uuid, $2::uuid, $3::uuid, null::uuid, $4::text, $5::uuid)`;
+const beginRefreshSql = `select outcome
+  from private.begin_person_profile_refresh($1::uuid)`;
+const refreshEventType = "provena/person-profile-refresh.requested.v1";
 
 function client(name: string): Client {
   return new Client({
@@ -91,11 +97,17 @@ async function main(): Promise<void> {
   let cleanupFailed = false;
   // The synthetic company the enrichment scenario writes as the table owner, taken back at the end.
   let enrichmentCompanyId: string | null = null;
+  // The synthetic Member and person of the profile refresh scenarios, taken back at the end.
+  let refreshFixture: {
+    readonly authUserId: string;
+    readonly memberId: string;
+    readonly personId: string;
+  } | null = null;
   try {
     await waitOutUtcMidnight();
     await Promise.all([owner.connect(), first.connect(), second.connect()]);
     await owner.query(
-      "grant provena_worker to postgres with inherit false, set true",
+      "grant provena_web, provena_worker to postgres with inherit false, set true",
     );
     await first.query("set role provena_worker");
     await second.query("set role provena_worker");
@@ -514,6 +526,218 @@ async function main(): Promise<void> {
     assert.equal(written.held_amount, written.reserve);
     created.push(written.reservation_id);
 
+    // H. Two Member requests to refresh one person's profile race under different keys. The person's
+    // advisory key serializes them, so the first writes the request and its event and the second, which
+    // waits behind the first's open transaction, finds the request open and writes nothing.
+    // The earlier scenarios' holds are given back first so the day has room for a refresh's reserve.
+    step = "H setup";
+    for (const reservationId of created) {
+      await first.query(settleSql, [reservationId]);
+    }
+    const refreshAuthUserId = randomUUID();
+    const refreshMemberId = randomUUID();
+    const refreshPersonId = randomUUID();
+    const refreshSnapshotId = randomUUID();
+    refreshFixture = {
+      authUserId: refreshAuthUserId,
+      memberId: refreshMemberId,
+      personId: refreshPersonId,
+    };
+    await owner.query("begin");
+    try {
+      await owner.query("insert into auth.users (id) values ($1::uuid)", [
+        refreshAuthUserId,
+      ]);
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `insert into app.members (id, auth_user_id, email, display_name, status)
+         values ($1::uuid, $2::uuid, $3::text, 'Synthetic Refresh Member', 'active')`,
+        [
+          refreshMemberId,
+          refreshAuthUserId,
+          `profile-refresh-${refreshMemberId}@example.test`,
+        ],
+      );
+      await owner.query(
+        "insert into app.people (id, full_name) values ($1::uuid, 'Synthetic Refresh Person')",
+        [refreshPersonId],
+      );
+      await owner.query(
+        `insert into app.person_profile_snapshots (
+           id, person_id, provider_connection_id, external_profile_id,
+           profile_schema_version, provider, full_name, profile_json, content_checksum,
+           observed_at)
+         values ($1::uuid, $2::uuid, private.ensure_global_provider_connection_id('crust'),
+           $3::text, 4, 'crust', 'Synthetic Refresh Person', $4::jsonb, $5::text,
+           pg_catalog.now() - interval '130 days')`,
+        [
+          refreshSnapshotId,
+          refreshPersonId,
+          `refresh-${run}`,
+          JSON.stringify({
+            schemaVersion: 4,
+            fullName: "Synthetic Refresh Person",
+            headline: null,
+            currentTitle: "Engineer",
+            currentCompanyName: "Synthetic Origin",
+            location: null,
+            photoUrl: null,
+            linkedinUrl: null,
+            schools: [],
+            collectionEvidence: {
+              employmentTruncated: false,
+              currentEmployment: {
+                omittedByLimitCount: 0,
+                receivedCount: 1,
+                invalidWithinLimitCount: 0,
+              },
+              pastEmployment: {
+                omittedByLimitCount: 0,
+                receivedCount: 0,
+                invalidWithinLimitCount: 0,
+              },
+              schools: {
+                omittedByLimitCount: 0,
+                receivedCount: 0,
+                invalidWithinLimitCount: 0,
+              },
+            },
+            currentEmployment: [
+              {
+                companyId: 222,
+                employerName: "Synthetic Origin",
+                title: "Engineer",
+                startDate: { precision: "month", value: "2022-03" },
+                endDate: null,
+              },
+            ],
+            pastEmployment: [],
+          }),
+          createHash("sha256").update(run).digest("hex"),
+        ],
+      );
+      await owner.query(
+        "update app.people set current_profile_snapshot_id = $2::uuid where id = $1::uuid",
+        [refreshPersonId, refreshSnapshotId],
+      );
+      await owner.query(
+        `insert into app.person_identifiers (person_id, kind, provider_connection_id, raw_value,
+           normalized_value, is_primary, first_seen_at, last_seen_at)
+         values ($1::uuid, 'linkedin_url', null, $2::text, $2::text, true,
+           pg_catalog.now(), pg_catalog.now())`,
+        [refreshPersonId, `https://www.linkedin.com/in/refresh-${run}`],
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback");
+      throw error;
+    }
+    const useRole = async (role: "provena_web" | "provena_worker") => {
+      for (const connection of [first, second]) {
+        await connection.query("reset role");
+        await connection.query(`set role ${role}`);
+      }
+    };
+    const requestRefresh = async (
+      connection: Client,
+      key: string,
+    ): Promise<{ outcome: string; refreshId: string | null }> => {
+      const result = await connection.query<{
+        outcome: string;
+        refresh_json: { refreshId: string } | null;
+      }>(requestRefreshSql, [
+        refreshMemberId,
+        refreshAuthUserId,
+        refreshPersonId,
+        key,
+        randomUUID(),
+      ]);
+      const row = result.rows[0];
+      assert.ok(row);
+      return {
+        outcome: row.outcome,
+        refreshId: row.refresh_json?.refreshId ?? null,
+      };
+    };
+    step = "H race";
+    await useRole("provena_web");
+    const raceH = await race(
+      () => requestRefresh(first, `tiv-${run}-h1`),
+      () => requestRefresh(second, `tiv-${run}-h2`),
+    );
+    assert.equal(raceH.held.outcome, "requested");
+    assert.ok(raceH.held.refreshId);
+    assert.equal(raceH.contended.outcome, "already_requested");
+    assert.equal(raceH.contended.refreshId, raceH.held.refreshId);
+    step = "H rows";
+    const requested = await ownerRead<{ refreshes: string; events: string }>(
+      `select
+         (select count(*) from app.person_profile_refreshes
+           where person_id = $1::uuid) as refreshes,
+         (select count(*) from app.outbox_events
+           where event_type = $3::text and aggregate_id = $2::uuid) as events`,
+      [refreshPersonId, raceH.held.refreshId, refreshEventType],
+    );
+    assert.equal(requested.refreshes, "1");
+    assert.equal(requested.events, "1");
+
+    // I. Two begins of that pending refresh race. The refresh row's lock serializes them, so the first
+    // admits the paid call with one reservation and the dispatching row and the second, which waits
+    // behind the first's open transaction, finds the request no longer pending and reserves nothing.
+    step = "I setup";
+    await useRole("provena_worker");
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `insert into app.crust_token_rate_gate (singleton) values (true)
+         on conflict (singleton) do nothing`,
+      );
+      await owner.query(
+        `update app.crust_token_rate_gate
+         set next_allowed_at = '-infinity', cooldown_until = null
+         where singleton`,
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback");
+      throw error;
+    }
+    const beginRefresh = async (connection: Client): Promise<string> => {
+      const result = await connection.query<{ outcome: string }>(
+        beginRefreshSql,
+        [raceH.held.refreshId],
+      );
+      assert.ok(result.rows[0]);
+      return result.rows[0].outcome;
+    };
+    step = "I race";
+    const raceI = await race(
+      () => beginRefresh(first),
+      () => beginRefresh(second),
+    );
+    assert.equal(raceI.held, "admitted");
+    assert.equal(raceI.contended, "not_eligible");
+    step = "I rows";
+    const begun = await ownerRead<{
+      status: string;
+      attempts: number;
+      reservation_id: string;
+      reservations: string;
+    }>(
+      `select refresh_row.status, refresh_row.attempts, refresh_row.reservation_id::text,
+         (select count(*) from app.talent_intelligence_spend_reservations
+           where idempotency_key like 'person-profile-refresh:' || refresh_row.id::text || ':%')
+           as reservations
+       from app.person_profile_refreshes as refresh_row
+       where refresh_row.id = $1::uuid`,
+      [raceH.held.refreshId],
+    );
+    assert.equal(begun.status, "dispatching");
+    assert.equal(begun.attempts, 1);
+    assert.equal(begun.reservations, "1");
+    created.push(begun.reservation_id);
+
     step = "done";
     console.log("Talent intelligence spend concurrency passed.");
   } catch {
@@ -523,6 +747,13 @@ async function main(): Promise<void> {
     for (const connection of [first, second]) {
       await connection.query("rollback").catch(() => undefined);
     }
+    // The holds go back as the worker, the role the earlier scenarios ran as.
+    await first
+      .query("reset role")
+      .then(() => first.query("set role provena_worker"))
+      .catch(() => {
+        cleanupFailed = true;
+      });
     // Give every hold the script took back, so the day is as it was found.
     for (const reservationId of created) {
       await first.query(settleSql, [reservationId]).catch(() => {
@@ -543,6 +774,57 @@ async function main(): Promise<void> {
           [enrichmentCompanyId],
         );
         await owner.query("commit");
+      } catch {
+        await owner.query("rollback").catch(() => undefined);
+        cleanupFailed = true;
+      }
+    }
+    // The synthetic Member and person go last. Profile snapshots are immutable, so the trigger that says
+    // so is off for the one transaction that takes the person's snapshot back.
+    if (refreshFixture !== null) {
+      const { authUserId, memberId, personId } = refreshFixture;
+      try {
+        await owner.query("begin");
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          `delete from app.outbox_events
+           where event_type = $2::text and aggregate_id in (
+             select refresh_row.id from app.person_profile_refreshes as refresh_row
+             where refresh_row.person_id = $1::uuid)`,
+          [personId, refreshEventType],
+        );
+        await owner.query(
+          "delete from app.person_profile_refreshes where person_id = $1::uuid",
+          [personId],
+        );
+        await owner.query(
+          "update app.people set current_profile_snapshot_id = null where id = $1::uuid",
+          [personId],
+        );
+        await owner.query(
+          "alter table app.person_profile_snapshots disable trigger person_profile_snapshots_immutable",
+        );
+        await owner.query(
+          "delete from app.person_profile_snapshots where person_id = $1::uuid",
+          [personId],
+        );
+        await owner.query(
+          "alter table app.person_profile_snapshots enable trigger person_profile_snapshots_immutable",
+        );
+        await owner.query(
+          "delete from app.person_identifiers where person_id = $1::uuid",
+          [personId],
+        );
+        await owner.query("delete from app.people where id = $1::uuid", [
+          personId,
+        ]);
+        await owner.query("delete from app.members where id = $1::uuid", [
+          memberId,
+        ]);
+        await owner.query("commit");
+        await owner.query("delete from auth.users where id = $1::uuid", [
+          authUserId,
+        ]);
       } catch {
         await owner.query("rollback").catch(() => undefined);
         cleanupFailed = true;
