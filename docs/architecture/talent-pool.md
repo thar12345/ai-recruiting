@@ -38,12 +38,13 @@ An entry is closed, never deleted, with one reason: `hired` (a current hired eve
 
 `private.load_role_pool_matches` and `private.load_role_pool_matches_for_member` answer for a Role with a recorded kind that is not `other`, an unarchived Role and an active client. The client is the Role's own; no door takes one.
 
-1. Candidates are open entries whose last job is in the Role's function and within one level of its seniority band, whose person has a usable current snapshot, is not barred and still has the origin unit in the outcome record, and that pass the opt-in rule.
-2. The opt-in rule: the Role's own client always sees its entries. Another client's entry is offered only when its stored stamp is `allowed` and every current event of the origin unit was allowed when it happened by the policy read now (`private.talent_pool_origin_opted_in`).
-3. Each candidate person is then counted once by the first rule that holds: `suppressed` at the Role's client, `alreadyInRole` (a candidacy or an autonomous result), `worksAtClient` (a current stint at the client's domain, name or a tracked company holding its domain), `recentlyContacted` for any Role within `talent_pool_recent_contact_days`, `beforeRevisit` (an open not-now entry of the person with a later date) and `notFound` (the latest finished profile refresh found nothing since the profile was last fresh).
-4. One match for each person: the Role's own client's entry first, then the furthest stage, then the latest end.
-5. Each match is `fresh`, `stale` (older than `profile_refresh_stale_after_days`) or `refresh_pending` (a refresh is open, or the entry's facts, the facts now and the current snapshot are not one snapshot).
-6. A match carries the person id, the entry id, words, grouped reason codes (a Role Brain item is `role_brain_item`), the last job, the origin Role's kind, and the origin Role's id only for the Role's own client. It never carries a client id or name, a Role title or a person's name. `locationText` is for the location rule.
+1. The read first narrows to the distinct people with an open entry whose last job is in the Role's function and within one level of its seniority band, using the entry's columns alone. It ranks them by their best entry (furthest stage, second in line before not now, latest end) and scans only the first `talentPoolMatchScanCeiling` (1,000), a constant of the function and not a policy setting. The answer's `truncatedCount` is how many people lay beyond it.
+2. Candidates are the scanned people whose current snapshot is usable, who are not barred and whose entries still have the origin unit in the outcome record, and whose entries pass the opt-in rule. The barring reasons, the exclusions and freshness are each computed once for a person, never once for an entry.
+3. The opt-in rule: the Role's own client always sees its entries. Another client's entry is offered only when its stored stamp is `allowed` and every current event of the origin unit was allowed when it happened by the policy read now (`private.talent_pool_origin_opted_in`).
+4. Each candidate person is then counted once by the first rule that holds: `suppressed` at the Role's client, `alreadyInRole` (a candidacy or an autonomous result), `worksAtClient` (a current stint at the client's domain, name or a tracked company holding its domain), `recentlyContacted` for any Role within `talent_pool_recent_contact_days`, `beforeRevisit` (an open not-now entry of the person with a later date) and `notFound` (the latest finished profile refresh found nothing since the profile was last fresh).
+5. One match for each person: the Role's own client's entry first, then the furthest stage, then the latest end.
+6. Each match is `fresh`, `stale` (older than `profile_refresh_stale_after_days`) or `refresh_pending` (a refresh is open, or the entry's facts, the facts now and the current snapshot are not one snapshot).
+7. A match carries the person id, the entry id, words, grouped reason codes (a Role Brain item is `role_brain_item`), the last job, the origin Role's kind, and the origin Role's id only for the Role's own client. It never carries a client id or name, a Role title or a person's name. `locationText` is for the location rule.
 
 ### In the application
 
@@ -78,7 +79,7 @@ Row level security is on and no runtime role holds a table privilege. Both table
 | `private.load_talent_pool`                                                         | `provena_worker` | `loaded`, `invalid_request`.                                     |
 | `private.load_role_pool_matches_for_member`, `private.load_talent_pool_for_member` | `provena_web`    | The same, and `actor_forbidden` first.                           |
 
-A page of the pass is 1 to 1000 people, a match read 1 to 200 matches and a list page 1 to 200 entries. The list door shows the origin Company and Role to Members and the worker. Open entries of a person who is barred now, or whose origin unit has left the outcome record, are not listed or matched before the pass closes them.
+A page of the pass is 1 to 1000 people, a match read 1 to 200 matches out of at most 1,000 scanned people, and a list page 1 to 200 entries. The list door shows the origin Company and Role to Members and the worker. Open entries of a person who is barred now, or whose origin unit has left the outcome record, are not listed or matched before the pass closes them.
 
 ## Function
 
@@ -107,6 +108,6 @@ A page of the pass is 1 to 1000 people, a match read 1 to 200 matches and a list
 
 - There is no unsubscribe signal in the product, so only an active complaint suppression bars a person at every client.
 - The outcome record trails its sources by up to five minutes and a Role's kind by up to an hour, so an entry appears within one pass after that.
-- A match read evaluates every candidate of one function and band so that its counts are exact. Its cost follows the size of that part of the pool.
+- A match read scans at most 1,000 people of one function and band, so for a larger part of the pool its counts cover the 1,000 best ranked and `truncatedCount` says how many were left out. Nothing can ask for the rest yet.
 - A redaction that claims a snapshot in the same instant an entry opens can blank it once; the next profile refresh restores the facts.
 - Readiness on a match and the erasure and objection exclusion are not part of this change.

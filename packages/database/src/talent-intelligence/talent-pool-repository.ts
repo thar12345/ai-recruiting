@@ -36,6 +36,7 @@ import {
   talentPoolMatchDoorMaximum,
   talentPoolMatchExclusions,
   talentPoolMatchFreshness,
+  talentPoolMatchScanCeiling,
   talentPoolRefreshPageMaximum,
   type CareerSeniority,
   type RoleBrainSeniorityLevel,
@@ -93,6 +94,7 @@ const answerKeys = [
   "recentContactDays",
   "staleAfterDays",
   "candidateCount",
+  "truncatedCount",
   "excluded",
   "matches",
 ] as const;
@@ -291,7 +293,13 @@ function readMatchesAnswer(
   const record = readRecord(value, answerKeys);
   const roleId = readUuid(record.roleId);
   if (roleId !== expected.roleId) fail();
-  const candidateCount = readInteger(record.candidateCount, 0, maximumInt4);
+  // The door scans at most the ceiling, so more candidates than that cannot be true.
+  const candidateCount = readInteger(
+    record.candidateCount,
+    0,
+    talentPoolMatchScanCeiling,
+  );
+  const truncatedCount = readInteger(record.truncatedCount, 0, maximumInt4);
   const excluded = readCounts(record.excluded);
   const excludedTotal = talentPoolMatchExclusions.reduce(
     (total, key) => total + excluded[key],
@@ -320,6 +328,7 @@ function readMatchesAnswer(
     roleId,
     roleKind,
     staleAfterDays: readInteger(record.staleAfterDays, 1, 3650),
+    truncatedCount,
   });
 }
 

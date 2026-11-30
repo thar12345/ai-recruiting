@@ -652,6 +652,7 @@ export {
   talentPoolMatchOutcomes,
   talentPoolMatchReasonKey,
   talentPoolMatchReasonKeys,
+  talentPoolMatchScanCeiling,
   talentPoolNotEnteredCodes,
   talentPoolRefreshOutcomes,
   talentPoolRefreshPageMaximum,

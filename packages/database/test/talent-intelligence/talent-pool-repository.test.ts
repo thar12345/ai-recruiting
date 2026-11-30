@@ -13,6 +13,8 @@ vi.mock("../../src/generated/prisma/client.ts", () => ({
   },
 }));
 
+import { talentPoolMatchScanCeiling } from "@provena/domain";
+
 import { createDatabase, RuntimeDatabaseError } from "../../src/client.ts";
 import {
   createTalentPoolRepository,
@@ -116,6 +118,7 @@ const matchesJson = (overrides: Record<string, unknown> = {}) => ({
     seniorityMin: "mid",
   },
   staleAfterDays: 120,
+  truncatedCount: 0,
   ...overrides,
 });
 
@@ -249,6 +252,7 @@ describe("loadRolePoolMatches", () => {
     expect(result.outcome).toBe("loaded");
     if (result.outcome !== "loaded") throw new Error();
     expect(result.answer.candidateCount).toBe(5);
+    expect(result.answer.truncatedCount).toBe(0);
     expect(result.answer.excluded).toEqual({
       alreadyInRole: 1,
       beforeRevisit: 0,
@@ -272,6 +276,26 @@ describe("loadRolePoolMatches", () => {
     expect(door(execute)).toBe("private.load_role_pool_matches");
     expect(sent(execute)).toEqual([ids.role, 200]);
     expect(casts(execute)).toEqual(["uuid", "int4"]);
+  });
+
+  it("reads the count of people beyond the scan ceiling", async () => {
+    const { loadRolePoolMatches } = repository([
+      {
+        matchesJson: matchesJson({
+          candidateCount: talentPoolMatchScanCeiling,
+          truncatedCount: 4_321,
+        }),
+        outcome: "loaded",
+      },
+    ]);
+    const result = await loadRolePoolMatches({ limit: 200, roleId: ids.role });
+    expect(result).toMatchObject({
+      answer: {
+        candidateCount: talentPoolMatchScanCeiling,
+        truncatedCount: 4_321,
+      },
+      outcome: "loaded",
+    });
   });
 
   it("reads a match of the Role's own client with the origin Role it came from", async () => {
@@ -434,6 +458,30 @@ describe("loadRolePoolMatches", () => {
     [
       "fewer candidates than people returned and left out",
       matchesJson({ candidateCount: 1 }),
+    ],
+    [
+      "more candidates than the scan ceiling",
+      matchesJson({ candidateCount: talentPoolMatchScanCeiling + 1 }),
+    ],
+    [
+      "no count of people beyond the ceiling",
+      Object.fromEntries(
+        Object.entries(matchesJson()).filter(
+          ([key]) => key !== "truncatedCount",
+        ),
+      ),
+    ],
+    [
+      "a negative count beyond the ceiling",
+      matchesJson({ truncatedCount: -1 }),
+    ],
+    [
+      "a fractional count beyond the ceiling",
+      matchesJson({ truncatedCount: 1.5 }),
+    ],
+    [
+      "a count beyond the ceiling that is not a number",
+      matchesJson({ truncatedCount: "7" }),
     ],
     [
       "a count it does not know",

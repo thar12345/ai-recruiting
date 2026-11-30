@@ -168,6 +168,12 @@ export const talentPoolRefreshRoundsPerRun = 20;
 /** Matches the door returns, before the location rule. The door accepts 1 to 200. */
 export const talentPoolMatchDoorLimit = 200;
 export const talentPoolMatchDoorMaximum = 200;
+/**
+ * People one match read scans, best entry first, before any check that reads another table. Not a policy
+ * setting: it keeps the read inside the web's statement timeout, so no Member is offered a value to raise.
+ * The door reports how many people lay beyond it as `truncatedCount`.
+ */
+export const talentPoolMatchScanCeiling = 1_000;
 /** Matches kept after the location rule. */
 export const talentPoolMatchMaximum = 100;
 export const talentPoolListMaximum = 200;
