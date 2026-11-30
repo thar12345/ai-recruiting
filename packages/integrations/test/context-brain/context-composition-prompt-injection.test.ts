@@ -4,6 +4,7 @@ import {
 } from "@provena/contracts";
 import {
   buildContextBrainCompositionDraft,
+  contextBrainCompanySections,
   type ContextBrainCompositionFact,
   type ContextBrainCompositionWebItem,
 } from "@provena/domain";
@@ -203,7 +204,13 @@ describe("a planted instruction in a client fact, a web item or a kept item", ()
     ];
     const webItems: ContextBrainCompositionWebItem[] = [];
     const draft = buildContextBrainCompositionDraft({
-      outputs: [parsed.data],
+      calls: [
+        {
+          output: parsed.data,
+          sections: contextBrainCompanySections,
+          refs: facts.map((fact) => fact.ref),
+        },
+      ],
       facts,
       webItems,
       previousItems: [],
