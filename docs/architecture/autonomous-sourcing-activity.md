@@ -45,7 +45,7 @@ unknown.
 
 - Search cost is the cost on the cycle's searches of either kind (per-company and persona) and its company lookups. A row with
   `cost_reported` false is unknown. A row never sent has no flag and is neither.
-- Agent cost is the cost on its persona rows, judgement batches and persona writer runs. The AI runs are found through
+- Agent cost is the cost on its persona rows, judgement batches, persona writer runs and willingness reads. The AI runs are found through
   `private.autonomous_sourcing_ai_attempt_costs`, which names attempt `n` of a row by its
   deterministic key and counts a settled run that was not calculated as unknown, a run refused
   before it was billed included. A run still processing is neither.
@@ -55,6 +55,8 @@ unknown.
 - A Role's in-flight reserve also counts a dispatched role_personas search at its stored reserve
   (`app.autonomous_sourcing_persona_searches`). See
   [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md).
+- It also counts each open willingness read at the reserve of `private.autonomous_sourcing_move_read_reserve_micro_usd`,
+  for a round that has not ended. See [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
 - `callsInFlight` counts the dispatching lookups, dispatched searches of either kind, drafting personas,
   claimed batches and persona writer attempts that are processing, which are paid for and not yet
   recorded.

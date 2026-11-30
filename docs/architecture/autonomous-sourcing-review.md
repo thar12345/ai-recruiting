@@ -183,6 +183,11 @@ a blanked profile out of the Ready pool. The race is proven by
 `scripts/local/verify-autonomous-reject-redaction-concurrency.ts`, and the door by
 pgTAP file `supabase/tests/331_autonomous_reject_redaction.test.sql`.
 
+The hourly step calls `private.redact_expired_autonomous_reject_profiles_v3`, which runs the earlier doors and then
+blanks the score, band, factors, summary and facts of each willingness read whose result's snapshot is blanked, setting
+`redacted_at`. The read row stays. The read is for the Client Placement Lead's review alone, and the redaction clock is the
+snapshot's. See [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
+
 ## Doors and authority
 
 | Door                                                     | Caller           | Purpose                                                                                                                                                                             |

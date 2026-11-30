@@ -54,7 +54,8 @@ The first turn of a repair is never stored, because it quotes the profile. Only 
 `toAutonomousSourcingFitProfile` projects the profile as version 2 of the fit projection, a fit judgement stores
 that version. The projection leaves out an employment entry's company id, the current employer's description and
 school dates. The judge gets no name, link, photo, company growth, funding or headcount, employer stage or signal of
-willingness to move. The persona has no label and no rationale. The brief items carry short ids (`m1`, `n1`, `a1`)
+willingness to move. A separate step reads those after the verdict, see
+[autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md). The persona has no label and no rationale. The brief items carry short ids (`m1`, `n1`, `a1`)
 and the model never sees a person, result or Role Brain identifier. Past decisions as examples are an empty list.
 
 ## Rules code applies
@@ -101,7 +102,7 @@ Every door is worker only and checks the round's claim.
 | `private.begin_autonomous_sourcing_fit_judgement`      | `admitted`, `busy`, `already_settled`, `repair_unavailable`, `role_inactive`, `prompt_unavailable`, a cap, others |
 | `private.settle_autonomous_sourcing_fit_judgement`     | `settled`, `replayed`, `stale`, `invalid_request`, `not_found`                                                    |
 | `private.close_autonomous_sourcing_fit_judge_stage`    | `closed`, `replayed`, `invalid_state`, `stale`, `not_found`                                                       |
-| `private.redact_expired_autonomous_reject_profiles_v2` | Wraps the v1 door and blanks the fit text of rows whose profile snapshot was blanked.                             |
+| `private.redact_expired_autonomous_reject_profiles_v2` | Wraps the v1 door and blanks the fit text of rows whose profile snapshot was blanked. The v3 door wraps it.       |
 
 `private.autonomous_sourcing_fit_judge_eligible` lists what a round may judge, at most 1,000: results waiting or
 left not judged, with a readable profile of the same person, an employer not above the client or waiting for a

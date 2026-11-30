@@ -88,8 +88,9 @@ Eighteen settings belong to the `role_personas` group, the numbers of the Role p
 integers, `autostart_roles_created_from` is the date that is unset by default, and `move_read_enabled` is the
 switch that is on by default. The integers use the unit `hours` for `review_undo_hours`. The limits of each are in
 `packages/domain/src/autonomous-sourcing/policy.ts`, and one check on the policy table,
-`autonomous_sourcing_policy_versions_role_personas_check`, holds the integers to the same range. No code reads the
-group yet.
+`autonomous_sourcing_policy_versions_role_personas_check`, holds the integers to the same range. The willingness read
+reads `move_read_enabled` through `private.load_autonomous_sourcing_move_read_stage` and the web read. See
+[autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
 
 Each numeric setting has an inclusive minimum and maximum. `private.autonomous_sourcing_policy_limits` and `autonomousSourcingPolicySettings` in the domain file hold the same table, and the catalogue test fails when a limit differs or lies outside the column's own check. A number is a whole number written without a fraction or exponent. Money is in millionths of a US dollar.
 
