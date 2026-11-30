@@ -18,6 +18,7 @@ import {
   talentFunctionKeys,
   talentIntelligencePolicySettings,
   parseMarketSignalRulesDocument,
+  findTalentIntelligencePolicySetting,
   talentIntelligencePolicyDefaults,
   marketSignalApplyOutcomes,
   marketSignalChangeKinds,
@@ -35,6 +36,14 @@ import {
   type MarketSignalKind,
   type MarketSignalRules,
 } from "../src/index.js";
+
+type FedRules = {
+  enrichment: { freshDays: number };
+  fadeMonths: Record<string, number | null>;
+  functionShrinking: Record<string, number>;
+  hiringSlowdown: Record<string, number | string | undefined>;
+  recentRaise: { months: number; strength: string | undefined };
+};
 
 function clone(): Record<string, unknown> {
   return JSON.parse(JSON.stringify(defaultMarketSignalRules)) as Record<
@@ -188,6 +197,87 @@ describe("market signal vocabulary", () => {
 describe("market signal rules", () => {
   it("parses the seeded rules back to themselves", () => {
     expect(parseMarketSignalRules(clone())).toEqual(defaultMarketSignalRules);
+  });
+
+  it("reads the rules in force with every setting that feeds them at each of its Member limits", () => {
+    const feeds: readonly (readonly [
+      string,
+      (rules: FedRules, value: number) => void,
+    ])[] = [
+      [
+        "market_leadership_arrival_fade_months",
+        (rules, value) => (rules.fadeMonths.leadership_arrival = value),
+      ],
+      [
+        "market_tender_offer_fade_months",
+        (rules, value) => (rules.fadeMonths.tender_offer = value),
+      ],
+      [
+        "market_recent_raise_months",
+        (rules, value) => (rules.recentRaise.months = value),
+      ],
+      [
+        "market_recent_raise_strength_level",
+        (rules, value) =>
+          (rules.recentRaise.strength = ["low", "medium", "high"][value - 1]),
+      ],
+      [
+        "market_function_shrinking_months",
+        (rules, value) => (rules.functionShrinking.months = value),
+      ],
+      [
+        "market_function_shrinking_min_decline_percent",
+        (rules, value) =>
+          (rules.functionShrinking.minimumDeclinePercent = value),
+      ],
+      [
+        "market_function_shrinking_high_decline_percent",
+        (rules, value) => (rules.functionShrinking.highDeclinePercent = value),
+      ],
+      [
+        "market_function_shrinking_min_team_headcount",
+        (rules, value) =>
+          (rules.functionShrinking.minimumTeamHeadcount = value),
+      ],
+      [
+        "market_function_shrinking_min_gap_percent",
+        (rules, value) => (rules.functionShrinking.minimumGapPercent = value),
+      ],
+      [
+        "market_hiring_slowdown_average_months",
+        (rules, value) => (rules.hiringSlowdown.averageMonths = value),
+      ],
+      [
+        "market_hiring_slowdown_min_drop_percent",
+        (rules, value) => (rules.hiringSlowdown.minimumDropPercent = value),
+      ],
+      [
+        "market_hiring_slowdown_min_average_open_jobs",
+        (rules, value) => (rules.hiringSlowdown.minimumAverageOpenJobs = value),
+      ],
+      [
+        "market_hiring_slowdown_strength_level",
+        (rules, value) =>
+          (rules.hiringSlowdown.strength = ["low", "medium", "high"][
+            value - 1
+          ]),
+      ],
+      [
+        "market_enrichment_fresh_days",
+        (rules, value) => (rules.enrichment.freshDays = value),
+      ],
+    ];
+    for (const [key, apply] of feeds) {
+      const setting = findTalentIntelligencePolicySetting(key)!;
+      for (const value of [setting.minimum, setting.maximum]) {
+        const rules = clone() as unknown as FedRules;
+        apply(rules, value);
+        expect(
+          parseMarketSignalRules(rules),
+          `${key} at ${value}`,
+        ).not.toBeNull();
+      }
+    }
   });
 
   it("seeds the three data kinds without a fade and the others with one", () => {
