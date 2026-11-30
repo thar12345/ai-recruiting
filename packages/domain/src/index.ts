@@ -1,4 +1,22 @@
 export {
+  boundCompensationConfidence,
+  compareCompensation,
+  compensationBases,
+  compensationComparisonStatuses,
+  compensationConfidenceLevels,
+  compensationExceedsAnyBudget,
+  compensationFilteringMinimumConfidence,
+  type CompensationBasis,
+  type CompensationBudget,
+  type CompensationComparison,
+  type CompensationComparisonStatus,
+  type CompensationConfidence,
+  type CompensationEstimate,
+  type CompensationEvidence,
+  type CompensationRange,
+} from "./compensation.ts";
+
+export {
   aiModelPrices,
   aiRunCostMinor,
   estimateModelUsageUsd,

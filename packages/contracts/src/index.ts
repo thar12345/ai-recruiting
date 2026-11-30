@@ -1,6 +1,16 @@
 // Server-side schemas and data contracts are exported from this boundary.
 export {};
 export {
+  candidateCompensationSchema,
+  compensationBudgetSchema,
+  compensationComponentSchema,
+  compensationConfidenceSchema,
+  compensationRangeSchema,
+  type CandidateCompensation,
+  type CompensationBudgetInput,
+} from "./compensation.ts";
+
+export {
   candidateDecisionContextSchema,
   candidateDecisionContextV1Schema,
   candidateDecisionContextV2Schema,
