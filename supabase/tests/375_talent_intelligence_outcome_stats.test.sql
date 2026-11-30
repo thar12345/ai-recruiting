@@ -274,7 +274,8 @@ select is((select private.talent_intelligence_policy_settings(policy_row) ->> 'o
 -- ---------------------------------------------------------------------------
 
 create temporary table ot_vectors (document jsonb not null) on commit drop;
-insert into ot_vectors (document) values ($vectors${
+insert into ot_vectors (document) values ($vectors$
+{
   "rates": [
     {
       "continued": 0,
@@ -431,7 +432,8 @@ insert into ot_vectors (document) values ($vectors${
       "expected": "already_known"
     }
   ]
-}$vectors$::pg_catalog.jsonb);
+}
+$vectors$::pg_catalog.jsonb);
 select is((select pg_catalog.string_agg(vector.n::text, ',' order by vector.n)
   from ot_vectors as v
   cross join lateral pg_catalog.jsonb_array_elements(v.document -> 'rates') with ordinality as vector(value, n)
