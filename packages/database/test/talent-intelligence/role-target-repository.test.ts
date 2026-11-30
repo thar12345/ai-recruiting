@@ -529,6 +529,48 @@ describe("the state", () => {
     ).toBe(14);
   });
 
+  it("reads each setting over its own column's range, so a headcount above a smallint is read", async () => {
+    for (const overrides of [
+      { company_early_joiner_headcount_under: 40_000 },
+      { company_early_joiner_headcount_under: 100_000 },
+      { company_early_joiner_headcount_under: 2 },
+      { role_target_list_limit: 500 },
+      { role_target_move_places: 500 },
+      { role_target_openness_full_points: 10_000 },
+      { role_target_named_weight: 10_000 },
+    ]) {
+      const { port } = repository([
+        stateRow({ settingsJson: settings(overrides) }),
+      ]);
+      const answer = await port.loadRoleTargetRankingState({
+        roleId: ids.role,
+      });
+      expect(
+        answer.outcome === "loaded" && answer.settings.values,
+      ).toMatchObject(overrides);
+    }
+    for (const overrides of [
+      { company_early_joiner_headcount_under: 100_001 },
+      { company_early_joiner_headcount_under: 1 },
+      { company_as_of_headcount_tolerance_months: 13 },
+      { company_early_joiner_before_stage_rank: 12 },
+      { role_target_list_limit: 0 },
+      { role_target_list_limit: 501 },
+      { role_target_move_places: 0 },
+      { role_target_industry_candidate_limit: 101 },
+      { role_target_hint_feeder_count: 101 },
+      { role_target_openness_full_points: 0 },
+      { role_target_openness_weight: 10_001 },
+    ]) {
+      const { port } = repository([
+        stateRow({ settingsJson: settings(overrides) }),
+      ]);
+      await expect(
+        port.loadRoleTargetRankingState({ roleId: ids.role }),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
   it("answers role_not_found bare and refuses a setting it does not know", async () => {
     const gone = repository([
       {

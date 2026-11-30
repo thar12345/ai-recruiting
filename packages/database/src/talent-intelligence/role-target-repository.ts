@@ -125,6 +125,27 @@ const stateKeys = [
   "settingsJson",
 ] as const;
 const currentKeys = ["setId", "setNumber", "inputsFingerprint"] as const;
+const movePlacesRange: readonly [number, number] = [1, 500];
+/**
+ * The range each setting's column holds, as its check constraint writes it (the Member limits are narrower).
+ * A reader stricter than a column would refuse a version the database accepts.
+ */
+const settingRanges: Readonly<Record<string, readonly [number, number]>> = {
+  company_as_of_headcount_tolerance_months: [1, 12],
+  company_early_joiner_before_stage_rank: [1, 11],
+  company_early_joiner_headcount_under: [2, 100_000],
+  role_target_early_joiner_weight: [0, 10_000],
+  role_target_hint_feeder_count: [0, 100],
+  role_target_industry_candidate_limit: [0, 100],
+  role_target_list_limit: [1, 500],
+  role_target_move_places: movePlacesRange,
+  role_target_named_weight: [0, 10_000],
+  role_target_openness_change_points: [1, 10_000],
+  role_target_openness_full_points: [1, 10_000],
+  role_target_openness_weight: [0, 10_000],
+  role_target_outcomes_weight: [0, 10_000],
+  role_target_study_share_weight: [0, 10_000],
+};
 const settingColumns: readonly string[] = [
   ...roleTargetPolicyKeys,
   "company_as_of_headcount_tolerance_months",
@@ -210,7 +231,6 @@ const movedKeys = ["marketCompanyId", "companyName", "from", "to"] as const;
 
 const fingerprintPattern = /^[0-9a-f]{64}$/u;
 const providerIdPattern = /^[1-9][0-9]{0,18}$/u;
-const smallintMaximum = 32_767;
 const industryCandidateMaximum = 100;
 const companiesMaximum =
   roleTargetNamedMaximum +
@@ -417,7 +437,9 @@ function readSettings(value: unknown) {
   const record = readRecord(value, settingsKeys);
   const values: Record<string, number> = {};
   for (const column of settingColumns) {
-    values[column] = readBounded(record[column], 0, smallintMaximum);
+    const range = settingRanges[column];
+    if (range === undefined) fail();
+    values[column] = readBounded(record[column], range[0], range[1]);
   }
   return Object.freeze({
     policyVersion: readBounded(record.policyVersion, 1, 2_147_483_647),
@@ -870,7 +892,11 @@ function readChanges(value: unknown): RoleTargetChanges {
       previousRank: readBounded(entry.previousRank, 1, roleTargetEntryMaximum),
     });
   });
-  const movePlaces = readBounded(record.movePlaces, 1, smallintMaximum);
+  const movePlaces = readBounded(
+    record.movePlaces,
+    movePlacesRange[0],
+    movePlacesRange[1],
+  );
   const moved = readArray(record.moved, roleTargetEntryMaximum).map((item) => {
     const entry = readRecord(item, movedKeys);
     const from = readBounded(entry.from, 1, roleTargetEntryMaximum);
