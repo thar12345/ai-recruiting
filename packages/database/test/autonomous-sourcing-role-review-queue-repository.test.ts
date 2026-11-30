@@ -333,6 +333,8 @@ const refused = (rows: unknown, given = request) =>
     repository(rows).port.loadAutonomousSourcingRoleReviewQueue(actor, given),
   ).rejects.toThrow("database unavailable");
 
+// A page is edited at a path the type of a door row does not name, so the editor takes it loosely.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mutate = <T>(source: T, change: (copy: any) => void): T => {
   const copy = structuredClone(source);
   change(copy);
@@ -627,6 +629,7 @@ describe("loadAutonomousSourcingRoleReviewQueue", () => {
   });
 
   describe("fails closed on a page it was not written for", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cases: readonly (readonly [string, (row: any) => void])[] = [
       ["an extra summary key", (row) => (row.summaryJson.extra = 1)],
       ["a missing summary key", (row) => delete row.summaryJson.readAt],
