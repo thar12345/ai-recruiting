@@ -592,7 +592,7 @@ select pg_temp.keep('rm-own', pg_temp.add('Own item to remove, with detail.', 80
 select pg_temp.keep('rm-other', pg_temp.add(E'Second Member item.\nWith two lines.', 81, p_role => pg_temp.c(51),
   p_kind => 'meeting_transcript', p_title => 'Second Member item', p_actor => pg_temp.c(13), p_auth => pg_temp.c(3)));
 set local role provena_migrator;
-insert into r select 'before-own', pg_catalog.to_jsonb(item_row) - 'content' - 'status' - 'redacted_at'
+insert into r select 'before-own', pg_catalog.to_jsonb(item_row) - 'content' - 'status' - 'redacted_at' - 'redaction_reason'
 from app.context_items as item_row where item_row.id = pg_temp.id_of('rm-own');
 insert into r select 'segments-own', pg_catalog.jsonb_build_object('n', pg_catalog.count(*), 'positions',
   pg_catalog.jsonb_agg(segment_row.position order by segment_row.position))
@@ -636,7 +636,7 @@ select is((select item_row.status || ':' || (item_row.content is null)::text || 
     || ':' || (item_row.completed_at is not null)::text
   from app.context_items as item_row where item_row.id = pg_temp.id_of('rm-own')),
   'redacted:true:true:true', 'a removed item is redacted with no content and keeps its completion time');
-select is((select pg_catalog.to_jsonb(item_row) - 'content' - 'status' - 'redacted_at'
+select is((select pg_catalog.to_jsonb(item_row) - 'content' - 'status' - 'redacted_at' - 'redaction_reason'
   from app.context_items as item_row where item_row.id = pg_temp.id_of('rm-own')),
   (select v from r where name = 'before-own'),
   'its title, origin, kind, group, dates, digest, byte length and segment count are unchanged');

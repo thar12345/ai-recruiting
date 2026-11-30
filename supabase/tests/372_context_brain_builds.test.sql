@@ -43,14 +43,15 @@ declare
 begin
   insert into app.context_items (id, company_id, role_id, added_by_member_id, provenance, kind, source_group,
     origin_label, title, source_dated_on, part_count, content, content_sha256, byte_length, segment_count, status,
-    received_at, receiving_expires_at, completed_at, redacted_at, correlation_id)
+    received_at, receiving_expires_at, completed_at, redacted_at, redaction_reason, correlation_id)
   values (pg_temp.c(100 + p_n), p_company, p_role, pg_temp.c(11), 'member', 'note', 'member_paste',
     'Member paste', 'Build fixture ' || p_n::text, p_dated, 1,
     case when p_status = 'complete' then body end,
     pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(body, 'UTF8')), 'hex'),
     pg_catalog.octet_length(body), pg_catalog.cardinality(p_texts), p_status,
     at_time, at_time + interval '24 hours', at_time + interval '1 minute',
-    case when p_status = 'redacted' then at_time end, pg_temp.c(900));
+    case when p_status = 'redacted' then at_time end,
+    case when p_status = 'redacted' then 'member_removal' end, pg_temp.c(900));
   insert into app.context_item_segments (item_id, position, text)
   select pg_temp.c(100 + p_n), segment.ordinality, case when p_status = 'redacted' then null else segment.body end
   from pg_catalog.unnest(p_texts) with ordinality as segment(body, ordinality);
@@ -271,7 +272,7 @@ create function pg_temp.calls(p_company integer) returns text language sql stabl
 $fn$;
 create function pg_temp.redact(p_n integer) returns void language plpgsql security definer as $fn$
 begin
-  update app.context_items set status = 'redacted', content = null, redacted_at = pg_catalog.statement_timestamp()
+  update app.context_items set status = 'redacted', content = null, redacted_at = pg_catalog.statement_timestamp(), redaction_reason = 'member_removal'
   where id = pg_temp.c(100 + p_n);
   update app.context_item_segments set text = null where item_id = pg_temp.c(100 + p_n);
 end

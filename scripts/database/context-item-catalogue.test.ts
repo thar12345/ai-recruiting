@@ -72,9 +72,11 @@ function tableBody(sql: string, name: string): string {
   return sql.slice(start, sql.indexOf("\n);", start));
 }
 
-/** The body of one function the migration creates, up to its closing `$function$`. */
+/** The body of one function the migration creates or replaces, up to its closing `$function$`. */
 function functionBody(sql: string, name: string): string {
-  const start = sql.indexOf(`create function private.${name}(`);
+  const start = sql.search(
+    new RegExp(`create (?:or replace )?function private\\.${name}\\(`, "u"),
+  );
   assert.notEqual(start, -1, `${name} is created`);
   const end = sql.indexOf("$function$;", sql.indexOf("$function$", start) + 1);
   assert.notEqual(end, -1, `${name} ends`);
@@ -306,11 +308,21 @@ test("the door's idempotency hash covers the ask and the Role reference", async 
 });
 
 /** The migration that holds the current definition of one function of the manual path. */
-function manualMigration(name: string): Promise<string> {
-  return newestMigrationWith(
-    `create function private.${name}(`,
-    `a migration creates ${name}`,
+async function manualMigration(name: string): Promise<string> {
+  const pattern = new RegExp(
+    `create (?:or replace )?function private\\.${name}\\(`,
+    "u",
   );
+  const names = (await readdir(migrationsUrl)).filter((entry) =>
+    entry.endsWith(".sql"),
+  );
+  let newest: string | null = null;
+  for (const migration of names.sort()) {
+    const sql = await readFile(new URL(migration, migrationsUrl), "utf8");
+    if (pattern.test(sql)) newest = sql;
+  }
+  assert.ok(newest, `a migration creates ${name}`);
+  return newest;
 }
 
 /** The words a function's comment lists after `Outcomes: `, up to the full stop. */
@@ -471,8 +483,9 @@ test("segment text is nullable and still limited to the domain's segment length"
 test("each manual path function's comment lists exactly the outcomes it returns", async () => {
   const sql = await manualMigration("add_member_context_item");
   assert.equal(sql, await manualMigration("store_member_context_item"));
-  assert.equal(sql, await manualMigration("remove_member_context_item"));
   assert.equal(sql, await manualMigration("import_role_inputs_as_context"));
+  // The removal door is replaced by the retention migration, so its newest definition is read.
+  const removalSql = await manualMigration("remove_member_context_item");
   const writer = returnedOutcomes(
     functionBody(sql, "store_member_context_item"),
   );
@@ -483,7 +496,7 @@ test("each manual path function's comment lists exactly the outcomes it returns"
     ]),
   ].sort();
   const remove = returnedOutcomes(
-    functionBody(sql, "remove_member_context_item"),
+    functionBody(removalSql, "remove_member_context_item"),
   );
   const importing = returnedOutcomes(
     functionBody(sql, "import_role_inputs_as_context"),
@@ -497,7 +510,7 @@ test("each manual path function's comment lists exactly the outcomes it returns"
     add,
   );
   assert.deepEqual(
-    listedOutcomes(sql, "private.remove_member_context_item(").sort(),
+    listedOutcomes(removalSql, "private.remove_member_context_item(").sort(),
     remove,
   );
   assert.deepEqual(
