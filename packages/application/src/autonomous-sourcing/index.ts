@@ -52,6 +52,28 @@ export {
   type SettleAutonomousSourcingFitJudgementPortResult,
 } from "./fit-judge.ts";
 export {
+  finalizeAutonomousFitJudgeReplay,
+  prepareAutonomousFitJudgeReplayBrief,
+  runAutonomousFitJudgeReplayStep,
+  toAutonomousFitJudgeReplaySettleRow,
+  type AutonomousFitJudgeReplayBegun,
+  type AutonomousFitJudgeReplayBriefStepResult,
+  type AutonomousFitJudgeReplayFinalizeResult,
+  type AutonomousFitJudgeReplayPendingBatch,
+  type AutonomousFitJudgeReplaySettleRow,
+  type AutonomousFitJudgeReplayStepDependencies,
+  type AutonomousFitJudgeReplayStepResult,
+  type AutonomousFitJudgeReplayStopReason,
+  type AutonomousFitJudgeReplayWorkerPort,
+  type BeginAutonomousFitJudgeReplayBatchCommand,
+  type BeginAutonomousFitJudgeReplayBatchPortResult,
+  type ClaimAutonomousFitJudgeReplayPortResult,
+  type FinalizeAutonomousFitJudgeReplayPortResult,
+  type PinAutonomousFitJudgeReplayBriefPortResult,
+  type SettleAutonomousFitJudgeReplayBatchCommand,
+  type SettleAutonomousFitJudgeReplayBatchPortResult,
+} from "./fit-judge-replay.ts";
+export {
   autonomousSourcingMoveReadFailureCodes,
   autonomousSourcingMoveReadsMaximumResults,
   closeAutonomousSourcingMoveReadStageStep,
