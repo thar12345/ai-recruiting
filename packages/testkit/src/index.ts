@@ -189,6 +189,8 @@ export {
   type FakeExtractionItem,
 } from "./context-brain-fakes.ts";
 export {
+  clientContextSyncCorpus,
+  clientContextSyncMarker,
   companyBrainCorpus,
   companyBrainCorpusAnswer,
   injectionContextItem,
@@ -196,6 +198,12 @@ export {
   roleBrainCorpus,
   roleBrainCorpusAnswer,
   type ClientContextFixture,
+  type ClientContextSyncAdversarial,
+  type ClientContextSyncConnection,
+  type ClientContextSyncFixture,
+  type ClientContextSyncIntake,
+  type ClientContextSyncProfile,
+  type ClientContextSyncRoleKey,
   type CompanyBrainCorpusDocument,
   type CompanyBrainCorpusResearchItem,
   type CorpusComposerInput,
