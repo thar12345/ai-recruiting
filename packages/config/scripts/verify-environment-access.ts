@@ -93,6 +93,10 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/client-connect/simulate-assistant.ts",
+    new Set(["argv", "exitCode", "off", "once"]),
+  ],
+  [
     "scripts/operators/instantly-staging-rollover.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
