@@ -934,6 +934,22 @@
       "disposition": "exported"
     },
     {
+      "name": "app.role_target_ranking_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.role_target_ranking_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_recommendation_sets",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_recommendations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.role_title_families",
       "disposition": "exported"
     },

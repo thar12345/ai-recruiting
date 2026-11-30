@@ -68,6 +68,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.role_target_ranking_cursors",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.schema_revisions",
     },
     {
@@ -87,7 +91,7 @@ test("loads the checked production classification", () => {
       name: "app.talent_pool_refresh_state",
     },
   ]);
-  assert.equal(exported.length, 311);
+  assert.equal(exported.length, 314);
   for (const name of [
     "app.candidacy_booking_refs",
     "app.calcom_accounts",

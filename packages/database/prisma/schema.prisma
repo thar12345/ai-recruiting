@@ -3108,6 +3108,7 @@ model market_companies {
   person_moves_person_moves_to_market_company_idTomarket_companies person_moves[] @relation("person_moves_to_market_company_idTomarket_companies")
   role_talent_study_feeders                                                                                            role_talent_study_feeders[]
   tenure_baselines                                                                                                     tenure_baselines[]
+  role_target_recommendations                                                  role_target_recommendations[]
 
   @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
   @@schema("app")
@@ -3790,6 +3791,7 @@ model members {
   triage_reply_send_history_corrections                                                                   triage_reply_send_history_corrections[]
   triage_reply_sends                                                                                      triage_reply_sends[]
   person_profile_refreshes                                                                                person_profile_refreshes[]
+  role_target_ranking_requests                                                                            role_target_ranking_requests[]
 
   @@index([status, email])
   @@schema("app")
@@ -4888,6 +4890,7 @@ model role_talent_studies {
   roles                                  roles                                   @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "role_talent_studies_role_fkey")
   role_talent_study_feeders              role_talent_study_feeders[]
   role_title_families                    role_title_families[]
+  role_target_recommendation_sets        role_target_recommendation_sets[]
 
   @@index([role_id, brief_fingerprint, settled_at(sort: Desc)], map: "role_talent_studies_role_fingerprint_idx", where: raw("(status = ANY (ARRAY['completed'::text, 'thin'::text, 'failed'::text]))"))
   @@index([role_id, settled_at(sort: Desc)], map: "role_talent_studies_role_settled_idx", where: raw("(status = ANY (ARRAY['completed'::text, 'thin'::text]))"))
@@ -4943,6 +4946,91 @@ model role_target_events {
   @@unique([role_id, effective_at], map: "role_target_events_role_effective_key")
   @@unique([role_id, sequence_number], map: "role_target_events_role_sequence_key")
   @@index([role_id, effective_at(sort: Desc)], map: "role_target_events_role_effective_idx")
+  @@schema("app")
+}
+
+model role_target_ranking_cursors {
+  walk                  String    @id
+  after_role_id         String?   @db.Uuid
+  laps_completed        BigInt    @default(0)
+  last_lap_completed_at DateTime? @db.Timestamptz(6)
+  scanned_total         BigInt    @default(0)
+  updated_at            DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
+model role_target_ranking_requests {
+  id                              String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                         String                           @db.Uuid
+  reason                          String
+  requested_by_member_id          String?                          @db.Uuid
+  idempotency_key                 String                           @unique(map: "role_target_ranking_requests_key_key")
+  correlation_id                  String                           @db.Uuid
+  requested_at                    DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                      DateTime?                        @db.Timestamptz(6)
+  settled_outcome                 String?
+  settled_set_id                  String?                          @db.Uuid
+  members                         members?                         @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_target_ranking_requests_member_fkey")
+  roles                           roles                            @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "role_target_ranking_requests_role_fkey")
+  role_target_recommendation_sets role_target_recommendation_sets? @relation(fields: [settled_set_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_target_ranking_requests_set_fkey")
+
+  @@index([role_id, requested_at], map: "role_target_ranking_requests_pending_idx", where: raw("(settled_at IS NULL)"))
+  @@index([role_id, settled_at(sort: Desc)], map: "role_target_ranking_requests_settled_idx", where: raw("(settled_at IS NOT NULL)"))
+  @@schema("app")
+}
+
+model role_target_recommendation_sets {
+  id                                  String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                             String                              @db.Uuid
+  set_number                          Int
+  inputs_fingerprint                  String
+  brief_fingerprint                   String
+  function_key                        String
+  study_id                            String?                             @db.Uuid
+  study_used                          Boolean
+  thin_inputs                         Boolean
+  thin_reason                         String?
+  policy_version_id                   String                              @db.Uuid
+  outcome_scope                       String?
+  outcome_kind_basis                  String?
+  stage_checked                       Boolean
+  unavailable_parts                   String[]
+  exclusions_json                     Json
+  untracked_feeder_provider_ids       String[]
+  hints_json                          Json
+  entry_count                         Int                                 @db.SmallInt
+  correlation_id                      String                              @db.Uuid
+  built_at                            DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  role_target_ranking_requests        role_target_ranking_requests[]
+  role_target_recommendations         role_target_recommendations[]
+  talent_intelligence_policy_versions talent_intelligence_policy_versions @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "role_target_recommendation_sets_policy_fkey")
+  roles                               roles                               @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "role_target_recommendation_sets_role_fkey")
+  role_talent_studies                 role_talent_studies?                @relation(fields: [study_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_target_recommendation_sets_study_fkey")
+
+  @@unique([role_id, set_number], map: "role_target_recommendation_sets_role_number_key")
+  @@schema("app")
+}
+
+model role_target_recommendations {
+  set_id                          String                          @db.Uuid
+  rank                            Int                             @db.SmallInt
+  market_company_id               String                          @db.Uuid
+  company_name                    String
+  score                           Int
+  sources                         String[]
+  parts_json                      Json
+  reasons_json                    Json
+  unavailable_parts               String[]
+  openness_state                  String?
+  openness_score                  Int?
+  stage_verdict                   String?
+  market_companies                market_companies                @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "role_target_recommendations_company_fkey")
+  role_target_recommendation_sets role_target_recommendation_sets @relation(fields: [set_id], references: [id], onUpdate: NoAction, map: "role_target_recommendations_set_fkey")
+
+  @@id([set_id, rank])
+  @@unique([set_id, market_company_id], map: "role_target_recommendations_company_key")
+  @@index([market_company_id], map: "role_target_recommendations_company_idx")
   @@schema("app")
 }
 
@@ -5050,6 +5138,8 @@ model roles {
   triage_reply_sends                                                                     triage_reply_sends[]
   outcome_events                                                                         outcome_events[]
   talent_pool_entries                                                                    talent_pool_entries[]
+  role_target_ranking_requests                                                           role_target_ranking_requests[]
+  role_target_recommendation_sets                                                        role_target_recommendation_sets[]
 
   @@unique([company_id, id])
   @@index([assigned_member_id, status], map: "roles_assignee_status_idx")
@@ -6197,7 +6287,19 @@ model talent_intelligence_policy_versions {
   talent_pool_not_now_revisit_months             Int                              @default(6) @db.SmallInt
   talent_pool_recent_contact_days                Int                              @default(90) @db.SmallInt
   talent_pool_unusable_profile_days              Int                              @default(730) @db.SmallInt
+  role_target_list_limit                         Int                              @default(50) @db.SmallInt
+  role_target_named_weight                       Int                              @default(3000) @db.SmallInt
+  role_target_study_share_weight                 Int                              @default(3000) @db.SmallInt
+  role_target_openness_weight                    Int                              @default(2000) @db.SmallInt
+  role_target_outcomes_weight                    Int                              @default(1500) @db.SmallInt
+  role_target_early_joiner_weight                Int                              @default(500) @db.SmallInt
+  role_target_openness_full_points               Int                              @default(60) @db.SmallInt
+  role_target_openness_change_points             Int                              @default(10) @db.SmallInt
+  role_target_industry_candidate_limit           Int                              @default(100) @db.SmallInt
+  role_target_move_places                        Int                              @default(5) @db.SmallInt
+  role_target_hint_feeder_count                  Int                              @default(10) @db.SmallInt
   role_talent_studies                            role_talent_studies[]
+  role_target_recommendation_sets                role_target_recommendation_sets[]
   members                                        members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
   talent_intelligence_spend_days                 talent_intelligence_spend_days[]
 
@@ -8630,6 +8732,7 @@ model outcome_events {
   @@index([id], map: "outcome_events_employer_pending_idx", where: raw("(employer_status = 'no_career_facts'::text)"))
   @@index([person_id], map: "outcome_events_person_idx", where: raw("(person_id IS NOT NULL)"))
   @@index([role_id, person_id, occurred_at], map: "outcome_events_role_unit_idx", where: raw("((superseded_by_event_id IS NULL) AND (person_id IS NOT NULL))"))
+  @@index([role_id, projected_at], map: "outcome_events_role_projected_idx")
   @@index([supersedes_source_kind, supersedes_source_id], map: "outcome_events_supersedes_idx", where: raw("(supersedes_source_id IS NOT NULL)"))
   @@schema("app")
 }
