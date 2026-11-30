@@ -4149,7 +4149,7 @@ async function newsCleanup(owner: Client) {
   );
   await owner.query(
     `update app.ai_prompt_versions set activated_at=
-       (select applied_at from app.schema_revisions where revision='20261129214918')
+       (select applied_at from app.schema_revisions where revision='20261129125525')
      where id=$1::uuid`,
     [newsPromptId],
   );
@@ -7480,6 +7480,54 @@ async function refreshCompany(owner: Client, person: Person, label: string) {
   return exa;
 }
 
+/**
+ * Today's scheduled run, opened, claimed and settled. A manual request is refused with
+ * scheduled_run_pending from 03:37 UTC until the day has a scheduled run, and a lane runs at any hour,
+ * so a scenario that needs its manual request to be admitted opens the day first. Nothing is active
+ * afterwards.
+ */
+async function refreshDayOpened(owner: Client) {
+  const opened = await as<{ outcome: string; request_id: string }>(
+    owner,
+    "provena_worker",
+    openRefreshSql,
+    [randomUUID()],
+  );
+  assert.equal(opened.rows[0]?.outcome, "opened");
+  const job = await as<{ job_run_id: string }>(
+    owner,
+    "provena_migrator",
+    "select job_run_id from app.market_refresh_requests where id=$1::uuid",
+    [opened.rows[0]!.request_id],
+  );
+  const jobId = job.rows[0]!.job_run_id;
+  const claimed = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    claimRefreshSql,
+    [jobId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const settled = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    settleRefreshSql,
+    [jobId, null],
+  );
+  assert.equal(settled.rows[0]?.outcome, "settled");
+  assert.deepEqual(await refreshActive(owner), []);
+}
+
+/** Whether a manual request is, at this moment, refused until the day's scheduled run is opened. */
+async function scheduledRunIsPending(owner: Client) {
+  const pending = await as<{ pending: boolean }>(
+    owner,
+    "provena_migrator",
+    "select private.market_refresh_scheduled_run_pending(pg_catalog.transaction_timestamp()) as pending",
+  );
+  return pending.rows[0]!.pending;
+}
+
 /** A Member's request for a manual run, committed, and its run's job. */
 async function refreshRequested(owner: Client, person: Person) {
   const asked = await as<{ outcome: string; request_id: string }>(
@@ -7572,6 +7620,32 @@ async function manualRequestAgainstScheduledOpen(
       assert.deepEqual(await refreshActive(owner), [
         { status: "running", trigger: "scheduled" },
       ]);
+    } else if (await scheduledRunIsPending(owner)) {
+      // From 03:37 UTC the request is refused until the day has a scheduled run, so there is no manual
+      // run for the open to find: the request holds the lock, writes nothing and the open then opens.
+      const asked = await second.query<{ outcome: string }>(
+        requestRefreshSql,
+        ask,
+      );
+      assert.equal(asked.rows[0]?.outcome, "scheduled_run_pending");
+      const waiting = first.query<{ outcome: string }>(openRefreshSql, [
+        randomUUID(),
+      ]);
+      try {
+        await blockedBy(owner, openerPid, askerPid);
+        await second.query("commit");
+      } catch (error) {
+        await second.query("rollback");
+        await waiting.catch(() => undefined);
+        await first.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      const answered = await waiting;
+      await first.query("commit");
+      assert.equal(answered.rows[0]?.outcome, "opened");
+      assert.deepEqual(await refreshActive(owner), [
+        { status: "running", trigger: "scheduled" },
+      ]);
     } else {
       const asked = await second.query<{ outcome: string }>(
         requestRefreshSql,
@@ -7628,6 +7702,7 @@ async function twoManualRequests(
 ) {
   await refreshCleanup(owner);
   await refreshCompany(owner, world.first, "two-requests");
+  await refreshDayOpened(owner);
   const holderPid = await backendPid(first);
   const waiterPid = await backendPid(second);
 
@@ -7667,7 +7742,7 @@ async function twoManualRequests(
   const rows = await as<{ rows: number }>(
     owner,
     "provena_migrator",
-    "select pg_catalog.count(*)::integer as rows from app.market_refresh_requests",
+    "select pg_catalog.count(*)::integer as rows from app.market_refresh_requests where trigger='manual'",
   );
   assert.deepEqual(rows.rows, [{ rows: 1 }]);
   await refreshCleanup(owner);
@@ -7711,6 +7786,7 @@ async function manualQueueAgainstDailyQueue(
       await refreshCompany(owner, world.first, `queue-b-${String(queueFirst)}`),
       await refreshCompany(owner, world.first, `queue-c-${String(queueFirst)}`),
     ];
+    await refreshDayOpened(owner);
     const run = await refreshClaimed(owner, world.first);
     const queuePid = await backendPid(first);
     const dailyPid = await backendPid(second);
@@ -7820,6 +7896,7 @@ async function expiryAgainstSettle(
   for (const settleFirst of [true, false]) {
     await refreshCleanup(owner);
     await refreshCompany(owner, world.first, `expiry-${String(settleFirst)}`);
+    await refreshDayOpened(owner);
     const old = await overdueRefreshRun(owner, world.first);
     const settlerPid = await backendPid(first);
     const askerPid = await backendPid(second);

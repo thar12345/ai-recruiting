@@ -1184,28 +1184,55 @@ describe("schema compatibility", () => {
     // additive, so the ledger floor and the web minimum stay.
     // News signal kinds: the worker now reads the market rules in force, twelve fades with the two
     // talent intelligence ones merged in, and sends the function of an arrival to the record door,
-    // both of which exist only from this migration, so the worker minimum moves with the head. No web
-    // door changes shape and every database change widens, so the ledger floor and the web minimum
-    // stay. A deployed web build's review metrics page cannot read the two new signal buckets until the
-    // web build of this release is deployed, a window the release accepts.
+    // both of which exist only from this migration. The review metrics door returns fourteen signal
+    // rows, and a deployed web build refuses any other count, and a news signal of the two new kinds
+    // is a kind a deployed web or worker reader rejects. Both runtimes depend on this revision, so the
+    // ledger floor, the runtime minimum, the web minimum and the worker minimum all move to it.
     // Company enrichment: the monthly enrichment cron reads and writes through five worker doors that
     // exist only from this migration, so the worker minimum moves with the head. The new tables, the four
     // defaulted policy columns and the replaced limits body are additive and no deployed web build
-    // reads them, so the ledger floor and the web minimum stay.
+    // reads them, so the ledger floor, the runtime minimum and the web minimum stay at the news signal
+    // kinds revision.
     // Career facts: the derive cron and the hourly sweep read and write through five worker doors that
     // exist only from this migration, so the worker minimum moves with the head. The two tables, the helpers
     // and the trigger that follows a snapshot's redaction are additive and no deployed web build reads
-    // them, so the ledger floor and the web minimum stay.
+    // them, so the ledger floor, the runtime minimum and the web minimum stay at that revision.
     // Data signal kinds: the read door gains a result column and the apply door takes the derivation of schema
-    // 2, so a worker built before this migration can neither read nor apply and the worker minimum moves with
-    // the head. The twelve defaulted policy columns, the wider checks and the rebuilt open rule key are
-    // additive. A web build before this release cannot read a market signal that carries a function or the
-    // sixteen metrics rows until its own build is deployed, a window the release accepts, so the ledger floor
-    // and the web minimum stay.
+    // 2, so a worker built before this migration can neither read nor apply. A web build before this release
+    // reads a market signal that carries a function and the sixteen metrics rows as a shape it refuses. Both
+    // runtimes depend on this revision, so the ledger floor, the runtime minimum, the web minimum and the
+    // worker minimum all move to it, as they did for the news signal kinds. The twelve defaulted policy
+    // columns, the wider checks and the rebuilt open rule key are additive.
     // Company as of: three defaulted policy columns and a worker door that reads stored figures and that nothing
-    // calls yet, so the head moves and every floor stays; the change that first calls the door moves the worker
-    // minimum.
+    // calls yet, so the head moves and every floor stays at the data signal kinds' revision; the change that
+    // first calls the door moves nothing further unless it needs the door.
     expect(MAX_SCHEMA_REVISION).toBe("20261129214918");
+  });
+  it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
+    // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
+    // and refuses a door that returns fourteen or a signal with no function key, so it must not run against
+    // a database from before the revision that widened them. A worker before it cannot read the enrichment
+    // or apply a derivation of schema 2.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129184629");
+    const before = {
+      currentRevision: "20261129171438",
+      minimumRuntimeRevision: "20261129125525",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: MAX_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WEB_MIN_SCHEMA_REVISION,
+      ).status,
+    ).toBe("compatible");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1378,9 +1405,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261127081500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261129184629");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261129184629");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261127081500");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261129184629");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

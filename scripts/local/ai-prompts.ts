@@ -135,7 +135,7 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
       schemaHash:
         "de001a2df33401533981d039593e66d4db177cb55fcf908bfd25e105c87b43e2",
       templateHash:
-        "6686db3093a34cdddb2ba1519fe333efc4e62904b126a2b5a51c019ac492d08e",
+        "f36e164b387710178e261f9768f91162bcae95d2f784653e7c7a172f17282592",
       version: 2,
     }),
   ]);

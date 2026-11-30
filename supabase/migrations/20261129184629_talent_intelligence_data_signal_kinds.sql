@@ -1092,16 +1092,15 @@ begin
 end
 $check$;
 
--- A deployed worker's rules parser refuses the rules in force now (it knows twelve fades and no group), so a
--- recompute step throws and retries and nothing is written, and a news task ends configuration_unavailable
--- before any call, until the worker of this release is deployed. Its schema 1 derivation would be refused
--- anyway. A deployed worker selects the read door's columns by name, so the added column does not break it.
--- A deployed web build's exact-key readers refuse a signal that carries a function and the sixteen metrics
--- rows, so the beta market screens and the Metrics page show their read failure until the web build of this
--- release is deployed. Nothing is charged meanwhile, so the ledger's floor and the web minimum stay where the
--- previous head left them and only the worker's minimum moves to this revision.
+-- Both runtimes depend on this revision, so the floor is this revision. A deployed worker's rules parser refuses
+-- the rules in force now (it knows twelve fades and no group) and its schema 1 derivation is refused by the apply
+-- door, so its recomputes would write nothing and its news tasks would end configuration_unavailable. A deployed
+-- web build's exact-key readers refuse a signal that carries a function and the sixteen review metrics rows. Failing
+-- readiness is the intended outcome for an older build. The twelve policy columns are defaulted, the checks only
+-- grow their lists and the rebuilt open rule key admits everything the old one did, so a build of this release
+-- still reads everything older rows hold.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129184629', '20261127081500', null);
+values ('20261129184629', '20261129184629', null);
 
 reset search_path;
 reset role;

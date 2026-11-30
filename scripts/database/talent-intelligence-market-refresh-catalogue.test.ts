@@ -27,6 +27,7 @@ import {
   marketRefreshRunsLoadOutcomes,
   marketRefreshRunsPageMaximum,
   marketRefreshScheduledGraceMinutes,
+  marketRefreshScheduledOpenUtcMinute,
   marketRefreshSnapshotQueueOutcomes,
   marketRefreshStatuses,
   marketRefreshTriggers,
@@ -142,6 +143,7 @@ test("the decision is made in the domain's order of refusals", async () => {
   );
   assert.deepEqual(words, [
     "already_running",
+    "scheduled_run_pending",
     "rate_limited",
     "nothing_to_refresh",
     "cap_too_low",
@@ -153,6 +155,7 @@ test("the decision is made in the domain's order of refusals", async () => {
     ]),
     sorted(marketRefreshDecisions),
   );
+  assert.match(body, /when p_scheduled_run_pending then/u);
   assert.match(body, /p_manual_runs_today >= p_manual_daily_limit/u);
   assert.match(body, /p_remaining_micro_usd < p_estimated_micro_usd/u);
 });
@@ -383,6 +386,12 @@ test("the limits the doors hold are the domain's", async () => {
       `pg_catalog.make_interval(mins => ${marketRefreshScheduledGraceMinutes})`,
     ),
     "and the scheduled run the domain's grace after the end of its day",
+  );
+  assert.ok(
+    functionBody(sql, "market_refresh_scheduled_run_pending").includes(
+      `pg_catalog.make_interval(mins => ${marketRefreshScheduledOpenUtcMinute})`,
+    ),
+    "a manual request waits from the minute the cron opens the day",
   );
   assert.ok(
     functionBody(sql, "load_market_refresh_changes").includes(

@@ -48,7 +48,7 @@ grant select on cf_pre_people to public;
 
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261129171438'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129125525'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor');
 select is((select pg_catalog.count(*)::integer from cf_objects as object_row

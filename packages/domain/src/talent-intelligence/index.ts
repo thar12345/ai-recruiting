@@ -232,6 +232,7 @@ export {
   marketRefreshRunsLoadOutcomes,
   marketRefreshRunsPageMaximum,
   marketRefreshScheduledGraceMinutes,
+  marketRefreshScheduledOpenUtcMinute,
   marketRefreshRunSettleOutcomes,
   marketRefreshSnapshotQueueOutcomes,
   marketRefreshStatuses,

@@ -1506,7 +1506,7 @@ $check$;
 -- them, but the worker of this release does and would fail on an older database, so the worker's minimum
 -- moves to this revision. The ledger's floor and the web minimum stay where the previous head left them.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129171438', '20261127081500', null);
+values ('20261129171438', '20261129125525', null);
 
 reset search_path;
 reset role;

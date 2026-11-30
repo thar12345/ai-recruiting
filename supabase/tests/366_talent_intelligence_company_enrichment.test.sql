@@ -50,7 +50,7 @@ grant select on ce_tables to public;
 
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261129142623'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129125525'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor');
 select is((select pg_catalog.count(*)::integer from ce_objects as object_row
@@ -156,8 +156,8 @@ select is((select pg_catalog.string_agg(index_row.indexname, ',' order by index_
   || 'market_company_enrichment_fetches_dispatching_idx,market_company_enrichment_fetches_one_month_key,'
   || 'market_company_enrichment_fetches_pkey,market_company_enrichment_fetches_reservation_key',
   'the ledger has its key indexes');
-select like((select pg_catalog.pg_get_indexdef('app.market_company_enrichment_fetches_one_month_key'::pg_catalog.regclass)),
-  '%UNIQUE%(market_company_id, period_month)%status <> ALL (ARRAY[''refused''::text, ''not_sent''::text])%',
+select matches((select pg_catalog.pg_get_indexdef('app.market_company_enrichment_fetches_one_month_key'::pg_catalog.regclass)),
+  'UNIQUE.*\(market_company_id, period_month\).*status <> ALL \(ARRAY\[''refused''::text, ''not_sent''::text\]\)',
   'the one month key is a partial unique index that leaves refused and unsent calls out');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_trigger as trigger_row
   where trigger_row.tgrelid in (select pg_catalog.to_regclass('app.' || name) from ce_tables)
@@ -545,15 +545,15 @@ select is((select pg_catalog.jsonb_build_object(
   '{"crustdata_credit_price_micro_usd": 300000, "company_enrichment_reserve_micro_usd": 600000, '
   || '"company_enrichment_not_found_retry_days": 90, "company_enrichment_daily_limit_micro_usd": 40000000}',
   'version 1 reads the four defaults');
-select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
   from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal between 12 and 15),
+  where limit_row.ordinal between 12 and 15$q$),
   '12:company_enrichment_reserve_micro_usd:100000:5000000,13:crustdata_credit_price_micro_usd:10000:2000000,'
   || '14:company_enrichment_daily_limit_micro_usd:0:500000000,15:company_enrichment_not_found_retry_days:30:365',
   'the four limits are rows 12 to 15');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal <= 27), 27, 'twenty-seven settings can be changed');
+select is(pg_temp.n('select pg_catalog.count(*) from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal <= 27'),
+  27, 'twenty-seven settings can be changed');
 select is(pg_temp.trap($q$insert into app.talent_intelligence_policy_versions (version_number, origin,
     company_enrichment_reserve_micro_usd) values (900, 'migration', 0)$q$),
   'talent_intelligence_policy_versions_enrichment_reserve_check', 'the reserve check refuses 0');
@@ -750,12 +750,14 @@ select is(pg_temp.obs('market_funding_rounds',
   'round_key, announced_on, round_type, lead_investors, observed_at',
   '''2024-03-05:seed'', date ''2024-03-05'', ''seed'', ''{}''::text[], pg_catalog.now()'),
   'ok', 'an empty list is a list');
+set local role provena_migrator;
 select is(private.market_lead_investors_are_valid(array[pg_catalog.repeat('x', 200)]), true,
   'a name of 200 characters is a name');
 select is(private.market_lead_investors_are_valid(array[pg_catalog.repeat('x', 201)]), false,
   'one of 201 is not');
 select is(private.market_lead_investors_are_valid(array['']), false, 'nor is an empty one');
 select is(private.market_lead_investors_are_valid(null), false, 'and null is not a list');
+reset role;
 
 select is(pg_temp.obs('market_company_function_headcount_points',
   'function_key, provider_label, period_month, observed_on, headcount, observed_at',
@@ -857,6 +859,7 @@ select is(pg_temp.trap(pg_catalog.format($q$delete from app.market_companies whe
 -- Helpers that read: the Crustdata id, the block and the month
 -- ---------------------------------------------------------------------------
 
+set local role provena_migrator;
 select is((select state || ':' || coalesce(crust_company_id, '-')
   from private.market_company_enrichment_crust_id(pg_temp.mc('exa-366-t1'))), 'known:366001',
   'a company with one id is known');
@@ -886,6 +889,7 @@ select is(private.market_company_enrichment_is_blocked(pg_temp.mc('exa-366-nf1')
   'and is not with 30');
 select is(private.market_company_enrichment_is_blocked(pg_temp.mc('exa-366-nf2'), pg_catalog.now(), 90), false,
   'one not found 91 days ago is not');
+reset role;
 
 -- ---------------------------------------------------------------------------
 -- The claim: its order, its bounds and the identity of each company
@@ -1579,6 +1583,7 @@ select is(pg_temp.rec((select id from app.market_company_enrichment_fetches
 select is((select pg_catalog.count(*)::integer from app.market_funding_rounds
     where market_company_id = pg_temp.mc('exa-366-h1') and round_key = '2023-01-10:series_a'), 2,
   'the old observation is kept beside the new');
+set local role provena_migrator;
 select is((select round_row.amount_usd::text from private.latest_market_funding_rounds(pg_temp.mc('exa-366-h1'))
     as round_row where round_row.round_key = '2023-01-10:series_a'), '5500000',
   'the latest round is the newer one');
@@ -1629,6 +1634,7 @@ select is((select read.enrichment_json -> 'fundingRounds' from private.read_mark
   '[]'::jsonb, 'and empty arrays');
 select is(pg_temp.wj(pg_catalog.format($q$select * from private.read_market_company_enrichment(%L)$q$,
     pg_temp.tid(999))) ->> 'outcome', 'not_found', 'a company that does not exist is not found');
+reset role;
 
 -- separation: the separate histories of two companies
 select is((select pg_catalog.count(*)::integer from app.market_funding_rounds

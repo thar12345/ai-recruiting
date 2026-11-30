@@ -19,7 +19,7 @@ describe("market refresh vectors", () => {
   it("has the vectors this suite expects", () => {
     expect(vectors.schemaVersion).toBe(1);
     expect(vectors.estimate.length).toBeGreaterThanOrEqual(8);
-    expect(vectors.decision.length).toBeGreaterThanOrEqual(12);
+    expect(vectors.decision.length).toBeGreaterThanOrEqual(16);
   });
 
   it("covers every decision", () => {

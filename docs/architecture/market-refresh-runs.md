@@ -6,24 +6,25 @@ A refresh of the market tracker is a run: the scheduled run the 03:37 UTC cron o
 
 ### A Member asks for a manual run
 
-1. A Member reads `private.estimate_market_refresh`: the companies in scope, the news tasks the day could still queue, the cost upper bound, the day's cap with what is spent and held, the manual runs requested today and the limit, the active run and the decision. The use case is `estimateMarketRefresh` in `packages/application/src/talent-intelligence/market-refresh.ts`. It derives the decision again with `decideMarketRefreshRequest` and throws `market_refresh_estimate_mismatch` when the database answered another.
+1. A Member reads `private.estimate_market_refresh`: the companies in scope, the news tasks the day could still queue, the cost upper bound, the day's cap with what is spent and held, the manual runs requested today and the limit, the active run that is not past its deadline, whether the day's scheduled run is pending and the decision. The use case is `estimateMarketRefresh` in `packages/application/src/talent-intelligence/market-refresh.ts`. It derives the decision again with `decideMarketRefreshRequest` and throws `market_refresh_estimate_mismatch` when the database answered another.
 2. The Member calls `private.request_market_refresh` with a key. The door checks the active Member pair, takes the Member row for share and the advisory lock every request and open takes, replays a stored key, closes overdue runs, and recomputes the estimate. It never compares it with the one the Member read.
-3. The decision is made in a fixed order: `already_running`, then `rate_limited`, then `nothing_to_refresh`, then `cap_too_low`. Any answer but `admissible` writes nothing and spends nothing, and returns the estimate it was held to.
+3. The decision is made in a fixed order: `already_running`, then `scheduled_run_pending`, then `rate_limited`, then `nothing_to_refresh`, then `cap_too_low`. `scheduled_run_pending` holds from 03:37 UTC until the day has a scheduled run, so a manual run never starts under the cron that is about to open the day. Any answer but `admissible` writes nothing and spends nothing, and returns the estimate it was held to.
 4. An admitted request writes the run `queued` with its estimate and deadline, its job run and an ids-only `provena/market-refresh.requested.v1` event in one transaction, and one `market_signals.refresh_requested` audit row with ids, the trigger and the estimate.
 
 ### The run
 
 1. `run-market-refresh-request-v1` claims the job. The run becomes `running` with its start.
 2. Without the refresh gate the run is settled `failed` with `configuration_unavailable`: nothing is queued and nothing is spent.
-3. `private.queue_market_refresh_snapshots` queues the snapshot jobs in batches of at most 250, up to the companies the request admitted and what the rest of the day's cap pays for. Each job and event is the one the daily door writes, plus a link row.
+3. `private.queue_market_refresh_snapshots` queues the snapshot jobs in batches of at most 250 (up to 24 calls, three times what 2,000 companies need, because a retried step can use a call), up to the companies the request admitted and what the rest of the day's cap pays for. Each job and event is the one the daily door writes, plus a link row.
+   If 24 calls leave the queue unfinished the function fails, so the run is dead-lettered as `retries_exhausted` at once instead of idling to its deadline.
 4. The function reads progress every minute until every linked job has ended, the deadline passes or a door has closed the run.
 5. `private.queue_market_refresh_news` asks the day's news door once and links the tasks it queued. Without the news gate it records `configuration_unavailable` and calls nothing. A day whose news was already asked records `already_enqueued`, so the 05:13 cron answers the same.
 6. The function waits for the linked tasks, then runs the daily scoring pass that the 03:37 cron runs. It is `runMarketSignalRecomputePass` in `apps/workflows/src/inngest/market-signal-recompute-pass.ts`.
-7. `private.settle_market_refresh_request` ends the run. A run whose queue deferred a company for the cap, or whose job or task ended `cap_reached`, is `stopped_at_cap`. Any other is `completed`. A run past its deadline is `failed` with `deadline_passed`.
+7. `private.settle_market_refresh_request` ends the run. A manual run whose queue deferred a company for the cap, or whose linked job or task ended `cap_reached`, is `stopped_at_cap`; the scheduled run is when the day's door deferred a company or an unlinked job or task of the day ended `cap_reached`, and a manual run's linked jobs never count toward it. Any other is `completed`. A run past its deadline is `failed` with `deadline_passed`.
 
 ### The scheduled run
 
-1. The 03:37 cron calls `private.open_scheduled_market_refresh` first, when the refresh is available. A manual run that is running keeps the cron waiting: it sleeps a minute at a time, and the 05:13 cron waits the same way through `private.load_active_market_refresh`.
+1. The 03:37 cron calls `private.open_scheduled_market_refresh` first, when the refresh is available. A manual run that is running keeps the cron waiting: it sleeps a minute at a time, and the 05:13 cron waits the same way through `private.load_active_market_refresh`. If the 160 waits run out the cron stops waiting, leaves the day's scheduled run unopened and still queues and scores, so a manual run cannot cost the day its work. Because the database refuses a manual request from 03:37 UTC until the day has a scheduled run, a manual run cannot start under the cron.
 2. The door writes the day's row `running` with a job and event, and the same function claims it. The cron queues and scores as it always did. The function only watches the day's snapshot queue, news queue and the jobs and tasks no manual run linked, every ten minutes, and settles when they end or the deadline passes.
 3. Without the refresh gate the cron opens no row.
 
@@ -86,7 +87,7 @@ The first two are read when a request is made. The three thresholds are read whe
 
 ## Deadline and expiry
 
-A manual run's deadline is the least of 120 minutes after the request and 15 minutes into the next UTC day. The scheduled run's is 30 minutes into the next UTC day. `private.expire_market_refresh_requests` closes every active run past its deadline as `failed` with `deadline_passed`, from the request, open and settle paths, and ends it at its deadline. A dead function therefore blocks refreshes only until its deadline. `private.load_active_market_refresh` reads a run past its deadline as none, so a cron's wait is bounded.
+A manual run's deadline is the least of 120 minutes after the request and 15 minutes into the next UTC day. The scheduled run's is 30 minutes into the next UTC day. `private.expire_market_refresh_requests` closes every active run past its deadline as `failed` with `deadline_passed`, from the request, open and settle paths, and ends it at its deadline. A claim or a queue door that finds its run past the deadline closes it the same way and answers `stale`, so an event delivered late queues no paid lookup. A dead function therefore blocks refreshes only until its deadline. `private.estimate_market_refresh` and the request door ignore a run past its deadline, so an overdue row never answers `already_running`. `private.load_active_market_refresh` reads a run past its deadline as none, so a cron's wait is bounded.
 
 ## Doors and authority
 
@@ -105,7 +106,7 @@ A manual run's deadline is the least of 120 minutes after the request and 15 min
 | `private.settle_market_refresh_request`        | worker  | End a running run.                                          |
 | `private.dead_letter_market_refresh_request`   | worker  | The retries-exhausted state.                                |
 
-Ten helpers are granted to no role. Every function is `security definer` with an empty search path. Each web door starts with the active Member pair and answers `actor_forbidden` without writing. `packages/database/src/client.ts` refuses a web method on the worker runtime and the reverse. `private.apply_market_company_signals` appends one openness change row when it changes a company's score, while it holds the company row.
+Eleven helpers are granted to no role. Every function is `security definer` with an empty search path. Each web door starts with the active Member pair and answers `actor_forbidden` without writing. `packages/database/src/client.ts` refuses a web method on the worker runtime and the reverse. `private.apply_market_company_signals` appends one openness change row when it changes a company's score, while it holds the company row.
 
 ## Locks
 
@@ -124,6 +125,7 @@ The request and open doors take the advisory lock, then close overdue runs (the 
 ## Known gaps
 
 - No screen calls the web doors.
+- `scheduled_run_pending` holds until the cron opens the day. If the cron never runs, or the refresh gate is off so that it opens no row, manual refresh waits until the next UTC day.
 - The web cannot see the worker's gate. With the refresh gate off an admitted run is recorded `failed` with `configuration_unavailable` and no spend.
 - The headcount backfill is not part of a manual run.
 - A change that happens between two runs belongs to neither.

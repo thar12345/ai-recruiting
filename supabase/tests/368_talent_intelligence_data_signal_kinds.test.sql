@@ -240,6 +240,12 @@ create function pg_temp.cnt(p_company integer) returns text language sql as $fun
       || ':' || (select pg_catalog.count(*) from app.market_signal_changes
         where market_company_id = %1$L)::text$q$, pg_temp.tid(p_company)))
 $function$;
+-- The reasons of the change rows that match a filter, in the order they were written.
+create function pg_temp.reasons(p_filter text) returns text language sql as $function$
+  select pg_temp.q('select pg_catalog.string_agg(change_row.reason, '','' order by change_row.ctid)
+    from app.market_signal_changes as change_row where ' || p_filter)
+$function$;
+grant execute on function pg_temp.reasons(text) to public;
 grant execute on function pg_temp.mc(integer, text, integer, date),
   pg_temp.sg(integer, integer, text, text, date, boolean, date, text, text, date),
   pg_temp.fp(integer), pg_temp.rules(), pg_temp.policy(), pg_temp.rd(integer),
@@ -254,7 +260,7 @@ grant execute on function pg_temp.mc(integer, text, integer, date),
 
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261129184629'
-    and revision.minimum_runtime_revision = '20261127081500'
+    and revision.minimum_runtime_revision = '20261129184629'
     and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor');
 select has_function('private', 'market_signal_enrichment_json', array['uuid', 'date'],
@@ -318,7 +324,7 @@ select is((select pg_catalog.count(*)::integer from (values
 -- The twelve policy settings
 -- ---------------------------------------------------------------------------
 
-select is((select pg_catalog.jsonb_object_agg(setting.key, setting.value)
+select is(pg_temp.q($q$select pg_catalog.jsonb_object_agg(setting.key, setting.value)::text
   from app.talent_intelligence_policy_versions as policy_row,
     pg_catalog.jsonb_each(pg_catalog.to_jsonb(policy_row)) as setting(key, value)
   where policy_row.version_number = 1
@@ -328,7 +334,7 @@ select is((select pg_catalog.jsonb_object_agg(setting.key, setting.value)
       'market_function_shrinking_min_team_headcount', 'market_function_shrinking_min_gap_percent',
       'market_hiring_slowdown_average_months', 'market_hiring_slowdown_min_drop_percent',
       'market_hiring_slowdown_min_average_open_jobs', 'market_hiring_slowdown_strength_level',
-      'market_enrichment_fresh_days')),
+      'market_enrichment_fresh_days')$q$)::pg_catalog.jsonb,
   '{"market_recent_raise_months": 6, "market_recent_raise_strength_level": 2,
     "market_function_shrinking_months": 6, "market_function_shrinking_min_decline_percent": 15,
     "market_function_shrinking_high_decline_percent": 30,
@@ -337,10 +343,10 @@ select is((select pg_catalog.jsonb_object_agg(setting.key, setting.value)
     "market_hiring_slowdown_min_drop_percent": 50, "market_hiring_slowdown_min_average_open_jobs": 10,
     "market_hiring_slowdown_strength_level": 1, "market_enrichment_fresh_days": 62}'::pg_catalog.jsonb,
   'version 1 reads the twelve defaults');
-select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
+select is(pg_temp.q($q$select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.setting_key || ':'
     || limit_row.minimum || ':' || limit_row.maximum, ',' order by limit_row.ordinal)
   from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal between 16 and 27),
+  where limit_row.ordinal between 16 and 27$q$),
   '16:market_recent_raise_months:1:36,17:market_recent_raise_strength_level:1:3,'
   || '18:market_function_shrinking_months:3:24,19:market_function_shrinking_min_decline_percent:1:100,'
   || '20:market_function_shrinking_high_decline_percent:1:100,'
@@ -350,8 +356,8 @@ select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.se
   || '25:market_hiring_slowdown_min_average_open_jobs:1:100000,'
   || '26:market_hiring_slowdown_strength_level:1:3,27:market_enrichment_fresh_days:31:365',
   'the twelve limits are rows 16 to 27');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
-  where limit_row.ordinal <= 27), 27, 'twenty-seven settings can be changed');
+select is(pg_temp.q('select pg_catalog.count(*) from private.talent_intelligence_policy_limits() as limit_row where limit_row.ordinal <= 27'), '27',
+  'twenty-seven settings can be changed');
 select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_catalog.format(
       $q$insert into app.talent_intelligence_policy_versions (version_number, origin, %I)
         values (900, 'migration', %s)$q$, attempt.column_name, attempt.value)),
@@ -448,9 +454,9 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
       'market_signals_function_check', 'market_signals_function_required_check',
       'autonomous_sourcing_searches_market_kinds_check')
     and constraint_row.convalidated), 5, 'the five checks are validated');
-select like(pg_catalog.pg_get_indexdef(
+select matches(pg_catalog.pg_get_indexdef(
     'app.market_signals_one_open_rule_key'::pg_catalog.regclass),
-  '%UNIQUE%(market_company_id, kind, function_key) NULLS NOT DISTINCT%WHERE%origin%data_rule%ended_on IS NULL%',
+  'UNIQUE.*\(market_company_id, kind, function_key\) NULLS NOT DISTINCT.*WHERE.*origin.*data_rule.*ended_on IS NULL',
   'the open rule key is over the company, kind and function, with a missing function one value');
 
 select pg_temp.mc(2);
@@ -758,9 +764,7 @@ select is(pg_temp.sigs(5),
   || 'function_shrinking:sales:high:' || pg_temp.today()::text || ':-:true',
   'each team has its own open signal, dated that day and live');
 select is(pg_temp.sc(5), '0:-', 'the company scores zero and a high team signal armed no queue-first stamp');
-select is((select pg_catalog.string_agg(change_row.reason, ',')
-  from app.market_signal_changes as change_row
-  where change_row.market_company_id = pg_temp.tid(5)), 'rule_true,rule_true',
+select is(pg_temp.reasons(pg_catalog.format('change_row.market_company_id = %L', pg_temp.tid(5))), 'rule_true,rule_true',
   'and the change log holds one rule_true for each');
 select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.string_agg(signal_row.dedupe_key, ',' order by signal_row.dedupe_key)
   from app.market_signals as signal_row where signal_row.market_company_id = %L$q$, pg_temp.tid(5))),
@@ -783,22 +787,16 @@ select is(pg_temp.sigs(5),
   'function_shrinking:engineering:medium:' || pg_temp.today()::text || ':-:true,'
   || 'function_shrinking:sales:high:' || pg_temp.today()::text || ':' || pg_temp.today()::text || ':false',
   'sales ended today and engineering stays open and live');
-select is((select pg_catalog.string_agg(change_row.reason, ',' order by change_row.ctid)
-  from app.market_signal_changes as change_row
-  where change_row.market_signal_id = pg_temp.sid(5, 'sales')), 'rule_true,no_longer_true',
+select is(pg_temp.reasons(pg_catalog.format('change_row.market_signal_id = %L', pg_temp.sid(5, 'sales'))), 'rule_true,no_longer_true',
   'sales has one rule_true and one no_longer_true');
-select is((select pg_catalog.string_agg(change_row.reason, ',')
-  from app.market_signal_changes as change_row
-  where change_row.market_signal_id = pg_temp.sid(5, 'engineering')), 'rule_true',
+select is(pg_temp.reasons(pg_catalog.format('change_row.market_signal_id = %L', pg_temp.sid(5, 'engineering'))), 'rule_true',
   'and engineering has only its rule_true');
 -- Engineering's data goes stale: it ends as data_stale.
 select is(pg_temp.ap(5, pg_temp.der(0, '[]'::jsonb,
     pg_temp.e('function_shrinking', 'stale', null, null, 'engineering'))),
   '{"outcome":"applied","gained_count":0,"lost_count":1,"openness_score":0}'::jsonb,
   'a team whose data went stale is applied with one loss');
-select is((select pg_catalog.string_agg(change_row.reason, ',' order by change_row.ctid)
-  from app.market_signal_changes as change_row
-  where change_row.market_signal_id = pg_temp.sid(5, 'engineering')), 'rule_true,data_stale',
+select is(pg_temp.reasons(pg_catalog.format('change_row.market_signal_id = %L', pg_temp.sid(5, 'engineering'))), 'rule_true,data_stale',
   'and it ended as data_stale');
 select is(pg_temp.sc(5), '0:-', 'the score is still zero');
 
