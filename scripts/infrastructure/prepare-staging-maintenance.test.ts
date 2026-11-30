@@ -106,6 +106,10 @@ function fixture(
             url.pathname === "/v1/projects/prj_web/rollback/dpl_bootweb",
         );
         posts.push(url.pathname);
+        if (fault === "rollback_refused")
+          return new Response('{"error":{"code":"synthetic"}}', {
+            status: 400,
+          });
         const runtime = url.pathname.includes("prj_worker") ? "worker" : "web";
         canonical[runtime] =
           runtime === "worker" ? "dpl_bootworker" : "dpl_bootweb";
@@ -485,6 +489,24 @@ test("will not overwrite a raced web deployment after workflows entered maintena
     "/v1/projects/prj_worker/rollback/dpl_bootworker",
   ]);
   assert.equal(f.canonical.worker, "dpl_bootworker");
+});
+test("a refused routing request names the runtime and HTTP status without moving traffic", async () => {
+  const f = fixture("rollback_refused");
+  await assert.rejects(
+    prepareStagingMaintenance(request, env, f.ports),
+    /^Error: staging_maintenance_preparation_failed:workflow_routing_http_400$/u,
+  );
+  assert.deepEqual(f.posts, [
+    "/v1/projects/prj_worker/rollback/dpl_bootworker",
+  ]);
+  assert.notEqual(f.canonical.worker, "dpl_bootworker");
+});
+test("a raced canonical deployment names the routing confirmation stage", async () => {
+  const f = fixture("race");
+  await assert.rejects(
+    prepareStagingMaintenance(request, env, f.ports),
+    /:web_routing_identity$/u,
+  );
 });
 test("ambiguous routing acknowledgement is not retried; a fresh identity-checked run resumes partial maintenance", async () => {
   const f = fixture("lost_ack");
