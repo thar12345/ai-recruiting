@@ -36,6 +36,7 @@ export type MarketRefreshFailureCode =
 export const marketRefreshDecisions = [
   "admissible",
   "already_running",
+  "scheduled_run_pending",
   "rate_limited",
   "nothing_to_refresh",
   "cap_too_low",
@@ -45,6 +46,7 @@ export type MarketRefreshDecision = (typeof marketRefreshDecisions)[number];
 export const marketRefreshRequestOutcomes = [
   "queued",
   "already_running",
+  "scheduled_run_pending",
   "rate_limited",
   "nothing_to_refresh",
   "cap_too_low",
@@ -166,6 +168,11 @@ export type MarketRefreshChangeKind = (typeof marketRefreshChangeKinds)[number];
 export const marketRefreshManualDeadlineMinutes = 120;
 /** A scheduled run's deadline is this many minutes after the end of its UTC day. */
 export const marketRefreshScheduledGraceMinutes = 30;
+/**
+ * The UTC minute of the day at which the 03:37 cron opens the day's scheduled run. A manual request is
+ * refused from then until the day has a scheduled run, so a manual run never starts under the cron.
+ */
+export const marketRefreshScheduledOpenUtcMinute = 3 * 60 + 37;
 /** The most rows one list of a run's changes carries. */
 export const marketRefreshChangeListLimit = 500;
 /** The most runs one page of the run list carries. */
@@ -210,8 +217,10 @@ export function estimateMarketRefreshCostMicroUsd(
 }
 
 export type MarketRefreshRequestFacts = Readonly<{
-  /** A queued or running run of either trigger exists. */
+  /** A queued or running run of either trigger exists and is not past its deadline. */
   activeRun: boolean;
+  /** It is 03:37 UTC or later and the day has no scheduled run yet. */
+  scheduledRunPending: boolean;
   manualRunsToday: number;
   manualDailyLimit: number;
   companyCount: number;
@@ -229,6 +238,7 @@ export function decideMarketRefreshRequest(
   facts: MarketRefreshRequestFacts,
 ): MarketRefreshDecision {
   if (facts.activeRun) return "already_running";
+  if (facts.scheduledRunPending) return "scheduled_run_pending";
   if (facts.manualRunsToday >= facts.manualDailyLimit) return "rate_limited";
   if (facts.companyCount === 0 && facts.newsTaskCount === 0) {
     return "nothing_to_refresh";

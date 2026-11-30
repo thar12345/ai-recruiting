@@ -246,6 +246,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.career_facts_walks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.chat_pilot_members",
       "disposition": "exported"
     },

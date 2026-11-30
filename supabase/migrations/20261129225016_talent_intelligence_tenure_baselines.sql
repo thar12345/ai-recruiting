@@ -998,7 +998,7 @@ $check$;
 -- refuses it until the web build of this release is deployed, the window the earlier policy migrations
 -- accepted.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129225016', '20261127081500', null);
+values ('20261129225016', '20261129184629', null);
 
 reset search_path;
 reset role;

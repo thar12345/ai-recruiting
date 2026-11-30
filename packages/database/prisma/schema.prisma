@@ -4194,9 +4194,14 @@ model person_employment_stints {
   @@unique([person_id, ordinal], map: "person_employment_stints_ordinal_key")
   @@unique([person_id, source, source_index], map: "person_employment_stints_source_key")
   @@index([market_company_id], map: "person_employment_stints_company_idx", where: raw("(market_company_id IS NOT NULL)"))
-  @@index([id], map: "person_employment_stints_linked_idx", where: raw("(link_status = 'linked'::text)"))
-  @@index([employer_domain], map: "person_employment_stints_unlinked_domain_idx", where: raw("((link_status <> 'linked'::text) AND (employer_domain IS NOT NULL))"))
-  @@index([provider, provider_company_id], map: "person_employment_stints_unlinked_provider_idx", where: raw("((link_status <> 'linked'::text) AND (provider_company_id IS NOT NULL))"))
+  @@schema("app")
+}
+
+model career_facts_walks {
+  walk       String   @id
+  after_id   String?  @db.Uuid
+  updated_at DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
   @@schema("app")
 }
 

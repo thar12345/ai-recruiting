@@ -221,46 +221,46 @@ begin
        order by point_row.observed_on asc
        limit 1)
     ) as neighbour),
-  team_months as (
-    select company_row.company_id, month_row.function_key, month_row.period_month,
-      month_row.observed_on, month_row.headcount, month_row.label_count
-    from company_rows as company_row
-    cross join lateral (
-      select team_row.function_key, team_row.period_month,
-        pg_catalog.max(team_row.observed_on) as observed_on,
-        pg_catalog.sum(team_row.headcount) as headcount,
-        pg_catalog.count(*) as label_count
-      from private.latest_market_company_function_headcount(company_row.company_id) as team_row
-      where exists (
-        select 1 from pair_rows as pair_row
-        where pair_row.company_id = company_row.company_id
-          and pair_row.function_key = team_row.function_key)
-      group by team_row.function_key, team_row.period_month
-    ) as month_row),
-  month_rows as (
-    select distinct pair_row.company_id, neighbour.function_key, neighbour.period_month,
-      neighbour.observed_on, neighbour.headcount, neighbour.label_count
+  pair_function_rows as (
+    select distinct pair_row.company_id, pair_row.function_key
     from pair_rows as pair_row
+    where pair_row.function_key is not null),
+  month_rows as (
+    select pair_function_row.company_id, picked.function_key, picked.period_month,
+      picked.observed_on, picked.headcount, picked.label_count
+    from pair_function_rows as pair_function_row
     cross join lateral (
-      (select month_row.function_key, month_row.period_month, month_row.observed_on,
-         month_row.headcount, month_row.label_count
-       from team_months as month_row
-       where month_row.company_id = pair_row.company_id
-         and month_row.function_key = pair_row.function_key
-         and month_row.observed_on <= pair_row.as_of
-       order by month_row.observed_on desc, month_row.period_month desc
-       limit 1)
-      union all
-      (select month_row.function_key, month_row.period_month, month_row.observed_on,
-         month_row.headcount, month_row.label_count
-       from team_months as month_row
-       where month_row.company_id = pair_row.company_id
-         and month_row.function_key = pair_row.function_key
-         and month_row.observed_on > pair_row.as_of
-       order by month_row.observed_on asc, month_row.period_month asc
-       limit 1)
-    ) as neighbour
-    where pair_row.function_key is not null)
+      -- The series of one requested team of one company is read once, as the months of its labels summed,
+      -- and each day asked of that pair looks only inside it.
+      with team_months as (
+        select team_row.function_key, team_row.period_month,
+          pg_catalog.max(team_row.observed_on) as observed_on,
+          pg_catalog.sum(team_row.headcount) as headcount,
+          pg_catalog.count(*) as label_count
+        from private.latest_market_company_function_headcount(pair_function_row.company_id) as team_row
+        where team_row.function_key = pair_function_row.function_key
+        group by team_row.function_key, team_row.period_month)
+      select distinct neighbour.function_key, neighbour.period_month, neighbour.observed_on,
+        neighbour.headcount, neighbour.label_count
+      from pair_rows as pair_row
+      cross join lateral (
+        (select month_row.function_key, month_row.period_month, month_row.observed_on,
+           month_row.headcount, month_row.label_count
+         from team_months as month_row
+         where month_row.observed_on <= pair_row.as_of
+         order by month_row.observed_on desc, month_row.period_month desc
+         limit 1)
+        union all
+        (select month_row.function_key, month_row.period_month, month_row.observed_on,
+           month_row.headcount, month_row.label_count
+         from team_months as month_row
+         where month_row.observed_on > pair_row.as_of
+         order by month_row.observed_on asc, month_row.period_month asc
+         limit 1)
+      ) as neighbour
+      where pair_row.company_id = pair_function_row.company_id
+        and pair_row.function_key = pair_function_row.function_key
+    ) as picked)
   select 'loaded'::text,
     pg_catalog.jsonb_build_object(
       'policyVersion', policy_record.version_number,
@@ -415,7 +415,7 @@ $check$;
 -- refuses it until the web build of this release is deployed, the window the two earlier policy migrations
 -- accepted.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261129214918', '20261127081500', null);
+values ('20261129214918', '20261129184629', null);
 
 reset search_path;
 reset role;

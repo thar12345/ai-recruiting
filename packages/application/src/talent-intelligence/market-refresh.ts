@@ -63,7 +63,10 @@ export type MarketRefreshEstimate = Readonly<{
   remainingMicroUsd: number;
   manualRunsToday: number;
   manualDailyLimit: number;
+  /** A queued or running run that is not past its deadline. */
   activeRun: MarketRefreshActiveRun | null;
+  /** It is 03:37 UTC or later and the day has no scheduled run yet, so a manual run waits for it. */
+  scheduledRunPending: boolean;
   decision: MarketRefreshDecision;
 }>;
 
@@ -158,6 +161,7 @@ export type RequestMarketRefreshResult =
   | Readonly<{
       outcome:
         | "already_running"
+        | "scheduled_run_pending"
         | "rate_limited"
         | "nothing_to_refresh"
         | "cap_too_low";
@@ -349,6 +353,7 @@ export async function estimateMarketRefresh(
     manualRunsToday: result.estimate.manualRunsToday,
     newsTaskCount: result.estimate.newsTaskCount,
     remainingMicroUsd: result.estimate.remainingMicroUsd,
+    scheduledRunPending: result.estimate.scheduledRunPending,
   });
   if (derived !== result.estimate.decision) {
     throw new Error("market_refresh_estimate_mismatch");

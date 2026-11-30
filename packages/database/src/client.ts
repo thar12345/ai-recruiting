@@ -6397,15 +6397,6 @@ export function createDatabase(
         ...arguments_,
       );
     },
-    readMarketCompanyEnrichment: async (
-      ...arguments_: Parameters<
-        MarketCompanyEnrichmentWorkerPort["readMarketCompanyEnrichment"]
-      >
-    ) => {
-      if (closed || options.runtime !== "worker")
-        throw new RuntimeDatabaseError();
-      return marketCompanyEnrichment.readMarketCompanyEnrichment(...arguments_);
-    },
     loadMarketCompanyAsOfHistories: async (
       ...arguments_: Parameters<
         MarketCompanyAsOfWorkerPort["loadMarketCompanyAsOfHistories"]
@@ -6459,6 +6450,24 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return personCareerFacts.readUnlinkedEmployerCounts(...arguments_);
+    },
+    readCareerFactsWalk: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["readCareerFactsWalk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.readCareerFactsWalk(...arguments_);
+    },
+    advanceCareerFactsWalk: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["advanceCareerFactsWalk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.advanceCareerFactsWalk(...arguments_);
     },
     claimTenureBaselineGroups: async (
       ...arguments_: Parameters<

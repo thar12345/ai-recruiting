@@ -170,6 +170,7 @@ model company_brain_versions {
 
 model person_profile_snapshots {
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people?
+  person_career_facts person_career_facts?
 
   @@schema("app")
 }
@@ -392,7 +393,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    32,
+    33,
   );
   const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
   assert.doesNotThrow(() => verify(checked, sanitized, sanitized));
