@@ -186,6 +186,7 @@ import type {
   MarketSignalPort,
   MarketSignalScreensPort,
   AutonomousSourcingCyclePanelPort,
+  AutonomousSourcingFitJudgeWorkerPort,
   AutonomousSourcingPersonaCycleWorkerPort,
   AutonomousSourcingPersonaModePort,
   AutonomousSourcingPersonaRunWorkerPort,
@@ -374,6 +375,7 @@ import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sou
 import {
   createAutonomousSourcingBriefRepository,
   createAutonomousSourcingCyclePanelRepository,
+  createAutonomousSourcingFitJudgeRepository,
   createAutonomousSourcingPersonaCycleRepository,
   createAutonomousSourcingPersonaModeRepository,
   createAutonomousSourcingPersonaRunWorkerRepository,
@@ -643,6 +645,7 @@ export interface Database
     AutonomousSourcingRolePersonaReadPort,
     AutonomousSourcingRolePersonaEditPort,
     AutonomousSourcingPersonaCycleWorkerPort,
+    AutonomousSourcingFitJudgeWorkerPort,
     AutonomousSourcingCyclePanelPort,
     AutonomousSourcingPersonaRunWorkerPort,
     AutonomousSourcingPersonaSearchPlanPort,
@@ -1316,6 +1319,10 @@ export function createDatabase(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
+  const autonomousSourcingFitJudge = createAutonomousSourcingFitJudgeRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const autonomousSourcingCyclePanel =
     createAutonomousSourcingCyclePanelRepository(
       executeMemberAccessQuery,
@@ -5767,6 +5774,78 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingPersonaCycle.loadAutonomousSourcingPersonaCycleWriter(
+        ...arguments_,
+      );
+    },
+    pinAutonomousSourcingFitJudgePrompt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingFitJudgeWorkerPort["pinAutonomousSourcingFitJudgePrompt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingFitJudge.pinAutonomousSourcingFitJudgePrompt(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingFitJudgeStage: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingFitJudgeWorkerPort["loadAutonomousSourcingFitJudgeStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingFitJudge.loadAutonomousSourcingFitJudgeStage(
+        ...arguments_,
+      );
+    },
+    planAutonomousSourcingFitJudgements: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingFitJudgeWorkerPort["planAutonomousSourcingFitJudgements"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingFitJudge.planAutonomousSourcingFitJudgements(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingFitJudgement: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingFitJudgeWorkerPort["beginAutonomousSourcingFitJudgement"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingFitJudge.beginAutonomousSourcingFitJudgement(
+        ...arguments_,
+      );
+    },
+    settleAutonomousSourcingFitJudgement: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingFitJudgeWorkerPort["settleAutonomousSourcingFitJudgement"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingFitJudge.settleAutonomousSourcingFitJudgement(
+        ...arguments_,
+      );
+    },
+    closeAutonomousSourcingFitJudgeStage: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingFitJudgeWorkerPort["closeAutonomousSourcingFitJudgeStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingFitJudge.closeAutonomousSourcingFitJudgeStage(
         ...arguments_,
       );
     },
