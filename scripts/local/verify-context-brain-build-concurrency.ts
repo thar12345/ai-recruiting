@@ -28,7 +28,10 @@ export type ContextBrainBuildFixture = Readonly<{
   memberId: string;
   authUserId: string;
 }>;
-type CreateFixture = (owner: Client) => Promise<ContextBrainBuildFixture>;
+type CreateFixture = (
+  owner: Client,
+  companyId?: string,
+) => Promise<ContextBrainBuildFixture>;
 
 function localClient(name: string): Client {
   return new Client({
@@ -54,6 +57,56 @@ const publishSql =
 const withdrawSql =
   "select private.withdraw_context_brain_versions($1::uuid[])::jsonb as value";
 
+/**
+ * Why a case failed, as a name and numbers only: never a statement, an id or a fact. A SQLSTATE, a
+ * contender that did not block or failed, or the outcome codes and counts of an assertion.
+ */
+class LaneError extends Error {
+  constructor(readonly reason: string) {
+    super("Context brain build lane failed.");
+  }
+}
+
+function sqlstateOf(error: unknown): string {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  return typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code)
+    ? code
+    : "none";
+}
+
+function plain(value: unknown): string {
+  if (value === null || typeof value === "number" || typeof value === "boolean")
+    return String(value);
+  if (typeof value === "string")
+    return /^[a-z_]{1,40}$/u.test(value) ? value : "text";
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    return entries.map(([key, entry]) => `${key}=${plain(entry)}`).join(",");
+  }
+  return "other";
+}
+
+export function contextBrainBuildLaneReason(error: unknown): string {
+  if (error instanceof LaneError) return error.reason;
+  if (error instanceof assert.AssertionError)
+    return `assertion:got(${plain(error.actual)}):want(${plain(error.expected)})`;
+  return `error:${sqlstateOf(error)}:${error instanceof Error ? error.name : typeof error}`;
+}
+
+/** Runs one case and names it when it fails. */
+async function lane(name: string, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    throw new LaneError(
+      `case=${name} reason=${contextBrainBuildLaneReason(error)}`,
+    );
+  }
+}
+
 async function blocked(owner: Client, pid: number) {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
@@ -64,7 +117,7 @@ async function blocked(owner: Client, pid: number) {
     if (state.rows[0]?.blocked) return;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  throw new Error("Context brain build contender did not block.");
+  throw new LaneError("contender_not_blocked");
 }
 
 async function backendPid(connection: Client): Promise<number> {
@@ -119,7 +172,7 @@ async function race(
   const lost = await waiting;
   if ("error" in lost) {
     await second.query("rollback").catch(() => undefined);
-    throw new Error("Context brain build contender failed.");
+    throw new LaneError(`contender_failed:${sqlstateOf(lost.error)}`);
   }
   await second.query("commit");
   return { winner, loser: lost.value };
@@ -173,10 +226,11 @@ const researchUrl = (company: string) =>
  */
 export async function createLocalContextBrainBuildFixture(
   owner: Client,
+  companyId: string = randomUUID(),
 ): Promise<ContextBrainBuildFixture> {
   const auth = randomUUID();
   const member = randomUUID();
-  const company = randomUUID();
+  const company = companyId;
   const brain = randomUUID();
   const version = randomUUID();
   const item = randomUUID();
@@ -227,6 +281,15 @@ export async function createLocalContextBrainBuildFixture(
     throw error;
   }
   return { companyId: company, memberId: member, authUserId: auth };
+}
+
+/**
+ * An id that sorts before every random one. The sweep walks every active Company that has research
+ * or a fact, in id order, up to its limit, so on a database other lanes have used the Company a sweep
+ * case is about must come first to be reached and to be the one the two sweeps meet at.
+ */
+function lowestCompanyId(): string {
+  return `00000000-0000-4000-8000-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 }
 
 /** A build request an extraction would have written, so the trigger door finds its event. */
@@ -509,7 +572,7 @@ export async function verifyContextBrainBuildRaces(
     ]);
 
     // Eight triggers at once for one Company.
-    {
+    await lane("eight_triggers", async () => {
       const fixture = await createFixture(owner);
       const events: Readonly<{ eventId: string; recordId: string }>[] = [];
       for (let index = 0; index < contenders.length; index += 1)
@@ -537,10 +600,10 @@ export async function verifyContextBrainBuildRaces(
         requestCount: 8,
         versions: 0,
       });
-    }
+    });
 
     // Two runs claim one build.
-    {
+    await lane("two_claims", async () => {
       const fixture = await createFixture(owner);
       const queued = await asRuntime(
         first,
@@ -567,10 +630,10 @@ export async function verifyContextBrainBuildRaces(
       const state = await buildState(owner, fixture);
       assert.equal(state.composing, 1);
       assert.equal(state.queued, 0);
-    }
+    });
 
     // A trigger against the settlement of the composing build, settled first.
-    {
+    await lane("settle_then_trigger", async () => {
       const fixture = await createFixture(owner);
       const build = await composingBuild(owner, first, fixture);
       const result = await race(
@@ -586,10 +649,10 @@ export async function verifyContextBrainBuildRaces(
       assert.equal(state.published, 1);
       assert.equal(state.queued, 1);
       assert.equal(state.versions, 1);
-    }
+    });
 
     // The same pair, the trigger first.
-    {
+    await lane("trigger_then_settle", async () => {
       const fixture = await createFixture(owner);
       const build = await composingBuild(owner, first, fixture);
       const result = await race(
@@ -609,11 +672,11 @@ export async function verifyContextBrainBuildRaces(
       assert.equal(state.composing, 0);
       assert.equal(state.published + state.superseded, 1);
       assert.equal(state.versions, state.published);
-    }
+    });
 
     // Two sweeps for a Company that is due.
-    {
-      const fixture = await createFixture(owner);
+    await lane("two_sweeps", async () => {
+      const fixture = await createFixture(owner, lowestCompanyId());
       const result = await race(
         owner,
         first,
@@ -634,10 +697,10 @@ export async function verifyContextBrainBuildRaces(
       const state = await buildState(owner, fixture);
       assert.equal(state.total, 1);
       assert.equal(state.queued, 1);
-    }
+    });
 
     // Two first publications of one Brain.
-    {
+    await lane("two_first_publications", async () => {
       const fixture = await createFixture(owner);
       await brainOf(owner, first, fixture);
       const result = await race(
@@ -655,10 +718,10 @@ export async function verifyContextBrainBuildRaces(
         current: 1,
         lockVersion: 1,
       });
-    }
+    });
 
     // A publication against the withdrawal of the live version, the publication first.
-    {
+    await lane("publish_then_withdraw", async () => {
       const fixture = await createFixture(owner);
       await brainOf(owner, first, fixture);
       const live = await asRuntime(
@@ -687,10 +750,10 @@ export async function verifyContextBrainBuildRaces(
         current: 2,
         lockVersion: 2,
       });
-    }
+    });
 
     // The same pair, the withdrawal first.
-    {
+    await lane("withdraw_then_publish", async () => {
       const fixture = await createFixture(owner);
       await brainOf(owner, first, fixture);
       const live = await asRuntime(
@@ -718,7 +781,7 @@ export async function verifyContextBrainBuildRaces(
         current: null,
         lockVersion: 2,
       });
-    }
+    });
   } finally {
     for (const connection of [first, second, ...contenders, owner]) {
       await connection.query("rollback").catch(() => undefined);
@@ -741,7 +804,11 @@ if (
   process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 )
-  main().catch(() => {
-    console.error("Context brain build concurrency failed.");
+  main().catch((error: unknown) => {
+    console.error(
+      error instanceof LaneError
+        ? `Context brain build concurrency failed: ${error.reason}.`
+        : `Context brain build concurrency failed: reason=${contextBrainBuildLaneReason(error)}.`,
+    );
     process.exitCode = 1;
   });
