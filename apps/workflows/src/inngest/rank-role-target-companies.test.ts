@@ -98,6 +98,8 @@ function store(
     pending?: readonly string[];
     approved?: boolean;
     publish?: "stored" | "unchanged";
+    followUp?: boolean;
+    retriggersSeen?: number;
   } = {},
 ) {
   const pending = options.pending ?? [id(801), id(802), id(803)];
@@ -105,10 +107,12 @@ function store(
     async (command: { requestIds: readonly string[]; set: unknown }) =>
       command.set === null
         ? ({
+            followUpRequested: options.followUp ?? false,
             outcome: "settled",
             settledCount: command.requestIds.length,
           } as const)
         : ({
+            followUpRequested: options.followUp ?? false,
             outcome: options.publish ?? "stored",
             setId: id(60),
             setNumber: 1,
@@ -154,6 +158,7 @@ function store(
       current: null,
       outcome: "loaded" as const,
       pendingRequestIds: pending,
+      retriggersSeen: options.retriggersSeen ?? 0,
       settings: {
         policyVersion: 1,
         policyVersionId: policyId,
@@ -277,6 +282,22 @@ describe("rank role target companies", () => {
     });
   });
 
+  it("hands the retriggers its state read saw to the publish and reports the follow-up the database wrote", async () => {
+    const { database, publish } = store({ followUp: true, retriggersSeen: 2 });
+    const result = await workflow(database).execute({ events: [event(1)] });
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({ retriggersSeen: 2 }),
+    );
+    expect(result.result).toMatchObject({
+      followUpRequested: true,
+      outcome: "stored",
+    });
+    const log = logged.find(
+      (entry) => entry.message === "role_target_ranking_step",
+    );
+    expect(log?.fields).toMatchObject({ follow_up_requested: true });
+  });
+
   it("reads nothing and publishes nothing when no request is pending", async () => {
     const { database, doors, publish } = store({ pending: [] });
     const result = await workflow(database).execute({ events: [event(1)] });
@@ -334,6 +355,7 @@ describe("rank role target companies", () => {
       "candidates",
       "entries",
       "excluded",
+      "follow_up_requested",
       "outcome",
       "role_id",
       "set_number",

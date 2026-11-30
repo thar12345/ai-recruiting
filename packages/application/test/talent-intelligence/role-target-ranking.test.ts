@@ -109,6 +109,7 @@ function state(
     current: null,
     outcome: "loaded",
     pendingRequestIds: requestIds,
+    retriggersSeen: 0,
     settings: {
       policyVersion: 1,
       policyVersionId: policyId,
@@ -321,6 +322,7 @@ async function fixture(
       if (command.set !== null) publishedSets.push(command.set);
       return (
         options.publish ?? {
+          followUpRequested: false,
           outcome: "stored" as const,
           setId: uuid(60),
           setNumber: 1,
@@ -459,7 +461,11 @@ describe("rankRoleTargetCompanies", () => {
   it("settles every request without a set when the brief is not ready or the Role is unavailable", async () => {
     const notReady = await fixture({
       briefInputs: briefInputs({ approved: null }),
-      publish: { outcome: "settled", settledCount: 2 },
+      publish: {
+        followUpRequested: false,
+        outcome: "settled",
+        settledCount: 2,
+      },
     });
     await expect(run(notReady.dependencies)).resolves.toMatchObject({
       outcome: "brief_not_ready",
@@ -473,13 +479,18 @@ describe("rankRoleTargetCompanies", () => {
       kind: "brief_not_ready",
       policyVersionId: null,
       requestIds,
+      retriggersSeen: 0,
       roleId,
       set: null,
     });
     expect(notReady.doors.readRoleTargetCandidates).not.toHaveBeenCalled();
     const gone = await fixture({
       briefRead: "role_not_found",
-      publish: { outcome: "settled", settledCount: 2 },
+      publish: {
+        followUpRequested: false,
+        outcome: "settled",
+        settledCount: 2,
+      },
     });
     await expect(run(gone.dependencies)).resolves.toMatchObject({
       outcome: "role_unavailable",
@@ -528,6 +539,7 @@ describe("rankRoleTargetCompanies", () => {
         excluded: 0,
         unavailableForAll: expect.any(Number),
       },
+      followUpRequested: false,
       outcome: "stored",
       setId: uuid(60),
       setNumber: 1,
@@ -745,6 +757,7 @@ describe("rankRoleTargetCompanies", () => {
     const first = await fixture();
     const second = await fixture({
       publish: {
+        followUpRequested: false,
         outcome: "unchanged",
         setId: uuid(60),
         setNumber: 3,
@@ -760,6 +773,49 @@ describe("rankRoleTargetCompanies", () => {
     expect(second.publishedSets[0]!.inputsFingerprint).toBe(
       first.publishedSets[0]!.inputsFingerprint,
     );
+  });
+
+  it("gives the publish door the retriggers its state read saw, and reports a follow-up the database wrote", async () => {
+    const ranked = await fixture({ state: state({ retriggersSeen: 3 }) });
+    await run(ranked.dependencies);
+    expect(ranked.doors.publishRoleTargetRecommendations).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "ranked",
+        requestIds,
+        retriggersSeen: 3,
+      }),
+    );
+    const followed = await fixture({
+      publish: {
+        followUpRequested: true,
+        outcome: "stored",
+        setId: uuid(60),
+        setNumber: 2,
+        settledCount: 2,
+      },
+      state: state({ retriggersSeen: 0 }),
+    });
+    await expect(run(followed.dependencies)).resolves.toMatchObject({
+      followUpRequested: true,
+      outcome: "stored",
+    });
+    const settled = await fixture({
+      briefInputs: briefInputs({ approved: null }),
+      publish: { followUpRequested: true, outcome: "settled", settledCount: 2 },
+      state: state({ retriggersSeen: 5 }),
+    });
+    await expect(run(settled.dependencies)).resolves.toMatchObject({
+      followUpRequested: true,
+      outcome: "brief_not_ready",
+    });
+    expect(settled.doors.publishRoleTargetRecommendations).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "brief_not_ready", retriggersSeen: 5 }),
+    );
+    const idle = await fixture({ state: state({ pendingRequestIds: [] }) });
+    await expect(run(idle.dependencies)).resolves.toMatchObject({
+      followUpRequested: false,
+      outcome: "nothing_pending",
+    });
   });
 
   it("throws, and settles nothing, when a door refuses what it was sent", async () => {

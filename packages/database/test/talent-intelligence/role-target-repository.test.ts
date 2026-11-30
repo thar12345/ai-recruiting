@@ -630,6 +630,7 @@ describe("the state", () => {
     },
     outcome: "loaded",
     pendingRequestIds: [ids.request1, ids.request2],
+    retriggersSeen: 3,
     settingsJson: settings(),
     ...overrides,
   });
@@ -647,6 +648,7 @@ describe("the state", () => {
       },
       outcome: "loaded",
       pendingRequestIds: [ids.request1, ids.request2],
+      retriggersSeen: 3,
       settings: { policyVersion: 1, policyVersionId: ids.policy },
     });
     expect(
@@ -702,6 +704,7 @@ describe("the state", () => {
         currentJson: null,
         outcome: "role_not_found",
         pendingRequestIds: null,
+        retriggersSeen: null,
         settingsJson: null,
       },
     ]);
@@ -715,6 +718,10 @@ describe("the state", () => {
       [stateRow({ settingsJson: settings({ role_target_list_limit: "50" }) })],
       [stateRow({ settingsJson: settings({ role_target_list_limit: -1 }) })],
       [stateRow({ pendingRequestIds: [ids.request1, ids.request1] })],
+      [stateRow({ retriggersSeen: -1 })],
+      [stateRow({ retriggersSeen: null })],
+      [stateRow({ retriggersSeen: "3" })],
+      [stateRow({ pendingRequestIds: [], retriggersSeen: 1 })],
       [stateRow({ currentJson: { setId: ids.set1 } })],
       [
         stateRow({
@@ -730,6 +737,16 @@ describe("the state", () => {
           currentJson: null,
           outcome: "role_not_found",
           pendingRequestIds: [],
+          retriggersSeen: null,
+          settingsJson: null,
+        },
+      ],
+      [
+        {
+          currentJson: null,
+          outcome: "role_not_found",
+          pendingRequestIds: null,
+          retriggersSeen: 0,
           settingsJson: null,
         },
       ],
@@ -951,17 +968,25 @@ describe("the publish door", () => {
     kind: "ranked" as const,
     policyVersionId: ids.policy,
     requestIds: [ids.request1, ids.request2],
+    retriggersSeen: 3,
     roleId: ids.role,
     set: set as never,
   };
 
   it("sends the set as one document with the requests and answers stored with its number", async () => {
     const { execute, port } = repository([
-      { outcome: "stored", setId: ids.set2, setNumber: 2, settledCount: 2 },
+      {
+        followUpRequested: false,
+        outcome: "stored",
+        setId: ids.set2,
+        setNumber: 2,
+        settledCount: 2,
+      },
     ]);
     await expect(
       port.publishRoleTargetRecommendations(ranked),
     ).resolves.toEqual({
+      followUpRequested: false,
       outcome: "stored",
       setId: ids.set2,
       setNumber: 2,
@@ -975,8 +1000,10 @@ describe("the publish door", () => {
       "uuid",
       "jsonb",
       "uuid",
+      "int4",
     ]);
     expect(sent(execute)[1]).toEqual([ids.request1, ids.request2]);
+    expect(sent(execute)[6]).toBe(3);
     const document = JSON.parse(sent(execute)[4] as string) as Record<
       string,
       unknown
@@ -1004,7 +1031,13 @@ describe("the publish door", () => {
 
   it("settles without a set and refuses a set that does not belong to its kind", async () => {
     const { execute, port } = repository([
-      { outcome: "settled", setId: null, setNumber: null, settledCount: 1 },
+      {
+        followUpRequested: true,
+        outcome: "settled",
+        setId: null,
+        setNumber: null,
+        settledCount: 1,
+      },
     ]);
     await expect(
       port.publishRoleTargetRecommendations({
@@ -1012,10 +1045,15 @@ describe("the publish door", () => {
         kind: "brief_not_ready",
         policyVersionId: null,
         requestIds: [ids.request1],
+        retriggersSeen: 0,
         roleId: ids.role,
         set: null,
       }),
-    ).resolves.toEqual({ outcome: "settled", settledCount: 1 });
+    ).resolves.toEqual({
+      followUpRequested: true,
+      outcome: "settled",
+      settledCount: 1,
+    });
     expect(sent(execute)[4]).toBeNull();
     for (const bad of [
       { ...ranked, set: null },
@@ -1027,6 +1065,9 @@ describe("the publish door", () => {
         requestIds: Array.from({ length: 1001 }, () => ids.request1),
       },
       { ...ranked, requestIds: ["nope"] },
+      { ...ranked, retriggersSeen: -1 },
+      { ...ranked, retriggersSeen: 1.5 },
+      { ...ranked, retriggersSeen: undefined as never },
     ]) {
       await expect(port.publishRoleTargetRecommendations(bad)).rejects.toThrow(
         "database unavailable",
@@ -1038,31 +1079,84 @@ describe("the publish door", () => {
   it("answers the refusals bare and reads unchanged with the current set", async () => {
     for (const outcome of ["role_not_found", "invalid_request"]) {
       const { port } = repository([
-        { outcome, setId: null, setNumber: null, settledCount: null },
+        {
+          followUpRequested: null,
+          outcome,
+          setId: null,
+          setNumber: null,
+          settledCount: null,
+        },
       ]);
       await expect(
         port.publishRoleTargetRecommendations(ranked),
       ).resolves.toEqual({ outcome });
     }
     const { port } = repository([
-      { outcome: "unchanged", setId: ids.set1, setNumber: 1, settledCount: 0 },
+      {
+        followUpRequested: true,
+        outcome: "unchanged",
+        setId: ids.set1,
+        setNumber: 1,
+        settledCount: 0,
+      },
     ]);
     await expect(
       port.publishRoleTargetRecommendations(ranked),
     ).resolves.toMatchObject({
+      followUpRequested: true,
       outcome: "unchanged",
       setNumber: 1,
     });
     for (const row of [
-      { outcome: "stored", setId: null, setNumber: null, settledCount: 1 },
-      { outcome: "settled", setId: ids.set1, setNumber: null, settledCount: 1 },
       {
+        followUpRequested: false,
+        outcome: "stored",
+        setId: null,
+        setNumber: null,
+        settledCount: 1,
+      },
+      {
+        followUpRequested: false,
+        outcome: "settled",
+        setId: ids.set1,
+        setNumber: null,
+        settledCount: 1,
+      },
+      {
+        followUpRequested: null,
         outcome: "role_not_found",
         setId: null,
         setNumber: null,
         settledCount: 0,
       },
-      { outcome: "stored", setId: ids.set1, setNumber: 0, settledCount: 1 },
+      {
+        followUpRequested: false,
+        outcome: "role_not_found",
+        setId: null,
+        setNumber: null,
+        settledCount: null,
+      },
+      {
+        followUpRequested: false,
+        outcome: "stored",
+        setId: ids.set1,
+        setNumber: 0,
+        settledCount: 1,
+      },
+      {
+        followUpRequested: null,
+        outcome: "stored",
+        setId: ids.set1,
+        setNumber: 1,
+        settledCount: 1,
+      },
+      {
+        followUpRequested: "yes",
+        outcome: "settled",
+        setId: null,
+        setNumber: null,
+        settledCount: 1,
+      },
     ]) {
       const bad = repository([row]);
       await expect(
@@ -1366,6 +1460,7 @@ describe("the client's runtime guards", () => {
         kind: "role_unavailable",
         policyVersionId: null,
         requestIds: [],
+        retriggersSeen: 0,
         roleId: ids.role,
         set: null,
       }),

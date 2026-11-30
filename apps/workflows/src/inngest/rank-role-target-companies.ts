@@ -88,6 +88,7 @@ export function createRankRoleTargetCompanies(
             candidates: result.counts.candidates,
             entries: result.counts.entries,
             excluded: result.counts.excluded,
+            follow_up_requested: result.followUpRequested,
             outcome: result.outcome,
             role_id: roleId,
             set_number: result.setNumber,

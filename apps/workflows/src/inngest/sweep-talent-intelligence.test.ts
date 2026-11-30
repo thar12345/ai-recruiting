@@ -146,6 +146,7 @@ function doors(
         current: null,
         outcome: "loaded",
         pendingRequestIds: [],
+        retriggersSeen: 0,
         settings: {
           policyVersion: 1,
           policyVersionId: uuid(7),

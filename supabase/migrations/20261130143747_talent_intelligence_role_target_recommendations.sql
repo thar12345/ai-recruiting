@@ -25,9 +25,15 @@ set search_path = '';
 --
 -- Requests. A ranking is requested by a job (the study completing, the hourly sweep) or by a Member. At most
 -- one request per Role is pending within sixty minutes; a request that finds one answers already_pending with
--- its id and writes nothing. A new request writes its row and one outbox event in one transaction. One run of
--- the worker settles every pending request it read, so several triggers for one Role cost one rebuild, and a
--- run that fails leaves its requests pending for the next.
+-- its id and counts the trigger on that request (a retrigger count, with the reason and Member of the latest,
+-- a Member's kept) and writes no row. A new request writes its row and one outbox event in one transaction.
+-- One run of the worker settles every pending request it read, so several triggers for one Role cost one
+-- rebuild, and a run that fails leaves its requests pending for the next. A trigger that found a request
+-- pending after the run had read its state would be lost when the run settles on the older inputs, so the
+-- state door tells the run how many retriggers it saw (retriggers_seen), the publish door is given that count
+-- back, and when the requests it settles now carry more, it writes a follow-up request in the same
+-- transaction (with the reason and Member of the retrigger, a Member's first), so the Role is ranked again.
+-- A retrigger the run saw was covered by its reads; the counts only grow, so the comparison cannot repeat.
 --
 -- The sweep walks the Roles from a cursor kept in the database (app.role_target_ranking_cursors), a window of
 -- keys at a time, so a walk over more Roles than one run reads resumes where it stopped. Reading a window does
@@ -559,6 +565,9 @@ create table app.role_target_ranking_requests (
   settled_at timestamptz,
   settled_outcome text,
   settled_set_id uuid,
+  retrigger_count integer not null default 0,
+  retrigger_reason text,
+  retrigger_member_id uuid,
   constraint role_target_ranking_requests_pkey primary key (id),
   constraint role_target_ranking_requests_key_key unique (idempotency_key),
   constraint role_target_ranking_requests_role_fkey
@@ -568,6 +577,8 @@ create table app.role_target_ranking_requests (
   constraint role_target_ranking_requests_set_fkey
     foreign key (settled_set_id)
     references app.role_target_recommendation_sets (id) on delete restrict,
+  constraint role_target_ranking_requests_retrigger_member_fkey
+    foreign key (retrigger_member_id) references app.members (id) on delete restrict,
   constraint role_target_ranking_requests_reason_check check (
     reason in (
       'first', 'brief_changed', 'study_completed', 'feeders_tracked', 'outcomes_changed',
@@ -582,13 +593,26 @@ create table app.role_target_ranking_requests (
   constraint role_target_ranking_requests_settled_check check (
     (settled_at is null) = (settled_outcome is null)),
   constraint role_target_ranking_requests_set_check check (
-    coalesce(settled_outcome in ('stored', 'unchanged'), false) = (settled_set_id is not null))
+    coalesce(settled_outcome in ('stored', 'unchanged'), false) = (settled_set_id is not null)),
+  constraint role_target_ranking_requests_retrigger_check check (
+    retrigger_count >= 0
+    and (retrigger_count = 0) = (retrigger_reason is null)
+    and (retrigger_reason is null or retrigger_reason in (
+      'first', 'brief_changed', 'study_completed', 'feeders_tracked', 'outcomes_changed',
+      'openness_changed', 'member'))
+    and coalesce(retrigger_reason = 'member', false) = (retrigger_member_id is not null))
 );
 
 comment on table app.role_target_ranking_requests is
   'PRO-762. A request for a ranking of one Role and why it was made. At most one per Role is pending within sixty minutes: a request that finds one writes nothing, and one run of the worker settles every request it read, with the set it stored, the current set it found unchanged, or none when the brief was not ready. Written only by the request and publish doors. No personal data.';
 comment on column app.role_target_ranking_requests.idempotency_key is
   'PRO-762. The caller''s key, prefixed auto: for a job and member:<member id>: for a Member, so a retry of one call finds its request.';
+comment on column app.role_target_ranking_requests.retrigger_count is
+  'PRO-762. How many triggers found this request pending and were answered already_pending. It only grows. A run reads the sum over its pending requests with its state and gives it back when it settles them; a larger sum then means a trigger arrived after the run read its state, and the publish door writes a follow-up request so that trigger is not lost.';
+comment on column app.role_target_ranking_requests.retrigger_reason is
+  'PRO-762. The reason of the latest trigger that found this request pending, or member when any did; null with no retrigger. The follow-up request takes it.';
+comment on column app.role_target_ranking_requests.retrigger_member_id is
+  'PRO-762. The Member whose refresh was among those that found this request pending; set exactly when retrigger_reason is member.';
 comment on column app.role_target_ranking_requests.settled_set_id is
   'PRO-762. The set a stored request created, or the current set an unchanged request was found equal to.';
 
@@ -936,7 +960,8 @@ as $function$
 $function$;
 
 -- The one place a ranking is requested, under the Role's advisory key: the replay of the key, the request
--- that is already pending within sixty minutes, then the row and the outbox event that wakes the worker, in
+-- that is already pending within sixty minutes (which counts the trigger on itself, so a run that settles it
+-- can tell one arrived after it read its state), then the row and the outbox event that wakes the worker, in
 -- one transaction. A stale pending request never holds a new one back; the run settles stale ones too.
 create function private.queue_role_target_ranking_request(
   p_role_id uuid,
@@ -985,6 +1010,13 @@ begin
   order by request_row.requested_at desc, request_row.id desc
   limit 1;
   if pending_record.id is not null then
+    update app.role_target_ranking_requests as request_row set
+      retrigger_count = request_row.retrigger_count + 1,
+      retrigger_reason = case when request_row.retrigger_reason = 'member'
+        then request_row.retrigger_reason else p_reason end,
+      retrigger_member_id = case when request_row.retrigger_reason = 'member'
+        then request_row.retrigger_member_id else p_member_id end
+    where request_row.id = pending_record.id;
     return query select 'already_pending'::text, pending_record.id;
     return;
   end if;
@@ -1027,6 +1059,59 @@ begin
     return;
   end;
   return query select 'requested'::text, new_id;
+end
+$function$;
+
+-- Asks for a ranking again when a trigger found a request pending after the run that settled it had read its
+-- state: the requests of the Role with the given ids that were settled by this transaction (so a request
+-- settled earlier is never looked at again) carry a retrigger count above the one the run was given with its
+-- state. The follow-up takes the reason and Member of a retrigger, a Member's first, and is keyed by the request
+-- it follows, so one settled request follows up once. It goes through private.queue_role_target_ranking_request,
+-- so a request that was made after the run's read and is still pending answers already_pending and no second
+-- one is written. The caller holds the Role's advisory key. True when a follow-up request was written.
+create function private.role_target_follow_up_request(
+  p_role_id uuid,
+  p_request_ids uuid[],
+  p_retriggers_seen integer,
+  p_correlation_id uuid
+)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+declare
+  late_record record;
+  retriggers_now bigint;
+  queued record;
+begin
+  select coalesce(pg_catalog.sum(request_row.retrigger_count), 0) into retriggers_now
+  from app.role_target_ranking_requests as request_row
+  where request_row.id = any (p_request_ids)
+    and request_row.role_id = p_role_id
+    and request_row.settled_at = pg_catalog.transaction_timestamp();
+  if retriggers_now <= p_retriggers_seen then
+    return false;
+  end if;
+  select request_row.id, request_row.retrigger_reason, request_row.retrigger_member_id
+  into late_record
+  from app.role_target_ranking_requests as request_row
+  where request_row.id = any (p_request_ids)
+    and request_row.role_id = p_role_id
+    and request_row.settled_at = pg_catalog.transaction_timestamp()
+    and request_row.retrigger_count > 0
+  order by (request_row.retrigger_reason = 'member') desc, request_row.requested_at desc, request_row.id desc
+  limit 1;
+  if late_record.id is null then
+    return false;
+  end if;
+  select queue_row.* into queued
+  from private.queue_role_target_ranking_request(
+    p_role_id, late_record.retrigger_reason, late_record.retrigger_member_id,
+    'followup:' || late_record.id::text, p_correlation_id
+  ) as queue_row;
+  return queued.outcome = 'requested';
 end
 $function$;
 
@@ -1777,11 +1862,16 @@ end
 $function$;
 
 -- What a run needs to start: the Role's pending requests (every unsettled one, the oldest first, at most a
--- thousand), the current set's number and fingerprint, and the settings of the current policy (the eleven of the
--- ranking and the three of the company as of rules) with its version. A Role that is gone is role_not_found. Takes no lock and writes nothing.
+-- thousand), how many retriggers those requests carry (the count the run gives back to the publish door, so a
+-- trigger that arrives after this read is not lost), the current set's number and fingerprint, and the
+-- settings of the current policy (the eleven of the ranking and the three of the company as of rules) with
+-- its version. A Role that is gone is role_not_found. Takes no lock and writes nothing.
 -- Outcomes: loaded, role_not_found.
 create function private.load_role_target_ranking_state(p_role_id uuid)
-returns table (outcome text, pending_request_ids uuid[], current_json jsonb, settings_json jsonb)
+returns table (
+  outcome text, pending_request_ids uuid[], retriggers_seen integer, current_json jsonb,
+  settings_json jsonb
+)
 language plpgsql
 stable
 security definer
@@ -1790,21 +1880,29 @@ as $function$
 #variable_conflict use_column
 declare
   policy_record app.talent_intelligence_policy_versions%rowtype;
+  pending_ids uuid[];
+  retriggers integer;
 begin
   if p_role_id is null
     or not exists (select 1 from app.roles as role_row where role_row.id = p_role_id)
   then
-    return query select 'role_not_found'::text, null::uuid[], null::jsonb, null::jsonb;
+    return query select 'role_not_found'::text, null::uuid[], null::integer, null::jsonb, null::jsonb;
     return;
   end if;
   policy_record := private.current_talent_intelligence_policy();
-  return query select 'loaded'::text,
-    array(
-      select request_row.id
-      from app.role_target_ranking_requests as request_row
-      where request_row.role_id = p_role_id and request_row.settled_at is null
-      order by request_row.requested_at, request_row.id
-      limit 1000),
+  select
+    coalesce(pg_catalog.array_agg(pending_row.id order by pending_row.requested_at, pending_row.id),
+      '{}'::uuid[]),
+    coalesce(pg_catalog.sum(pending_row.retrigger_count), 0)::integer
+  into pending_ids, retriggers
+  from (
+    select request_row.id, request_row.requested_at, request_row.retrigger_count
+    from app.role_target_ranking_requests as request_row
+    where request_row.role_id = p_role_id and request_row.settled_at is null
+    order by request_row.requested_at, request_row.id
+    limit 1000
+  ) as pending_row;
+  return query select 'loaded'::text, pending_ids, retriggers,
     (select pg_catalog.jsonb_build_object(
         'setId', set_row.id,
         'setNumber', set_row.set_number,
@@ -2071,7 +2169,10 @@ $function$;
 -- is not exactly what the rules produce is refused with nothing written. A valid set is stored under the next
 -- number (the Role's highest plus one, under the lock, so numbers never restart) with its entries, and the
 -- given requests settle as stored with its id. For `brief_not_ready` and `role_unavailable` no set is given
--- and the requests settle without one. Returns how many requests were settled.
+-- and the requests settle without one. Returns how many requests were settled. The caller gives back the
+-- retriggers count its state read returned (p_retriggers_seen): when the requests this call settles carry more
+-- (a trigger found one pending after the run read its state), a follow-up request is written in the same
+-- transaction, for every outcome but role_unavailable, and follow_up_requested says so.
 -- Outcomes: stored, unchanged, settled, role_not_found, invalid_request.
 create function private.publish_role_target_recommendations(
   p_role_id uuid,
@@ -2079,9 +2180,12 @@ create function private.publish_role_target_recommendations(
   p_outcome text,
   p_policy_version_id uuid,
   p_set jsonb,
-  p_correlation_id uuid
+  p_correlation_id uuid,
+  p_retriggers_seen integer
 )
-returns table (outcome text, set_id uuid, set_number integer, settled_count integer)
+returns table (
+  outcome text, set_id uuid, set_number integer, settled_count integer, follow_up_requested boolean
+)
 language plpgsql
 volatile
 security definer
@@ -2095,8 +2199,10 @@ declare
   new_id uuid := pg_catalog.gen_random_uuid();
   new_number integer;
   settled integer;
+  follow_up boolean;
 begin
   if p_role_id is null or p_correlation_id is null or p_outcome is null
+    or p_retriggers_seen is null or p_retriggers_seen < 0
     or p_outcome not in ('ranked', 'brief_not_ready', 'role_unavailable')
     or p_request_ids is null
     or (pg_catalog.cardinality(p_request_ids) > 0
@@ -2109,11 +2215,13 @@ begin
     or (p_outcome = 'ranked') <> (p_set is not null and pg_catalog.jsonb_typeof(p_set) = 'object')
     or (p_outcome = 'ranked') <> (p_policy_version_id is not null)
   then
-    return query select 'invalid_request'::text, null::uuid, null::integer, null::integer;
+    return query select 'invalid_request'::text, null::uuid, null::integer, null::integer,
+      null::boolean;
     return;
   end if;
   if not exists (select 1 from app.roles as role_row where role_row.id = p_role_id) then
-    return query select 'role_not_found'::text, null::uuid, null::integer, null::integer;
+    return query select 'role_not_found'::text, null::uuid, null::integer, null::integer,
+      null::boolean;
     return;
   end if;
   perform pg_catalog.pg_advisory_xact_lock(
@@ -2125,7 +2233,12 @@ begin
     where request_row.id = any (p_request_ids)
       and request_row.role_id = p_role_id and request_row.settled_at is null;
     get diagnostics settled = row_count;
-    return query select 'settled'::text, null::uuid, null::integer, settled;
+    follow_up := false;
+    if p_outcome = 'brief_not_ready' then
+      follow_up := private.role_target_follow_up_request(
+        p_role_id, p_request_ids, p_retriggers_seen, p_correlation_id);
+    end if;
+    return query select 'settled'::text, null::uuid, null::integer, settled, follow_up;
     return;
   end if;
 
@@ -2142,7 +2255,10 @@ begin
     where request_row.id = any (p_request_ids)
       and request_row.role_id = p_role_id and request_row.settled_at is null;
     get diagnostics settled = row_count;
-    return query select 'unchanged'::text, current_record.id, current_record.set_number, settled;
+    follow_up := private.role_target_follow_up_request(
+      p_role_id, p_request_ids, p_retriggers_seen, p_correlation_id);
+    return query select 'unchanged'::text, current_record.id, current_record.set_number, settled,
+      follow_up;
     return;
   end if;
 
@@ -2152,7 +2268,8 @@ begin
   if policy_record.id is null
     or private.role_target_set_problem(p_role_id, p_set, policy_record) is not null
   then
-    return query select 'invalid_request'::text, null::uuid, null::integer, null::integer;
+    return query select 'invalid_request'::text, null::uuid, null::integer, null::integer,
+      null::boolean;
     return;
   end if;
 
@@ -2191,7 +2308,9 @@ begin
   where request_row.id = any (p_request_ids)
     and request_row.role_id = p_role_id and request_row.settled_at is null;
   get diagnostics settled = row_count;
-  return query select 'stored'::text, new_id, new_number, settled;
+  follow_up := private.role_target_follow_up_request(
+    p_role_id, p_request_ids, p_retriggers_seen, p_correlation_id);
+  return query select 'stored'::text, new_id, new_number, settled, follow_up;
 end
 $function$;
 
@@ -2385,7 +2504,9 @@ comment on function private.role_target_market_company_exclusion(uuid, uuid, uui
 comment on function private.role_target_settings_json(app.talent_intelligence_policy_versions) is
   'PRO-762. The eleven target ranking settings and the three company as of settings its stage and early join rules read, by column name, and the id and number of the policy version. Helper, granted to no runtime.';
 comment on function private.queue_role_target_ranking_request(uuid, text, uuid, text, uuid) is
-  'PRO-762. The one place a ranking is requested, under the Role''s advisory key: the replay of the key, the request already pending within sixty minutes, then the row and the outbox event in one transaction. Helper, granted to no runtime.';
+  'PRO-762. The one place a ranking is requested, under the Role''s advisory key: the replay of the key, the request already pending within sixty minutes (the trigger is counted on it as a retrigger), then the row and the outbox event in one transaction. Helper, granted to no runtime.';
+comment on function private.role_target_follow_up_request(uuid, uuid[], integer, uuid) is
+  'PRO-762. Asks for a ranking again when the requests a run has just settled carry more retriggers than the run was told of with its state, with the reason and Member of a retrigger, through the queue helper and keyed by the request it follows. True when a follow-up request was written. The caller holds the Role''s advisory key. Helper, granted to no runtime.';
 comment on function private.role_target_watch_json(uuid, timestamp with time zone) is
   'PRO-762. What the sweep needs to know about one Role: a pending request, the current set with its listed companies and their openness, the latest usable study, when the last settled request was made, when the newest outcome event was projected and whether an untracked feeder is now tracked. Helper, granted to no runtime.';
 comment on function private.role_target_set_problem(uuid, jsonb, app.talent_intelligence_policy_versions) is
@@ -2403,11 +2524,11 @@ comment on function private.walk_role_target_ranking_roles(integer) is
 comment on function private.advance_role_target_ranking_walk(uuid, uuid, integer, boolean) is
   'PRO-762. Worker only. Moves the walk''s cursor past a window the caller has processed, only when the cursor still holds the key the window was read from, and counts a lap when the window ended it. Outcomes: advanced, stale, busy, invalid_request.';
 comment on function private.load_role_target_ranking_state(uuid) is
-  'PRO-762. Worker only. A Role''s pending requests, its current set''s number and fingerprint and the eleven settings of the current policy. Takes no lock and writes nothing. Outcomes: loaded, role_not_found.';
+  'PRO-762. Worker only. A Role''s pending requests, how many retriggers they carry, its current set''s number and fingerprint and the settings of the current policy. Takes no lock and writes nothing. Outcomes: loaded, role_not_found.';
 comment on function private.read_role_target_candidates(uuid, text[], jsonb, text) is
   'PRO-762. Worker only. The client''s market company, the brief''s texts resolved, the study''s feeders resolved, and the open companies of the client''s industry for a function, each company with its name, tracking status and whether the client or an exclusion covers it; no domain is returned. Takes no lock and writes nothing. Outcomes: read, role_not_found, invalid_request.';
-comment on function private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid) is
-  'PRO-762. Worker only. Stores a ranked set under the next number, or answers unchanged for a fingerprint equal to the current set''s, or settles requests without a set; settles only the given requests of the Role that are unsettled; refuses a set that is not exactly what the rules produce with nothing written. Outcomes: stored, unchanged, settled, role_not_found, invalid_request.';
+comment on function private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid, integer) is
+  'PRO-762. Worker only. Stores a ranked set under the next number, or answers unchanged for a fingerprint equal to the current set''s, or settles requests without a set; settles only the given requests of the Role that are unsettled; when those carry more retriggers than the run was told of with its state, writes a follow-up request in the same transaction; refuses a set that is not exactly what the rules produce with nothing written. Outcomes: stored, unchanged, settled, role_not_found, invalid_request.';
 comment on function private.load_role_target_recommendations(uuid) is
   'PRO-762. Worker only. The current set of a Role with its entries, reasons and hints, and the state of its requests. Takes no lock and writes nothing. Outcomes: loaded, role_not_found.';
 comment on function private.load_role_target_recommendation_changes(uuid) is
@@ -2430,6 +2551,7 @@ revoke all privileges on function
   private.role_target_market_company_exclusion(uuid, uuid, uuid, text, text),
   private.role_target_settings_json(app.talent_intelligence_policy_versions),
   private.queue_role_target_ranking_request(uuid, text, uuid, text, uuid),
+  private.role_target_follow_up_request(uuid, uuid[], integer, uuid),
   private.role_target_watch_json(uuid, timestamp with time zone),
   private.role_target_set_problem(uuid, jsonb, app.talent_intelligence_policy_versions),
   private.role_target_set_json(app.role_target_recommendation_sets),
@@ -2440,7 +2562,7 @@ revoke all privileges on function
   private.advance_role_target_ranking_walk(uuid, uuid, integer, boolean),
   private.load_role_target_ranking_state(uuid),
   private.read_role_target_candidates(uuid, text[], jsonb, text),
-  private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid),
+  private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid, integer),
   private.load_role_target_recommendations(uuid),
   private.load_role_target_recommendation_changes(uuid),
   private.request_role_target_ranking_for_member(uuid, uuid, uuid, text, uuid),
@@ -2461,7 +2583,7 @@ grant execute on function
   private.advance_role_target_ranking_walk(uuid, uuid, integer, boolean),
   private.load_role_target_ranking_state(uuid),
   private.read_role_target_candidates(uuid, text[], jsonb, text),
-  private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid),
+  private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid, integer),
   private.load_role_target_recommendations(uuid),
   private.load_role_target_recommendation_changes(uuid)
 to provena_worker;
@@ -2594,7 +2716,8 @@ begin
     if function_signature.function_name in (
         'request_role_target_ranking', 'request_role_target_ranking_for_member',
         'walk_role_target_ranking_roles', 'advance_role_target_ranking_walk',
-        'publish_role_target_recommendations', 'queue_role_target_ranking_request')
+        'publish_role_target_recommendations', 'queue_role_target_ranking_request',
+        'role_target_follow_up_request')
       and function_signature.volatility <> 'v'
     then
       raise exception 'A target ranking write door is not volatile: %', function_signature.signature;
@@ -2663,7 +2786,7 @@ begin
 end
 $check$;
 
--- Additive: eleven defaulted policy columns, four tables, an index on the outcome record and twenty-six
+-- Additive: eleven defaulted policy columns, four tables, an index on the outcome record and twenty-seven
 -- functions, and the role study's companies read now resolves the brief's texts through the shared helper
 -- with the same answer. The worker build of this release is the only caller of the worker doors, and it also
 -- calls the openness door for the first time, which an older worker never does, so the worker's minimum moves

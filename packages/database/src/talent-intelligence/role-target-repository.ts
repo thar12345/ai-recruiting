@@ -131,6 +131,7 @@ const watchListedKeys = [
 const stateKeys = [
   "outcome",
   "pendingRequestIds",
+  "retriggersSeen",
   "currentJson",
   "settingsJson",
 ] as const;
@@ -186,7 +187,13 @@ const companyKeys = [
   "trackingStatus",
   "exclusion",
 ] as const;
-const publishKeys = ["outcome", "setId", "setNumber", "settledCount"] as const;
+const publishKeys = [
+  "outcome",
+  "setId",
+  "setNumber",
+  "settledCount",
+  "followUpRequested",
+] as const;
 const loadKeys = ["outcome", "setJson", "stateJson"] as const;
 const changesRowKeys = ["outcome", "changesJson"] as const;
 const setKeys = [
@@ -493,6 +500,7 @@ function readState(rows: unknown): LoadRoleTargetRankingStatePortResult {
   if (outcome === "role_not_found") {
     if (
       row.pendingRequestIds !== null ||
+      row.retriggersSeen !== null ||
       row.currentJson !== null ||
       row.settingsJson !== null
     ) {
@@ -517,10 +525,13 @@ function readState(rows: unknown): LoadRoleTargetRankingStatePortResult {
       setNumber: readBounded(record.setNumber, 1, 2_147_483_647),
     });
   }
+  const retriggersSeen = readBounded(row.retriggersSeen, 0, 2_147_483_647);
+  if (pending.length === 0 && retriggersSeen !== 0) fail();
   return Object.freeze({
     current,
     outcome,
     pendingRequestIds: Object.freeze(pending),
+    retriggersSeen,
     settings: readSettings(row.settingsJson),
   });
 }
@@ -664,6 +675,7 @@ function readPublish(
         0,
         roleTargetRequestIdMaximum,
       ),
+      followUpRequested: readBoolean(row.followUpRequested),
     });
   }
   if (row.setId !== null || row.setNumber !== null) fail();
@@ -675,9 +687,10 @@ function readPublish(
         0,
         roleTargetRequestIdMaximum,
       ),
+      followUpRequested: readBoolean(row.followUpRequested),
     });
   }
-  if (row.settledCount !== null) fail();
+  if (row.settledCount !== null || row.followUpRequested !== null) fail();
   return Object.freeze({ outcome });
 }
 
@@ -1111,6 +1124,7 @@ export function createRoleTargetRepository(
         const roleId = requireUuid(command.roleId);
         const rows = await execute`
           select loaded.outcome, loaded.pending_request_ids as "pendingRequestIds",
+            loaded.retriggers_seen as "retriggersSeen",
             loaded.current_json as "currentJson", loaded.settings_json as "settingsJson"
           from private.load_role_target_ranking_state(${roleId}::pg_catalog.uuid) as loaded
         `;
@@ -1183,13 +1197,20 @@ export function createRoleTargetRepository(
             ? null
             : requireUuid(command.policyVersionId);
         const set = command.set === null ? null : serializeSet(command.set);
+        const retriggersSeen = requireInteger(
+          command.retriggersSeen,
+          0,
+          2_147_483_647,
+        );
         const rows = await execute`
           select published.outcome, published.set_id as "setId",
-            published.set_number as "setNumber", published.settled_count as "settledCount"
+            published.set_number as "setNumber", published.settled_count as "settledCount",
+            published.follow_up_requested as "followUpRequested"
           from private.publish_role_target_recommendations(
             ${roleId}::pg_catalog.uuid, ${requestIds}::pg_catalog.uuid[],
             ${kind}::pg_catalog.text, ${policyVersionId}::pg_catalog.uuid,
-            ${set}::pg_catalog.jsonb, ${correlationId}::pg_catalog.uuid) as published
+            ${set}::pg_catalog.jsonb, ${correlationId}::pg_catalog.uuid,
+            ${retriggersSeen}::pg_catalog.int4) as published
         `;
         return readPublish(rows);
       }),

@@ -139,6 +139,11 @@ export type LoadRoleTargetRankingStatePortResult =
   | Readonly<{
       outcome: "loaded";
       pendingRequestIds: readonly string[];
+      /**
+       * How many triggers had found those requests pending when the state was read. The run gives it back
+       * when it settles them, and a larger count then means a trigger arrived after the read.
+       */
+      retriggersSeen: number;
       current: Readonly<{
         setId: string;
         setNumber: number;
@@ -223,6 +228,8 @@ export type PublishRoleTargetRecommendationsCommand = Readonly<{
   policyVersionId: string | null;
   /** The set; null unless `kind` is `ranked`. */
   set: RoleTargetPublishedSet | null;
+  /** The retriggers the state read returned for these requests. */
+  retriggersSeen: number;
   correlationId: string;
 }>;
 
@@ -232,8 +239,14 @@ export type PublishRoleTargetRecommendationsPortResult =
       setId: string;
       setNumber: number;
       settledCount: number;
+      /** A trigger found a request pending after the state was read, so the database asked for another ranking. */
+      followUpRequested: boolean;
     }>
-  | Readonly<{ outcome: "settled"; settledCount: number }>
+  | Readonly<{
+      outcome: "settled";
+      settledCount: number;
+      followUpRequested: boolean;
+    }>
   | Readonly<{ outcome: "role_not_found" | "invalid_request" }>;
 
 export type RoleTargetEntryView = Readonly<{
@@ -501,6 +514,8 @@ export type RankRoleTargetCompaniesResult = Readonly<{
   setNumber: number | null;
   /** How many requests this run settled. */
   settledCount: number;
+  /** Whether it left a follow-up request for a trigger that arrived after it read its state. */
+  followUpRequested: boolean;
   counts: Readonly<{
     entries: number;
     candidates: number;
@@ -637,8 +652,11 @@ function publishedSetOf(
  * the latest usable study (used only when usable and made for this brief, else the list says it is thin),
  * the candidates, how open each is for the team, how people from each fared, and each company's history,
  * ranks them by the domain's rules and publishes the answer with every request it read. A set whose inputs
- * equal the current set's is answered `unchanged` by the database and stores nothing. A door that refuses
- * what this function sent is a defect and throws, so the requests stay pending for the next run.
+ * equal the current set's is answered `unchanged` by the database and stores nothing. The state it read says
+ * how many triggers had found the requests pending; the publish door is given that count back and, when the
+ * requests carry more, asks for another ranking in the same transaction, because a trigger that arrived
+ * after the state was read is not in what this run ranked. A door that refuses what this function sent is a
+ * defect and throws, so the requests stay pending for the next run.
  */
 export async function rankRoleTargetCompanies(
   dependencies: RankRoleTargetCompaniesDependencies,
@@ -651,6 +669,7 @@ export async function rankRoleTargetCompanies(
   if (state.outcome === "role_not_found") {
     return Object.freeze({
       counts: emptyRunCounts,
+      followUpRequested: false,
       outcome: "role_unavailable" as const,
       setId: null,
       setNumber: null,
@@ -660,6 +679,7 @@ export async function rankRoleTargetCompanies(
   if (state.pendingRequestIds.length === 0) {
     return Object.freeze({
       counts: emptyRunCounts,
+      followUpRequested: false,
       outcome: "nothing_pending" as const,
       setId: null,
       setNumber: null,
@@ -680,6 +700,7 @@ export async function rankRoleTargetCompanies(
       kind,
       policyVersionId: null,
       requestIds: state.pendingRequestIds,
+      retriggersSeen: state.retriggersSeen,
       roleId: command.roleId,
       set: null,
     });
@@ -688,6 +709,7 @@ export async function rankRoleTargetCompanies(
     }
     return Object.freeze({
       counts: emptyRunCounts,
+      followUpRequested: published.followUpRequested,
       outcome: kind,
       setId: null,
       setNumber: null,
@@ -897,6 +919,7 @@ export async function rankRoleTargetCompanies(
     kind: "ranked",
     policyVersionId: state.settings.policyVersionId,
     requestIds: state.pendingRequestIds,
+    retriggersSeen: state.retriggersSeen,
     roleId: command.roleId,
     set: publishedSetOf(ranking, {
       briefFingerprint: brief.brief.fingerprint,
@@ -920,6 +943,7 @@ export async function rankRoleTargetCompanies(
       excluded,
       unavailableForAll: ranking.unavailableParts.length,
     }),
+    followUpRequested: published.followUpRequested,
     outcome: published.outcome,
     setId: published.setId,
     setNumber: published.setNumber,

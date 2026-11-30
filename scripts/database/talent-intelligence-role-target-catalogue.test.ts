@@ -172,7 +172,7 @@ const doors = [
     expected: roleTargetPublishOutcomes,
     name: "publish_role_target_recommendations",
     signature:
-      "publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid)",
+      "publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid, integer)",
   },
   {
     expected: roleTargetReadOutcomes,
@@ -226,6 +226,10 @@ test("the request table's reasons and settle outcomes are the domain's", async (
   assert.deepEqual(
     listAfter(sql, "settled_outcome is null\n    or settled_outcome in"),
     [...roleTargetSettleOutcomes],
+  );
+  assert.deepEqual(
+    listAfter(sql, "(retrigger_reason is null or retrigger_reason in"),
+    [...roleTargetRequestReasons],
   );
   assert.deepEqual(
     roleTargetAutoRequestReasons,

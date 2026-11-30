@@ -7,7 +7,7 @@ A Role's recommendations are a ranked list of the market companies worth sourcin
 ### Request
 
 1. A job calls `private.request_role_target_ranking`. A Member calls `private.request_role_target_ranking_for_member`. Both go through `private.queue_role_target_ranking_request` under the advisory key `role-target-ranking:<role id>`.
-2. It answers a replayed key first, then `already_pending` when an unsettled request of the Role is younger than 60 minutes. Otherwise it writes the request row and the outbox event `provena/role-target-ranking.requested.v1` in one transaction.
+2. It answers a replayed key first, then `already_pending` when an unsettled request of the Role is younger than 60 minutes. That answer writes no row, but it counts the trigger on the pending request (`retrigger_count`, with the reason of the latest trigger and the Member of a Member's, whose reason stays). Otherwise it writes the request row and the outbox event `provena/role-target-ranking.requested.v1` in one transaction.
 3. A request carries one of the reasons `first`, `brief_changed`, `study_completed`, `feeders_tracked`, `outcomes_changed`, `openness_changed` or `member`. Only a Member's request carries `member`.
 
 ### Sweep
@@ -20,12 +20,12 @@ A Role's recommendations are a ranked list of the market companies worth sourcin
 ### Run
 
 1. `rank-role-target-companies-v1` receives the event. It is debounced per Role, so a study, new peers and the sweep that arrive together are one rebuild.
-2. `rankRoleTargetCompanies` reads the Role's pending requests and the current set. With none pending it stops.
+2. `rankRoleTargetCompanies` reads the Role's pending requests, how many retriggers they carry, and the current set. With none pending it stops.
 3. It loads the brief. A Role that is gone or whose brief is not ready settles its requests without a set.
 4. It reads the latest study, then `private.read_role_target_candidates` for the brief's named texts and the study's feeders. A study counts only when it is usable and was made for this brief.
 5. It reads how open each candidate is for the function, each candidate's history on today and a year before, and the outcome figures for the Role. It never reads a provider.
 6. `rankRoleTargets` scores, orders and cuts the list. `roleTargetInputsFingerprint` hashes the inputs.
-7. `private.publish_role_target_recommendations` validates the set against the policy version it was ranked under. It stores the next numbered set, or answers `unchanged` when the fingerprint equals the current set's, and settles every request the run read.
+7. `private.publish_role_target_recommendations` validates the set against the policy version it was ranked under. It stores the next numbered set, or answers `unchanged` when the fingerprint equals the current set's, and settles every request the run read. The run gives back the retriggers its state read saw. A trigger that found a request pending after that read is not in what the run ranked, so when the requests it settles carry more, the same transaction writes a follow-up request with the reason and Member of a retrigger (a Member's first) and its event, and the Role is ranked again. The follow-up is keyed by the request it follows, goes through the same queue so a request made after the read that is still pending is not doubled, and is written for every outcome but `role_unavailable`. The counts only grow, so a retrigger the run saw is never followed up and a follow-up cannot repeat.
 
 ### Candidates
 
@@ -79,12 +79,12 @@ A set also keeps the counts of what it met and did not list, the reason the inpu
 
 ## Data
 
-| Table                                 | Purpose                                                                                  | Status |
-| ------------------------------------- | ---------------------------------------------------------------------------------------- | ------ |
-| `app.role_target_recommendation_sets` | One immutable ranked list of a Role, numbered per Role, with its fingerprints and counts | none   |
-| `app.role_target_recommendations`     | One listed company of a set with its rank, score, parts, reasons and openness state      | none   |
-| `app.role_target_ranking_requests`    | One request, settled with `stored`, `unchanged`, `brief_not_ready` or `role_unavailable` | none   |
-| `app.role_target_ranking_cursors`     | The last Role key the sweep read and the laps completed. One row, `role_sweep`.          | none   |
+| Table                                 | Purpose                                                                                                                          | Status |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `app.role_target_recommendation_sets` | One immutable ranked list of a Role, numbered per Role, with its fingerprints and counts                                         | none   |
+| `app.role_target_recommendations`     | One listed company of a set with its rank, score, parts, reasons and openness state                                              | none   |
+| `app.role_target_ranking_requests`    | One request, settled with `stored`, `unchanged`, `brief_not_ready` or `role_unavailable`, and the triggers that found it pending | none   |
+| `app.role_target_ranking_cursors`     | The last Role key the sweep read and the laps completed. One row, `role_sweep`.                                                  | none   |
 
 A set and its entries are never updated or deleted. A set's number is per Role and never restarts. An index on `app.outcome_events` by Role and projection time lets the sweep ask whether outcomes moved. A market company id on an entry is a plain uuid with no foreign key. A publish inserts up to 500 entries, and a key share lock on each market company could deadlock with `private.settle_market_company_tracking`, which locks many market companies for update in another order. The publish door checks that the companies exist without locking them. Every reader answers the id and the name stored at build time whether or not the company is still there, and the sweep reads a listed company that is gone as no longer current, so the next run rebuilds the set.
 
@@ -129,6 +129,7 @@ The changes door answers which companies entered, left or moved by more than `ro
 ## Invariants
 
 - A Role has at most one unsettled request younger than 60 minutes. One run settles every request it read.
+- A trigger that found a request pending is counted on it, and the run that settles it either saw the count or leaves a follow-up request, so a trigger and a Member's refresh are never lost to a run on older inputs.
 - A set is validated against the policy version it was ranked under. The publish door refuses a set that is not what the rules produce.
 - An unchanged rebuild stores nothing. The fingerprint covers the brief, the study, the candidates, the openness, the outcomes, the history and the settings.
 - The sweep never writes a sourcing table, and a request, an event or a step output holds ids and counts only.

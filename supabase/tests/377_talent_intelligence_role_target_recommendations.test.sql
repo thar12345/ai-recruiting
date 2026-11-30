@@ -12,7 +12,7 @@
 -- and 374 write theirs, because their writers are other tickets' and are tested there; the doors under test
 -- run as the runtime roles. The whole suite is one transaction, so every row it writes is undone with it.
 begin;
-select plan(116);
+select plan(135);
 
 create temporary table rt_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -27,6 +27,7 @@ insert into rt_objects (signature, runtime_role, volatility) values
   ('private.role_target_market_company_exclusion(uuid, uuid, uuid, text, text)', null, 's'),
   ('private.role_target_settings_json(app.talent_intelligence_policy_versions)', null, 's'),
   ('private.queue_role_target_ranking_request(uuid, text, uuid, text, uuid)', null, 'v'),
+  ('private.role_target_follow_up_request(uuid, uuid[], integer, uuid)', null, 'v'),
   ('private.role_target_watch_json(uuid, timestamp with time zone)', null, 's'),
   ('private.role_target_set_problem(uuid, jsonb, app.talent_intelligence_policy_versions)', null, 's'),
   ('private.role_target_set_json(app.role_target_recommendation_sets)', null, 's'),
@@ -37,7 +38,7 @@ insert into rt_objects (signature, runtime_role, volatility) values
   ('private.advance_role_target_ranking_walk(uuid, uuid, integer, boolean)', 'provena_worker', 'v'),
   ('private.load_role_target_ranking_state(uuid)', 'provena_worker', 's'),
   ('private.read_role_target_candidates(uuid, text[], jsonb, text)', 'provena_worker', 's'),
-  ('private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid)', 'provena_worker', 'v'),
+  ('private.publish_role_target_recommendations(uuid, uuid[], text, uuid, jsonb, uuid, integer)', 'provena_worker', 'v'),
   ('private.load_role_target_recommendations(uuid)', 'provena_worker', 's'),
   ('private.load_role_target_recommendation_changes(uuid)', 'provena_worker', 's'),
   ('private.request_role_target_ranking_for_member(uuid, uuid, uuid, text, uuid)', 'provena_web', 'v'),
@@ -205,17 +206,20 @@ $function$;
 grant execute on function pg_temp.req(integer, text, text),
   pg_temp.entry(integer, integer, text, integer, text[], jsonb, jsonb, text[], text, integer, text),
   pg_temp.entries(), pg_temp.mkset(integer) to public;
--- The publish door as one answer. The policy is the seeded version.
-create function pg_temp.pub(p_role integer, p_ids uuid[], p_outcome text, p_set jsonb) returns jsonb
-language sql as $function$
+-- The publish door as one answer. The policy is the seeded version. The retriggers the run saw are given, or
+-- else the count the given requests carry now, as a run that read its state after every trigger would give.
+create function pg_temp.pub(p_role integer, p_ids uuid[], p_outcome text, p_set jsonb, p_seen integer default null)
+returns jsonb language sql as $function$
   select pg_temp.w(pg_catalog.format(
-    'select outcome, set_id, set_number, settled_count from private.publish_role_target_recommendations(%L, %L::pg_catalog.uuid[], %L, %L, %L::pg_catalog.jsonb, %L)',
+    'select outcome, set_id, set_number, settled_count, follow_up_requested from private.publish_role_target_recommendations(%L, %L::pg_catalog.uuid[], %L, %L, %L::pg_catalog.jsonb, %L, %L::pg_catalog.int4)',
     pg_temp.tid(p_role), p_ids, p_outcome,
     case when p_outcome = 'ranked' then (select policy_row.id from app.talent_intelligence_policy_versions as policy_row
       order by policy_row.version_number desc limit 1)::text end,
-    p_set, pg_temp.tid(9100)))
+    p_set, pg_temp.tid(9100),
+    coalesce(p_seen, (select coalesce(pg_catalog.sum(request_row.retrigger_count), 0)::integer
+      from app.role_target_ranking_requests as request_row where request_row.id = any (p_ids)))))
 $function$;
-grant execute on function pg_temp.pub(integer, uuid[], text, jsonb) to public;
+grant execute on function pg_temp.pub(integer, uuid[], text, jsonb, integer) to public;
 -- The ids of a Role's requests in the order they were made.
 create function pg_temp.request_id(p_key text) returns uuid language sql as $function$
   select request_row.id from app.role_target_ranking_requests as request_row
@@ -232,8 +236,8 @@ select is((select pg_catalog.count(*)::integer from rt_objects as object_row
   'every function of this ticket exists');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
-    and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-762.%'), 26,
-  'twenty-six functions carry a comment of this ticket');
+    and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-762.%'), 27,
+  'twenty-seven functions carry a comment of this ticket');
 select is((select pg_catalog.string_agg(object_row.signature || ' for ' || runtime_role.role_name, '; ')
   from rt_objects as object_row
   cross join (values ('provena_web'), ('provena_worker'), ('provena_release_operator'), ('provena_backup'),
@@ -658,7 +662,7 @@ select ok(pg_temp.refused('provena_worker', pg_catalog.format(
     'select * from private.advance_role_target_ranking_walk(NULL, %L, 3, false)', pg_temp.tid(3)))
   and pg_temp.refused('provena_web', pg_catalog.format('select * from private.load_role_target_ranking_state(%L)', pg_temp.tid(1)))
   and pg_temp.refused('provena_web', pg_catalog.format(
-    'select * from private.publish_role_target_recommendations(%L, %L::pg_catalog.uuid[], ''settled'', NULL, NULL, %L)',
+    'select * from private.publish_role_target_recommendations(%L, %L::pg_catalog.uuid[], ''settled'', NULL, NULL, %L, 0)',
     pg_temp.tid(1), '{}', pg_temp.tid(9100))),
   'each runtime is refused the other runtime''s doors');
 
@@ -967,7 +971,7 @@ select is(pg_temp.pub(5, array[pg_temp.request_id('member:00000000-0000-4000-800
 select is(pg_temp.pub(5, array[pg_temp.request_id('auto:k9')], 'role_unavailable', null) ->> 'settled_count',
   '0', 'nor is another Role''s request settled by this Role''s run');
 select is((select pg_catalog.string_agg(attempt.label || '=' || (pg_temp.w(pg_catalog.format(
-    'select outcome from private.publish_role_target_recommendations(%L, %L::pg_catalog.uuid[], %L, %L, %L::pg_catalog.jsonb, %L)',
+    'select outcome from private.publish_role_target_recommendations(%L, %L::pg_catalog.uuid[], %L, %L, %L::pg_catalog.jsonb, %L, 0)',
     pg_temp.tid(attempt.role), attempt.ids, attempt.outcome, attempt.policy, attempt.candidate, pg_temp.tid(9100))) ->> 'outcome'),
     ',' order by attempt.label)
   from (values
@@ -1209,7 +1213,8 @@ create function pg_temp.request_sql(p_overrides jsonb) returns text language sql
     pg_catalog.jsonb_build_object('id', pg_catalog.gen_random_uuid(), 'role_id', pg_temp.tid(2), 'reason', 'first',
       'requested_by_member_id', null, 'idempotency_key', 'check-' || pg_catalog.gen_random_uuid()::text,
       'correlation_id', pg_temp.tid(9100), 'requested_at', pg_catalog.now(), 'settled_at', null,
-      'settled_outcome', null, 'settled_set_id', null) || p_overrides)
+      'settled_outcome', null, 'settled_set_id', null, 'retrigger_count', 0, 'retrigger_reason', null,
+      'retrigger_member_id', null) || p_overrides)
 $function$;
 grant execute on function pg_temp.set_row(jsonb), pg_temp.set_sql(jsonb), pg_temp.entry_row(jsonb),
   pg_temp.entry_sql(jsonb), pg_temp.request_sql(jsonb) to public;
@@ -1267,8 +1272,15 @@ select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(pg_
     ('i_stored_without_set', '{"settled_at": "2026-01-01T00:00:00Z", "settled_outcome": "stored"}'::pg_catalog.jsonb),
     ('j_unchanged_without_set', '{"settled_at": "2026-01-01T00:00:00Z", "settled_outcome": "unchanged"}'::pg_catalog.jsonb),
     ('k_set_without_store', '{"settled_at": "2026-01-01T00:00:00Z", "settled_outcome": "brief_not_ready", "settled_set_id": "00000000-0000-4000-8000-000003770001"}'::pg_catalog.jsonb),
-    ('l_key_twice', pg_catalog.jsonb_build_object('idempotency_key', 'auto:k1'))) as attempt (label, overrides)),
-  'a_valid=ok,b_unknown_reason=role_target_ranking_requests_reason_check,c_member_reason_without_member=role_target_ranking_requests_member_check,d_member_without_member_reason=role_target_ranking_requests_member_check,e_empty_key=role_target_ranking_requests_key_check,f_settled_without_time=role_target_ranking_requests_settled_check,g_time_without_outcome=role_target_ranking_requests_settled_check,h_unknown_outcome=role_target_ranking_requests_outcome_check,i_stored_without_set=role_target_ranking_requests_set_check,j_unchanged_without_set=role_target_ranking_requests_set_check,k_set_without_store=role_target_ranking_requests_set_check,l_key_twice=role_target_ranking_requests_key_key',
+    ('l_key_twice', pg_catalog.jsonb_build_object('idempotency_key', 'auto:k1')),
+    ('m_retrigger_count_negative', '{"retrigger_count": -1}'::pg_catalog.jsonb),
+    ('n_retrigger_without_reason', '{"retrigger_count": 1}'::pg_catalog.jsonb),
+    ('o_retrigger_reason_without_count', '{"retrigger_reason": "first"}'::pg_catalog.jsonb),
+    ('p_unknown_retrigger_reason', '{"retrigger_count": 1, "retrigger_reason": "boredom"}'::pg_catalog.jsonb),
+    ('q_member_retrigger_without_member', '{"retrigger_count": 1, "retrigger_reason": "member"}'::pg_catalog.jsonb),
+    ('r_retrigger_member_without_member_reason', '{"retrigger_count": 1, "retrigger_reason": "first", "retrigger_member_id": "00000000-0000-4000-8000-000003770011"}'::pg_catalog.jsonb),
+    ('s_valid_member_retrigger', '{"retrigger_count": 2, "retrigger_reason": "member", "retrigger_member_id": "00000000-0000-4000-8000-000003770011"}'::pg_catalog.jsonb)) as attempt (label, overrides)),
+  'a_valid=ok,b_unknown_reason=role_target_ranking_requests_reason_check,c_member_reason_without_member=role_target_ranking_requests_member_check,d_member_without_member_reason=role_target_ranking_requests_member_check,e_empty_key=role_target_ranking_requests_key_check,f_settled_without_time=role_target_ranking_requests_settled_check,g_time_without_outcome=role_target_ranking_requests_settled_check,h_unknown_outcome=role_target_ranking_requests_outcome_check,i_stored_without_set=role_target_ranking_requests_set_check,j_unchanged_without_set=role_target_ranking_requests_set_check,k_set_without_store=role_target_ranking_requests_set_check,l_key_twice=role_target_ranking_requests_key_key,m_retrigger_count_negative=role_target_ranking_requests_retrigger_check,n_retrigger_without_reason=role_target_ranking_requests_retrigger_check,o_retrigger_reason_without_count=role_target_ranking_requests_retrigger_check,p_unknown_retrigger_reason=role_target_ranking_requests_retrigger_check,q_member_retrigger_without_member=role_target_ranking_requests_retrigger_check,r_retrigger_member_without_member_reason=role_target_ranking_requests_retrigger_check,s_valid_member_retrigger=ok',
   'a request row is refused with the constraint that holds each rule');
 select is((select pg_catalog.string_agg(attempt.label || '=' || pg_temp.trap(attempt.statement), ',' order by attempt.label)
   from (values
@@ -1307,6 +1319,106 @@ select is((select pg_catalog.concat_ws('|', answer ->> 'outcome', answer #>> '{c
     pg_temp.tid(6002), 'client-a.example', array['named-one.example', 'Named Two', 'Twin Co', 'Missing Co'])) as answer) as asked),
   'read|' || pg_temp.mid(1)::text || '|2|2|5002,5003',
   'the role study''s companies read still answers as before: the two companies the texts name, two it could not resolve, and the client');
+
+-- ---------------------------------------------------------------------------
+-- A trigger that finds a request pending is not lost when the run settles it on older inputs
+-- ---------------------------------------------------------------------------
+
+-- Role 8 has no request yet. A Member's request, the pending ones of a Role in one text (their count, then each
+-- one's reason, whether the Member asked and the first nine characters of its key), the retriggers the newest
+-- pending request carries, and the events written for the Role.
+create function pg_temp.mreq(p_role integer, p_key text) returns jsonb language sql as $function$
+  select pg_temp.m(pg_catalog.format(
+    'select outcome, request_id from private.request_role_target_ranking_for_member(%L, %L, %L, %L, %L)',
+    pg_temp.tid(11), '00000000-0000-4000-8000-000000037701', pg_temp.tid(p_role), p_key, pg_temp.tid(9100)))
+$function$;
+create function pg_temp.pending(p_role integer) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text || '|' || coalesce(pg_catalog.string_agg(
+      request_row.reason || ':' || coalesce((request_row.requested_by_member_id = %L)::text, '-') || ':'
+      || pg_catalog.left(request_row.idempotency_key, 9), ',' order by request_row.requested_at, request_row.id), '-')
+    from app.role_target_ranking_requests as request_row
+    where request_row.role_id = %L and request_row.settled_at is null$q$, pg_temp.tid(11), pg_temp.tid(p_role)))
+$function$;
+create function pg_temp.pending_id(p_role integer) returns uuid language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select request_row.id::text from app.role_target_ranking_requests as request_row
+    where request_row.role_id = %L and request_row.settled_at is null
+    order by request_row.requested_at desc, request_row.id desc limit 1$q$, pg_temp.tid(p_role)))::uuid
+$function$;
+create function pg_temp.retriggers(p_role integer) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select request_row.retrigger_count::text || '|'
+      || coalesce(request_row.retrigger_reason, '-') || '|'
+      || coalesce((request_row.retrigger_member_id = %L)::text, '-')
+    from app.role_target_ranking_requests as request_row
+    where request_row.role_id = %L and request_row.settled_at is null
+    order by request_row.requested_at desc, request_row.id desc limit 1$q$, pg_temp.tid(11), pg_temp.tid(p_role)))
+$function$;
+create function pg_temp.events(p_role integer) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text from app.outbox_events
+    where aggregate_type = 'role_target_ranking_request' and payload_json ->> 'roleId' = %L$q$, pg_temp.tid(p_role)::text))
+$function$;
+-- The publish door, then the Role's pending requests: the answer is outcome, set number, requests settled and
+-- whether a follow-up was written, then what is pending.
+create function pg_temp.pubs(p_role integer, p_ids uuid[], p_outcome text, p_set jsonb, p_seen integer)
+returns text language plpgsql as $function$
+declare answer jsonb;
+begin
+  answer := pg_temp.pub(p_role, p_ids, p_outcome, p_set, p_seen);
+  return pg_catalog.concat_ws('|', answer ->> 'outcome', answer ->> 'set_number', answer ->> 'settled_count',
+    answer ->> 'follow_up_requested') || '/' || pg_temp.pending(p_role);
+end
+$function$;
+grant execute on function pg_temp.mreq(integer, text), pg_temp.pending(integer), pg_temp.pending_id(integer),
+  pg_temp.retriggers(integer), pg_temp.events(integer), pg_temp.pubs(integer, uuid[], text, jsonb, integer) to public;
+
+select is(pg_temp.req(8, 'first', 'r8a') ->> 'outcome', 'requested', 'a ranking is requested for Role 8');
+select is(pg_temp.req(8, 'outcomes_changed', 'r8b') ->> 'outcome', 'already_pending', 'a trigger finds it pending');
+select is(pg_temp.req(8, 'openness_changed', 'r8c') ->> 'outcome', 'already_pending', 'and so does another');
+select is(pg_temp.retriggers(8), '2|openness_changed|-',
+  'each is counted on the pending request, with the reason of the latest and no Member');
+select is(pg_temp.mreq(8, 'mk8') ->> 'outcome', 'already_pending', 'a Member''s refresh finds it pending too');
+select is(pg_temp.req(8, 'brief_changed', 'r8d') ->> 'outcome', 'already_pending', 'and so does a later trigger of a job');
+select is(pg_temp.retriggers(8), '4|member|true',
+  'a Member''s refresh stays the reason of the retriggers, with the Member, whatever comes after it');
+select is(pg_temp.w(pg_catalog.format('select outcome, pending_request_ids, retriggers_seen from private.load_role_target_ranking_state(%L)',
+  pg_temp.tid(8))) ->> 'retriggers_seen', '4', 'the state door gives a run the retriggers it saw');
+select is(pg_temp.pubs(8, array[pg_temp.request_id('auto:r8a')], 'ranked', pg_temp.mkset(70), 4), 'stored|1|1|false/0|-',
+  'a run that read its state after the triggers settles on them and asks for nothing more');
+select is(pg_temp.req(8, 'study_completed', 'r8e') ->> 'outcome', 'requested', 'a new request is made once that one is settled');
+select is(pg_temp.req(8, 'outcomes_changed', 'r8f') ->> 'outcome', 'already_pending',
+  'a trigger finds it pending after the run that will settle it read its state, having seen no retrigger');
+select is(pg_temp.pubs(8, array[pg_temp.request_id('auto:r8e')], 'ranked', pg_temp.mkset(71), 0),
+  'stored|2|1|true/1|outcomes_changed:-:followup:',
+  'the run settles on the older inputs and, because the request carries a retrigger it did not see, writes a follow-up with its reason');
+select is(pg_temp.events(8), '3', 'and the follow-up has its event, so the Role is ranked again');
+select pg_temp.mreq(8, 'mk8b');
+select is(pg_temp.pubs(8, array[pg_temp.pending_id(8)], 'ranked', pg_temp.mkset(72), 0),
+  'stored|3|1|true/1|member:true:followup:',
+  'a Member''s refresh that found the follow-up pending is recovered the same way, as a Member''s request');
+select pg_temp.req(8, 'first', 'r8h');
+select is(pg_temp.pubs(8, array[pg_temp.pending_id(8)], 'ranked', pg_temp.mkset(72), 0),
+  'unchanged|3|1|true/1|first:-:followup:',
+  'a run that finds nothing changed still follows up a trigger it did not see');
+select pg_temp.req(8, 'brief_changed', 'r8i');
+select is(pg_temp.pubs(8, array[pg_temp.pending_id(8)], 'brief_not_ready', null, 0),
+  'settled|1|true/1|brief_changed:-:followup:',
+  'so does a run that settles a request because the brief is not ready');
+select pg_temp.req(8, 'first', 'r8j');
+select is(pg_temp.pubs(8, array[pg_temp.pending_id(8)], 'role_unavailable', null, 0), 'settled|1|false/0|-',
+  'but not one that settles because the Role is unavailable');
+select pg_temp.req(8, 'first', 'r8k');
+select pg_temp.x($q$update app.role_target_ranking_requests set requested_at = pg_catalog.now() - interval '61 minutes'
+  where idempotency_key = 'auto:r8k'$q$);
+select pg_temp.req(8, 'brief_changed', 'r8l');
+select is(pg_temp.pubs(8, array[pg_temp.request_id('auto:r8k')], 'brief_not_ready', null, 0),
+  'settled|1|false/1|brief_changed:-:auto:r8l',
+  'a request made after the run read its state stays pending and no second one is written');
+select is((select pg_catalog.concat_ws('|', pg_temp.w(pg_catalog.format(
+      'select outcome from private.publish_role_target_recommendations(%L, ''{}''::pg_catalog.uuid[], ''brief_not_ready'', NULL, NULL, %L, NULL::pg_catalog.int4)',
+      pg_temp.tid(8), pg_temp.tid(9100))) ->> 'outcome',
+    pg_temp.w(pg_catalog.format(
+      'select outcome from private.publish_role_target_recommendations(%L, ''{}''::pg_catalog.uuid[], ''brief_not_ready'', NULL, NULL, %L, -1)',
+      pg_temp.tid(8), pg_temp.tid(9100))) ->> 'outcome')),
+  'invalid_request|invalid_request', 'a run must say how many retriggers it saw, and not fewer than none');
 
 select * from finish();
 rollback;
