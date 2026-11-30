@@ -59,6 +59,10 @@ export {
   type CompanyBrainResearchSectionName,
 } from "./company-brain-research.ts";
 export {
+  contextBrainItemTextRefusal,
+  type ContextBrainItemTextRefusal,
+} from "./context-brain.ts";
+export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   autonomousSourcingCycleRequestedEnvelopeSchema,
