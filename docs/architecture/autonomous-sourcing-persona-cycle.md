@@ -3,12 +3,13 @@
 A Role in the `role_personas` mode gets its rounds from a second function, `run-autonomous-sourcing-persona-cycle-v1`.
 It runs the same stages as the per-company round in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md),
 with the persona upkeep, the persona writer, the persona search plan and the persona searches in place of one persona
-for each company. A round ends with the people found stored as results that wait for the judge. The pieces it runs
-are in [autonomous-sourcing-brief.md](autonomous-sourcing-brief.md),
+for each company, and the fit judge in place of the batch judge. A round ends with the people found stored and judged.
+The pieces it runs are in [autonomous-sourcing-brief.md](autonomous-sourcing-brief.md),
 [autonomous-sourcing-persona-upkeep.md](autonomous-sourcing-persona-upkeep.md),
 [autonomous-sourcing-role-personas.md](autonomous-sourcing-role-personas.md),
 [autonomous-sourcing-persona-searches.md](autonomous-sourcing-persona-searches.md) and
-[autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md).
+[autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md) and
+[autonomous-sourcing-fit-judge.md](autonomous-sourcing-fit-judge.md).
 
 ## Flow
 
@@ -45,25 +46,29 @@ both modes.
 
 Each stage is one or more `step.run` steps. A stage that works claims the cycle's job run, works and releases.
 
-| Step                             | Stage                                                                                   |
-| -------------------------------- | --------------------------------------------------------------------------------------- |
-| `read-gate`                      | Reads the gate once, so a replay cannot change what the round does.                     |
-| `build-target-list-<round>`      | The per-company target step with the persona claim. Up to four rounds.                  |
-| `resolve-target-stage-<round>`   | The per-company stage step, scope `targets`. Up to four rounds.                         |
-| `apply-persona-upkeep`           | The persona upkeep, once for the cycle.                                                 |
-| `wait-for-persona-writing-<n>`   | A one minute sleep, then `check-persona-writing-<n>`, up to fifteen times.              |
-| `plan-persona-searches`          | Saves the plan, then moves the cycle to `searching` when the plan holds a search.       |
-| `run-persona-searches-<round>`   | One round of persona searches. Up to twenty rounds, and up to twelve five minute waits. |
-| `resolve-employer-stage-<round>` | The per-company stage step, scope `employers`. Up to six rounds.                        |
-| `hand-over-to-judging`           | Moves the cycle to `judging`.                                                           |
-| `finalize-cycle`                 | Closes the cycle `completed` with a stop reason.                                        |
+| Step                             | Stage                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| `read-gate`                      | Reads the gate once, so a replay cannot change what the round does.                      |
+| `pin-fit-judge-prompt`           | Pins the active fit judge prompt before anything is spent. None active skips the stages. |
+| `build-target-list-<round>`      | The per-company target step with the persona claim. Up to four rounds.                   |
+| `resolve-target-stage-<round>`   | The per-company stage step, scope `targets`. Up to four rounds.                          |
+| `apply-persona-upkeep`           | The persona upkeep, once for the cycle.                                                  |
+| `wait-for-persona-writing-<n>`   | A one minute sleep, then `check-persona-writing-<n>`, up to fifteen times.               |
+| `plan-persona-searches`          | Saves the plan, then moves the cycle to `searching` when the plan holds a search.        |
+| `run-persona-searches-<round>`   | One round of persona searches. Up to twenty rounds, and up to twelve five minute waits.  |
+| `resolve-employer-stage-<round>` | The per-company stage step, scope `employers`. Up to six rounds.                         |
+| `hand-over-to-judging`           | Moves the cycle to `judging`.                                                            |
+| `judge-fit-<round>`              | One step of the fit judge. Up to sixty rounds, with `fit-judge-backoff-<n>` sleeps.      |
+| `close-fit-judge-stage`          | Settles the batches the round did not reach, so the next round plans them.               |
+| `finalize-cycle`                 | Closes the cycle `completed` with a stop reason.                                         |
 
 The limits are constants of the function file. A step that is `busy` throws `RetryAfterError` until the lease
 ends. A cycle that is `stale` or `not_found` ends the run without a close. The function has 3 retries and
 concurrency 2 overall and 1 for each Role. `onFailure` waits out a live lease through
 `settleAutonomousSourcingCycleFailure` and then dead-letters the cycle.
 
-With the gate off the round runs `read-gate` and `finalize-cycle` only. Its claim holds the lease and writes
+With the gate off the round runs `read-gate` and `finalize-cycle` only. With no active fit prompt it runs `read-gate`,
+`pin-fit-judge-prompt` and `finalize-cycle`, and closes with `judge_prompt_unavailable`. Its claim holds the lease and writes
 nothing, so no target is written, no build is queued and no market company is chosen. The cycle closes
 `completed` with `not_enabled` from `queued`.
 
@@ -99,9 +104,13 @@ it. The sets are constants of the function file.
 | -------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | `not_enabled`, `role_inactive`, `cycle_cap_reached`, `monthly_cap_reached` | Every later paid stage, including the employer lookups.       |
 | `persona_prompt_unavailable`                                               | The plan, the searches and the employer lookups.              |
+| `judge_prompt_unavailable` at the pin                                      | Every stage, since the pin runs before the first.             |
 | Every other stop reason                                                    | Nothing: companies and searches that remain are still worked. |
 
-A round is handed to judging unless its stop reason is `role_inactive`. No stop reason is added for this mode.
+A round is handed to judging unless its stop reason is `role_inactive`, and the profiles it paid for are judged after a
+cap or a switch-off, because `begin` refuses a call a cap would not allow. A stop from the judge replaces a soft stop
+and never a hard one, and a round that uses its sixty judge rounds ends with `judge_budget_exhausted`. No stop reason
+is added for this mode.
 A round fails only when the provider refuses the engine itself in the target lookups, through the per-company fail
 door, and when its retries are exhausted. A plan with no search ends with a null stop reason.
 
@@ -158,8 +167,6 @@ differs between SQL, the domain, the contract and the application type.
 ## Known gaps
 
 - Only the automatic start calls the start command, for a Role's first round. Nothing opens a later round.
-- Judging is not a stage of the round. A round hands its results to `judging` and closes, and they stay
-  `awaiting_judgement`.
 - `private.finalize_autonomous_sourcing_cycle` and `private.dead_letter_autonomous_sourcing_cycle` do not filter
   on the job type. A persona cycle is kept from them by the claim doors, which answer `not_found` for it, so no
   function holds a claim token for it.
