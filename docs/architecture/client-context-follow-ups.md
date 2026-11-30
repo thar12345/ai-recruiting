@@ -73,7 +73,8 @@ A missing band makes `role_compensation_level` a candidate whatever the sections
 3. An open request of the scope past its window is recorded as `expired`.
 4. For a build, a request that already names it answers `already_queued`. An open follow-up of the scope with the same `queued_by` answers `already_open`.
 5. For a build, codes that belong to an ask still waiting are dropped, and none left is `nothing_to_ask`.
-6. It inserts the request, its asks and one `provena/context-request.queued.v1` outbox row with the payload `private.queue_context_request` writes. The unique indexes are the backstop behind the lock.
+6. For a build, it ends the answer window of any earlier fulfilled request of the scope that no Member wrote (`superseded_at`), as `private.queue_context_request` does, so a connection that never reported on it sees an ask code once. A Member question ends none.
+7. It inserts the request, its asks and one `provena/context-request.queued.v1` outbox row with the payload `private.queue_context_request` writes. The unique indexes are the backstop behind the lock.
 
 ## Doors
 
