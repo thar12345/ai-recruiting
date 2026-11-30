@@ -1229,7 +1229,7 @@ test.describe("compensation on sourced candidate cards", () => {
           .getByRole("button", { name: /Comp Candidate 1/u })
           .click();
         await expect(
-          region.getByRole("region", {
+          region.getByRole("group", {
             name: compensationCopy.title,
           }),
         ).toBeVisible();

@@ -46,9 +46,10 @@ export function CandidateCompensationCard({
       : t("unknown");
 
   return (
-    <section
+    <div
       aria-label={t("title")}
       className="flex flex-col gap-3 rounded-lg border border-border p-4"
+      role="group"
     >
       <h3 className="type-body font-semibold">{t("title")}</h3>
       {estimate === null ? (
@@ -124,6 +125,6 @@ export function CandidateCompensationCard({
           {t("refreshFailed")}
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }

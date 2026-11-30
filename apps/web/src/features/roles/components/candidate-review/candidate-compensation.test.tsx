@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { CandidateCompensation } from "@provena/contracts";
 
@@ -22,6 +22,36 @@ const estimate: CandidateCompensation = {
 };
 
 describe("CandidateCompensationCard", () => {
+  it("groups compensation inside each candidate without creating repeated page landmarks", () => {
+    renderWithIntl(
+      <>
+        {Array.from({ length: 8 }, (_, index) => (
+          <article aria-label={`Synthetic candidate ${index + 1}`} key={index}>
+            <CandidateCompensationCard value={null} />
+          </article>
+        ))}
+      </>,
+    );
+    const groups = screen.getAllByRole("group", {
+      name: "Estimated current compensation",
+    });
+    expect(groups).toHaveLength(8);
+    expect(
+      screen.queryAllByRole("region", {
+        name: "Estimated current compensation",
+      }),
+    ).toHaveLength(0);
+    for (const group of groups) {
+      expect(
+        within(group).getByRole("heading", {
+          level: 3,
+          name: "Estimated current compensation",
+        }),
+      ).toBeVisible();
+      expect(group.closest("article")).not.toBeNull();
+    }
+  });
+
   it("shows the estimated current job and per-component confidence", () => {
     renderWithIntl(
       <CandidateCompensationCard
