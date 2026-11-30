@@ -533,45 +533,68 @@ export async function prepareStagingMaintenance(
     }
   }
   for (const [index, runtime] of runtimes.entries()) {
-    await verifyPlatform();
-    await verifySource();
-    const current = await canonical(runtime);
-    if (current.id !== before[index]) throw failure();
-    checkIdentity(current, runtime, String(current.id));
-    if (current.id !== runtime.bootstrap) {
-      // Official previous-production deployment API; changes routing, never rebuilds.
-      // https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id
-      const response = await ports.fetchApi(
-        vercel(
-          `/v1/projects/${encodeURIComponent(runtime.projectId)}/rollback/${encodeURIComponent(runtime.bootstrap)}`,
-        ),
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${env.VERCEL_TOKEN}`,
-            "Content-Type": "application/json",
-          },
-          signal: AbortSignal.timeout(30_000),
-          redirect: "error",
-        },
-      );
-      if (!response.ok) throw failure(); // Never retry an ambiguous routing mutation blindly.
-    }
-    let verified = false;
-    for (let attempt = 0; attempt < 12; attempt++) {
+    const runtimeName = runtime.worker ? "workflow" : "web";
+    let stage = "platform";
+    try {
+      await verifyPlatform();
+      stage = "source";
+      await verifySource();
+      stage = "identity";
       const current = await canonical(runtime);
-      if (current.id === runtime.bootstrap) {
-        checkIdentity(current, runtime, runtime.bootstrap);
-        verified = true;
-        break;
-      }
       if (current.id !== before[index]) throw failure();
-      if (attempt < 11) await ports.wait(5_000);
+      checkIdentity(current, runtime, String(current.id));
+      if (current.id !== runtime.bootstrap) {
+        stage = "request";
+        // Official previous-production deployment API; changes routing, never rebuilds.
+        // https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id
+        const response = await ports.fetchApi(
+          vercel(
+            `/v1/projects/${encodeURIComponent(runtime.projectId)}/rollback/${encodeURIComponent(runtime.bootstrap)}`,
+          ),
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${env.VERCEL_TOKEN}`,
+              "Content-Type": "application/json",
+            },
+            signal: AbortSignal.timeout(30_000),
+            redirect: "error",
+          },
+        );
+        if (!response.ok) {
+          // Never retry an ambiguous routing mutation blindly; name the status.
+          stage = `http_${response.status}`;
+          throw failure();
+        }
+      }
+      stage = "confirmation";
+      let verified = false;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const current = await canonical(runtime);
+        if (current.id === runtime.bootstrap) {
+          checkIdentity(current, runtime, runtime.bootstrap);
+          verified = true;
+          break;
+        }
+        if (current.id !== before[index]) {
+          stage = "confirmation_raced";
+          throw failure();
+        }
+        if (attempt < 11) await ports.wait(5_000);
+      }
+      if (!verified) throw failure();
+    } catch {
+      throw new Error(
+        `staging_maintenance_preparation_failed:${runtimeName}_routing_${stage}`,
+      );
     }
-    if (!verified) throw failure();
   }
-  await verifySource();
-  await verifyStagingMaintenance(env, ports.fetchApi);
+  await verifyStage("source", verifySource);
+  try {
+    await verifyStagingMaintenance(env, ports.fetchApi);
+  } catch {
+    throw new Error("staging_maintenance_preparation_failed:maintenance_state");
+  }
   return {
     status: "maintenance_ready",
     projectRef: request.projectRef,
