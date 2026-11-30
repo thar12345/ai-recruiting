@@ -580,6 +580,31 @@ export type AutonomousSourcingLearningsUpdateRequestedEnvelope = z.infer<
   typeof autonomousSourcingLearningsUpdateRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingPersonaAdvanceRequestedEventName =
+  "provena/autonomous-sourcing-persona-advance.requested.v1" as const;
+
+/**
+ * `private.resume_autonomous_sourcing_v2` and `private.request_autonomous_sourcing_extra_round` are
+ * the producers for this event, for an enabled Role in the role_personas persona mode whose Member
+ * lifted a pause or asked for one more round, so the next round does not wait for the five-minute
+ * sweep. `recordId` is the Role id. Nothing else travels: the visit reads every rule from
+ * PostgreSQL.
+ */
+export const autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingPersonaAdvanceRequestedEnvelope = z.infer<
+  typeof autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema
+>;
+
 export const autonomousSourcingPersonaCycleRequestedEventName =
   "provena/autonomous-sourcing-persona-cycle.requested.v1" as const;
 
@@ -997,6 +1022,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingLearningsUpdateRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingPersonaAdvanceRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [autonomousSourcingPersonaCycleRequestedEventName]: Object.freeze({

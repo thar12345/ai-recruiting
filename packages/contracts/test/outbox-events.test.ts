@@ -6,6 +6,7 @@ import {
   autonomousSourcingCycleRequestedEventName,
   autonomousSourcingJudgeReplayRequestedEventName,
   autonomousSourcingLearningsUpdateRequestedEventName,
+  autonomousSourcingPersonaAdvanceRequestedEventName,
   autonomousSourcingPersonaCycleRequestedEventName,
   autonomousSourcingRolePersonasWriteRequestedEventName,
   autonomousSourcingTargetCompanyConfirmRequestedEventName,
@@ -55,6 +56,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-cycle.requested.v1",
       "provena/autonomous-sourcing-judge-replay.requested.v1",
       "provena/autonomous-sourcing-learnings.update.requested.v1",
+      "provena/autonomous-sourcing-persona-advance.requested.v1",
       "provena/autonomous-sourcing-persona-cycle.requested.v1",
       "provena/autonomous-sourcing-role-personas.write.requested.v1",
       "provena/autonomous-sourcing-target-company.confirm.requested.v1",
@@ -332,6 +334,64 @@ describe("outbox event registry", () => {
     expect(
       validateOutboxEvent(
         autonomousSourcingLearningsUpdateRequestedEventName,
+        2,
+        payload,
+      ),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a persona advance request through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(autonomousSourcingPersonaAdvanceRequestedEventName).toBe(
+      "provena/autonomous-sourcing-persona-advance.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingPersonaAdvanceRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      autonomousSourcingPersonaAdvanceRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      autonomousSourcingPersonaAdvanceRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      autonomousSourcingPersonaAdvanceRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // No hold, target, approval count or Member travels in the event.
+      { ...payload, hold: "member_paused" },
+      {
+        ...payload,
+        requestedByMemberId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10",
+      },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          autonomousSourcingPersonaAdvanceRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingPersonaAdvanceRequestedEventName,
         2,
         payload,
       ),
@@ -987,6 +1047,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-cycle.requested.v1",
       "provena/autonomous-sourcing-judge-replay.requested.v1",
       "provena/autonomous-sourcing-learnings.update.requested.v1",
+      "provena/autonomous-sourcing-persona-advance.requested.v1",
       "provena/autonomous-sourcing-persona-cycle.requested.v1",
       "provena/autonomous-sourcing-role-personas.write.requested.v1",
       "provena/autonomous-sourcing-target-company.confirm.requested.v1",
@@ -1054,6 +1115,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-cycle.requested.v1": true,
       "provena/autonomous-sourcing-judge-replay.requested.v1": true,
       "provena/autonomous-sourcing-learnings.update.requested.v1": true,
+      "provena/autonomous-sourcing-persona-advance.requested.v1": true,
       "provena/autonomous-sourcing-persona-cycle.requested.v1": true,
       "provena/autonomous-sourcing-role-personas.write.requested.v1": true,
       "provena/autonomous-sourcing-target-company.confirm.requested.v1": true,
