@@ -2378,6 +2378,7 @@ model context_brain_builds {
   context_brain_versions_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions context_brain_versions?      @relation("context_brain_builds_previous_version_id_brain_idTocontext_brain_versions", fields: [previous_version_id, brain_id], references: [id, brain_id], onUpdate: NoAction, map: "context_brain_builds_previous_version_fkey")
   ai_prompt_versions                                                                               ai_prompt_versions?          @relation(fields: [prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_brain_builds_prompt_fkey")
   context_brain_versions_context_brain_builds_version_id_brain_idTocontext_brain_versions          context_brain_versions?      @relation("context_brain_builds_version_id_brain_idTocontext_brain_versions", fields: [version_id, brain_id], references: [id, brain_id], onUpdate: NoAction, map: "context_brain_builds_version_fkey")
+  context_requests                                                                                 context_requests[]
 
   @@unique([id, brain_id], map: "context_brain_builds_id_brain_key")
   @@unique([id, company_id], map: "context_brain_builds_id_company_key")
@@ -2799,6 +2800,8 @@ model context_request_asks {
   company_id          String                @db.Uuid
   ask_code            String
   position            Int                   @db.SmallInt
+  question_text       String?
+  question_cleared_at DateTime?             @db.Timestamptz(6)
   context_ask_results context_ask_results[]
   context_items       context_items[]
   context_requests    context_requests      @relation(fields: [request_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "context_request_asks_request_fkey")
@@ -2826,11 +2829,14 @@ model context_requests {
   cancel_reason          String?
   superseded_at          DateTime?              @db.Timestamptz(6)
   correlation_id         String                 @db.Uuid
+  brain_build_id         String?                @unique(map: "context_requests_brain_build_key", where: raw("(brain_build_id IS NOT NULL)")) @db.Uuid
   context_request_asks   context_request_asks[]
+  context_brain_builds   context_brain_builds?  @relation(fields: [brain_build_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "context_requests_brain_build_fkey")
   companies              companies              @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "context_requests_company_fkey")
   members                members?               @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "context_requests_member_fkey")
   roles                  roles?                 @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "context_requests_role_fkey")
 
+  @@unique([company_id, role_id, queued_by], map: "context_requests_open_follow_up_key", where: raw("((kind = 'follow_up'::text) AND (status = ANY (ARRAY['queued'::text, 'in_progress'::text])))"))
   @@unique([company_id, role_id], map: "context_requests_open_refresh_key", where: raw("((kind = 'refresh'::text) AND (status = ANY (ARRAY['queued'::text, 'in_progress'::text])))"))
   @@unique([id, company_id], map: "context_requests_id_company_key")
   @@index([company_id, queued_at(sort: Desc)], map: "context_requests_company_idx")
