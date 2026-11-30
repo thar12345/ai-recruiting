@@ -278,6 +278,7 @@ describe("the build commands", () => {
           outcome: "queued",
           queuedCount: 1,
           redispatchedCount: 0,
+          expiredCount: 0,
           hasMore: false,
         }),
     };

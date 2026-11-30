@@ -553,6 +553,7 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
       outcome: "queued",
       queuedCount: 0,
       redispatchedCount: 0,
+      expiredCount: 0,
       hasMore: false,
     },
   };

@@ -217,6 +217,8 @@ export type QueueDueContextBrainBuildsResult =
       outcome: "queued";
       queuedCount: number;
       redispatchedCount: number;
+      /** Composing builds whose lease had lapsed, ended as failed. */
+      expiredCount: number;
       hasMore: boolean;
     }>
   | Readonly<{ outcome: "invalid_request" }>;

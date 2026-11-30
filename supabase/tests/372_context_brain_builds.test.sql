@@ -1509,19 +1509,19 @@ select is(private.queue_due_context_brain_builds(25, null)->>'outcome', 'invalid
 select is(pg_temp.bcount(31) + pg_temp.bcount(35), 0, 'those refusals queued nothing');
 
 select pg_temp.keep('sw1', pg_temp.sweep(1));
-select is(pg_temp.keys_of(pg_temp.res('sw1')), array['hasMore', 'outcome', 'queuedCount', 'redispatchedCount'],
+select is(pg_temp.keys_of(pg_temp.res('sw1')), array['expiredCount', 'hasMore', 'outcome', 'queuedCount', 'redispatchedCount'],
   'a sweep answers with counts and a flag, never an id');
-select is(pg_temp.res('sw1'), '{"outcome":"queued","queuedCount":1,"redispatchedCount":0,"hasMore":true}'::jsonb,
+select is(pg_temp.res('sw1'), '{"outcome":"queued","queuedCount":1,"redispatchedCount":0,"expiredCount":0,"hasMore":true}'::jsonb,
   'with a limit of one it queues one Company and says another is due');
 select is(pg_temp.bcount(31) || ':' || pg_temp.bcount(35), '1:0', 'the Company with the lower id was queued first');
 select is(pg_temp.bstate(pg_temp.latest_build(31)), 'queued:-:1:research_published:false', 'its reason is research_published');
 select ok(pg_temp.driver_is_compose(pg_temp.latest_build(31)), 'and a compose event drives it');
 select is(pg_temp.brain_state(31), '0:-', 'the sweep created its Brain with no version');
 select pg_temp.keep('sw2', pg_temp.sweep());
-select is(pg_temp.res('sw2'), '{"outcome":"queued","queuedCount":1,"redispatchedCount":0,"hasMore":false}'::jsonb,
+select is(pg_temp.res('sw2'), '{"outcome":"queued","queuedCount":1,"redispatchedCount":0,"expiredCount":0,"hasMore":false}'::jsonb,
   'the next pass queues the other Company and has nothing more');
 select is(pg_temp.bstate(pg_temp.latest_build(35)), 'queued:-:1:research_published:false', 'with the same reason');
-select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":0,"redispatchedCount":0,"hasMore":false}'::jsonb,
+select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":0,"redispatchedCount":0,"expiredCount":0,"hasMore":false}'::jsonb,
   'a Company with a queued build is not queued again');
 
 -- A build whose driver was lost is woken with a new compose event; one of an archived Company ends.
@@ -1532,7 +1532,7 @@ select pg_temp.set_build(pg_temp.latest_build(31), $set$updated_at = pg_catalog.
 select pg_temp.set_build(pg_temp.latest_build(35), $set$updated_at = pg_catalog.statement_timestamp() - interval '16 minutes'$set$);
 select pg_temp.set_company(35, $set$status = 'archived', archived_at = pg_catalog.now()$set$);
 set local role provena_worker;
-select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":0,"redispatchedCount":1,"hasMore":false}'::jsonb,
+select is(pg_temp.sweep(), '{"outcome":"queued","queuedCount":0,"redispatchedCount":1,"expiredCount":0,"hasMore":false}'::jsonb,
   'a queued build untouched for fifteen minutes is woken');
 select isnt(pg_temp.event_of(pg_temp.latest_build(31))::text, pg_temp.res('driver_before') #>> '{}', 'its driver is a new event');
 select ok(pg_temp.driver_is_compose(pg_temp.latest_build(31)), 'a compose event for the build');
@@ -1564,7 +1564,7 @@ select pg_temp.keep('x10', pg_temp.extract(10, pg_catalog.jsonb_build_array(
   pg_temp.f('company', null, 'what_they_do', 'Harbor Freight leases forty trailers.',
     pg_catalog.jsonb_build_array(pg_temp.q(1, 'Harbor Freight leases forty trailers.'))))));
 select pg_temp.keep('sw3', pg_temp.sweep());
-select is(pg_temp.res('sw3'), '{"outcome":"queued","queuedCount":2,"redispatchedCount":0,"hasMore":false}'::jsonb,
+select is(pg_temp.res('sw3'), '{"outcome":"queued","queuedCount":2,"redispatchedCount":0,"expiredCount":0,"hasMore":false}'::jsonb,
   'both Companies with an unread fact are queued');
 select is(pg_temp.bstate(pg_temp.latest_build(32)), 'queued:-:1:extraction_finished:false', 'with the reason extraction_finished');
 
@@ -1654,6 +1654,38 @@ select pg_temp.set_build((pg_temp.res('cl36')->>'buildId')::uuid,
   $set$completed_at = pg_catalog.timezone('UTC', pg_catalog.date_trunc('day', pg_catalog.timezone('UTC', pg_catalog.statement_timestamp()))) - interval '1 day' + interval '1 second'$set$);
 set local role provena_worker;
 select is(pg_temp.sweep()->>'queuedCount', '1', 'and queues it again the next day');
+
+-- A composing build whose run is gone is ended by the sweep once its lease has lapsed, so the Brain can be
+-- built again after the cooldown.
+reset role;
+set local role provena_migrator;
+select pg_temp.mkcompany(38);
+select pg_temp.mkresearch(38, 6);
+reset role;
+set local role provena_web;
+select pg_temp.keep('r38', pg_temp.request(38));
+reset role;
+set local role provena_worker;
+select is(pg_temp.claim(pg_temp.latest_build(38))->>'outcome', 'claimed', 'a build of Company 38 is claimed');
+select pg_temp.keep('b38', pg_temp.begin_b(pg_temp.latest_build(38)));
+select is(pg_temp.run_count(pg_temp.latest_build(38), 'processing'), 1, 'its call is open');
+select is(pg_temp.sweep()->>'expiredCount', '0', 'a sweep leaves a build whose lease is live alone');
+select is(pg_temp.bstate(pg_temp.latest_build(38)), 'composing:-:1:member_request:true', 'it is still composing');
+reset role;
+select pg_temp.set_build(pg_temp.latest_build(38), $set$lease_expires_at = pg_catalog.statement_timestamp() - interval '1 minute'$set$);
+set local role provena_worker;
+select pg_temp.keep('sw38', pg_temp.sweep());
+select is(pg_temp.res('sw38')->>'expiredCount', '1', 'a sweep ends the build whose lease lapsed');
+select is(pg_temp.bstate(pg_temp.latest_build(38)), 'failed:lease_expired:1:member_request:false', 'as failed lease_expired, with its fence cleared');
+select is(pg_temp.run_count(pg_temp.latest_build(38), 'processing') || ':' || pg_temp.run_count(pg_temp.latest_build(38), 'cancelled'),
+  '0:1', 'and its open call is cancelled');
+select is(pg_temp.bstatus_count(38, 'queued'), 0, 'nothing is queued while the failure holds the Company back');
+select is(pg_temp.sweep()->>'expiredCount', '0', 'a second sweep has nothing to end');
+reset role;
+select pg_temp.set_build(pg_temp.latest_build(38), $set$completed_at = pg_catalog.statement_timestamp() - interval '61 minutes'$set$);
+set local role provena_worker;
+select pg_temp.sweep();
+select is(pg_temp.bstate(pg_temp.latest_build(38)), 'queued:-:1:research_published:false', 'after the cooldown the Brain is queued for a build again');
 
 -- What holds after every case above.
 reset role;

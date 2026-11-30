@@ -1512,9 +1512,11 @@ declare
   remaining integer := p_limit;
   queued_total integer := 0;
   redispatched_total integer := 0;
+  expired_total integer := 0;
   more_exists boolean := false;
   candidate record;
   queued_build record;
+  lapsed_build record;
   due_reason text;
   queued jsonb;
   new_outbox_id uuid;
@@ -1522,6 +1524,32 @@ begin
   if p_limit is null or p_limit not between 1 and 25 or p_correlation_id is null then
     return pg_catalog.jsonb_build_object('outcome', 'invalid_request');
   end if;
+
+  -- A composing build whose lease lapsed has lost its run: the function was turned off, the run was
+  -- cancelled, the failure handler failed, or a settlement was refused. Nothing but a claim would end it,
+  -- and a Brain with a composing build is never due, so it ends here as failed lease_expired, as a claim
+  -- ends it, and its open calls are cancelled. The Brain is locked first and then the build, as the claim
+  -- does; one another session holds is left for the next pass.
+  for lapsed_build in
+    select build_row.id, build_row.brain_id
+    from app.context_brain_builds as build_row
+    where build_row.status = 'composing' and build_row.lease_expires_at < now_at
+    order by build_row.lease_expires_at, build_row.id
+  loop
+    perform 1 from app.context_brains as brain_row
+    where brain_row.id = lapsed_build.brain_id for update skip locked;
+    if not found then
+      continue;
+    end if;
+    perform 1 from app.context_brain_builds as build_row
+    where build_row.id = lapsed_build.id and build_row.status = 'composing'
+      and build_row.lease_expires_at < now_at for update skip locked;
+    if not found then
+      continue;
+    end if;
+    perform private.end_context_brain_build(lapsed_build.id, 'failed', 'lease_expired', null);
+    expired_total := expired_total + 1;
+  end loop;
 
   for candidate in
     select company_row.id
@@ -1600,11 +1628,11 @@ begin
   end loop;
 
   return pg_catalog.jsonb_build_object('outcome', 'queued', 'queuedCount', queued_total,
-    'redispatchedCount', redispatched_total, 'hasMore', more_exists);
+    'redispatchedCount', redispatched_total, 'expiredCount', expired_total, 'hasMore', more_exists);
 end
 $function$;
 comment on function private.queue_due_context_brain_builds(integer, uuid) is
-  'Worker door the context sweep calls to queue the Company Brain builds that are due and to wake the ones whose driver is lost. Checks the shape (invalid_request: a limit of 1 to 25). Works through the active Companies that have research or a Company fact, in id order, up to the limit in all: a Company whose Brain private.context_brain_build_due_reason says needs a build (and whose Brain no other session holds) gets one queued build and its compose event. A queued build untouched for more than 15 minutes gets a new compose event as its driver (one of an archived Company ends as failed company_unavailable instead). Answers queuedCount, redispatchedCount and hasMore (a due Company or stalled build remains); no ids, no text. Outcomes: queued, invalid_request. Worker only.';
+  'Worker door the context sweep calls to queue the Company Brain builds that are due and to wake the ones whose driver is lost. Checks the shape (invalid_request: a limit of 1 to 25). First ends every composing build whose lease lapsed as failed lease_expired, with its open calls cancelled, locking the Brain and then the build and leaving one another session holds for the next pass; the failure then holds the Company back for the cooldown. Then works through the active Companies that have research or a Company fact, in id order, up to the limit in all: a Company whose Brain private.context_brain_build_due_reason says needs a build (and whose Brain no other session holds) gets one queued build and its compose event. A queued build untouched for more than 15 minutes gets a new compose event as its driver (one of an archived Company ends as failed company_unavailable instead). Answers queuedCount, redispatchedCount, expiredCount and hasMore (a due Company or stalled build remains); no ids, no text. Outcomes: queued, invalid_request. Worker only.';
 
 create function private.request_context_brain_build(
   p_actor_member_id uuid, p_actor_auth_user_id uuid, p_company_id uuid, p_role_id uuid,

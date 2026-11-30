@@ -42,6 +42,7 @@ function setup(enabled = true) {
     outcome: "queued",
     queuedCount: 6,
     redispatchedCount: 1,
+    expiredCount: 3,
     hasMore: true,
   });
   const correlationIds = [
@@ -108,6 +109,7 @@ describe("context request sweep", () => {
         brainBuilds: {
           queuedCount: 0,
           redispatchedCount: 0,
+          expiredCount: 0,
           hasMore: false,
         },
       },
@@ -160,6 +162,7 @@ describe("context request sweep", () => {
         brainBuilds: {
           queuedCount: 6,
           redispatchedCount: 1,
+          expiredCount: 3,
           hasMore: true,
         },
       },
@@ -191,7 +194,12 @@ describe("context request sweep", () => {
     expect(contextBrainBuildQueueBatchSize).toBe(25);
     const { result } = await test.run();
     expect(result).toMatchObject({
-      brainBuilds: { queuedCount: 6, redispatchedCount: 1, hasMore: true },
+      brainBuilds: {
+        queuedCount: 6,
+        redispatchedCount: 1,
+        expiredCount: 3,
+        hasMore: true,
+      },
     });
     expect(test.queueDueContextBrainBuilds).toHaveBeenCalledOnce();
     expect(test.queueDueContextBrainBuilds).toHaveBeenCalledWith({

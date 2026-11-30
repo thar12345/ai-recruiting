@@ -82,6 +82,7 @@ export function createSweepContextRequests(
           brainBuilds: {
             queuedCount: 0,
             redispatchedCount: 0,
+            expiredCount: 0,
             hasMore: false,
           },
         };
@@ -143,6 +144,7 @@ export function createSweepContextRequests(
           return {
             queuedCount: result.queuedCount,
             redispatchedCount: result.redispatchedCount,
+            expiredCount: result.expiredCount,
             hasMore: result.hasMore,
           };
         },

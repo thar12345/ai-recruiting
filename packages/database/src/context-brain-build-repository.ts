@@ -337,12 +337,14 @@ function queueDueResult(value: unknown): QueueDueContextBrainBuildsResult {
       "outcome",
       "queuedCount",
       "redispatchedCount",
+      "expiredCount",
       "hasMore",
     ]);
     return {
       outcome,
       queuedCount: nonNegative(row.queuedCount),
       redispatchedCount: nonNegative(row.redispatchedCount),
+      expiredCount: nonNegative(row.expiredCount),
       hasMore: readBoolean(row.hasMore),
     };
   }

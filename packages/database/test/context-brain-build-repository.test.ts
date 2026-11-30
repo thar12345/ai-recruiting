@@ -821,6 +821,7 @@ describe("dead-letter, sweep and request", () => {
       outcome: "queued",
       queuedCount: 3,
       redispatchedCount: 1,
+      expiredCount: 2,
       hasMore: true,
     });
     await expect(
@@ -832,6 +833,7 @@ describe("dead-letter, sweep and request", () => {
       outcome: "queued",
       queuedCount: 3,
       redispatchedCount: 1,
+      expiredCount: 2,
       hasMore: true,
     });
     expect(statementOf(execute)).toContain(
@@ -850,14 +852,29 @@ describe("dead-letter, sweep and request", () => {
       { outcome: "queued", queuedCount: 1, redispatchedCount: 0 },
       {
         outcome: "queued",
+        queuedCount: 1,
+        redispatchedCount: 0,
+        hasMore: false,
+      },
+      {
+        outcome: "queued",
         queuedCount: -1,
         redispatchedCount: 0,
+        expiredCount: 0,
         hasMore: false,
       },
       {
         outcome: "queued",
         queuedCount: 1,
         redispatchedCount: 0,
+        expiredCount: -1,
+        hasMore: false,
+      },
+      {
+        outcome: "queued",
+        queuedCount: 1,
+        redispatchedCount: 0,
+        expiredCount: 0,
         hasMore: "no",
       },
     ])
