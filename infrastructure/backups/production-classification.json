@@ -775,7 +775,7 @@
     },
     {
       "name": "app.outcome_projection_cursors",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.outreach_contact_history",
