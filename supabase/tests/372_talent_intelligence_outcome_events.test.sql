@@ -251,9 +251,11 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_r
       'public'::pg_catalog.regnamespace)
     and proc_row.prosrc like '%outcome\_events%'
     and proc_row.proname not in ('project_outcome_events', 'restamp_outcome_events',
-      'detach_person_from_outcome_events', 'protect_outcome_event', 'outcome_stats_units')
+      'detach_person_from_outcome_events', 'protect_outcome_event', 'outcome_stats_units',
+      'refresh_talent_pool_entries', 'role_pool_matches_json', 'talent_pool_entry_is_live',
+      'talent_pool_origin_opted_in', 'talent_pool_person_barred_reason', 'talent_pool_unit_facts')
     and proc_row.proname not like 'outcome\_event\_rows%'), 0,
-  'no function that existed before the stats, and no helper, reads the new table but the doors, the row helpers and the stats helper');
+  'no function that existed before the stats, and no helper, reads the new table but the doors, the row helpers, the stats helper and the six readers of the talent pool');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and (proc_row.proname like 'outcome\_event\_%' or proc_row.proname in ('project_outcome_events',

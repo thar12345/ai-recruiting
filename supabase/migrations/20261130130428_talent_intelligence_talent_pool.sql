@@ -314,7 +314,7 @@ create table app.talent_pool_entries (
     private.outcome_event_reason_codes_are_valid(ended_reason_codes)
     and (ended_reason_list is not null or pg_catalog.cardinality(ended_reason_codes) = 0)),
   constraint talent_pool_entries_reason_source_check check (
-    (ended_by = 'not_now_reply' and ended_reason_list = 'triage_not_interested_chips')
+    (ended_by = 'not_now_reply' and ended_reason_list is not distinct from 'triage_not_interested_chips')
     or (ended_by = 'client_passed'
       and (ended_reason_list is null or ended_reason_list = 'slack_client_pass_reasons'))
     or (ended_by in ('rejected_by_client', 'offer_declined', 'role_closed')
