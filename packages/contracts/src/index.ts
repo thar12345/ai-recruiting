@@ -76,6 +76,12 @@ export {
   type ContextBrainCompositionOutput,
 } from "./context-brain-composition.ts";
 export {
+  roleContextBrainCompositionJsonSchema,
+  roleContextBrainCompositionOutputSchema,
+  roleContextBrainCompositionSchemaVersion,
+  type RoleContextBrainCompositionOutput,
+} from "./role-context-brain-composition.ts";
+export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   autonomousSourcingCycleRequestedEnvelopeSchema,

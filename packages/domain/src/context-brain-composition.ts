@@ -8,6 +8,7 @@ import {
   type ContextBrainDraftEvidence,
   type ContextBrainEvidenceRow,
   type ContextBrainItemOrigin,
+  type ContextBrainSection,
 } from "./context-brain.ts";
 import { normalizePublicSourceUrl } from "./public-source-url.ts";
 
@@ -61,6 +62,7 @@ export const contextBrainBuildErrorCodes = Object.freeze([
   "no_grounded_items",
   "version_refused",
   "company_unavailable",
+  "role_unavailable",
   "lease_expired",
   "automatic_retries_exhausted",
 ] as const);
@@ -92,6 +94,10 @@ export const contextBrainBuildSupersessionLimit = 3;
 export const contextBrainBuildSweepBatchMaximum = 25;
 export const contextBrainBuildRedispatchGraceMinutes = 15;
 export const contextBrainBuildFailureCooldownMinutes = 60;
+/** Model calls of one build: one per section of the largest scope, the nine sections of a Role. */
+export const contextBrainBuildRunsMaximum = 9;
+/** Items of one build's version: the nine Role sections at their limit of 25 items. */
+export const contextBrainBuildItemsMaximum = 225;
 export const contextBrainCompositionConflictsMaximum = 50;
 export const contextBrainCompositionItemsPerSectionMaximum =
   contextBrainItemsPerSectionMaximum;
@@ -214,12 +220,12 @@ export type ContextBrainCompositionProposalItem = Readonly<{
 
 export type ContextBrainCompositionProposal = Readonly<{
   sections: readonly Readonly<{
-    section: ContextBrainCompanySection;
+    section: ContextBrainSection;
     coverage: "covered" | "not_covered";
     items: readonly ContextBrainCompositionProposalItem[];
   }>[];
   conflicts: readonly Readonly<{
-    section: ContextBrainCompanySection;
+    section: ContextBrainSection;
     refs: readonly [string, string];
   }>[];
 }>;
@@ -227,7 +233,7 @@ export type ContextBrainCompositionProposal = Readonly<{
 /** A checked fact of a client item, under the reference the model was given. */
 export type ContextBrainCompositionFact = Readonly<{
   ref: string;
-  sectionKey: ContextBrainCompanySection;
+  sectionKey: ContextBrainSection;
   /** The day the item says it was written, or null. */
   datedOn: string | null;
   quotes: readonly Readonly<{
@@ -256,7 +262,7 @@ export type ContextBrainCompositionWebItem = Readonly<{
 /** An item of the previous version the model may keep, under its reference. */
 export type ContextBrainCompositionPreviousItem = Readonly<{
   ref: string;
-  sectionKey: ContextBrainCompanySection;
+  sectionKey: ContextBrainSection;
   text: string;
   stableKey: string;
 }>;
@@ -273,7 +279,7 @@ export type CarriedContextBrainItem = Readonly<{
 
 /** What the draft hands to the grounding: an item with text, a key when it has one, and evidence. */
 export type ContextBrainCompositionDraftItem = Readonly<{
-  sectionKey: ContextBrainCompanySection;
+  sectionKey: ContextBrainSection;
   text: string;
   origin: ContextBrainItemOrigin;
   stableKey?: string;
@@ -289,7 +295,7 @@ export type ContextBrainCompositionDraftItem = Readonly<{
  */
 export type ContextBrainCompositionCallOutput = Readonly<{
   output: ContextBrainCompositionProposal;
-  sections: readonly ContextBrainCompanySection[];
+  sections: readonly ContextBrainSection[];
   refs: readonly string[];
 }>;
 
@@ -358,80 +364,95 @@ function webEvidence(
   return { kind: "web_source", url, title, publisher };
 }
 
-/**
- * Turns what the model proposed into items for the grounding, which still checks every quote and
- * address. For each proposed item, in order:
- *
- * - a reference that names no fact or web item the call was sent drops the item as unresolved, and
- *   so does an item in a section the call was not asked for;
- * - the conflicts the model reported are settled by `settleContextBrainConflict`; a reference that
- *   lost is taken off every item, and an item left with no reference is dropped as conflict-lost;
- *   a conflict that could not be settled is counted and takes nothing away, so the client's side
- *   stands whenever it is one of the two; a conflict names only references its call was sent;
- * - the evidence is built from the references that stand: each fact's quotes as context segments,
- *   then each web item's sources as web sources, with the address normalized and the publisher the
- *   stored host or the host of the address;
- * - a `previousRef` that names an item of the same section that the call was sent, used for the
- *   first time, gives the item that item's stable key and, unless the model says the new material contradicts it, its wording.
- *
- * Member-authored and pinned items of the previous version come first in their sections, with the
- * text, key, origin, pin and evidence they had, so they survive every build. The result carries
- * counts and nothing about what the text said.
- */
-export function buildContextBrainCompositionDraft(
-  input: Readonly<{
-    calls: readonly ContextBrainCompositionCallOutput[];
-    facts: readonly ContextBrainCompositionFact[];
-    webItems: readonly ContextBrainCompositionWebItem[];
-    previousItems: readonly ContextBrainCompositionPreviousItem[];
-    carried: readonly CarriedContextBrainItem[];
-  }>,
-): ContextBrainCompositionDraft {
-  const facts = new Map(input.facts.map((fact) => [fact.ref, fact]));
-  const webItems = new Map(input.webItems.map((web) => [web.ref, web]));
-  const previous = new Map(input.previousItems.map((item) => [item.ref, item]));
-  const sidesFor =
-    (sent: ReadonlySet<string>) =>
-    (
-      ref: string,
-    ): { kind: ContextBrainConflictKind; datedOn: string | null } | null => {
-      if (!sent.has(ref)) return null;
-      const fact = facts.get(ref);
-      if (fact !== undefined) return { kind: "client", datedOn: fact.datedOn };
-      const web = webItems.get(ref);
-      if (web !== undefined) return { kind: "web", datedOn: web.publishedOn };
-      return null;
-    };
-  const callSides = input.calls.map((call) => sidesFor(new Set(call.refs)));
+/** The references that lost a conflict, and how many conflicts the rules could not settle. */
+export type ContextBrainConflictResolution = Readonly<{
+  losers: ReadonlySet<string>;
+  unsettled: number;
+}>;
 
+/**
+ * Settles the conflicts the model reported, call by call, with the rule of the scope: `settle`
+ * names the outcome for two references or null when either names nothing the build was given. A
+ * conflict names only references its own call was sent, so a pair with a reference the call never
+ * saw is skipped. A reference that lost is returned in `losers`; a conflict the rules could not
+ * settle takes nothing away and is counted once however often it is reported.
+ */
+export function resolveContextBrainConflicts(
+  calls: readonly Pick<ContextBrainCompositionCallOutput, "output" | "refs">[],
+  settle: (first: string, second: string) => ContextBrainConflictOutcome | null,
+): ContextBrainConflictResolution {
   const losers = new Set<string>();
   const unsettled = new Set<string>();
-  for (const [index, call] of input.calls.entries()) {
-    const sides = callSides[index]!;
+  for (const call of calls) {
+    const sent = new Set(call.refs);
     for (const conflict of call.output.conflicts) {
       const [first, second] = conflict.refs;
-      if (first === second) continue;
-      const a = sides(first);
-      const b = sides(second);
-      if (a === null || b === null) continue;
-      const outcome = settleContextBrainConflict(a, b);
+      if (first === second || !sent.has(first) || !sent.has(second)) continue;
+      const outcome = settle(first, second);
+      if (outcome === null) continue;
       for (const loser of outcome.losers)
         losers.add(loser === "a" ? first : second);
       if (outcome.unsettled)
         unsettled.add([first, second].sort().join("\u0000"));
     }
   }
+  return Object.freeze({ losers, unsettled: unsettled.size });
+}
+
+/** What a scope decides for one item whose references all resolved and still stand. */
+export type ContextBrainItemVerdict =
+  | Readonly<{ drop: string }>
+  | Readonly<{ section: ContextBrainSection; tally?: string }>;
+
+export type ContextBrainDraftedItems = Readonly<{
+  items: readonly ContextBrainCompositionDraftItem[];
+  proposed: number;
+  unresolved: number;
+  conflictLost: number;
+  /** How often each name a verdict gave (a drop, or a tally on a kept item) came up. */
+  tallies: ReadonlyMap<string, number>;
+}>;
+
+/**
+ * The part of a composition every scope shares. For each proposed item of each call, in order: a
+ * reference that names no fact or web item the call was sent, or a section the call was not asked
+ * for, drops it as unresolved; references that lost a conflict come off, and an item left with none
+ * is dropped as conflict-lost; the scope's `judge` may then drop it or move it to another section;
+ * the evidence is built from the references that stand (each fact's quotes as context segments,
+ * then each web item's sources as web sources); a `previousRef` naming an item of the section the
+ * item ends in that the call was sent, used for the first time, gives the item that item's stable
+ * key and, unless the model says the new material contradicts it, its wording. Member-authored and
+ * pinned items of the previous version come first, unchanged, whatever the proposal says.
+ */
+export function draftContextBrainItems(
+  input: Readonly<{
+    calls: readonly ContextBrainCompositionCallOutput[];
+    sections: readonly ContextBrainSection[];
+    facts: ReadonlyMap<string, ContextBrainCompositionFact>;
+    webItems: ReadonlyMap<string, ContextBrainCompositionWebItem>;
+    conflicts: ContextBrainConflictResolution;
+    previousItems: readonly ContextBrainCompositionPreviousItem[];
+    carried: readonly CarriedContextBrainItem[];
+    judge?: (
+      item: Readonly<{
+        section: ContextBrainSection;
+        text: string;
+        standingRefs: readonly string[];
+        callRefs: ReadonlySet<string>;
+      }>,
+    ) => ContextBrainItemVerdict;
+  }>,
+): ContextBrainDraftedItems {
+  const previous = new Map(input.previousItems.map((item) => [item.ref, item]));
+  const known = (ref: string): boolean =>
+    input.facts.has(ref) || input.webItems.has(ref);
 
   const carried: ContextBrainCompositionDraftItem[] = [];
   for (const item of input.carried) {
-    if (
-      !(contextBrainCompanySections as readonly string[]).includes(
-        item.sectionKey,
-      )
-    )
+    if (!(input.sections as readonly string[]).includes(item.sectionKey))
       continue;
     carried.push({
-      sectionKey: item.sectionKey as ContextBrainCompanySection,
+      sectionKey: item.sectionKey as ContextBrainSection,
       text: item.text,
       origin: item.origin,
       stableKey: item.stableKey,
@@ -441,12 +462,15 @@ export function buildContextBrainCompositionDraft(
   }
 
   const usedPrevious = new Set<string>();
+  const tallies = new Map<string, number>();
+  const tally = (name: string): void => {
+    tallies.set(name, (tallies.get(name) ?? 0) + 1);
+  };
   const composed: ContextBrainCompositionDraftItem[] = [];
   let proposed = 0;
   let unresolved = 0;
   let conflictLost = 0;
-  for (const [index, call] of input.calls.entries()) {
-    const sides = callSides[index]!;
+  for (const call of input.calls) {
     const sentRefs = new Set(call.refs);
     for (const section of call.output.sections) {
       for (const item of section.items) {
@@ -455,19 +479,32 @@ export function buildContextBrainCompositionDraft(
         if (
           !call.sections.includes(section.section) ||
           refs.length === 0 ||
-          refs.some((ref) => sides(ref) === null)
+          refs.some((ref) => !sentRefs.has(ref) || !known(ref))
         ) {
           unresolved += 1;
           continue;
         }
-        const standing = refs.filter((ref) => !losers.has(ref));
+        const standing = refs.filter((ref) => !input.conflicts.losers.has(ref));
         if (standing.length === 0) {
           conflictLost += 1;
           continue;
         }
+        const verdict =
+          input.judge?.({
+            section: section.section,
+            text: item.text,
+            standingRefs: standing,
+            callRefs: sentRefs,
+          }) ?? { section: section.section };
+        if ("drop" in verdict) {
+          tally(verdict.drop);
+          continue;
+        }
+        if (verdict.tally !== undefined) tally(verdict.tally);
+
         const evidence: ContextBrainDraftEvidence[] = [];
         for (const ref of standing) {
-          const fact = facts.get(ref);
+          const fact = input.facts.get(ref);
           if (fact === undefined) continue;
           for (const quote of fact.quotes)
             evidence.push({
@@ -478,7 +515,7 @@ export function buildContextBrainCompositionDraft(
             });
         }
         for (const ref of standing) {
-          const web = webItems.get(ref);
+          const web = input.webItems.get(ref);
           if (web === undefined) continue;
           for (const source of web.sources) {
             const row = webEvidence(source);
@@ -495,7 +532,7 @@ export function buildContextBrainCompositionDraft(
         if (
           earlier !== undefined &&
           sentRefs.has(earlier.ref) &&
-          earlier.sectionKey === section.section &&
+          earlier.sectionKey === verdict.section &&
           !usedPrevious.has(earlier.ref)
         ) {
           usedPrevious.add(earlier.ref);
@@ -503,7 +540,7 @@ export function buildContextBrainCompositionDraft(
           if (!item.contradictsPrevious) text = earlier.text;
         }
         composed.push({
-          sectionKey: section.section,
+          sectionKey: verdict.section,
           text,
           origin: "composed",
           ...(stableKey === undefined ? {} : { stableKey }),
@@ -513,14 +550,70 @@ export function buildContextBrainCompositionDraft(
       }
     }
   }
-
   return Object.freeze({
     items: Object.freeze([...carried, ...composed]),
+    proposed,
+    unresolved,
+    conflictLost,
+    tallies,
+  });
+}
+
+/**
+ * Turns what the model proposed for a Company Brain into items for the grounding, which still
+ * checks every quote and address. The conflicts the model reported are settled by
+ * `settleContextBrainConflict`: the client's statement outranks the web, newer outranks older
+ * within a kind, and a conflict that could not be settled is counted and takes nothing away, so the
+ * client's side stands whenever it is one of the two. A call's answer stands only for the sections
+ * and references it was sent. The rest is `draftContextBrainItems`. The result carries counts and
+ * nothing about what the text said.
+ */
+export function buildContextBrainCompositionDraft(
+  input: Readonly<{
+    calls: readonly ContextBrainCompositionCallOutput[];
+    facts: readonly ContextBrainCompositionFact[];
+    webItems: readonly ContextBrainCompositionWebItem[];
+    previousItems: readonly ContextBrainCompositionPreviousItem[];
+    carried: readonly CarriedContextBrainItem[];
+  }>,
+): ContextBrainCompositionDraft {
+  const facts = new Map(input.facts.map((fact) => [fact.ref, fact]));
+  const webItems = new Map(input.webItems.map((web) => [web.ref, web]));
+  const sides = (
+    ref: string,
+  ): { kind: ContextBrainConflictKind; datedOn: string | null } | null => {
+    const fact = facts.get(ref);
+    if (fact !== undefined) return { kind: "client", datedOn: fact.datedOn };
+    const web = webItems.get(ref);
+    if (web !== undefined) return { kind: "web", datedOn: web.publishedOn };
+    return null;
+  };
+  const conflicts = resolveContextBrainConflicts(
+    input.calls,
+    (first, second) => {
+      const a = sides(first);
+      const b = sides(second);
+      return a === null || b === null
+        ? null
+        : settleContextBrainConflict(a, b);
+    },
+  );
+  const drafted = draftContextBrainItems({
+    calls: input.calls,
+    sections: contextBrainCompanySections,
+    facts,
+    webItems,
+    conflicts,
+    previousItems: input.previousItems,
+    carried: input.carried,
+  });
+  return Object.freeze({
+    items: drafted.items,
     counts: Object.freeze({
-      proposed,
-      unresolved,
-      conflictLost,
-      conflicts: unsettled.size,
+      proposed: drafted.proposed,
+      unresolved: drafted.unresolved,
+      conflictLost: drafted.conflictLost,
+      conflicts: conflicts.unsettled,
     }),
   });
 }
