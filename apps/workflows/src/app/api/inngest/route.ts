@@ -123,6 +123,7 @@ import { createRunAutonomousSourcingPersonaCycle } from "../../../inngest/run-au
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
 import { createAdvanceAutonomousSourcingPersonas } from "../../../inngest/advance-autonomous-sourcing-personas";
 import { createEnrolAutonomousSourcingRoles } from "../../../inngest/enrol-autonomous-sourcing-roles";
+import { createReplayAutonomousSourcingFitJudgement } from "../../../inngest/replay-autonomous-sourcing-fit-judgement";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createWriteAutonomousSourcingPersonas } from "../../../inngest/write-autonomous-sourcing-personas";
@@ -784,6 +785,11 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           autonomousSourcingProfileJudge,
           autonomousSourcingLearningAgent,
+        ),
+        createReplayAutonomousSourcingFitJudgement(
+          client,
+          database,
+          autonomousSourcingFitJudge,
         ),
         createAcceptReply(
           client,
