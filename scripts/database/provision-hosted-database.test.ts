@@ -5168,7 +5168,7 @@ test("client-mailbox maintenance admits all reviewed intermediate boundaries", (
   );
 });
 
-test("admits only the reviewed LinkedIn staging bridge and keeps older bridges closed", async () => {
+test("retires the LinkedIn staging bridge once the head moves past its reviewed target and keeps older bridges closed", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261030235629";
   let floor = "20261030202059";
@@ -5298,7 +5298,9 @@ test("admits only the reviewed LinkedIn staging bridge and keeps older bridges c
     ] as const) {
       revision = head;
       floor = minimum;
-      await verifyLinkedInStaging();
+      // The bridge was reviewed for head 20261129093717 only; past it, every
+      // boundary it once admitted is refused.
+      await assert.rejects(verifyLinkedInStaging());
       floor = "20261117094324";
       await assert.rejects(verifyLinkedInStaging());
     }
