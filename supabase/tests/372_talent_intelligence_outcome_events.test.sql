@@ -13,7 +13,7 @@
 -- The whole suite is one transaction, so every row it writes is undone with it. The doors walk whole tables,
 -- so each assertion about events names the fixture Roles or the fixture rows.
 begin;
-select plan(167);
+select plan(173);
 
 create temporary table ot_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -703,17 +703,37 @@ select is(pg_temp.ev('{"superseded_at": "2026-03-23T10:00:00Z"}'), 'outcome_even
 select is(pg_temp.ev('{"superseded_by_event_id": "00000000-0000-4000-8000-000003729000",
   "superseded_at": "2026-03-23T10:00:00Z"}'), 'outcome_events_superseded_self_check',
   'an event cannot be superseded by itself');
-select is(pg_temp.ev('{"role_id": "00000000-0000-4000-8000-000003729999"}'), 'outcome_events_role_fkey',
-  'a Role must exist');
-select is(pg_temp.ev('{"company_id": "00000000-0000-4000-8000-000003729999"}'), 'outcome_events_company_fkey',
-  'a Company must exist');
-select is(pg_temp.ev('{"person_id": "00000000-0000-4000-8000-000003729999"}'), 'outcome_events_person_fkey',
-  'a person must exist');
+select is(pg_temp.ev('{"role_id": "00000000-0000-4000-8000-000003729999"}'), 'ok',
+  'a Role whose row is gone is still a valid event, because no foreign key locks it');
+select is(pg_temp.ev('{"company_id": "00000000-0000-4000-8000-000003729999"}'), 'ok',
+  'and so is a Company whose row is gone');
+select is(pg_temp.ev('{"person_id": "00000000-0000-4000-8000-000003729999"}'), 'ok',
+  'and a person whose row is gone');
 select is(pg_temp.ev('{"superseded_by_event_id": "00000000-0000-4000-8000-000003729999",
   "superseded_at": "2026-03-23T10:00:00Z"}'), 'outcome_events_superseded_by_fkey',
   'a successor must exist');
 select is(pg_temp.q($q$select pg_catalog.count(*) from app.outcome_events$q$), '0',
   'every refused or undone insert left nothing behind');
+select is(pg_temp.q($q$select private.outcome_event_rejection_codes(
+  '{"schemaVersion": 2, "sourceKind": "custom", "reasons": []}', null)::text$q$), '{custom}',
+  'a version 2 custom rejection is the one code custom');
+select is(pg_temp.q($q$select private.outcome_event_rejection_codes(
+  '{"schemaVersion": 1, "sourceKind": "custom", "sourceText": "PRIVATE_TEXT"}', null)::text$q$), '{custom}',
+  'a version 1 custom rejection is the same code');
+select is(pg_temp.q($q$select private.outcome_event_rejection_codes(
+  '{"schemaVersion": 1, "sourceText": "PRIVATE_TEXT"}', 'custom')::text$q$), '{custom}',
+  'and so is a version 1 snapshot whose reason code says custom');
+select is(pg_temp.q($q$select private.outcome_event_rejection_codes(
+  '{"schemaVersion": 1, "sourceKind": "standard"}', 'too_junior')::text$q$), '{too_junior}',
+  'a version 1 standard rejection is still its code');
+select is(pg_temp.q($q$select pg_catalog.count(*) from pg_catalog.pg_proc as proc_row
+  where proc_row.proname = 'detach_person_from_outcome_events'
+    and proc_row.prosrc ~ 'outcome_projection_cursors[^;]*for update'$q$), '1',
+  'the erasure door takes the source cursor rows before it detaches');
+select is(pg_temp.q($q$select pg_catalog.count(*) from pg_catalog.pg_proc as proc_row
+  where proc_row.proname = 'project_outcome_events'
+    and proc_row.prosrc like '%pg_advisory_xact_lock%'$q$), '1',
+  'the projection door serializes the insert and the links of every walk');
 select is(pg_temp.trap($q$insert into app.outcome_projection_cursors (source_kind) values ('nope')$q$),
   'outcome_projection_cursors_kind_check', 'an unknown walk has no cursor');
 select is(pg_temp.trap($q$update app.outcome_projection_cursors set laps_completed = 1
@@ -827,8 +847,8 @@ select is(pg_temp.q($q$select pg_catalog.string_agg(event_row.source_kind || ':'
     || pg_catalog.array_to_string(event_row.reason_codes, '|'), ' ' order by event_row.source_kind, event_row.occurred_at)
   from app.outcome_events as event_row
   where event_row.source_kind in ('autonomous_review_decision', 'chat_review_action')$q$),
-  'autonomous_review_decision:cpl_reviewed/rejected:autonomous_review_quick_picks:wrong_level|other autonomous_review_decision:cpl_reviewed/approved:autonomous_review_quick_picks:great_fit autonomous_review_decision:cpl_reviewed/approved:autonomous_review_quick_picks: autonomous_review_decision:cpl_reviewed/rejected:autonomous_review_quick_picks:job_hopper chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:too_senior|role_brain_anti_pattern chat_review_action:cpl_reviewed/approved:candidate_review_approval:strong_trajectory|great_company chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:too_junior chat_review_action:cpl_reviewed/rejected:candidate_review_rejection: chat_review_action:cpl_reviewed/approved:-:',
-  'both review paths land as cpl_reviewed approved or rejected, each with its own list and its codes in order: a standard pick and a Brain pick, tags, a version 1 code, a custom reason with none, an approval with no feedback with no list');
+  'autonomous_review_decision:cpl_reviewed/rejected:autonomous_review_quick_picks:wrong_level|other autonomous_review_decision:cpl_reviewed/approved:autonomous_review_quick_picks:great_fit autonomous_review_decision:cpl_reviewed/approved:autonomous_review_quick_picks: autonomous_review_decision:cpl_reviewed/rejected:autonomous_review_quick_picks:job_hopper chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:too_senior|role_brain_anti_pattern chat_review_action:cpl_reviewed/approved:candidate_review_approval:strong_trajectory|great_company chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:too_junior chat_review_action:cpl_reviewed/rejected:candidate_review_rejection:custom chat_review_action:cpl_reviewed/approved:-:',
+  'both review paths land as cpl_reviewed approved or rejected, each with its own list and its codes in order: a standard pick and a Brain pick, tags, a version 1 code, a custom reason as the one code custom, an approval with no feedback with no list');
 select is(pg_temp.q($q$select pg_catalog.string_agg(event_row.source_kind || ':' || event_row.stage || '/'
     || event_row.outcome || ':' || coalesce(event_row.reason_list, '-') || ':'
     || pg_catalog.array_to_string(event_row.reason_codes, '|'), ' ' order by event_row.source_kind, event_row.occurred_at)

@@ -1877,7 +1877,6 @@ model companies {
   slack_channel_requests                                                                    slack_channel_requests[]
   slack_channels                                                                            slack_channels[]
   sourcing_chat_turns                                                                       sourcing_chat_turns[]
-  outcome_events                                                                            outcome_events[]
 
   @@index([status, name])
   @@schema("app")
@@ -4133,7 +4132,6 @@ model people {
   sourcing_run_results                                                                     sourcing_run_results[]
   submission_decisions                                                                     submission_decisions[]
   suppression_events                                                                       suppression_events[]
-  outcome_events                                                                           outcome_events[]
 
   @@schema("app")
 }
@@ -4942,7 +4940,6 @@ model roles {
   submissions                                                                            submissions[]
   talent_role_function_assignments                                                       talent_role_function_assignments?
   triage_reply_sends                                                                     triage_reply_sends[]
-  outcome_events                                                                         outcome_events[]
 
   @@unique([company_id, id])
   @@index([assigned_member_id, status], map: "roles_assignee_status_idx")
@@ -8432,9 +8429,6 @@ model outcome_events {
   superseded_by_event_id       String?          @db.Uuid
   superseded_at                DateTime?        @db.Timestamptz(6)
   projected_at                 DateTime         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  companies                    companies        @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_company_fkey")
-  people                       people?          @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_person_fkey")
-  roles                        roles            @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_role_fkey")
   outcome_events               outcome_events?  @relation("outcome_eventsTooutcome_events", fields: [superseded_by_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_superseded_by_fkey")
   other_outcome_events         outcome_events[] @relation("outcome_eventsTooutcome_events")
 
