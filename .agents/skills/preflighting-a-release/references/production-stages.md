@@ -56,12 +56,13 @@ Every other step runs on every release. There is no empty-upgrade or staging-sty
 6. **Preflight production release configuration.** Same checks as staging against `production`. The Instantly pair is passed without the flag condition that staging uses.
 7. **Preflight production Inngest API.** `INNGEST_ENVIRONMENT` must be `production`. The app `provena-workflows` must already exist (HTTP 200). The function listing with `limit=59` must be one page (`hasMore` false). A registry larger than that limit fails this step.
 8. **Pull and Verify production web project settings, Read checked schema contract.** The same boundary and constants checks as staging, for `provena-web-production`.
-9. **Verify exact Outreach maintenance boundary.** Bridge only. Runs read-only. Requires:
+9. **Verify exact LinkedIn maintenance boundary.** Bridge only. Runs read-only. Requires:
+   - `HEYREACH_DELIVERY_ENABLED` and `CONTACT_ENRICHMENT_ENABLED` not `1` (both are checked again in the provisioning step, right before the apply);
    - `SOURCING_MAINTENANCE_BACKUP_RUN_ID` is a positive integer and `SOURCING_MAINTENANCE_RESTORE_EVIDENCE` matches a short safe pattern;
-   - that run is `Snapshot production sourcing maintenance`, event `workflow_dispatch`, head branch `production-release`, head SHA equal to the pushed commit, `completed` with `success`, under 24 hours old;
+   - that run is `Snapshot production sourcing maintenance`, event `workflow_dispatch`, head branch equal to this run's branch (`production-release` or the exact `release-candidate/<sha>`), head SHA equal to this run's commit, `completed` with `success`, under 24 hours old;
    - exactly one artifact named `production-maintenance-<run id>-...`, not expired;
-   - `verifyOutreachProductionMaintenance` in `scripts/infrastructure/verify-sourcing-production-maintenance.ts` passes: production, `outreach` profile, Inngest environment `production`, exact head `20261019172537` and floor `20261019064524`, and the Sending, Instantly, `snd06`, Triage reply and Slack gates all not `1`;
-   - `pnpm db:hosted:provision -- production --verify-outreach-contract-bridge` passes.
+   - `verifyLinkedInProductionMaintenance` in `scripts/infrastructure/verify-sourcing-production-maintenance.ts` passes: production, `linkedin` profile, Inngest environment `production`, exact head `20261129093717` and floor `20261127081500`, and the Sending, Instantly, `snd06`, Triage reply and Slack gates all not `1`;
+   - `pnpm db:hosted:provision -- production --verify-linkedin-production-bridge` passes.
 
    Pinned: "production applies exactly one provisioning path after its read-only maintenance preflight".
 

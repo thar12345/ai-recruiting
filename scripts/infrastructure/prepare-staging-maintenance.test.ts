@@ -201,7 +201,7 @@ function fixture(
             profile !== "sending" &&
             profile !== "submissions" &&
             profile !== "client_mailbox_staging" &&
-            profile !== "linkedin";
+            (profile !== "linkedin" || production);
           data = {
             status: "ready",
             schemaRevision: sourceHead,
@@ -271,11 +271,13 @@ test("verifies both destinations before restoring workflows then web, and stops 
   );
 });
 
-test("prepares each client-mailbox source with its recorded sending gate", async () => {
-  for (const production of [false, true]) {
-    const profile = production
-      ? "client_mailbox_production"
-      : "client_mailbox_staging";
+test("prepares each client-mailbox and LinkedIn source with its recorded sending gate", async () => {
+  for (const [production, profile] of [
+    [false, "client_mailbox_staging"],
+    [true, "client_mailbox_production"],
+    [false, "linkedin"],
+    [true, "linkedin"],
+  ] as const) {
     const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
     const surface = {
       ...env,

@@ -524,10 +524,12 @@ jobs:
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
+          CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           BACKUP_RUN_ID: ${{ vars.SOURCING_MAINTENANCE_BACKUP_RUN_ID }}
           RESTORE_EVIDENCE: ${{ vars.SOURCING_MAINTENANCE_RESTORE_EVIDENCE }}
         run: |
           test "${HEYREACH_DELIVERY_ENABLED}" != "1"
+          test "${CONTACT_ENRICHMENT_ENABLED}" != "1"
           [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
           [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}" | jq --exit-status --arg sha "${GITHUB_SHA}" --arg branch "${GITHUB_REF#refs/heads/}" '
@@ -1038,6 +1040,8 @@ jobs:
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
+          CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -1059,6 +1063,8 @@ jobs:
             .id == $previous_id and .readyState == "READY"
           ' "${deployment_file}" > /dev/null
           if [[ "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]; then
+            test "${HEYREACH_DELIVERY_ENABLED}" != "1"
+            test "${CONTACT_ENRICHMENT_ENABLED}" != "1"
             node --import tsx -e '
               const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
               const {verifyLinkedInProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");

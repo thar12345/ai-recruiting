@@ -5311,7 +5311,6 @@ test("admits only the reviewed LinkedIn staging bridge and keeps older bridges c
     );
     revision = "20261127071815";
     await assert.rejects(verifyLinkedInProduction());
-    revision = "20261127071815";
     floor = "20261117030958";
     await assert.rejects(verifyLinkedInStaging());
     revision = "20261127080900";

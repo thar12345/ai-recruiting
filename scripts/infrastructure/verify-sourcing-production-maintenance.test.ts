@@ -109,7 +109,12 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.doesNotMatch(workflow, /--(verify|apply)-outreach-contract-bridge/u);
   assert.match(
     workflow,
-    /name: Verify exact LinkedIn maintenance boundary[\s\S]*?test "\$\{HEYREACH_DELIVERY_ENABLED\}" != "1"/u,
+    /name: Verify exact LinkedIn maintenance boundary[\s\S]*?test "\$\{HEYREACH_DELIVERY_ENABLED\}" != "1"\n\s+test "\$\{CONTACT_ENRICHMENT_ENABLED\}" != "1"/u,
+  );
+  // Both gates are checked again immediately before the schema apply.
+  assert.match(
+    workflow,
+    /name: Provision hosted database[\s\S]*?if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+test "\$\{HEYREACH_DELIVERY_ENABLED\}" != "1"\n\s+test "\$\{CONTACT_ENRICHMENT_ENABLED\}" != "1"\n[\s\S]*?--apply-linkedin-production-bridge/u,
   );
   assert.match(workflow, /fromdateiso8601/u);
   for (const name of [
