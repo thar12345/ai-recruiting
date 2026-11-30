@@ -710,6 +710,30 @@ export type RoleTalentStudyRequestedEnvelope = z.infer<
   typeof roleTalentStudyRequestedEnvelopeSchema
 >;
 
+export const roleTargetRankingRequestedEventName =
+  "provena/role-target-ranking.requested.v1" as const;
+
+/**
+ * `private.queue_role_target_ranking_request` is the producer for this event, called by the worker door
+ * and the Member door that request a ranking. `recordId` is the `app.role_target_ranking_requests` id.
+ * The brief, the study and every figure of a ranking stay in PostgreSQL and are read by the run, which
+ * also settles every request it finds pending, so the event only wakes the function.
+ */
+export const roleTargetRankingRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type RoleTargetRankingRequestedEnvelope = z.infer<
+  typeof roleTargetRankingRequestedEnvelopeSchema
+>;
+
 export const marketNewsResearchRequestedEventName =
   "provena/market-news.research.requested.v1" as const;
 
@@ -1197,6 +1221,11 @@ const outboxEventRegistrySource = {
   [roleTalentStudyRequestedEventName]: Object.freeze({
     lane: "interactive",
     schema: roleTalentStudyRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [roleTargetRankingRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: roleTargetRankingRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/sending.reconcile.requested.v1": Object.freeze({

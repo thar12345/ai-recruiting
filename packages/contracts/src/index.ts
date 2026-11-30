@@ -94,6 +94,9 @@ export {
   roleTalentStudyRequestedEnvelopeSchema,
   roleTalentStudyRequestedEventName,
   type RoleTalentStudyRequestedEnvelope,
+  roleTargetRankingRequestedEnvelopeSchema,
+  roleTargetRankingRequestedEventName,
+  type RoleTargetRankingRequestedEnvelope,
   marketRefreshRequestedEnvelopeSchema,
   marketRefreshRequestedEventName,
   type MarketRefreshRequestedEnvelope,
@@ -966,3 +969,8 @@ export {
   type AutonomousSourcingPolicyRequestProblemCode,
   type AutonomousSourcingPolicyRequestResult,
 } from "./autonomous-sourcing-policy.ts";
+export {
+  roleTargetSearchHintsSchema,
+  roleTargetSearchHintsSchemaVersion,
+  type RoleTargetSearchHints,
+} from "./role-target-search-hints.ts";
