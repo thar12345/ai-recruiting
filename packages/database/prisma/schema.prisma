@@ -2481,8 +2481,8 @@ model context_item_segments {
   item_id                     String                        @db.Uuid
   position                    Int
   text                        String?
-  context_items               context_items                 @relation(fields: [item_id], references: [id], onUpdate: NoAction, map: "context_item_segments_item_fkey")
   context_brain_item_evidence context_brain_item_evidence[]
+  context_items               context_items                 @relation(fields: [item_id], references: [id], onUpdate: NoAction, map: "context_item_segments_item_fkey")
 
   @@id([item_id, position])
   @@schema("app")
