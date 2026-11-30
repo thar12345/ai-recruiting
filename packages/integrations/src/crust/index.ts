@@ -60,6 +60,11 @@ export {
   type CrustPersonEnrichWireRequest,
 } from "./person-enrich.ts";
 export {
+  createCrustPersonProfileRefresh,
+  unavailableCrustPersonProfileRefresh,
+  type CrustPersonProfileRefreshOptions,
+} from "./person-profile-refresh.ts";
+export {
   createCrustEmployerFacts,
   crustCompanyApiVersion,
   crustCompanyEnrichFieldsV1,
