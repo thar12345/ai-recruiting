@@ -1,12 +1,12 @@
 # Client context retention
 
-Raw client text has a lifetime. The text of every complete context item is redacted 90 days after the Company's last Role is archived, or at once when a client asks, while the title, origin, kind, source group, dates, digest and segment positions stay. One cron function carries out deletion requests, keeps retention dates current, redacts text past its date and deletes rows that outlived their purpose. The items themselves are in [client-context.md](client-context.md).
+Raw client text has a lifetime. The text of every complete context item is redacted 90 days after the Company's last Role is archived or 90 days after the item arrived, whichever is later, or at once when a client asks, while the title, origin, kind, source group, dates, digest and segment positions stay. One cron function carries out deletion requests, keeps retention dates current, redacts text past its date and deletes rows that outlived their purpose. The items themselves are in [client-context.md](client-context.md).
 
 ## Flow
 
 1. A Member records a client's request to delete one item, one connection's items or a Company's items. `private.request_context_deletion` writes a `pending` row in `app.context_redactions`. It redacts nothing.
 2. Every five minutes `redact-context-items-v1` runs three steps in order: `process-context-deletion-requests`, `redact-expired-context-items` and `delete-expired-context-records`. The function is `apps/workflows/src/inngest/redact-context-items.ts`.
-3. The first step calls `private.process_context_deletion_requests` until nothing is left. A request is carried out within one tick of being recorded.
+3. The first step calls `private.process_context_deletion_requests` until nothing is left. A small request is carried out on the next tick after it is recorded. Each tick processes at most 300 items (30 batches of 10), so a large request takes several ticks.
 4. The second step calls `private.redact_expired_context_items`. It writes each Company's retention date onto its complete items and redacts the text of a Company whose date has passed.
 5. The third step calls `private.delete_expired_context_records`, which deletes rows past their time.
 6. Each step calls its door in small batches until the door says nothing is left, a call changed nothing, 30 calls were made or 120 seconds passed. The next tick carries on.
@@ -28,12 +28,12 @@ The function runs in every environment and whether or not MCP Connect is on, bec
 
 ## Data
 
-| Object                                             | Holds                                                                                                                                  |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.context_redactions`                           | One redaction or deletion request: cause, scope, Company, connection or item, Member, status, times and counts. Ids and counts only.   |
-| `app.context_items.retention_expires_at`           | The day the text is redacted, equal to the Company's clock. Null while the clock has no day. Written only by the timed redaction door. |
-| `app.context_items.redaction_reason`               | `retention`, `deletion_request` or `member_removal`, set exactly when the item is `redacted`.                                          |
-| `app.context_brain_item_evidence.quote_removed_at` | When a Company deletion emptied the quote. Set exactly when a context segment row has no quote.                                        |
+| Object                                             | Holds                                                                                                                                                                              |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.context_redactions`                           | One redaction or deletion request: cause, scope, Company, connection or item, Member, status, times and counts. Ids and counts only.                                               |
+| `app.context_items.retention_expires_at`           | The day the text is redacted: the later of the Company's clock and 90 days after the item was received. Null while the clock has no day. Written only by the timed redaction door. |
+| `app.context_items.redaction_reason`               | `retention`, `deletion_request` or `member_removal`, set exactly when the item is `redacted`.                                                                                      |
+| `app.context_brain_item_evidence.quote_removed_at` | When a Company deletion emptied the quote. Set exactly when a context segment row has no quote.                                                                                    |
 
 `app.context_redactions` is `exported`, has no runtime table privilege and is read by `provena_backup` through `backup_select`. A pending request is unique per Company, scope and target through `context_redactions_pending_key`. Check constraints pair the scope with its ids and the cause with its scope and Member. A retention row counts no quotes, and only a Company deletion counts withdrawn versions. There is no title or text column, so no content can enter.
 
@@ -45,11 +45,13 @@ The function runs in every environment and whether or not MCP Connect is on, bec
 - An active Company has no day while any Role is open and none while it has no Role.
 - Otherwise the day is 90 UTC days after the latest of the Company's archive date and its Roles' archive dates. An archived Company has a day whatever its Roles are doing.
 
-The stored date is a projection of the clock. Each tick the timed door recomputes the clock under a lock on the Company row and rewrites the dates that differ, so a new Role clears them and the next archive dates them again. No trigger sits on `app.roles`.
+An item's day is the later of the Company's day and 90 UTC days after `received_at`, computed by `private.context_item_retention_expires_at` and, in the domain package, `contextItemRetentionExpiresAt`. Text that arrives after a Company went quiet therefore lives its own 90 days and is not redacted minutes after it arrives. A first run still redacts the old items of a Company that has been quiet for long, because their own 90 days have passed too.
+
+The stored date is a projection of that rule. Each tick the timed door recomputes the Company's day under a lock on the Company row and rewrites the item dates that differ, so a new Role clears them and the next archive dates them again. No trigger sits on `app.roles`.
 
 ## Timed redaction
 
-`private.redact_expired_context_items` looks at up to 200 Companies that have a complete item whose date differs from the clock or whose clock has passed. It locks each Company row `for update skip locked`. A Role insert holds a key share on its Company until it commits, so a Company with a Role being created is skipped and the answer says more is waiting. Under the lock it reads the clock again, writes the dates and, when the day has passed, redacts up to the remaining limit of the Company's complete items that no other session holds. It never waits for a lock.
+`private.redact_expired_context_items` looks at up to 200 Companies that have a complete item whose date differs from its rule or has passed. It locks each Company row `for update skip locked`. A Role insert holds a key share on its Company until it commits, so a Company with a Role being created is skipped and the answer says more is waiting. Under the lock it reads the Company's day again, writes the item dates and redacts up to the remaining limit of the Company's complete items whose own day has passed and that no other session holds. It never waits for a lock.
 
 A redacted item has `status` `redacted`, `redaction_reason` `retention`, no `content` and no segment text. One completed record with the item count is written per call and Company. No event or audit row is written.
 
@@ -65,11 +67,11 @@ Facts, fact quotes and Brain evidence quotes of finished extractions are kept. A
 
 `private.request_context_deletion` is a Member door for the web runtime. Any active Member may record a request, for an archived Company too. It answers `recorded`, `already_pending`, `already_redacted`, `not_found`, `idempotency_conflict`, `invalid_request` or `actor_forbidden`. An item that is receiving or refused answers `not_found`. A recorded request is replayed for 30 days and writes one member audit row of ids.
 
-`private.process_context_deletion_requests` handles pending requests oldest first, up to 100 items in all. It covers items received at or before the request, so a later item is untouched. It takes the Company `for share` and each item `for no key update`, waiting, because a deletion must finish. A complete item is redacted with the reason `deletion_request`. Its facts and fact quotes are deleted and a queued or running extraction of it is cancelled as `item_unavailable`, as `private.remove_member_context_item` does. An item still receiving is deleted with its parts.
+`private.process_context_deletion_requests` handles pending requests oldest first, up to 100 items in all. It covers items received at or before the request, so a later item is untouched. It takes the Company `for share` and each item `for no key update`, waiting, because a deletion must finish. A complete item is redacted with the reason `deletion_request`. Its facts and fact quotes are deleted and a queued or running extraction of it is cancelled as `item_unavailable`, as `private.remove_member_context_item` does. An item still receiving is deleted with its parts. An item a timed redaction already emptied still has its facts and fact quotes, and maybe a quote in a Brain version, so a request that names it, or its connection, is recorded while any is left and deletes them. `private.request_context_deletion` answers `already_redacted` only when nothing of the item is left. Such an item is not counted again as an item.
 
-When a Company-wide request has no item left it also runs a final step in one transaction. The order is the Company, the Company's open Roles `for share`, the Brains, then the builds.
+When a request has no item left, for every scope, it also runs a final step in one transaction. A build with no facts left ends `nothing_to_build` and would leave a version live that cites the deleted text, so the request withdraws those versions itself. The order is the Company, the Company's open Roles `for share`, the Brains, then the builds.
 
-1. Delete the facts and fact quotes that remain of the Company's items, which are those of items a timed redaction kept.
+1. Delete the facts and fact quotes that remain of the items the request covered, which are those of items a timed redaction kept.
 2. Withdraw every Brain version whose evidence cites those items through `private.withdraw_context_brain_versions`. A Brain that pointed at a withdrawn version points at its newest live version or at none.
 3. Set the quote of that evidence to null with `quote_removed_at`.
 4. Queue a rebuild with reason `item_removed` for each Brain that lost a version, through `private.queue_context_brain_build`. An archived Company or Role is not rebuilt.
@@ -118,7 +120,9 @@ Redacted text is removed from the database, not from backups made before the red
 ## Known gaps
 
 - A Company with no Role has no clock, so its items keep their text until a request.
-- Withdrawn Brain versions keep their item text after a Company deletion. It is never shown or used.
+- The first run on a database with long-quiet Companies redacts their old items at once, because their own 90 days have passed.
+- A Member removal keeps the Brain versions that cite the removed item. Only a client's request withdraws them.
+- Withdrawn Brain versions keep their item text after a deletion request. It is never shown or used. A version that cites a deleted item is withdrawn whole, so its other items go with it until the rebuild.
 - No screen calls `private.request_context_deletion`.
 - Dynamic OAuth clients and old context requests, asks and results are never deleted.
 - A busy Company row can be skipped on every tick. `hasMore` reports it.

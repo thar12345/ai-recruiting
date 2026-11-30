@@ -293,7 +293,7 @@ Every writer of requests takes the scope's advisory lock before any request row 
 ## Known gaps
 
 - No screen calls `private.add_member_context_item`, `private.remove_member_context_item` or `private.request_context_deletion`. The `provena_submit_context` tool calls the accept door and the sweep calls the import.
-- Once MCP Connect is on, the import copies the current job description and every intake transcript of each unarchived Role of every active Company into `app.context_items`. The retention clock redacts those copies like any other item, once every Role of the Company is archived.
+- Once MCP Connect is on, the import copies the current job description and every intake transcript of each unarchived Role of every active Company into `app.context_items`. The retention clock redacts those copies like any other item, 90 days after the last Role of the Company is archived or after the copy was made, whichever is later.
 - Redaction keeps the free-text title, the origin label, the digest and the byte and segment counts, by design. The title and label may hold personal data and no flow clears them.
 - A source recorded as `duplicate` of an item that is later removed is not imported again, so its text has no item.
 - An uploaded transcript is mirrored as its `speaker: text` lines without cue timings, so a quote matches that text, not the file. Only a Role's current job description version is mirrored, so a version replaced before the import runs never is.
