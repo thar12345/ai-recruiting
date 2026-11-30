@@ -163,3 +163,13 @@ export {
   type CrustSearchAutocompletePort,
   type CrustSearchAutocompleteRequest,
 } from "./search-autocomplete.ts";
+export {
+  buildRoleTalentSampleBody,
+  createCrustRoleTalentSample,
+  parseRoleTalentSampleRequest,
+  readRoleTalentSampleProfiles,
+  roleTalentSampleProjection,
+  roleTalentSampleRequestSchema,
+  unavailableRoleTalentSample,
+  type CrustRoleTalentSampleOptions,
+} from "./role-talent-sample.ts";

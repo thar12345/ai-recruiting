@@ -127,6 +127,11 @@ export {
   type PersonProfileRefreshFakeScenario,
 } from "./person-profile-refresh-fake.ts";
 export {
+  FakeRoleTalentSample,
+  unscriptedRoleTalentSample,
+  type RoleTalentSampleFakeScenario,
+} from "./role-talent-sample-fake.ts";
+export {
   FakeMarketHeadcountHistory,
   unscriptedMarketHeadcountFetch,
   unscriptedMarketHeadcountIdentify,
