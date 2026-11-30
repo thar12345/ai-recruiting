@@ -23,6 +23,7 @@ on:
           - company_brain
           - chat_sourcing_exa
           - client_mailbox_staging
+          - linkedin_staging
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true

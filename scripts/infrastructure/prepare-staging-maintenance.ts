@@ -481,7 +481,8 @@ export async function prepareStagingMaintenance(
           readiness.sendingReleaseEnabled !==
           (profile !== "sending" &&
             profile !== "submissions" &&
-            profile !== "client_mailbox_staging")
+            profile !== "client_mailbox_staging" &&
+            profile !== "linkedin_staging")
         )
           throw failure();
       }
