@@ -654,6 +654,15 @@ describe("the candidates", () => {
     ).toBe("dormant");
   });
 
+  it("sends a text the door's btrim keeps, a tab or a no-break space alone", async () => {
+    const { execute, port } = repository([row()]);
+    await port.readRoleTargetCandidates({
+      ...command,
+      namedTexts: ["\t", "\u00a0", " Named One "],
+    });
+    expect(sent(execute)[1]).toEqual(["\t", "\u00a0", " Named One "]);
+  });
+
   it("answers the refusals bare", async () => {
     for (const outcome of ["role_not_found", "invalid_request"]) {
       const { port } = repository([{ candidatesJson: null, outcome }]);
@@ -966,6 +975,33 @@ describe("the reads", () => {
       values: { from: 84, to: 69 },
     });
     expect(answer.outcome === "loaded" && answer.set?.hints).toEqual(hints);
+  });
+
+  it("reads a name the doors accept: only spaces at its ends are refused, not a tab or a no-break space", async () => {
+    const names = ["Alpha Co\t", "\u00a0Alpha Co\u00a0", "\nAlpha Co"];
+    for (const name of names) {
+      const { port } = repository([
+        loadRow({
+          setJson: setJson({ entries: [entry({ companyName: name })] }),
+        }),
+      ]);
+      const answer = await port.loadRoleTargetRecommendations({
+        roleId: ids.role,
+      });
+      expect(
+        answer.outcome === "loaded" && answer.set?.entries[0]?.companyName,
+      ).toBe(name);
+    }
+    for (const name of [" Alpha Co", "Alpha Co ", "", " "]) {
+      const { port } = repository([
+        loadRow({
+          setJson: setJson({ entries: [entry({ companyName: name })] }),
+        }),
+      ]);
+      await expect(
+        port.loadRoleTargetRecommendations({ roleId: ids.role }),
+      ).rejects.toThrow("database unavailable");
+    }
   });
 
   it("reads a Role with no set, and the Member variant answers actor_forbidden bare", async () => {

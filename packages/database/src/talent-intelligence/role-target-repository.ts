@@ -231,6 +231,8 @@ const movedKeys = ["marketCompanyId", "companyName", "from", "to"] as const;
 
 const fingerprintPattern = /^[0-9a-f]{64}$/u;
 const providerIdPattern = /^[1-9][0-9]{0,18}$/u;
+const spaceAtEndPattern = /^ | $/u;
+const spaceRunsAtEndsPattern = /^ +| +$/gu;
 const industryCandidateMaximum = 100;
 const companiesMaximum =
   roleTargetNamedMaximum +
@@ -299,11 +301,15 @@ function readBounded(value: unknown, minimum: number, maximum: number): number {
   return readInteger(value, minimum, maximum);
 }
 
-/** A company name as the tables hold it: trimmed, 1 to 300 code points. */
+/**
+ * A company name as the tables hold it: no space at either end and 1 to 300 code points. The doors trim with
+ * btrim, which takes spaces only, so a tab or a no-break space at the end is part of a name they accept and
+ * String.prototype.trim would wrongly refuse.
+ */
 function readName(value: unknown): string {
   const text = readString(value);
   if (
-    text !== text.trim() ||
+    spaceAtEndPattern.test(text) ||
     [...text].length < 1 ||
     [...text].length > roleTargetCompanyNameMaximum
   ) {
@@ -1059,7 +1065,7 @@ export function createRoleTargetRepository(
         }
         const named = command.namedTexts.map((text) => {
           if (typeof text !== "string") throw new Error();
-          const length = [...text.trim()].length;
+          const length = [...text.replace(spaceRunsAtEndsPattern, "")].length;
           if (length < 1 || length > 300) throw new Error();
           return text;
         });
