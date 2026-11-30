@@ -5,11 +5,13 @@ import {
   queueContextBrainBuildForTrigger,
   type ContextBrainBuildFact,
   type ContextBrainBuildWebItem,
+  type RoleContextBrainBuildFact,
 } from "@provena/application";
 import {
   contextBrainCompanySections,
   contextBrainCompositionDay,
   contextBrainResearchSectionMap,
+  contextBrainRoleSections,
 } from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
@@ -17,9 +19,13 @@ import {
   companyBrainCorpus,
   companyBrainCorpusAnswer,
   compositionAnswer,
+  FakeContextBrainBuildRouter,
   FakeContextBrainBuildStore,
   FakeContextBrainComposer,
   findPersonalDataLeaks,
+  roleBrainCorpus,
+  roleBrainCorpusAnswer,
+  roleCorpusBuildInputs,
   syntheticPersonalData,
   syntheticPersonalDataValues,
 } from "../src/index.js";
@@ -528,5 +534,357 @@ describe("what leaves the build commands", () => {
       expect(JSON.stringify(result)).not.toContain(value);
       expect(JSON.stringify(fake.settled)).not.toContain(value);
     }
+  });
+});
+
+const roleId = "77777777-7777-4777-8777-777777777777";
+const otherRoleId = "77777777-7777-4777-8777-777777777778";
+
+function roleStore(inputs = roleCorpusBuildInputs("platform_engineer")) {
+  return new FakeContextBrainBuildStore(companyId, inputs, roleId);
+}
+
+async function claimedRole(fake: FakeContextBrainBuildStore) {
+  const queued = await queueContextBrainBuildForTrigger(fake, {
+    companyId,
+    roleId,
+    trigger: "extraction_finished",
+    recordId,
+    outboxEventId: eventId,
+    correlationId,
+  });
+  if (queued.outcome !== "queued") throw new Error("expected a queued build");
+  const claim = await claimContextBrainBuild(fake, {
+    buildId: queued.buildId,
+    workflowRunId: run,
+  });
+  if (claim.outcome !== "claimed") throw new Error("expected a claim");
+  return queued.buildId;
+}
+
+describe("the Role corpus", () => {
+  it("has two Roles whose quotes are in their documents and whose sections are Role sections", () => {
+    expect(roleBrainCorpus.roles.map((role) => role.key)).toEqual([
+      "platform_engineer",
+      "graduate_account_executive",
+    ]);
+    for (const role of roleBrainCorpus.roles)
+      for (const document of role.documents) {
+        expect(contextBrainCompositionDay(document.datedOn)).not.toBeNull();
+        for (const fact of document.facts) {
+          expect(document.segments[fact.segment - 1]).toContain(fact.quote);
+          expect(contextBrainRoleSections as readonly string[]).toContain(
+            fact.section,
+          );
+        }
+      }
+  });
+
+  it("gives the Platform Engineer a transcript and a job description and the graduate Role a job description only", () => {
+    const kinds = (key: (typeof roleBrainCorpus.roles)[number]["key"]) =>
+      roleBrainCorpus.roles
+        .find((role) => role.key === key)!
+        .documents.map((document) => document.kind)
+        .sort();
+    expect(kinds("platform_engineer")).toEqual([
+      "job_description",
+      "meeting_transcript",
+    ]);
+    expect(kinds("graduate_account_executive")).toEqual(["job_description"]);
+  });
+});
+
+describe("the fake Role build store", () => {
+  it("composes the Platform Engineer: the transcript wins the years, Kubernetes is demoted, the band is proposed", async () => {
+    const fake = roleStore();
+    const buildId = await claimedRole(fake);
+    const composer = new FakeContextBrainComposer([
+      (request) =>
+        compositionAnswer(roleBrainCorpusAnswer(request.input as never)),
+    ]);
+    const result = await compose(fake, composer, buildId);
+    expect(result).toMatchObject({
+      outcome: "published",
+      scope: "role",
+      factCount: 7,
+      seniorityBandProposed: true,
+      conflictCount: 0,
+    });
+    const items = fake.published[0]!.items.map((item) => [
+      item.sectionKey,
+      item.text,
+    ]);
+    expect(items).toContainEqual([
+      "must_have",
+      "Four or more years of experience is enough.",
+    ]);
+    expect(items).not.toContainEqual([
+      "must_have",
+      "Six or more years of experience building platforms are required.",
+    ]);
+    expect(items).toContainEqual([
+      "nice_to_have",
+      "Kubernetes experience is expected.",
+    ]);
+    expect(items).toContainEqual([
+      "salary_band",
+      "The salary is £95,000–£115,000 a year.",
+    ]);
+    expect(JSON.stringify(items)).not.toContain(
+      roleBrainCorpus.companySellingPoint,
+    );
+    expect(fake.published[0]!.seniorityBand).toEqual({
+      levelMin: "senior",
+      levelMax: "lead",
+      yearsMin: 4,
+      yearsMax: 10,
+    });
+    expect(fake.bandOutcomeOf(buildId)).toBe("proposed");
+  });
+
+  it("composes the graduate Role without a band and refuses the item that names an age", async () => {
+    const fake = roleStore(roleCorpusBuildInputs("graduate_account_executive"));
+    const buildId = await claimedRole(fake);
+    const composer = new FakeContextBrainComposer([
+      (request) =>
+        compositionAnswer(roleBrainCorpusAnswer(request.input as never)),
+    ]);
+    const result = await compose(fake, composer, buildId);
+    expect(result).toMatchObject({
+      outcome: "published",
+      scope: "role",
+      refusedItemCount: 1,
+      seniorityBandProposed: false,
+    });
+    expect(JSON.stringify(fake.published[0]!.items)).not.toContain(
+      roleBrainCorpus.ageItem,
+    );
+    expect(fake.published[0]!.seniorityBand).toBeNull();
+    expect(fake.bandOutcomeOf(buildId)).toBe("unsupported");
+  });
+
+  it("builds nothing for a Role with no fact, even with selling points, and ends an archived Role's build", async () => {
+    const empty = roleStore({
+      ...roleCorpusBuildInputs("platform_engineer"),
+      facts: [],
+    });
+    const buildId = await claimedRole(empty);
+    await expect(
+      compose(empty, new FakeContextBrainComposer([]), buildId),
+    ).resolves.toMatchObject({ outcome: "nothing_to_build" });
+
+    const archived = roleStore();
+    archived.roleArchived = true;
+    await expect(
+      queueContextBrainBuildForTrigger(archived, {
+        companyId,
+        roleId,
+        trigger: "extraction_finished",
+        recordId,
+        outboxEventId: eventId,
+        correlationId,
+      }),
+    ).resolves.toEqual({ outcome: "role_archived" });
+  });
+
+  it("accepts only the triggers of its own Role", async () => {
+    const fake = roleStore();
+    await expect(
+      queueContextBrainBuildForTrigger(fake, {
+        companyId,
+        roleId: otherRoleId,
+        trigger: "extraction_finished",
+        recordId,
+        outboxEventId: eventId,
+        correlationId,
+      }),
+    ).resolves.toEqual({ outcome: "not_found" });
+    await expect(
+      queueContextBrainBuildForTrigger(fake, {
+        companyId,
+        roleId: null,
+        trigger: "item_removed",
+        recordId,
+        outboxEventId: eventId,
+        correlationId,
+      }),
+    ).resolves.toEqual({ outcome: "not_found" });
+  });
+
+  it("routes a Company build and a Role build of one Company to their own Brains", async () => {
+    const companyStore = new FakeContextBrainBuildStore(
+      companyId,
+      corpusInputs(),
+    );
+    const roleOnly = new FakeContextBrainBuildStore(
+      companyId,
+      roleCorpusBuildInputs("platform_engineer"),
+      roleId,
+      1000,
+    );
+    const router = new FakeContextBrainBuildRouter([companyStore, roleOnly]);
+    const first = await queueContextBrainBuildForTrigger(router, {
+      companyId,
+      roleId: null,
+      trigger: "extraction_finished",
+      recordId,
+      outboxEventId: eventId,
+      correlationId,
+    });
+    const second = await queueContextBrainBuildForTrigger(router, {
+      companyId,
+      roleId,
+      trigger: "extraction_finished",
+      recordId,
+      outboxEventId: secondEventId,
+      correlationId,
+    });
+    if (first.outcome !== "queued" || second.outcome !== "queued")
+      throw new Error("expected two queued builds");
+    expect(first.buildId).not.toBe(second.buildId);
+    for (const [buildId, composer] of [
+      [
+        first.buildId,
+        new FakeContextBrainComposer([
+          (request) =>
+            compositionAnswer(companyBrainCorpusAnswer(request.input)),
+        ]),
+      ],
+      [
+        second.buildId,
+        new FakeContextBrainComposer([
+          (request) =>
+            compositionAnswer(roleBrainCorpusAnswer(request.input as never)),
+        ]),
+      ],
+    ] as const) {
+      await claimContextBrainBuild(router, {
+        buildId,
+        workflowRunId: run,
+      });
+      await expect(
+        composeContextBrain(router, composer, {
+          buildId,
+          workflowRunId: run,
+          correlationId,
+        }),
+      ).resolves.toMatchObject({ outcome: "published" });
+    }
+    expect(companyStore.published).toHaveLength(1);
+    expect(roleOnly.published).toHaveLength(1);
+  });
+});
+
+describe("what leaves the Role build commands", () => {
+  it("carries no personal data out of Role facts, quotes and selling points that are full of it", async () => {
+    const leaky = `Send applications to ${syntheticPersonalData.emailAddress} or call ${syntheticPersonalData.phoneNumber}.`;
+    const itemId = uuid(0x110, 9);
+    const fact = (
+      index: number,
+      sectionKey: RoleContextBrainBuildFact["sectionKey"],
+      text: string,
+    ): RoleContextBrainBuildFact => ({
+      id: uuid(0x210, index),
+      sectionKey,
+      subject: "organisation",
+      statement: text,
+      itemId,
+      itemKind: "job_description",
+      sourceGroup: "role_intake",
+      datedOn: null,
+      quotes: [{ segmentPosition: index, quote: text }],
+    });
+    const fake = roleStore({
+      facts: [
+        fact(1, "must_have", "Four or more years of experience."),
+        fact(2, "location_rule", leaky),
+        fact(
+          3,
+          "target_background",
+          `Profile: ${syntheticPersonalData.linkedInUrl}`,
+        ),
+      ],
+      webItems: [],
+      sellingPoints: [{ text: syntheticPersonalData.messageBody }],
+      segments: [
+        {
+          contextItemId: itemId,
+          segmentPosition: 1,
+          text: "Four or more years of experience.",
+        },
+        { contextItemId: itemId, segmentPosition: 2, text: leaky },
+        {
+          contextItemId: itemId,
+          segmentPosition: 3,
+          text: `Profile: ${syntheticPersonalData.linkedInUrl}`,
+        },
+      ],
+      previousVersion: null,
+      lockVersion: 0,
+    });
+    const buildId = await claimedRole(fake);
+    const item = (text: string, ref: string) => ({
+      text,
+      factRefs: [ref],
+      previousRef: null,
+      contradictsPrevious: false,
+    });
+    const composer = new FakeContextBrainComposer([
+      compositionAnswer({
+        sections: [
+          {
+            section: "must_have",
+            coverage: "covered",
+            items: [item("Four or more years of experience.", "f1")],
+          },
+          {
+            section: "location_rule",
+            coverage: "covered",
+            items: [
+              item(`Apply at ${syntheticPersonalData.emailAddress}.`, "f2"),
+            ],
+          },
+          {
+            section: "target_background",
+            coverage: "covered",
+            items: [
+              item(
+                `The profile is ${syntheticPersonalData.linkedInUrl}.`,
+                "f3",
+              ),
+            ],
+          },
+          {
+            section: "selling_point",
+            coverage: "covered",
+            items: [item(syntheticPersonalData.messageBody, "f1")],
+          },
+        ],
+        conflicts: [],
+        seniorityBand: null,
+      }),
+    ]);
+    const result = await compose(fake, composer, buildId);
+    expect(result).toMatchObject({
+      outcome: "published",
+      scope: "role",
+      keptItemCount: 1,
+      refusedItemCount: 2,
+      droppedItemCount: 1,
+    });
+    expect(findPersonalDataLeaks(result)).toEqual([]);
+    const settled = fake.settled[0]!;
+    expect(
+      findPersonalDataLeaks(
+        settled.result.outcome === "composed" ? settled.result.counts : null,
+      ),
+    ).toEqual([]);
+    expect(findPersonalDataLeaks(settled.runs)).toEqual([]);
+    const published = JSON.stringify(fake.published[0]!.items);
+    expect(published).not.toContain(syntheticPersonalData.emailAddress);
+    expect(published).not.toContain(syntheticPersonalData.linkedInUrl);
+    expect(published).not.toContain(syntheticPersonalData.messageBody);
+    for (const value of syntheticPersonalDataValues)
+      expect(JSON.stringify(result)).not.toContain(value);
   });
 });

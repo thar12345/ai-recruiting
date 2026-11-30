@@ -13,6 +13,7 @@ import type {
   QueueContextBrainBuildForTriggerPortResult,
   QueueDueContextBrainBuildsResult,
   RequestContextBrainBuildResult,
+  RoleContextBrainBuildFact,
   SettleContextBrainBuildCommand,
   SettleContextBrainBuildPortResult,
   CompleteContextItemExtractionPortResult,
@@ -32,10 +33,12 @@ import {
   contextBrainCompositionDailyCallCeilingPerCompany,
   contextExtractionDailyCallCeilingPerCompany,
   type ContextBrainBuildStatus,
-  type ContextBrainCompanySection,
+  type ContextBrainSection,
   type GroundedContextFact,
+  type RoleBrainSeniorityBand,
 } from "@provena/domain";
 
+import { roleBrainCorpus } from "./client-context-fixtures.ts";
 import { syntheticModelUsage } from "./model-usage.ts";
 
 type ExtractorRequest = Parameters<ContextItemExtractorPort["extract"]>[0];
@@ -503,9 +506,14 @@ export class FakeContextBrainComposer implements ContextBrainComposerPort {
   };
 }
 
+/**
+ * What a begin reads. A Company store takes Company facts and web items; a Role store takes Role
+ * facts and the Company Brain's selling points and ignores `webItems`.
+ */
 export type FakeBuildInputs = Readonly<{
-  facts: readonly ContextBrainBuildFact[];
+  facts: readonly (ContextBrainBuildFact | RoleContextBrainBuildFact)[];
   webItems: readonly ContextBrainBuildWebItem[];
+  sellingPoints?: readonly Readonly<{ text: string }>[];
   segments: readonly ContextBrainBuildSegment[];
   previousVersion: ContextBrainVersionDocument | null;
   lockVersion: number;
@@ -522,12 +530,14 @@ type FakeBuild = {
   errorCode: string | null;
   versionNumber: number | null;
   runIds: string[];
+  seniorityBandOutcome: "proposed" | "unsupported" | null;
 };
 
 export type FakeBuildCall = Readonly<{ door: string; runId: string | null }>;
 
 /**
- * An in-memory stand-in for the build doors that keeps their outcomes and fences: one queued build
+ * An in-memory stand-in for the build doors of one Brain, the Company's or, with a Role id, that
+ * Role's, that keeps their outcomes and fences: one queued build
  * per Brain that later triggers join, a claim that waits for extractions or another run, a begin that
  * ends the build as nothing to build or unchanged, writes one run per call and counts attempts and a
  * daily ceiling, and a settle that prices nothing but answers as the real door does: stale for another
@@ -547,6 +557,7 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
         { outcome: "composed" }
       >["items"]
     >;
+    seniorityBand: RoleBrainSeniorityBand | null;
   }[] = [];
   readonly queueDueAnswer: { value: QueueDueContextBrainBuildsResult } = {
     value: {
@@ -563,7 +574,9 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
   /** How many claims answer busy after that. */
   busyClaims = 0;
   /** The sections the next begin splits into one call each, or null for a single call. */
-  bySections: readonly ContextBrainCompanySection[] | null = null;
+  bySections: readonly ContextBrainSection[] | null = null;
+  /** An archived Role: the queue answers role_archived and a claim ends the build as role_unavailable. */
+  roleArchived = false;
   /** When set, a begin whose input is the one the live version came from ends unchanged. */
   unchangedWithLiveVersion = false;
   dailyCalls = 0;
@@ -571,14 +584,42 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
   supersededInARow = 0;
   private liveContent: string | null = null;
   private versionCount = 0;
-  private counter = 0;
+  private counter: number;
   private inputs: FakeBuildInputs;
 
+  /**
+   * `roleId` makes this the Brain of that Role; `idSeed` keeps the ids of two stores of one test
+   * apart.
+   */
   constructor(
     private readonly companyId: string,
     inputs: FakeBuildInputs,
+    private readonly roleId: string | null = null,
+    idSeed = 0,
   ) {
     this.inputs = inputs;
+    this.counter = idSeed;
+  }
+
+  /** Whether this store holds the build, so a router can send a door call to the right Brain. */
+  owns(buildId: string): boolean {
+    return this.builds.has(buildId);
+  }
+
+  holdsRole(roleId: string | null): boolean {
+    return roleId === this.roleId;
+  }
+
+  /** Whether the event drives one of this store's builds, or the run of a composing one is its. */
+  drivesEvent(eventId: string): boolean {
+    return [...this.builds.values()].some(
+      (build) => build.driverEventId === eventId,
+    );
+  }
+
+  /** What the live Brain's last build said about the seniority band, for a test to assert. */
+  bandOutcomeOf(buildId: string): "proposed" | "unsupported" | null {
+    return this.builds.get(buildId)?.seniorityBandOutcome ?? null;
   }
 
   /** What the next begin reads, as a changed fact or removed item would change it. */
@@ -613,6 +654,7 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
       errorCode: null,
       versionNumber: null,
       runIds: [],
+      seniorityBandOutcome: null,
     };
     this.builds.set(build.buildId, build);
     return build;
@@ -642,8 +684,8 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
   queueContextBrainBuildForTrigger: ContextBrainBuildPort["queueContextBrainBuildForTrigger"] =
     async (command): Promise<QueueContextBrainBuildForTriggerPortResult> => {
       this.log("queue", null);
-      if (command.roleId !== null) return { outcome: "role_scope_unsupported" };
       if (command.companyId !== this.companyId) return { outcome: "not_found" };
+      if (command.roleId !== this.roleId) return { outcome: "not_found" };
       if (command.trigger === "compose_requested") {
         const build = this.builds.get(command.recordId);
         if (build === undefined) return { outcome: "not_found" };
@@ -658,6 +700,7 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
           buildId: build.buildId,
         };
       }
+      if (this.roleArchived) return { outcome: "role_archived" };
       const queued = this.queued();
       if (queued !== undefined) {
         queued.requestCount += 1;
@@ -679,6 +722,10 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
           buildId: build.buildId,
           status: build.status,
         };
+      if (this.roleArchived) {
+        this.end(build, "failed", "role_unavailable");
+        return { outcome: "role_unavailable", buildId: build.buildId };
+      }
       if (build.status === "composing") {
         if (build.runId !== command.workflowRunId)
           return { outcome: "busy", retryAt: "2026-11-29T20:10:00.000000Z" };
@@ -708,7 +755,14 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
         this.end(build, "failed", "compose_attempts_exhausted");
         return { outcome: "failed", errorCode: "compose_attempts_exhausted" };
       }
-      if (this.inputs.facts.length === 0 && this.inputs.webItems.length === 0) {
+      if (this.roleArchived) {
+        this.end(build, "failed", "role_unavailable");
+        return { outcome: "failed", errorCode: "role_unavailable" };
+      }
+      if (
+        this.inputs.facts.length === 0 &&
+        (this.roleId !== null || this.inputs.webItems.length === 0)
+      ) {
         this.end(build, "nothing_to_build");
         return { outcome: "nothing_to_build" };
       }
@@ -737,10 +791,13 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
         sectionKey,
       }));
       build.runIds.push(...runs.map((run) => run.aiRunId));
-      return {
-        outcome: "begun",
+      const common = {
+        outcome: "begun" as const,
         lockVersion: this.inputs.lockVersion,
-        path: this.bySections === null ? "single" : "by_section",
+        path:
+          this.bySections === null
+            ? ("single" as const)
+            : ("by_section" as const),
         runs,
         prompt: {
           versionId: this.next(0x5000),
@@ -749,10 +806,20 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
           template: "Reviewed synthetic template.",
           outputSchema: { type: "object" },
         },
-        facts: this.inputs.facts,
-        webItems: this.inputs.webItems,
         previousVersion: this.inputs.previousVersion,
         segments: this.inputs.segments,
+      };
+      if (this.roleId !== null)
+        return {
+          ...common,
+          scope: "role" as const,
+          facts: this.inputs.facts as readonly RoleContextBrainBuildFact[],
+          sellingPoints: this.inputs.sellingPoints ?? [],
+        };
+      return {
+        ...common,
+        facts: this.inputs.facts as readonly ContextBrainBuildFact[],
+        webItems: this.inputs.webItems,
       };
     };
 
@@ -797,7 +864,11 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
       this.published.push({
         versionNumber: this.versionCount,
         items: command.result.items,
+        seniorityBand: command.result.seniorityBand,
       });
+      if (this.roleId !== null)
+        build.seniorityBandOutcome =
+          command.result.seniorityBand === null ? "unsupported" : "proposed";
       this.end(build, "published");
       build.versionNumber = this.versionCount;
       return {
@@ -836,4 +907,107 @@ export class FakeContextBrainBuildStore implements ContextBrainBuildPort {
       this.log("request", null);
       return this.requestAnswer;
     };
+}
+
+/**
+ * Sends each door call to the Brain it is for, so one run can build a Company Brain and a Role Brain
+ * of the same Company against stores that each keep their own queued build. A trigger goes by its
+ * `roleId`, every other door by the build it names; the sweep and the Member request go to the
+ * first store.
+ */
+export class FakeContextBrainBuildRouter implements ContextBrainBuildPort {
+  constructor(private readonly stores: readonly FakeContextBrainBuildStore[]) {
+    if (stores.length === 0) throw new Error("A router needs a store.");
+  }
+
+  private forBuild(buildId: string): FakeContextBrainBuildStore {
+    return this.stores.find((store) => store.owns(buildId)) ?? this.stores[0]!;
+  }
+
+  queueContextBrainBuildForTrigger: ContextBrainBuildPort["queueContextBrainBuildForTrigger"] =
+    async (command) => {
+      const store =
+        command.trigger === "compose_requested"
+          ? this.forBuild(command.recordId)
+          : (this.stores.find((candidate) =>
+              candidate.holdsRole(command.roleId),
+            ) ?? this.stores[0]!);
+      return store.queueContextBrainBuildForTrigger(command);
+    };
+
+  claimContextBrainBuild: ContextBrainBuildPort["claimContextBrainBuild"] =
+    async (command) =>
+      this.forBuild(command.buildId).claimContextBrainBuild(command);
+
+  beginContextBrainComposition: ContextBrainBuildPort["beginContextBrainComposition"] =
+    async (command) =>
+      this.forBuild(command.buildId).beginContextBrainComposition(command);
+
+  settleContextBrainBuild: ContextBrainBuildPort["settleContextBrainBuild"] =
+    async (command) =>
+      this.forBuild(command.buildId).settleContextBrainBuild(command);
+
+  deadLetterContextBrainBuild: ContextBrainBuildPort["deadLetterContextBrainBuild"] =
+    async (command) => {
+      const store =
+        this.stores.find((candidate) =>
+          candidate.drivesEvent(command.outboxEventId),
+        ) ?? this.stores[0]!;
+      return store.deadLetterContextBrainBuild(command);
+    };
+
+  queueDueContextBrainBuilds: ContextBrainBuildPort["queueDueContextBrainBuilds"] =
+    async (command) => this.stores[0]!.queueDueContextBrainBuilds(command);
+
+  requestContextBrainBuild: ContextBrainBuildPort["requestContextBrainBuild"] =
+    async (actor, command) =>
+      this.stores[0]!.requestContextBrainBuild(actor, command);
+}
+
+/**
+ * One Role of `roleBrainCorpus` as the begin door would hand it to the build: every fact of its
+ * documents with the item kind and date of the document it came from, the segments the quotes cite
+ * and the Company's selling point as background. `datedOn` replaces the date of a document by its
+ * key, so a test can make a job description newer than the transcript.
+ */
+export function roleCorpusBuildInputs(
+  roleKey: (typeof roleBrainCorpus.roles)[number]["key"],
+  options: Readonly<{ datedOn?: Readonly<Record<string, string>> }> = {},
+): FakeBuildInputs {
+  const role = roleBrainCorpus.roles.find(
+    (candidate) => candidate.key === roleKey,
+  );
+  if (role === undefined) throw new Error("Unknown corpus Role.");
+  const facts: RoleContextBrainBuildFact[] = [];
+  const segments: ContextBrainBuildSegment[] = [];
+  role.documents.forEach((document, documentIndex) => {
+    const itemId = uuid(0x110, documentIndex + 1);
+    document.segments.forEach((text, index) =>
+      segments.push({
+        contextItemId: itemId,
+        segmentPosition: index + 1,
+        text,
+      }),
+    );
+    for (const fact of document.facts)
+      facts.push({
+        id: uuid(0x210, facts.length + 1),
+        sectionKey: fact.section,
+        subject: "organisation",
+        statement: fact.statement,
+        itemId,
+        itemKind: document.kind,
+        sourceGroup: "role_intake",
+        datedOn: options.datedOn?.[document.key] ?? document.datedOn,
+        quotes: [{ segmentPosition: fact.segment, quote: fact.quote }],
+      });
+  });
+  return {
+    facts,
+    webItems: [],
+    sellingPoints: [{ text: roleBrainCorpus.companySellingPoint }],
+    segments,
+    previousVersion: null,
+    lockVersion: 0,
+  };
 }

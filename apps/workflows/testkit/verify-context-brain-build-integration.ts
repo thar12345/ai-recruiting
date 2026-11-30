@@ -9,6 +9,9 @@ import {
   extractionAnswer,
   FakeContextBrainComposer,
   FakeContextItemExtractor,
+  roleBrainCorpus,
+  roleBrainCorpusAnswer,
+  type RoleBrainCorpusDocument,
 } from "@provena/testkit";
 import { Inngest } from "inngest";
 import { Client, type QueryResult, type QueryResultRow } from "pg";
@@ -41,7 +44,15 @@ export interface BuildFixture {
   readonly itemIds: readonly string[];
   readonly memberId: string;
   readonly researchVersionId: string;
+  /** The Roles of `roleBrainCorpus`, in its order. */
+  readonly roleIds: readonly string[];
+  /** The documents of those Roles, in the corpus order. */
+  readonly roleItemIds: readonly string[];
 }
+
+const roleDocuments = roleBrainCorpus.roles.flatMap((role, roleIndex) =>
+  role.documents.map((document) => ({ document, role, roleIndex })),
+);
 
 function fail(): never {
   throw new Error(failureMessage);
@@ -58,6 +69,8 @@ export function buildFixture(): BuildFixture {
     ),
     memberId: randomUUID(),
     researchVersionId: randomUUID(),
+    roleIds: Object.freeze(roleBrainCorpus.roles.map(() => randomUUID())),
+    roleItemIds: Object.freeze(roleDocuments.map(() => randomUUID())),
   });
 }
 
@@ -105,6 +118,7 @@ async function outbox(
   type: string,
   aggregateId: string,
   recordId: string,
+  roleId: string | null = null,
 ): Promise<void> {
   await owner.query(
     `insert into app.outbox_events (
@@ -114,7 +128,7 @@ async function outbox(
        $1::uuid, 'context_item', $2::uuid, $3::text,
        pg_catalog.jsonb_build_object(
          'schemaVersion', 1, 'correlationId', $4::uuid, 'causationId', null,
-         'outboxEventId', $1::uuid, 'companyId', $5::uuid, 'roleId', null,
+         'outboxEventId', $1::uuid, 'companyId', $5::uuid, 'roleId', $8::uuid,
          'candidacyId', null, 'recordId', $6::uuid),
        1, $7::text, $4::uuid)`,
     [
@@ -125,6 +139,7 @@ async function outbox(
       input.companyId,
       recordId,
       `build-integration:${id}`,
+      roleId,
     ],
   );
 }
@@ -262,11 +277,73 @@ export async function insertBuildFixture(
         itemId,
       );
     }
+    for (const [index, roleId] of input.roleIds.entries()) {
+      await owner.query(
+        `insert into app.roles (id, company_id, title, status, time_zone, created_by_member_id)
+         values ($1::uuid, $2::uuid, $3::text, 'active', 'UTC', $4::uuid)`,
+        [
+          roleId,
+          input.companyId,
+          roleBrainCorpus.roles[index]!.title,
+          input.memberId,
+        ],
+      );
+    }
+    for (const [index, entry] of roleDocuments.entries()) {
+      const itemId = input.roleItemIds[index]!;
+      const body = entry.document.segments.join("\n");
+      await owner.query(
+        `insert into app.context_items (
+           id, company_id, role_id, added_by_member_id, provenance, kind, source_group,
+           origin_label, title, source_dated_on, part_count, content, content_sha256,
+           byte_length, segment_count, status, received_at, receiving_expires_at,
+           completed_at, correlation_id
+         ) values (
+           $1::uuid, $2::uuid, $3::uuid, $4::uuid, 'member', $5::text, 'role_intake',
+           'Role intake', $6::text, $7::date, 1, $8::text,
+           pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to($8::text, 'UTF8')), 'hex'),
+           pg_catalog.octet_length($8::text), $9::integer, 'complete',
+           pg_catalog.now() - interval '2 hours',
+           pg_catalog.now() - interval '2 hours' + interval '24 hours',
+           pg_catalog.now() - interval '1 hour', $10::uuid)`,
+        [
+          itemId,
+          input.companyId,
+          input.roleIds[entry.roleIndex],
+          input.memberId,
+          entry.document.kind,
+          `${entry.document.title} ${suffix.slice(0, 8)}`,
+          entry.document.datedOn,
+          body,
+          entry.document.segments.length,
+          input.correlationId,
+        ],
+      );
+      await owner.query(
+        `insert into app.context_item_segments (item_id, position, text)
+         select $1::uuid, segment.ordinality, segment.body
+         from pg_catalog.unnest($2::text[]) with ordinality as segment(body, ordinality)`,
+        [itemId, entry.document.segments],
+      );
+      await outbox(
+        owner,
+        input,
+        roleExtractionEventId(input, index),
+        extractionEventName,
+        itemId,
+        itemId,
+        input.roleIds[entry.roleIndex]!,
+      );
+    }
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw error;
   }
+}
+
+function roleExtractionEventId(input: BuildFixture, index: number): string {
+  return `${input.companyId.slice(0, 24)}${(100 + index).toString().padStart(12, "0")}`;
 }
 
 function extractionEventId(input: BuildFixture, index: number): string {
@@ -542,6 +619,294 @@ export async function exerciseBuild(
   if ((await researchFingerprint(owner, input)) !== before) fail();
 }
 
+interface RoleBuildRow {
+  readonly background_version: string | null;
+  readonly band_outcome: string | null;
+  readonly build_status: string;
+  readonly conflicts: number;
+  readonly dropped: number;
+  readonly facts: number;
+  readonly kept: number;
+  readonly refused: number;
+  readonly version_band: unknown;
+}
+
+async function roleBrainFingerprint(owner: Client): Promise<string> {
+  const result = await owner.query<{ fingerprint: string }>(
+    `select pg_catalog.md5(
+       coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brains as t), '')
+       || coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brain_versions as t), '')
+       || coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brain_items as t), '')
+       || coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brain_approvals as t), '')
+       || coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brain_change_sets as t), '')
+       || coalesce((select pg_catalog.string_agg(t::text, '|' order by t.id) from app.role_brain_change_proposals as t), ''))
+       as fingerprint`,
+  );
+  return result.rows[0]!.fingerprint;
+}
+
+/**
+ * The Role Brains of the two corpus Roles, on the real doors with a scripted extractor and model. The
+ * Company Brain is already built, so its selling point is the background the Role build reads.
+ */
+export async function exerciseRoleBuild(
+  owner: Client,
+  worker: Database,
+  input: BuildFixture,
+): Promise<void> {
+  const before = await roleBrainFingerprint(owner);
+
+  const extractor = new FakeContextItemExtractor(
+    roleDocuments.map((entry) =>
+      extractionAnswer(
+        entry.document.facts.map((fact) => ({
+          scope: "role",
+          roleRef: "role_1",
+          section: fact.section,
+          subject: "organisation",
+          statement: fact.statement,
+          quotes: [{ segment: fact.segment, text: fact.quote }],
+        })),
+      ),
+    ),
+  );
+  const extract = createExtractContextItem(
+    new Inngest({ id: "local-role-build-extraction", isDev: true }),
+    worker,
+    extractor,
+    true,
+  );
+  for (const [index, entry] of roleDocuments.entries()) {
+    const extracted = await new InngestTestEngine({
+      function: extract,
+      transformCtx: (ctx) => ({
+        ...ctx,
+        runId: `integration-role-extract-${index}`,
+      }),
+    }).execute({
+      events: [
+        {
+          data: {
+            candidacyId: null,
+            causationId: null,
+            companyId: input.companyId,
+            correlationId: input.correlationId,
+            outboxEventId: roleExtractionEventId(input, index),
+            recordId: input.roleItemIds[index],
+            roleId: input.roleIds[entry.roleIndex],
+            schemaVersion: 1,
+          },
+          name: extractionEventName,
+        },
+      ],
+    });
+    if (
+      extracted.error !== undefined ||
+      (extracted.result as { outcome?: string }).outcome !== "extracted"
+    )
+      fail();
+  }
+
+  // Each extraction asked for one build of its Role's Brain.
+  const requestsOf = async (roleId: string) =>
+    (
+      await owner.query<{ payload: unknown }>(
+        `select event_row.payload_json as payload
+         from app.outbox_events as event_row
+         where event_row.event_type = $1::text
+           and event_row.payload_json ->> 'roleId' = $2::text
+         order by event_row.created_at, event_row.id`,
+        [buildEventName, roleId],
+      )
+    ).rows;
+  const platform = await requestsOf(input.roleIds[0]!);
+  const graduate = await requestsOf(input.roleIds[1]!);
+  if (platform.length !== 2 || graduate.length !== 1) fail();
+
+  const composer = new FakeContextBrainComposer([
+    (request) =>
+      compositionAnswer(
+        request.input.scope === "role"
+          ? roleBrainCorpusAnswer(request.input)
+          : fail(),
+      ),
+    (request) =>
+      compositionAnswer(
+        request.input.scope === "role"
+          ? roleBrainCorpusAnswer(request.input)
+          : fail(),
+      ),
+  ]);
+  const build = createBuildContextBrain(
+    new Inngest({ id: "local-role-build-worker", isDev: true }),
+    worker,
+    composer,
+    true,
+  );
+  const run = (
+    data: unknown,
+    runId: string,
+  ): Promise<{ error?: unknown; result?: unknown }> =>
+    new InngestTestEngine({
+      function: build,
+      steps: sleeps(),
+      transformCtx: (ctx) => ({ ...ctx, runId }),
+    }).execute({ events: [{ data: data as never, name: buildEventName }] });
+
+  const platformRun = await run(platform[0]!.payload, "integration-role-1");
+  const platformResult = platformRun.result as {
+    buildId?: string;
+    conflictCount?: number;
+    outcome?: string;
+    scope?: string;
+    seniorityBandProposed?: boolean;
+  };
+  if (
+    platformRun.error !== undefined ||
+    platformResult.outcome !== "published" ||
+    platformResult.scope !== "role" ||
+    platformResult.conflictCount !== 0 ||
+    platformResult.seniorityBandProposed !== true ||
+    typeof platformResult.buildId !== "string"
+  )
+    fail();
+  const graduateRun = await run(graduate[0]!.payload, "integration-role-2");
+  const graduateResult = graduateRun.result as {
+    buildId?: string;
+    outcome?: string;
+    refusedItemCount?: number;
+    seniorityBandProposed?: boolean;
+  };
+  if (
+    graduateRun.error !== undefined ||
+    graduateResult.outcome !== "published" ||
+    graduateResult.refusedItemCount !== 1 ||
+    graduateResult.seniorityBandProposed !== false ||
+    typeof graduateResult.buildId !== "string"
+  )
+    fail();
+  if (composer.requests.length !== 2) fail();
+
+  // The second request of the Platform Engineer finds the build settled, and nothing changed.
+  const rerun = await run(platform[1]!.payload, "integration-role-3");
+  if (
+    rerun.error !== undefined ||
+    (rerun.result as { outcome?: string }).outcome !== "unchanged" ||
+    composer.requests.length !== 2
+  )
+    fail();
+
+  const companyBrain = await owner.query<{ id: string }>(
+    `select brain_row.current_version_id::text as id from app.context_brains as brain_row
+     where brain_row.company_id = $1::uuid and brain_row.role_id is null`,
+    [input.companyId],
+  );
+  const rows = async (buildId: string) =>
+    (
+      await owner.query<RoleBuildRow>(
+        `select build_row.status as build_status, build_row.fact_count as facts,
+           build_row.conflict_count as conflicts, build_row.kept_item_count as kept,
+           build_row.dropped_item_count as dropped, build_row.refused_item_count as refused,
+           build_row.seniority_band_outcome as band_outcome,
+           build_row.background_version_id::text as background_version,
+           version_row.seniority_band_json as version_band
+         from app.context_brain_builds as build_row
+         join app.context_brain_versions as version_row on version_row.id = build_row.version_id
+         where build_row.id = $1::uuid`,
+        [buildId],
+      )
+    ).rows[0];
+  const platformRow = await rows(platformResult.buildId);
+  const graduateRow = await rows(graduateResult.buildId);
+  if (
+    platformRow?.build_status !== "published" ||
+    platformRow.facts !== 7 ||
+    platformRow.kept !== 6 ||
+    platformRow.dropped !== 2 ||
+    platformRow.refused !== 0 ||
+    platformRow.band_outcome !== "proposed" ||
+    platformRow.background_version !== companyBrain.rows[0]?.id ||
+    JSON.stringify(platformRow.version_band) !==
+      JSON.stringify({
+        levelMax: "lead",
+        levelMin: "senior",
+        yearsMax: 10,
+        yearsMin: 4,
+      }) ||
+    graduateRow?.build_status !== "published" ||
+    graduateRow.facts !== 2 ||
+    graduateRow.kept !== 2 ||
+    graduateRow.refused !== 1 ||
+    graduateRow.band_outcome !== "unsupported" ||
+    graduateRow.version_band !== null
+  )
+    fail();
+
+  const itemsOf = async (roleId: string) =>
+    (
+      await owner.query<{
+        readonly quote: string | null;
+        readonly section_key: string;
+        readonly text: string;
+      }>(
+        `select item_row.section_key, item_row.text,
+           (select evidence_row.quote from app.context_brain_item_evidence as evidence_row
+            where evidence_row.item_id = item_row.id and evidence_row.kind = 'context_segment'
+            order by evidence_row.position limit 1) as quote
+         from app.context_brains as brain_row
+         join app.context_brain_items as item_row on item_row.version_id = brain_row.current_version_id
+         where brain_row.role_id = $1::uuid
+         order by item_row.section_key, item_row.position`,
+        [roleId],
+      )
+    ).rows;
+  const platformItems = new Map(
+    (await itemsOf(input.roleIds[0]!)).map((entry) => [entry.text, entry]),
+  );
+  const graduateItems = await itemsOf(input.roleIds[1]!);
+  const platformDocuments = roleBrainCorpus.roles[0]!.documents;
+  const kickoff = platformDocuments.find(
+    (document) => document.kind === "meeting_transcript",
+  )!;
+  const description = platformDocuments.find(
+    (document) => document.kind === "job_description",
+  )!;
+  const fact = (document: RoleBrainCorpusDocument, section: string) =>
+    document.facts.find((candidate) => candidate.section === section)!;
+  const years = platformItems.get(fact(kickoff, "must_have").statement);
+  const kubernetes = platformItems.get(
+    description.facts.filter(
+      (candidate) => candidate.section === "must_have",
+    )[1]!.statement,
+  );
+  const salary = platformItems.get(fact(description, "salary_band").statement);
+  if (
+    years?.section_key !== "must_have" ||
+    years.quote !== fact(kickoff, "must_have").quote ||
+    platformItems.has(
+      description.facts.filter(
+        (candidate) => candidate.section === "must_have",
+      )[0]!.statement,
+    ) ||
+    kubernetes?.section_key !== "nice_to_have" ||
+    salary?.section_key !== "salary_band" ||
+    salary.quote !== fact(description, "salary_band").quote ||
+    platformItems.get(fact(kickoff, "seniority").statement)?.section_key !==
+      "seniority" ||
+    platformItems.has(roleBrainCorpus.companySellingPoint) ||
+    graduateItems.some(
+      (entry) =>
+        entry.text === roleBrainCorpus.ageItem ||
+        entry.section_key === "seniority",
+    ) ||
+    graduateItems.length !== 2
+  )
+    fail();
+
+  // Building Role Brains never touched a row of the current app's Role Brain tables.
+  if ((await roleBrainFingerprint(owner)) !== before) fail();
+}
+
 export async function removeBuildFixture(
   owner: Client,
   input: BuildFixture,
@@ -578,6 +943,7 @@ export async function removeBuildFixture(
          (select id from app.context_items where company_id = $1::uuid)`,
       "delete from app.context_items where company_id = $1::uuid",
       `delete from app.outbox_events where payload_json ->> 'companyId' = $1::text`,
+      "delete from app.roles where company_id = $1::uuid",
       `delete from app.company_brain_sources where company_brain_version_id in
          (select version_row.id from app.company_brain_versions as version_row
           join app.company_brains as brain_row on brain_row.id = version_row.company_brain_id
@@ -642,6 +1008,7 @@ export async function verifyContextBrainBuildIntegration(): Promise<void> {
     inserted = true;
     stage = "exercise";
     await exerciseBuild(owner, worker, input);
+    await exerciseRoleBuild(owner, worker, input);
   } catch (caught) {
     reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;

@@ -44,6 +44,8 @@ function localClient(name: string): Client {
 
 const triggerSql =
   "select private.queue_context_brain_build_for_trigger($1::uuid,null,$2::text,$3::uuid,$4::uuid,$5::uuid)::jsonb as value";
+const roleTriggerSql =
+  "select private.queue_context_brain_build_for_trigger($1::uuid,$6::uuid,$2::text,$3::uuid,$4::uuid,$5::uuid)::jsonb as value";
 const claimSql =
   "select private.claim_context_brain_build($1::uuid,$2::text)::jsonb as value";
 const beginSql =
@@ -292,10 +294,14 @@ function lowestCompanyId(): string {
   return `00000000-0000-4000-8000-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 }
 
-/** A build request an extraction would have written, so the trigger door finds its event. */
+/**
+ * A build request an extraction would have written, so the trigger door finds its event. With a
+ * Role it is the request of that Role's Brain.
+ */
 async function buildEvent(
   owner: Client,
   fixture: ContextBrainBuildFixture,
+  roleId: string | null = null,
 ): Promise<Readonly<{ eventId: string; recordId: string }>> {
   const eventId = randomUUID();
   const recordId = randomUUID();
@@ -304,7 +310,7 @@ async function buildEvent(
     `insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,payload_schema_version,idempotency_key,correlation_id)
      values($1::uuid,'context_item_extraction',$2::uuid,'provena/context-brain.build.requested.v1',
        pg_catalog.jsonb_build_object('schemaVersion',1,'correlationId',$4::uuid,'causationId',null,'outboxEventId',$1::uuid,
-         'companyId',$3::uuid,'roleId',null,'candidacyId',null,'recordId',$2::uuid),
+         'companyId',$3::uuid,'roleId',$6::uuid,'candidacyId',null,'recordId',$2::uuid),
        1,$5,$4::uuid)`,
     [
       eventId,
@@ -312,9 +318,160 @@ async function buildEvent(
       fixture.companyId,
       randomUUID(),
       `build-race:${eventId}`,
+      roleId,
     ],
   );
   return { eventId, recordId };
+}
+
+function roleTrigger(
+  fixture: ContextBrainBuildFixture,
+  event: Readonly<{ eventId: string; recordId: string }>,
+  roleId: string,
+): Call {
+  return {
+    runtime: "provena_worker",
+    sql: roleTriggerSql,
+    args: [
+      fixture.companyId,
+      "extraction_finished",
+      event.recordId,
+      event.eventId,
+      randomUUID(),
+      roleId,
+    ],
+  };
+}
+
+/**
+ * An active Role of the Company with one extracted Role fact, written the way the extraction
+ * function writes it: through the extraction doors, a step each. The fact makes the Role a
+ * candidate of the sweep.
+ */
+async function createRoleWithFact(
+  owner: Client,
+  connection: Client,
+  fixture: ContextBrainBuildFixture,
+): Promise<string> {
+  const role = randomUUID();
+  const item = randomUUID();
+  const event = randomUUID();
+  const correlation = randomUUID();
+  const text = `The race role ${role} owns the platform reliability programme.`;
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values($1::uuid,$2::uuid,'Race Role','active','UTC',$3::uuid)",
+      [role, fixture.companyId, fixture.memberId],
+    );
+    await owner.query(
+      `insert into app.context_items(id,company_id,role_id,added_by_member_id,provenance,kind,source_group,origin_label,title,part_count,
+         content,content_sha256,byte_length,segment_count,status,received_at,receiving_expires_at,completed_at,correlation_id)
+       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,'member','job_description','role_intake','Role intake','Race role item',1,
+         $5,pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to($5,'UTF8')),'hex'),pg_catalog.octet_length($5),1,'complete',
+         pg_catalog.now(),pg_catalog.now() + interval '24 hours',pg_catalog.now(),$6::uuid)`,
+      [item, fixture.companyId, role, fixture.memberId, text, correlation],
+    );
+    await owner.query(
+      "insert into app.context_item_segments(item_id,position,text) values($1::uuid,1,$2)",
+      [item, text],
+    );
+    await owner.query(
+      `insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,payload_schema_version,idempotency_key,correlation_id)
+       values($1::uuid,'context_item',$2::uuid,'provena/context-item.extraction.requested.v1',
+         pg_catalog.jsonb_build_object('schemaVersion',1,'correlationId',$4::uuid,'causationId',null,'outboxEventId',$1::uuid,
+           'companyId',$3::uuid,'roleId',$5::uuid,'candidacyId',null,'recordId',$2::uuid),
+         1,$6,$4::uuid)`,
+      [
+        event,
+        item,
+        fixture.companyId,
+        correlation,
+        role,
+        `context-item.extraction.requested.v1:${item}`,
+      ],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
+  const started = await asRuntime(connection, {
+    runtime: "provena_worker",
+    sql: "select private.start_context_item_extraction($1::uuid,$2::uuid,'race-extract',$3::uuid)::jsonb as value",
+    args: [item, event, correlation],
+  });
+  const extractionId = String(started.extractionId);
+  const begun = await asRuntime(connection, {
+    runtime: "provena_worker",
+    sql: "select private.begin_context_extraction_window($1::uuid,'race-extract',1)::jsonb as value",
+    args: [extractionId],
+  });
+  const fact = {
+    scope: "role",
+    roleId: role,
+    sectionKey: "must_have",
+    subject: "organisation",
+    statement: "The role owns the platform reliability programme.",
+    quotes: [
+      {
+        quote: `owns the platform reliability programme`,
+        segmentPosition: 1,
+      },
+    ],
+  };
+  await asRuntime(connection, {
+    runtime: "provena_worker",
+    sql: "select private.record_context_extraction_window($1::uuid,'race-extract',1,$2::uuid,'succeeded',null,null,$3::jsonb,$4::jsonb,100,50,'reported','resp_race',1000,'calculated')::jsonb as value",
+    args: [
+      extractionId,
+      String(begun.aiRunId),
+      JSON.stringify([fact]),
+      JSON.stringify({
+        returned: 1,
+        unquoted: 0,
+        scope: 0,
+        refused: 0,
+        privateIndividual: 0,
+        duplicate: 0,
+      }),
+    ],
+  });
+  const completed = await asRuntime(connection, {
+    runtime: "provena_worker",
+    sql: "select private.complete_context_item_extraction($1::uuid,'race-extract',$2::uuid)::jsonb as value",
+    args: [extractionId, correlation],
+  });
+  assert.equal(completed.outcome, "extracted");
+  return role;
+}
+
+const roleBuildStateSql = `select
+  (select count(*)::integer from app.context_brain_builds where role_id = $1) as total,
+  (select count(*)::integer from app.context_brain_builds where role_id = $1 and status = 'queued') as queued,
+  (select coalesce(sum(request_count), 0)::integer from app.context_brain_builds where role_id = $1) as "requestCount",
+  (select count(*)::integer from app.context_brains where role_id = $1) as brains`;
+
+async function roleBuildState(
+  owner: Client,
+  roleId: string,
+): Promise<
+  Readonly<{
+    total: number;
+    queued: number;
+    requestCount: number;
+    brains: number;
+  }>
+> {
+  const rows = await asOwner(owner, roleBuildStateSql, [roleId]);
+  assert.equal(rows.length, 1);
+  return rows[0] as Readonly<{
+    total: number;
+    queued: number;
+    requestCount: number;
+    brains: number;
+  }>;
 }
 
 function trigger(
@@ -554,6 +711,12 @@ async function brainState(
  * publication and the withdrawal of the live version race, in each order; the
  * withdrawal moves the pointer only when it comes first, and a publication that
  * read the Brain before it is stale.
+ * Case 7: eight triggers for one Role arrive
+ * together; one Role build is queued and seven join it. Case 8: a Company
+ * trigger and a Role trigger of one Company run together; each Brain gets its
+ * own queued build and neither waits for the other. Case 9: a sweep reaches a
+ * Role whose first build another session is queueing; it waits for the Brain
+ * and queues nothing for the Role a second time.
  */
 export async function verifyContextBrainBuildRaces(
   newClient: NewClient,
@@ -782,6 +945,88 @@ export async function verifyContextBrainBuildRaces(
         withdrawn: 1,
         current: null,
         lockVersion: 2,
+      });
+    });
+
+    // Eight triggers at once for one Role.
+    await lane("role_eight_triggers", async () => {
+      const fixture = await createFixture(owner);
+      const roleId = await createRoleWithFact(owner, first, fixture);
+      const events: Readonly<{ eventId: string; recordId: string }>[] = [];
+      for (let index = 0; index < contenders.length; index += 1)
+        events.push(await buildEvent(owner, fixture, roleId));
+      const outcomes = await Promise.all(
+        contenders.map((contender, index) =>
+          asRuntime(contender, roleTrigger(fixture, events[index]!, roleId)),
+        ),
+      );
+      assert.equal(
+        outcomes.filter((outcome) => outcome.outcome === "queued").length,
+        1,
+      );
+      assert.equal(
+        outcomes.filter((outcome) => outcome.outcome === "coalesced").length,
+        7,
+      );
+      assert.deepEqual(await roleBuildState(owner, roleId), {
+        total: 1,
+        queued: 1,
+        requestCount: 8,
+        brains: 1,
+      });
+    });
+
+    // A Company trigger and a Role trigger of one Company together: one queued build for each Brain.
+    await lane("company_and_role_triggers", async () => {
+      const fixture = await createFixture(owner);
+      const roleId = await createRoleWithFact(owner, owner, fixture);
+      const [company, role] = await Promise.all([
+        asRuntime(first, trigger(fixture, await buildEvent(owner, fixture))),
+        asRuntime(
+          second,
+          roleTrigger(
+            fixture,
+            await buildEvent(owner, fixture, roleId),
+            roleId,
+          ),
+        ),
+      ]);
+      assert.equal(company.outcome, "queued");
+      assert.equal(role.outcome, "queued");
+      assert.notEqual(company.buildId, role.buildId);
+      const state = await buildState(owner, fixture);
+      assert.equal(state.total, 2);
+      assert.equal(state.queued, 2);
+      assert.deepEqual(await roleBuildState(owner, roleId), {
+        total: 1,
+        queued: 1,
+        requestCount: 1,
+        brains: 1,
+      });
+    });
+
+    // A sweep against the trigger that is queueing a Role's first build.
+    await lane("role_trigger_then_sweep", async () => {
+      const fixture = await createFixture(owner, lowestCompanyId());
+      const roleId = await createRoleWithFact(owner, owner, fixture);
+      const result = await race(
+        owner,
+        first,
+        second,
+        roleTrigger(fixture, await buildEvent(owner, fixture, roleId), roleId),
+        {
+          runtime: "provena_worker",
+          sql: sweepSql,
+          args: [25, randomUUID()],
+        },
+      );
+      assert.equal(result.winner.outcome, "queued");
+      assert.equal(result.loser.outcome, "queued");
+      assert.deepEqual(await roleBuildState(owner, roleId), {
+        total: 1,
+        queued: 1,
+        requestCount: 1,
+        brains: 1,
       });
     });
   } finally {

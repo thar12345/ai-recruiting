@@ -1,12 +1,16 @@
 import {
   contextBrainCompositionOutputSchema,
   contextBrainCompositionSchemaVersion,
+  roleContextBrainCompositionOutputSchema,
+  roleContextBrainCompositionSchemaVersion,
 } from "@provena/contracts";
 import {
   buildContextBrainCompositionDraft,
+  buildRoleContextBrainCompositionDraft,
   carriedContextBrainItems,
-  contextBrainCompanySections,
   contextBrainBuildSweepBatchMaximum,
+  contextBrainCompanySections,
+  contextBrainRoleSections,
   contextBrainSegmentKey,
   type AiRunCost,
   type ContextBrainBuildErrorCode,
@@ -18,8 +22,13 @@ import {
   type ContextBrainCompositionPreviousItem,
   type ContextBrainCompositionProposal,
   type ContextBrainCompositionWebItem,
+  type ContextBrainRoleSection,
+  type ContextBrainSection,
   type GroundedContextBrainItem,
   type ModelUsage,
+  type RoleBrainSeniorityBand,
+  type RoleContextBrainBandProposal,
+  type RoleContextBrainCompositionFact,
 } from "@provena/domain";
 
 import {
@@ -35,12 +44,15 @@ import {
 import type { OutreachActor } from "./outreach-sending.ts";
 
 /**
- * The build of the Company Brain. A build reads the checked facts of the client's own items, the
- * items of the current app's Company Brain (the web research) and the live version; a model proposes
- * items that cite facts and web items by reference; code turns the references into evidence, drops
- * what does not resolve, applies the preference rules and publishes through the Brain store in the
- * transaction that settles the build. Everything these commands return is an outcome name, an id or
- * a count: facts, quotes, web text and item text stay inside the step that composes.
+ * The build of a Company or Role Brain. A Company build reads the checked facts of the client's own
+ * items, the items of the current app's Company Brain (the web research) and the live version. A
+ * Role build reads the checked facts of the Role, the live Role Brain version and the Company
+ * Brain's selling points as background that is never evidence. A model proposes items (and, for a
+ * Role, a seniority band) that cite facts by reference; code turns the references into evidence,
+ * drops what does not resolve, applies the preference rules and publishes through the Brain store in
+ * the transaction that settles the build. Everything these commands return is an outcome name, an id
+ * or a count: facts, quotes, web text, selling points and item text stay inside the step that
+ * composes.
  */
 
 /** Why one model call failed: a provider code, no key, or an answer that is not the contract. */
@@ -69,10 +81,7 @@ export type QueueContextBrainBuildForTriggerPortResult =
     }>
   | Readonly<{
       outcome:
-        | "role_scope_unsupported"
-        | "company_archived"
-        | "not_found"
-        | "invalid_request";
+        "company_archived" | "role_archived" | "not_found" | "invalid_request";
     }>;
 
 export type ClaimContextBrainBuildPortResult =
@@ -87,7 +96,10 @@ export type ClaimContextBrainBuildPortResult =
       buildId: string;
       status: ContextBrainBuildStatus;
     }>
-  | Readonly<{ outcome: "company_unavailable"; buildId: string }>
+  | Readonly<{
+      outcome: "company_unavailable" | "role_unavailable";
+      buildId: string;
+    }>
   | Readonly<{ outcome: "not_found" | "invalid_request" }>;
 
 /** A checked fact of a client item, with the item it came from. */
@@ -103,6 +115,13 @@ export type ContextBrainBuildFact = Readonly<{
   datedOn: string | null;
   quotes: readonly Readonly<{ segmentPosition: number; quote: string }>[];
 }>;
+
+/** A checked fact of one Role, with the item it came from. */
+export type RoleContextBrainBuildFact = Readonly<
+  Omit<ContextBrainBuildFact, "sectionKey"> & {
+    sectionKey: ContextBrainRoleSection;
+  }
+>;
 
 export type ContextBrainBuildWebItem = Readonly<{
   id: string;
@@ -126,24 +145,41 @@ export type ContextBrainBuildSegment = Readonly<{
 export type ContextBrainBuildRun = Readonly<{
   aiRunId: string;
   /** The section one call is for, or null when all input goes in one call. */
-  sectionKey: ContextBrainCompanySection | null;
+  sectionKey: ContextBrainSection | null;
+}>;
+
+type BegunContextBrainBuildPrompt = Readonly<{
+  versionId: string;
+  model: string;
+  reasoningEffort: string | null;
+  template: string;
+  outputSchema: unknown;
 }>;
 
 export type BeginContextBrainCompositionPortResult =
   | Readonly<{
       outcome: "begun";
+      /** A Company build's answer has no scope. */
+      scope?: undefined;
       lockVersion: number;
       path: ContextBrainCompositionPath;
       runs: readonly ContextBrainBuildRun[];
-      prompt: Readonly<{
-        versionId: string;
-        model: string;
-        reasoningEffort: string | null;
-        template: string;
-        outputSchema: unknown;
-      }>;
+      prompt: BegunContextBrainBuildPrompt;
       facts: readonly ContextBrainBuildFact[];
       webItems: readonly ContextBrainBuildWebItem[];
+      previousVersion: ContextBrainVersionDocument | null;
+      segments: readonly ContextBrainBuildSegment[];
+    }>
+  | Readonly<{
+      outcome: "begun";
+      scope: "role";
+      lockVersion: number;
+      path: ContextBrainCompositionPath;
+      runs: readonly ContextBrainBuildRun[];
+      prompt: BegunContextBrainBuildPrompt;
+      facts: readonly RoleContextBrainBuildFact[];
+      /** The Company Brain's selling points: background text, never evidence. */
+      sellingPoints: readonly Readonly<{ text: string }>[];
       previousVersion: ContextBrainVersionDocument | null;
       segments: readonly ContextBrainBuildSegment[];
     }>
@@ -188,6 +224,8 @@ export type SettleContextBrainBuildCommand = Readonly<{
         /** Null when nothing was kept. */
         sections: readonly ContextBrainSectionState[] | null;
         items: readonly GroundedContextBrainItem[] | null;
+        /** The band of a Role version, null for a Company build and when the sources earned none. */
+        seniorityBand: RoleBrainSeniorityBand | null;
       }>
     | Readonly<{
         outcome: "failed";
@@ -230,6 +268,7 @@ export type RequestContextBrainBuildResult =
       outcome:
         | "not_found"
         | "company_archived"
+        | "role_archived"
         | "invalid_request"
         | "actor_forbidden";
     }>;
@@ -270,8 +309,8 @@ export interface ContextBrainBuildPort {
   ): Promise<RequestContextBrainBuildResult>;
 }
 
-/** What the model is given. Facts, web text and earlier items sit under keys that say they are untrusted. */
-export type ContextBrainComposerInput = Readonly<{
+/** What the model is given for a Company build. Facts, web text and earlier items sit under keys that say they are untrusted. */
+export type CompanyContextBrainComposerInput = Readonly<{
   scope: "company";
   sections: readonly ContextBrainCompanySection[];
   untrustedClientFacts: readonly Readonly<{
@@ -301,6 +340,39 @@ export type ContextBrainComposerInput = Readonly<{
     text: string;
   }>[];
 }>;
+
+/**
+ * What the model is given for a Role build. The facts, the earlier items and the Company Brain's
+ * selling points sit under keys that say they are untrusted; the selling points are background and
+ * go in a by-section call only with the `selling_point` section.
+ */
+export type RoleContextBrainComposerInput = Readonly<{
+  scope: "role";
+  sections: readonly ContextBrainRoleSection[];
+  untrustedRoleFacts: readonly Readonly<{
+    ref: string;
+    section: ContextBrainRoleSection;
+    statement: string;
+    source: Readonly<{
+      kind: string;
+      group: string;
+      datedOn: string | null;
+    }>;
+  }>[];
+  untrustedPreviousItems: readonly Readonly<{
+    ref: string;
+    section: ContextBrainRoleSection;
+    text: string;
+  }>[];
+  untrustedKeptItems: readonly Readonly<{
+    section: ContextBrainRoleSection;
+    text: string;
+  }>[];
+  untrustedCompanySellingPoints: readonly Readonly<{ text: string }>[];
+}>;
+
+export type ContextBrainComposerInput =
+  CompanyContextBrainComposerInput | RoleContextBrainComposerInput;
 
 export type ContextBrainComposerOutcome =
   | Readonly<{
@@ -492,6 +564,8 @@ export type ComposeContextBrainResult = Readonly<{
     | "stale"
     | "not_found";
   versionNumber: number | null;
+  /** Which Brain was composed; null when the build ended before its composition began. */
+  scope: "company" | "role" | null;
   path: ContextBrainCompositionPath | null;
   callCount: number;
   factCount: number;
@@ -500,6 +574,11 @@ export type ComposeContextBrainResult = Readonly<{
   droppedItemCount: number;
   refusedItemCount: number;
   conflictCount: number;
+  /**
+   * For a Role build that composed: whether the version it settled carries a seniority band. False
+   * is the gap a follow-up question asks about. Null for a Company build and for any other ending.
+   */
+  seniorityBandProposed: boolean | null;
   errorCode: ContextBrainBuildErrorCode | null;
 }>;
 
@@ -510,6 +589,7 @@ function composeResult(
   return Object.freeze({
     outcome,
     versionNumber: values.versionNumber ?? null,
+    scope: values.scope ?? null,
     path: values.path ?? null,
     callCount: values.callCount ?? 0,
     factCount: values.factCount ?? 0,
@@ -518,15 +598,21 @@ function composeResult(
     droppedItemCount: values.droppedItemCount ?? 0,
     refusedItemCount: values.refusedItemCount ?? 0,
     conflictCount: values.conflictCount ?? 0,
+    seniorityBandProposed: values.seniorityBandProposed ?? null,
     errorCode: values.errorCode ?? null,
   });
 }
 
 const unknownCost: AiRunCost = Object.freeze({ status: "unknown" as const });
 const companySectionNames: readonly string[] = contextBrainCompanySections;
+const roleSectionNames: readonly string[] = contextBrainRoleSections;
 
 function isCompanySection(value: unknown): value is ContextBrainCompanySection {
   return typeof value === "string" && companySectionNames.includes(value);
+}
+
+function isRoleSection(value: unknown): value is ContextBrainRoleSection {
+  return typeof value === "string" && roleSectionNames.includes(value);
 }
 
 function validProviderResponseId(value: string | null): string | null {
@@ -538,22 +624,165 @@ function validProviderResponseId(value: string | null): string | null {
     : null;
 }
 
-type CallResult = Readonly<{
+type CallResult<TOutput> = Readonly<{
   run: SettledContextBrainRun;
-  output: ContextBrainCompositionProposal | null;
+  output: TOutput | null;
   retryable: boolean;
 }>;
 
+type BegunBuild = Extract<
+  BeginContextBrainCompositionPortResult,
+  { outcome: "begun" }
+>;
+
 /**
- * Compose a new version of a Company Brain and settle the build. The facts, research items and
- * earlier items live only in this call. Each fact, web item and earlier item gets a short
- * reference, and the model proposes items that cite them; the evidence is built here from the
- * references and the database checks it again. One call carries everything when it fits, else one
- * call per section runs in parallel. An answer that is not the contract, a provider failure or a
- * thrown error is settled as a failed call, and the build is told whether every failure can be
+ * Runs every model call of a begun build in parallel and settles each as a call result. An answer
+ * that is not the contract (`parse` returns null), a provider failure or a thrown error is a failed
+ * call, never an exception, and every call carries what it cost.
+ */
+async function runCompositionCalls<TOutput>(
+  begun: Readonly<{
+    prompt: BegunContextBrainBuildPrompt;
+    runs: readonly ContextBrainBuildRun[];
+  }>,
+  composer: ContextBrainComposerPort,
+  schemaVersion: number,
+  inputFor: (section: ContextBrainSection | null) => ContextBrainComposerInput,
+  parse: (output: unknown) => TOutput | null,
+  clock: AiRunClock,
+): Promise<readonly CallResult<TOutput>[]> {
+  const calls = await Promise.allSettled(
+    begun.runs.map(async (run): Promise<CallResult<TOutput>> => {
+      const failed = (
+        errorCode: ContextBrainCompositionCallErrorCode,
+        retryable: boolean,
+        measured?: Partial<SettledContextBrainRun>,
+      ): CallResult<TOutput> =>
+        Object.freeze({
+          run: Object.freeze({
+            aiRunId: run.aiRunId,
+            outcome: "failed" as const,
+            errorCode,
+            inputTokenCount: 0,
+            outputTokenCount: 0,
+            usageMeasurementStatus: "unknown" as const,
+            providerResponseId: null,
+            cost: unknownCost,
+            ...measured,
+          }),
+          output: null,
+          retryable,
+        });
+      let outcome: ContextBrainComposerOutcome;
+      try {
+        outcome = await composer.compose({
+          model: begun.prompt.model,
+          reasoningEffort: begun.prompt.reasoningEffort,
+          promptTemplate: begun.prompt.template,
+          outputSchema: begun.prompt.outputSchema,
+          schemaVersion,
+          input: inputFor(run.sectionKey),
+        });
+      } catch {
+        return failed("provider_unknown_failure", true);
+      }
+      if (outcome.outcome === "failed")
+        return failed(outcome.errorCode, outcome.retryable);
+
+      const usageReported = outcome.usage !== null;
+      const measured = {
+        inputTokenCount: usageReported ? outcome.inputTokenCount : 0,
+        outputTokenCount: usageReported ? outcome.outputTokenCount : 0,
+        usageMeasurementStatus: usageReported
+          ? ("reported" as const)
+          : ("unknown" as const),
+        providerResponseId: validProviderResponseId(outcome.providerResponseId),
+        cost: priceOpenAiRun(begun.prompt.model, outcome.usage, clock),
+      };
+      const parsed = parse(outcome.output);
+      if (parsed === null)
+        return failed(
+          "context_brain_composition_output_invalid",
+          false,
+          measured,
+        );
+      return Object.freeze({
+        run: Object.freeze({
+          aiRunId: run.aiRunId,
+          outcome: "succeeded" as const,
+          errorCode: null,
+          ...measured,
+        }),
+        output: parsed,
+        retryable: false,
+      });
+    }),
+  );
+  return calls.map((call, index) =>
+    call.status === "fulfilled"
+      ? call.value
+      : Object.freeze({
+          run: Object.freeze({
+            aiRunId: begun.runs[index]!.aiRunId,
+            outcome: "failed" as const,
+            errorCode: "provider_unknown_failure" as const,
+            inputTokenCount: 0,
+            outputTokenCount: 0,
+            usageMeasurementStatus: "unknown" as const,
+            providerResponseId: null,
+            cost: unknownCost,
+          }),
+          output: null,
+          retryable: true,
+        } satisfies CallResult<TOutput>),
+  );
+}
+
+/**
+ * When a call failed, settle the failure: the build is told whether every failure can be retried.
+ * Null when every call produced an output.
+ */
+async function settleFailedCalls<TOutput>(
+  port: Pick<ContextBrainBuildPort, "settleContextBrainBuild">,
+  command: Readonly<{
+    buildId: string;
+    workflowRunId: string;
+    correlationId: string;
+  }>,
+  results: readonly CallResult<TOutput>[],
+  base: Partial<Omit<ComposeContextBrainResult, "outcome">>,
+): Promise<ComposeContextBrainResult | null> {
+  const failures = results.filter((result) => result.output === null);
+  if (failures.length === 0) return null;
+  const lead = failures.find((failure) => !failure.retryable) ?? failures[0]!;
+  const retryable = failures.every((failure) => failure.retryable);
+  const settled = await port.settleContextBrainBuild({
+    ...command,
+    runs: results.map((result) => result.run),
+    result: {
+      outcome: "failed",
+      errorCode: lead.run.errorCode as ContextBrainCompositionCallErrorCode,
+      retryable,
+    },
+  });
+  if (settled.outcome === "retry")
+    return composeResult("retryable_failure", {
+      ...base,
+      errorCode: lead.run.errorCode,
+    });
+  return settledResult(settled, base);
+}
+
+/**
+ * Compose a new version of a Company or Role Brain and settle the build. The facts, research items,
+ * selling points and earlier items live only in this call. Each fact, web item and earlier item
+ * gets a short reference, and the model proposes items that cite them; the evidence is built here
+ * from the references and the database checks it again. One call carries everything when it fits,
+ * else one call per section runs in parallel. An answer that is not the contract, a provider failure
+ * or a thrown error is settled as a failed call, and the build is told whether every failure can be
  * retried. Every call is priced and settled whether or not the composition holds. Items the
- * composition cannot ground are dropped and counted; when none is left the build fails and the
- * live version stays.
+ * composition cannot ground are dropped and counted; when none is left the build fails and the live
+ * version stays.
  */
 export async function composeContextBrain(
   port: Pick<
@@ -585,6 +814,25 @@ export async function composeContextBrain(
   if (begun.outcome === "not_found") return composeResult("not_found");
   if (begun.outcome !== "begun") return composeResult("stale");
 
+  const identity = { buildId, workflowRunId, correlationId };
+  return begun.scope === "role"
+    ? composeRoleContextBrain(port, composer, identity, begun, clock)
+    : composeCompanyContextBrain(port, composer, identity, begun, clock);
+}
+
+type BuildIdentity = Readonly<{
+  buildId: string;
+  workflowRunId: string;
+  correlationId: string;
+}>;
+
+async function composeCompanyContextBrain(
+  port: Pick<ContextBrainBuildPort, "settleContextBrainBuild">,
+  composer: ContextBrainComposerPort,
+  identity: BuildIdentity,
+  begun: Extract<BegunBuild, { scope?: undefined }>,
+  clock: AiRunClock,
+): Promise<ComposeContextBrainResult> {
   const factRefs = new Map<string, ContextBrainBuildFact>();
   begun.facts.forEach((fact, index) => factRefs.set(`f${index + 1}`, fact));
   const webRefs = new Map<string, ContextBrainBuildWebItem>();
@@ -614,14 +862,16 @@ export async function composeContextBrain(
   );
 
   const inputFor = (
-    section: ContextBrainCompanySection | null,
-  ): ContextBrainComposerInput => {
+    section: ContextBrainSection | null,
+  ): CompanyContextBrainComposerInput => {
     const wanted = (name: ContextBrainCompanySection) =>
       section === null || name === section;
     return Object.freeze({
       scope: "company" as const,
       sections: Object.freeze(
-        section === null ? [...contextBrainCompanySections] : [section],
+        isCompanySection(section)
+          ? [section]
+          : [...contextBrainCompanySections],
       ),
       untrustedClientFacts: Object.freeze(
         [...factRefs]
@@ -662,11 +912,14 @@ export async function composeContextBrain(
       ),
       untrustedPreviousItems: Object.freeze(
         previousItems
-          .filter((item) => wanted(item.sectionKey))
+          .filter(
+            (item) =>
+              isCompanySection(item.sectionKey) && wanted(item.sectionKey),
+          )
           .map((item) =>
             Object.freeze({
               ref: item.ref,
-              section: item.sectionKey,
+              section: item.sectionKey as ContextBrainCompanySection,
               text: item.text,
             }),
           ),
@@ -677,129 +930,34 @@ export async function composeContextBrain(
     });
   };
 
-  const calls = await Promise.allSettled(
-    begun.runs.map(async (run): Promise<CallResult> => {
-      const failed = (
-        errorCode: ContextBrainCompositionCallErrorCode,
-        retryable: boolean,
-        measured?: Partial<SettledContextBrainRun>,
-      ): CallResult =>
-        Object.freeze({
-          run: Object.freeze({
-            aiRunId: run.aiRunId,
-            outcome: "failed" as const,
-            errorCode,
-            inputTokenCount: 0,
-            outputTokenCount: 0,
-            usageMeasurementStatus: "unknown" as const,
-            providerResponseId: null,
-            cost: unknownCost,
-            ...measured,
-          }),
-          output: null,
-          retryable,
-        });
-      let outcome: ContextBrainComposerOutcome;
-      try {
-        outcome = await composer.compose({
-          model: begun.prompt.model,
-          reasoningEffort: begun.prompt.reasoningEffort,
-          promptTemplate: begun.prompt.template,
-          outputSchema: begun.prompt.outputSchema,
-          schemaVersion: contextBrainCompositionSchemaVersion,
-          input: inputFor(run.sectionKey),
-        });
-      } catch {
-        return failed("provider_unknown_failure", true);
-      }
-      if (outcome.outcome === "failed")
-        return failed(outcome.errorCode, outcome.retryable);
-
-      const usageReported = outcome.usage !== null;
-      const measured = {
-        inputTokenCount: usageReported ? outcome.inputTokenCount : 0,
-        outputTokenCount: usageReported ? outcome.outputTokenCount : 0,
-        usageMeasurementStatus: usageReported
-          ? ("reported" as const)
-          : ("unknown" as const),
-        providerResponseId: validProviderResponseId(outcome.providerResponseId),
-        cost: priceOpenAiRun(begun.prompt.model, outcome.usage, clock),
-      };
-      const parsed = contextBrainCompositionOutputSchema.safeParse(
-        outcome.output,
-      );
-      if (!parsed.success)
-        return failed(
-          "context_brain_composition_output_invalid",
-          false,
-          measured,
-        );
-      return Object.freeze({
-        run: Object.freeze({
-          aiRunId: run.aiRunId,
-          outcome: "succeeded" as const,
-          errorCode: null,
-          ...measured,
-        }),
-        output: parsed.data,
-        retryable: false,
-      });
-    }),
-  );
-  const results = calls.map((call, index) =>
-    call.status === "fulfilled"
-      ? call.value
-      : Object.freeze({
-          run: Object.freeze({
-            aiRunId: begun.runs[index]!.aiRunId,
-            outcome: "failed" as const,
-            errorCode: "provider_unknown_failure" as const,
-            inputTokenCount: 0,
-            outputTokenCount: 0,
-            usageMeasurementStatus: "unknown" as const,
-            providerResponseId: null,
-            cost: unknownCost,
-          }),
-          output: null,
-          retryable: true,
-        } satisfies CallResult),
+  const results = await runCompositionCalls(
+    begun,
+    composer,
+    contextBrainCompositionSchemaVersion,
+    inputFor,
+    (output) => {
+      const parsed = contextBrainCompositionOutputSchema.safeParse(output);
+      return parsed.success ? parsed.data : null;
+    },
+    clock,
   );
   const runs = results.map((result) => result.run);
   const base = {
+    scope: "company" as const,
     path: begun.path,
     callCount: begun.runs.length,
     factCount: begun.facts.length,
     webItemCount: begun.webItems.length,
   } as const;
 
-  const failures = results.filter((result) => result.output === null);
-  if (failures.length > 0) {
-    const lead = failures.find((failure) => !failure.retryable) ?? failures[0]!;
-    const retryable = failures.every((failure) => failure.retryable);
-    const settled = await port.settleContextBrainBuild({
-      buildId,
-      workflowRunId,
-      correlationId,
-      runs,
-      result: {
-        outcome: "failed",
-        errorCode: lead.run.errorCode as ContextBrainCompositionCallErrorCode,
-        retryable,
-      },
-    });
-    if (settled.outcome === "retry")
-      return composeResult("retryable_failure", {
-        ...base,
-        errorCode: lead.run.errorCode,
-      });
-    return settledResult(settled, base);
-  }
+  const failed = await settleFailedCalls(port, identity, results, base);
+  if (failed !== null) return failed;
 
   // What each call answers is held to what it was sent: its section, and the references of its input.
   const callOutputs: ContextBrainCompositionCallOutput[] = results.map(
     (result, index) => {
       const section = begun.runs[index]!.sectionKey;
-      const wanted = (name: ContextBrainCompanySection) =>
+      const wanted = (name: ContextBrainSection) =>
         section === null || name === section;
       return Object.freeze({
         output: result.output!,
@@ -853,17 +1011,11 @@ export async function composeContextBrain(
     previousItems,
     carried,
   });
-  const segments = new Map<string, string | null>(
-    begun.segments.map((segment) => [
-      contextBrainSegmentKey(segment.contextItemId, segment.segmentPosition),
-      segment.text,
-    ]),
-  );
   const prepared = await prepareComposedContextBrainVersion({
     scope: "company",
     items: draft.items,
     seniorityBand: null,
-    segments,
+    segments: segmentTexts(begun.segments),
     currentVersion: previousDocument,
   });
   const dropped = prepared.dropped;
@@ -885,15 +1037,14 @@ export async function composeContextBrain(
   });
   const publishable = prepared.outcome === "prepared" && keptItems.length > 0;
   let settled = await port.settleContextBrainBuild({
-    buildId,
-    workflowRunId,
-    correlationId,
+    ...identity,
     runs,
     result: {
       outcome: "composed",
       counts,
       sections: publishable ? prepared.sections : null,
       items: publishable ? prepared.items : null,
+      seniorityBand: null,
     },
   });
   if (settled.outcome === "invalid_request") {
@@ -901,9 +1052,7 @@ export async function composeContextBrain(
     // composing until its lease lapsed. Settle the same calls as a failure that is not retried, which
     // is the closest reason: the composition is not something the store can take.
     settled = await port.settleContextBrainBuild({
-      buildId,
-      workflowRunId,
-      correlationId,
+      ...identity,
       runs,
       result: {
         outcome: "failed",
@@ -919,6 +1068,217 @@ export async function composeContextBrain(
     refusedItemCount: counts.refused,
     conflictCount: counts.conflicts,
   });
+}
+
+async function composeRoleContextBrain(
+  port: Pick<ContextBrainBuildPort, "settleContextBrainBuild">,
+  composer: ContextBrainComposerPort,
+  identity: BuildIdentity,
+  begun: Extract<BegunBuild, { scope: "role" }>,
+  clock: AiRunClock,
+): Promise<ComposeContextBrainResult> {
+  const factRefs = new Map<string, RoleContextBrainBuildFact>();
+  begun.facts.forEach((fact, index) => factRefs.set(`f${index + 1}`, fact));
+  const previousDocument = begun.previousVersion;
+  const carried = previousDocument
+    ? carriedContextBrainItems(previousDocument)
+    : [];
+  const carriedKeys = new Set(carried.map((item) => item.stableKey));
+  const previousItems: (ContextBrainCompositionPreviousItem & {
+    sectionKey: ContextBrainRoleSection;
+  })[] = [];
+  for (const item of previousDocument?.items ?? []) {
+    if (item.origin === "member" || item.pinned) continue;
+    if (!isRoleSection(item.sectionKey)) continue;
+    previousItems.push(
+      Object.freeze({
+        ref: `p${previousItems.length + 1}`,
+        sectionKey: item.sectionKey,
+        text: item.text,
+        stableKey: item.stableKey,
+      }),
+    );
+  }
+  const keptEntries = carried.flatMap((item) =>
+    isRoleSection(item.sectionKey)
+      ? [Object.freeze({ section: item.sectionKey, text: item.text })]
+      : [],
+  );
+
+  const inputFor = (
+    section: ContextBrainSection | null,
+  ): RoleContextBrainComposerInput => {
+    const wanted = (name: ContextBrainRoleSection) =>
+      section === null || name === section;
+    return Object.freeze({
+      scope: "role" as const,
+      sections: Object.freeze(
+        isRoleSection(section) ? [section] : [...contextBrainRoleSections],
+      ),
+      untrustedRoleFacts: Object.freeze(
+        [...factRefs]
+          .filter(([, fact]) => wanted(fact.sectionKey))
+          .map(([ref, fact]) =>
+            Object.freeze({
+              ref,
+              section: fact.sectionKey,
+              statement: fact.statement,
+              source: Object.freeze({
+                kind: fact.itemKind,
+                group: fact.sourceGroup,
+                datedOn: fact.datedOn,
+              }),
+            }),
+          ),
+      ),
+      untrustedPreviousItems: Object.freeze(
+        previousItems
+          .filter((item) => wanted(item.sectionKey))
+          .map((item) =>
+            Object.freeze({
+              ref: item.ref,
+              section: item.sectionKey,
+              text: item.text,
+            }),
+          ),
+      ),
+      untrustedKeptItems: Object.freeze(
+        keptEntries.filter((item) => wanted(item.section)),
+      ),
+      untrustedCompanySellingPoints: Object.freeze(
+        wanted("selling_point")
+          ? begun.sellingPoints.map((point) =>
+              Object.freeze({ text: point.text }),
+            )
+          : [],
+      ),
+    });
+  };
+
+  const results = await runCompositionCalls(
+    begun,
+    composer,
+    roleContextBrainCompositionSchemaVersion,
+    inputFor,
+    (output) => {
+      const parsed = roleContextBrainCompositionOutputSchema.safeParse(output);
+      return parsed.success ? parsed.data : null;
+    },
+    clock,
+  );
+  const runs = results.map((result) => result.run);
+  const base = {
+    scope: "role" as const,
+    path: begun.path,
+    callCount: begun.runs.length,
+    factCount: begun.facts.length,
+  } as const;
+
+  const failed = await settleFailedCalls(port, identity, results, base);
+  if (failed !== null) return failed;
+
+  const outputs: ContextBrainCompositionProposal[] = results.map((result) => ({
+    sections: result.output!.sections.map((section) => ({
+      section: section.section,
+      coverage: section.coverage,
+      items: section.items.map((item) => ({ ...item, webRefs: [] })),
+    })),
+    conflicts: result.output!.conflicts,
+  }));
+  // The band comes from the call that saw every section, or from the one for `seniority`; a band
+  // another section's call returns is ignored.
+  let bandProposal: RoleContextBrainBandProposal | null = null;
+  results.forEach((result, index) => {
+    const section = begun.runs[index]!.sectionKey;
+    if (bandProposal === null && (section === null || section === "seniority"))
+      bandProposal = result.output!.seniorityBand;
+  });
+  const facts: RoleContextBrainCompositionFact[] = [...factRefs].map(
+    ([ref, fact]) =>
+      Object.freeze({
+        ref,
+        sectionKey: fact.sectionKey,
+        itemKind: fact.itemKind,
+        statement: fact.statement,
+        datedOn: fact.datedOn,
+        quotes: Object.freeze(
+          fact.quotes.map((quote) =>
+            Object.freeze({
+              contextItemId: fact.itemId,
+              segmentPosition: quote.segmentPosition,
+              quote: quote.quote,
+            }),
+          ),
+        ),
+      }),
+  );
+  const draft = buildRoleContextBrainCompositionDraft({
+    outputs,
+    seniorityBand: bandProposal,
+    facts,
+    previousItems,
+    carried,
+    sellingPoints: begun.sellingPoints.map((point) => point.text),
+  });
+  const prepared = await prepareComposedContextBrainVersion({
+    scope: "role",
+    items: draft.items,
+    seniorityBand: draft.seniorityBand,
+    segments: segmentTexts(begun.segments),
+    currentVersion: previousDocument,
+  });
+  const dropped = prepared.dropped;
+  const keptItems =
+    prepared.outcome === "prepared"
+      ? prepared.items.filter((item) => !carriedKeys.has(item.stableKey))
+      : [];
+  const counts: ContextBrainCompositionCounts = Object.freeze({
+    proposed: draft.counts.proposed,
+    kept: keptItems.length,
+    dropped:
+      draft.counts.unresolved +
+      draft.counts.conflictLost +
+      draft.counts.salaryUnstated +
+      draft.counts.copiedBackground +
+      draft.counts.bandUnsupportedItems +
+      dropped.ungrounded +
+      dropped.duplicate +
+      dropped.invalid,
+    refused: dropped.refused,
+    conflicts: draft.counts.conflicts,
+  });
+  const publishable = prepared.outcome === "prepared" && keptItems.length > 0;
+  const seniorityBand = publishable ? prepared.seniorityBand : null;
+  const settled = await port.settleContextBrainBuild({
+    ...identity,
+    runs,
+    result: {
+      outcome: "composed",
+      counts,
+      sections: publishable ? prepared.sections : null,
+      items: publishable ? prepared.items : null,
+      seniorityBand,
+    },
+  });
+  return settledResult(settled, {
+    ...base,
+    keptItemCount: counts.kept,
+    droppedItemCount: counts.dropped,
+    refusedItemCount: counts.refused,
+    conflictCount: counts.conflicts,
+    seniorityBandProposed: publishable ? seniorityBand !== null : null,
+  });
+}
+
+function segmentTexts(
+  segments: readonly ContextBrainBuildSegment[],
+): ReadonlyMap<string, string | null> {
+  return new Map(
+    segments.map((segment) => [
+      contextBrainSegmentKey(segment.contextItemId, segment.segmentPosition),
+      segment.text,
+    ]),
+  );
 }
 
 function settledResult(

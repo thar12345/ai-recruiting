@@ -48,6 +48,8 @@ type BuildDatabase = Pick<
 /** What the function returns: outcome names, ids and counts, never a fact, a quote or any text. */
 export type BuildContextBrainResult = Readonly<{
   outcome: string;
+  /** Which Brain the event asked for: the Company Brain, or the Brain of the Role it names. */
+  scope: "company" | "role";
   buildId: string | null;
   versionNumber: number | null;
   path: string | null;
@@ -58,15 +60,19 @@ export type BuildContextBrainResult = Readonly<{
   droppedItemCount: number;
   refusedItemCount: number;
   conflictCount: number;
+  /** For a Role build that composed: whether its version carries a seniority band. Else null. */
+  seniorityBandProposed: boolean | null;
   errorCode: string | null;
 }>;
 
 function summary(
   outcome: string,
-  values: Partial<Omit<BuildContextBrainResult, "outcome">> = {},
+  scope: BuildContextBrainResult["scope"],
+  values: Partial<Omit<BuildContextBrainResult, "outcome" | "scope">> = {},
 ): BuildContextBrainResult {
   return Object.freeze({
     outcome,
+    scope,
     buildId: values.buildId ?? null,
     versionNumber: values.versionNumber ?? null,
     path: values.path ?? null,
@@ -77,6 +83,7 @@ function summary(
     droppedItemCount: values.droppedItemCount ?? 0,
     refusedItemCount: values.refusedItemCount ?? 0,
     conflictCount: values.conflictCount ?? 0,
+    seniorityBandProposed: values.seniorityBandProposed ?? null,
     errorCode: values.errorCode ?? null,
   });
 }
@@ -119,14 +126,19 @@ const afterRetryAt = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
 
 /**
  * Builds a new version of a Company Brain from what the client's own material says and what public
- * web research found, and publishes it. Three events start it: an extraction that kept a Company
- * fact, a Member removing an item, and the compose request of a build the sweep or a Member queued.
+ * web research found, or of a Role Brain from what the Role's own material says, and publishes it.
+ * Three events start it: an extraction that kept a fact, a Member removing an item, and the compose
+ * request of a build the sweep or a Member queued. The event's `roleId` names the Brain: null for
+ * the Company Brain, a Role for that Role's Brain. A Role build reads the Role's facts, treats the
+ * Company Brain's selling points as background that is never evidence, may propose a seniority
+ * band (a Role without one is the gap `seniorityBandProposed: false` reports), and ends
+ * `nothing_to_build` for a Role with no fact.
  *
  * The first step queues a build or joins the one already queued, so triggers that arrive close
  * together share one; a run that joined returns at once. The run that queued it sleeps thirty seconds
  * before it claims, so a burst of triggers is one build. Claiming waits, a step each, while an
- * extraction of the Company's own items is still running (for at most ten minutes) or another build
- * or run holds the Brain, rechecking at the time the database names, and gives up after twenty
+ * extraction of an item the build reads is still running (for at most ten minutes; a Role build waits
+ * for its Role's items as well) or another build or run holds the Brain, rechecking at the time the database names, and gives up after twenty
  * checks. One build per Brain composes at a time, and the claim fences the run that holds it.
  *
  * Composing is one step, with the doors that read the input and settle the build and the model calls
@@ -139,9 +151,9 @@ const afterRetryAt = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
  * and the build records its own failure. A newer build queued meanwhile supersedes the one composing.
  *
  * Retries are 3. Concurrency is four runs and one per Company, because a Company's builds are
- * serial by design and each holds model calls for minutes. A Role event returns
- * `role_scope_unsupported` until the Role Brain build exists. With MCP Connect off the function
- * returns `disabled` before any step, so nothing is read, no model is called and no money is spent.
+ * serial by design and each holds model calls for minutes; its Role Brains share that key and the
+ * Company's daily ceiling of model calls. With MCP Connect off the function returns `disabled`
+ * before any step, so nothing is read, no model is called and no money is spent.
  */
 export function createBuildContextBrain(
   inngest: Inngest,
@@ -153,7 +165,7 @@ export function createBuildContextBrain(
     {
       concurrency: [{ limit: 4 }, { key: "event.data.companyId", limit: 1 }],
       id: "build-context-brain-v1",
-      name: "Build a Company Brain from client context and web research",
+      name: "Build a Company or Role Brain from client context",
       onFailure: async ({ event, step }) =>
         step.run("dead-letter-context-brain-build", () =>
           deadLetterContextBrainBuildAfterRetries(
@@ -170,9 +182,10 @@ export function createBuildContextBrain(
       ],
     },
     async ({ event, runId, step }) => {
-      if (!enabled) return summary("disabled");
+      const scope = event.data.roleId === null ? "company" : "role";
+      if (!enabled) return summary("disabled", scope);
       const trigger = triggerOf(event.name);
-      if (trigger === null) return summary("not_found");
+      if (trigger === null) return summary("not_found", scope);
 
       const queued = await step.run("queue-context-brain-build", () =>
         queueContextBrainBuildForTrigger(database, {
@@ -187,6 +200,7 @@ export function createBuildContextBrain(
       if (queued.outcome !== "queued")
         return summary(
           queued.outcome,
+          scope,
           "buildId" in queued ? { buildId: queued.buildId } : {},
         );
       const { buildId } = queued;
@@ -221,11 +235,12 @@ export function createBuildContextBrain(
           );
           continue;
         }
-        return summary(claim.outcome, {
+        return summary(claim.outcome, scope, {
           buildId,
           errorCode:
-            claim.outcome === "company_unavailable"
-              ? "company_unavailable"
+            claim.outcome === "company_unavailable" ||
+            claim.outcome === "role_unavailable"
+              ? claim.outcome
               : null,
         });
       }
@@ -241,7 +256,7 @@ export function createBuildContextBrain(
           throw new Error("context_brain_build_retryable");
         return result;
       });
-      return summary(composed.outcome, { ...composed, buildId });
+      return summary(composed.outcome, scope, { ...composed, buildId });
     },
   );
 }

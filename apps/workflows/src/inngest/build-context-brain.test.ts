@@ -13,9 +13,13 @@ import {
   companyBrainCorpus,
   companyBrainCorpusAnswer,
   compositionAnswer,
+  FakeContextBrainBuildRouter,
   FakeContextBrainBuildStore,
   FakeContextBrainComposer,
   findPersonalDataLeaks,
+  roleBrainCorpus,
+  roleBrainCorpusAnswer,
+  roleCorpusBuildInputs,
   syntheticPersonalData,
   syntheticPersonalDataValues,
   type ContextBrainComposerScript,
@@ -94,7 +98,12 @@ function corpusInputs(): FakeBuildInputs {
 
 const answerFromCorpus = (
   request: Parameters<ContextBrainComposerPort["compose"]>[0],
-) => compositionAnswer(companyBrainCorpusAnswer(request.input));
+) =>
+  compositionAnswer(
+    request.input.scope === "role"
+      ? roleBrainCorpusAnswer(request.input)
+      : companyBrainCorpusAnswer(request.input),
+  );
 
 function event(
   name = "provena/context-brain.build.requested.v1",
@@ -129,11 +138,20 @@ const sleepSteps = () =>
 
 function setup(
   script: readonly ContextBrainComposerScript[],
-  options: { enabled?: boolean; inputs?: FakeBuildInputs } = {},
+  options: {
+    enabled?: boolean;
+    inputs?: FakeBuildInputs;
+    /** Builds the Brain of this Role instead of the Company Brain. */
+    role?: string;
+  } = {},
 ) {
   const store = new FakeContextBrainBuildStore(
     ids.company,
-    options.inputs ?? corpusInputs(),
+    options.inputs ??
+      (options.role === undefined
+        ? corpusInputs()
+        : roleCorpusBuildInputs("platform_engineer")),
+    options.role ?? null,
   );
   const composer = new FakeContextBrainComposer(script);
   const fn = createBuildContextBrain(
@@ -216,6 +234,8 @@ describe("the build-context-brain function", () => {
       keptItemCount: 6,
       droppedItemCount: 2,
       conflictCount: 1,
+      scope: "company",
+      seniorityBandProposed: null,
     });
     expect(test.store.calls.map((call) => call.door)).toEqual([
       "queue",
@@ -360,19 +380,6 @@ describe("the build-context-brain function", () => {
     expect(joined.store.calls.map((call) => call.door)).toEqual(["queue"]);
   });
 
-  it("answers a Role event with role_scope_unsupported and does nothing else", async () => {
-    const test = setup([]);
-    const result = await test.run(
-      event("provena/context-brain.build.requested.v1", { roleId: ids.role }),
-    );
-    expect(result.result).toMatchObject({ outcome: "role_scope_unsupported" });
-    expect(test.store.calls.map((call) => call.door)).toEqual(["queue"]);
-    const removed = await setup([]).run(
-      event("provena/context-item.removed.v1", { roleId: ids.role }),
-    );
-    expect(removed.result).toMatchObject({ outcome: "role_scope_unsupported" });
-  });
-
   it("is started by a removal and by a compose request as well", async () => {
     const removal = setup([answerFromCorpus]);
     await expect(
@@ -469,6 +476,8 @@ describe("the build-context-brain function", () => {
       "outcome",
       "path",
       "refusedItemCount",
+      "scope",
+      "seniorityBandProposed",
       "versionNumber",
       "webItemCount",
     ]);
@@ -503,6 +512,8 @@ describe("the build-context-brain function", () => {
         "outcome",
         "path",
         "refusedItemCount",
+        "scope",
+        "seniorityBandProposed",
         "versionNumber",
         "webItemCount",
       ],
@@ -569,5 +580,441 @@ describe("the build-context-brain function", () => {
     expect(findPersonalDataLeaks(outputs)).toEqual([]);
     for (const value of syntheticPersonalDataValues)
       expect(JSON.stringify(outputs)).not.toContain(value);
+  });
+});
+
+const roleEvent = (
+  name = "provena/context-brain.build.requested.v1",
+  overrides: Record<string, unknown> = {},
+) => event(name, { roleId: ids.role, ...overrides });
+
+const roleOptions = (inputs?: FakeBuildInputs) =>
+  inputs === undefined ? { role: ids.role } : { role: ids.role, inputs };
+
+describe("the build-context-brain function for a Role", () => {
+  it("builds the Role Brain from a transcript and a job description and settles the band", async () => {
+    const test = setup([answerFromCorpus], roleOptions());
+    const result = await test.run(roleEvent());
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      scope: "role",
+      versionNumber: 1,
+      path: "single",
+      callCount: 1,
+      factCount: 7,
+      webItemCount: 0,
+      keptItemCount: 6,
+      droppedItemCount: 2,
+      refusedItemCount: 0,
+      conflictCount: 0,
+      seniorityBandProposed: true,
+    });
+    expect(test.store.calls.map((call) => call.door)).toEqual([
+      "queue",
+      "claim",
+      "begin",
+      "settle",
+    ]);
+    const published = test.store.published[0]!;
+    expect(published.seniorityBand).toEqual({
+      levelMin: "senior",
+      levelMax: "lead",
+      yearsMin: 4,
+      yearsMax: 10,
+    });
+    const placed = published.items.map((item) => [item.sectionKey, item.text]);
+    expect(placed).toContainEqual([
+      "must_have",
+      "Four or more years of experience is enough.",
+    ]);
+    expect(placed).not.toContainEqual([
+      "must_have",
+      "Six or more years of experience building platforms are required.",
+    ]);
+    expect(placed).toContainEqual([
+      "nice_to_have",
+      "Kubernetes experience is expected.",
+    ]);
+    expect(JSON.stringify(placed)).not.toContain(
+      roleBrainCorpus.companySellingPoint,
+    );
+    expect(test.composer.requests[0]!.input.scope).toBe("role");
+    expect([...test.store.builds.values()][0]!.seniorityBandOutcome).toBe(
+      "proposed",
+    );
+  });
+
+  it("builds from a job description alone, with no band, and refuses the age", async () => {
+    const test = setup(
+      [answerFromCorpus],
+      roleOptions(roleCorpusBuildInputs("graduate_account_executive")),
+    );
+    const result = await test.run(roleEvent());
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      scope: "role",
+      factCount: 2,
+      keptItemCount: 2,
+      refusedItemCount: 1,
+      seniorityBandProposed: false,
+    });
+    const published = test.store.published[0]!;
+    expect(published.seniorityBand).toBeNull();
+    expect(JSON.stringify(published.items)).not.toContain(
+      roleBrainCorpus.ageItem,
+    );
+    expect([...test.store.builds.values()][0]!.seniorityBandOutcome).toBe(
+      "unsupported",
+    );
+  });
+
+  it("counts a conflict the rules cannot settle when the job description is newer than the transcript", async () => {
+    const test = setup(
+      [answerFromCorpus],
+      roleOptions(
+        roleCorpusBuildInputs("platform_engineer", {
+          datedOn: { platform_job_description: "2026-11-20" },
+        }),
+      ),
+    );
+    const result = await test.run(roleEvent());
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      conflictCount: 1,
+    });
+    expect(test.store.published[0]!.items.map((item) => item.text)).toContain(
+      "Four or more years of experience is enough.",
+    );
+  });
+
+  it("drops an item with a reference nobody gave and fails the build when nothing is left", async () => {
+    const test = setup(
+      [
+        compositionAnswer({
+          sections: [
+            {
+              section: "must_have",
+              coverage: "covered",
+              items: [
+                {
+                  text: "A fabricated requirement.",
+                  factRefs: ["f99"],
+                  previousRef: null,
+                  contradictsPrevious: false,
+                },
+              ],
+            },
+          ],
+          conflicts: [],
+          seniorityBand: null,
+        }),
+      ],
+      roleOptions(),
+    );
+    const result = await test.run(roleEvent());
+    expect(result.result).toMatchObject({
+      outcome: "failed",
+      errorCode: "no_grounded_items",
+      droppedItemCount: 1,
+      scope: "role",
+    });
+    expect(test.store.published).toEqual([]);
+  });
+
+  it("publishes without a band and reports the gap when the band cites a fact that does not exist", async () => {
+    const test = setup(
+      [
+        (request) => {
+          const answer = roleBrainCorpusAnswer(
+            request.input as Parameters<typeof roleBrainCorpusAnswer>[0],
+          );
+          return compositionAnswer({
+            ...answer,
+            seniorityBand: {
+              levelMin: "senior",
+              levelMax: "lead",
+              yearsMin: 4,
+              yearsMax: 10,
+              factRefs: ["f99"],
+            },
+          });
+        },
+      ],
+      roleOptions(),
+    );
+    const result = await test.run(roleEvent());
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      seniorityBandProposed: false,
+    });
+    expect(test.store.published[0]!.seniorityBand).toBeNull();
+    expect(
+      test.store.published[0]!.items.some(
+        (item) => item.sectionKey === "seniority",
+      ),
+    ).toBe(false);
+  });
+
+  it("ends the build as nothing to build for a Role with no fact", async () => {
+    const test = setup(
+      [],
+      roleOptions({
+        ...roleCorpusBuildInputs("platform_engineer"),
+        facts: [],
+      }),
+    );
+    const result = await test.run(roleEvent());
+    expect(result.result).toMatchObject({
+      outcome: "nothing_to_build",
+      scope: "role",
+    });
+    expect(test.composer.requests).toEqual([]);
+  });
+
+  it("rebuilds that Role when a Role item is removed", async () => {
+    const test = setup([answerFromCorpus], roleOptions());
+    const result = await test.run(
+      roleEvent("provena/context-item.removed.v1", { recordId: ids.item }),
+    );
+    expect(result.result).toMatchObject({
+      outcome: "published",
+      scope: "role",
+    });
+    expect([...test.store.builds.values()][0]!.reason).toBe("item_removed");
+  });
+
+  it("builds a Company Brain and a Role Brain of one Company, each in its own build", async () => {
+    const companyStore = new FakeContextBrainBuildStore(
+      ids.company,
+      corpusInputs(),
+    );
+    const roleStore = new FakeContextBrainBuildStore(
+      ids.company,
+      roleCorpusBuildInputs("platform_engineer"),
+      ids.role,
+      1000,
+    );
+    const composer = new FakeContextBrainComposer([
+      answerFromCorpus,
+      answerFromCorpus,
+    ]);
+    const fn = createBuildContextBrain(
+      new Inngest({ id: "build-context-brain-test", isDev: true }),
+      new FakeContextBrainBuildRouter([companyStore, roleStore]),
+      composer,
+      true,
+    );
+    const engine = () =>
+      new InngestTestEngine({
+        function: fn,
+        steps: sleepSteps(),
+        transformCtx: (ctx) => ({ ...ctx, runId: "test-run-1" }),
+      });
+    const first = await engine().execute({ events: [event()] });
+    const second = await engine().execute({
+      events: [roleEvent(undefined, { outboxEventId: ids.secondOutbox })],
+    });
+    expect(first.result).toMatchObject({
+      outcome: "published",
+      scope: "company",
+    });
+    expect(second.result).toMatchObject({
+      outcome: "published",
+      scope: "role",
+    });
+    expect(companyStore.published).toHaveLength(1);
+    expect(roleStore.published).toHaveLength(1);
+    expect(composer.requests.map((request) => request.input.scope)).toEqual([
+      "company",
+      "role",
+    ]);
+  });
+
+  it("ends superseded when a newer build of the Role is queued meanwhile", async () => {
+    const test = setup(
+      [
+        (request) => {
+          test.store.queueNewerBuild();
+          return answerFromCorpus(request);
+        },
+      ],
+      roleOptions(),
+    );
+    const result = await test.run(roleEvent());
+    expect(result.result).toMatchObject({
+      outcome: "superseded",
+      scope: "role",
+    });
+    expect(test.store.published).toEqual([]);
+  });
+
+  it("retries a recoverable failure and dead-letters the Role build when the retries are used", async () => {
+    const test = setup(
+      [{ outcome: "failed", errorCode: "provider_timeout", retryable: true }],
+      roleOptions(),
+    );
+    const result = await test.run(roleEvent());
+    expect(String((result.error as Error).message)).toContain(
+      "context_brain_build_retryable",
+    );
+    const build = [...test.store.builds.values()][0]!;
+    await expect(
+      deadLetterContextBrainBuildAfterRetries(
+        test.store,
+        roleEvent().data,
+        "test-run-1",
+      ),
+    ).resolves.toEqual({ outcome: "dead_lettered", buildId: build.buildId });
+    expect(test.store.statusOf(build.buildId)).toBe(
+      "failed:automatic_retries_exhausted",
+    );
+  });
+
+  it("answers an archived Role without building anything", async () => {
+    const queued = setup([], roleOptions());
+    queued.store.roleArchived = true;
+    const refused = await queued.run(roleEvent());
+    expect(refused.result).toMatchObject({
+      outcome: "role_archived",
+      scope: "role",
+    });
+    expect(queued.store.calls.map((call) => call.door)).toEqual(["queue"]);
+
+    const claimed = setup([], roleOptions());
+    const queuedId = claimed.store.queueNewerBuild("extraction_finished");
+    const driver = claimed.store.builds.get(queuedId)!.driverEventId;
+    claimed.store.roleArchived = true;
+    const result = await claimed.run(
+      roleEvent("provena/context-brain.compose.requested.v1", {
+        recordId: queuedId,
+        outboxEventId: driver,
+      }),
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      outcome: "role_unavailable",
+      errorCode: "role_unavailable",
+      scope: "role",
+    });
+    expect(claimed.composer.requests).toEqual([]);
+  });
+
+  it("does nothing at all with MCP Connect off", async () => {
+    const test = setup([], { ...roleOptions(), enabled: false });
+    const result = await test.run(roleEvent());
+    expect(result.result).toMatchObject({ outcome: "disabled", scope: "role" });
+    expect(test.store.calls).toEqual([]);
+  });
+
+  it("returns only outcome names, ids and counts, in every step output too", async () => {
+    const test = setup([answerFromCorpus], roleOptions());
+    const { outputs, final } = await test.outputs(roleEvent());
+    expect(final.kind).toBe("resolved");
+    const everything = JSON.stringify([outputs, test.store.calls]);
+    for (const text of [
+      roleBrainCorpus.companySellingPoint,
+      roleBrainCorpus.ageItem,
+      ...roleBrainCorpus.roles.flatMap((role) =>
+        role.documents.flatMap((document) => document.segments),
+      ),
+      "£95,000",
+      "Platform Engineer",
+    ])
+      expect(everything).not.toContain(text);
+    expect(findPersonalDataLeaks(outputs)).toEqual([]);
+    const result = await setup([answerFromCorpus], roleOptions()).run(
+      roleEvent(),
+    );
+    expect(Object.keys(result.result as object).sort()).toEqual([
+      "buildId",
+      "callCount",
+      "conflictCount",
+      "droppedItemCount",
+      "errorCode",
+      "factCount",
+      "keptItemCount",
+      "outcome",
+      "path",
+      "refusedItemCount",
+      "scope",
+      "seniorityBandProposed",
+      "versionNumber",
+      "webItemCount",
+    ]);
+  });
+
+  it("carries no personal data in any step output, return value, event or thrown error", async () => {
+    const leaky = `Send applications to ${syntheticPersonalData.emailAddress}.`;
+    const itemId = uuid(0x110, 9);
+    const inputs: FakeBuildInputs = {
+      facts: [
+        {
+          id: uuid(0x210, 1),
+          sectionKey: "location_rule",
+          subject: "organisation",
+          statement: leaky,
+          itemId,
+          itemKind: "job_description",
+          sourceGroup: "role_intake",
+          datedOn: null,
+          quotes: [{ segmentPosition: 1, quote: leaky }],
+        },
+        {
+          id: uuid(0x210, 2),
+          sectionKey: "must_have",
+          subject: "organisation",
+          statement: "Four or more years of experience.",
+          itemId,
+          itemKind: "job_description",
+          sourceGroup: "role_intake",
+          datedOn: null,
+          quotes: [
+            {
+              segmentPosition: 2,
+              quote: "Four or more years of experience.",
+            },
+          ],
+        },
+      ],
+      webItems: [],
+      sellingPoints: [{ text: syntheticPersonalData.messageBody }],
+      segments: [
+        { contextItemId: itemId, segmentPosition: 1, text: leaky },
+        {
+          contextItemId: itemId,
+          segmentPosition: 2,
+          text: "Four or more years of experience.",
+        },
+      ],
+      previousVersion: null,
+      lockVersion: 0,
+    };
+    const failing = setup(
+      [
+        new Error(
+          `upstream closed for ${syntheticPersonalData.emailAddress}: ${syntheticPersonalData.messageBody}`,
+        ),
+      ],
+      roleOptions(inputs),
+    );
+    const failed = await failing.run(roleEvent());
+    expect(failed.error).toBeDefined();
+    for (const value of syntheticPersonalDataValues)
+      expect(JSON.stringify(failed.error)).not.toContain(value);
+
+    const ok = setup([answerFromCorpus], roleOptions(inputs));
+    const { outputs } = await ok.outputs(roleEvent());
+    const returned = await setup([answerFromCorpus], roleOptions(inputs)).run(
+      roleEvent(),
+    );
+    expect(
+      findPersonalDataLeaks([outputs, returned.result, roleEvent()]),
+    ).toEqual([]);
+    for (const value of syntheticPersonalDataValues) {
+      expect(JSON.stringify(outputs)).not.toContain(value);
+      expect(JSON.stringify(returned.result)).not.toContain(value);
+    }
   });
 });

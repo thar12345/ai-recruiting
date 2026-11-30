@@ -3,12 +3,14 @@ import type {
   ClaimContextBrainBuildPortResult,
   ContextBrainBuildFact,
   ContextBrainBuildPort,
+  ContextBrainBuildRun,
   ContextBrainBuildSegment,
   ContextBrainBuildWebItem,
   DeadLetterContextBrainBuildPortResult,
   QueueContextBrainBuildForTriggerPortResult,
   QueueDueContextBrainBuildsResult,
   RequestContextBrainBuildResult,
+  RoleContextBrainBuildFact,
   SettleContextBrainBuildCommand,
   SettleContextBrainBuildPortResult,
 } from "@provena/application";
@@ -17,6 +19,7 @@ import {
   contextBrainBuildStatuses,
   contextBrainCompanySections,
   contextBrainCompositionPaths,
+  contextBrainRoleSections,
 } from "@provena/domain";
 
 import { readContextBrainVersionDocument } from "./context-brain-repository.ts";
@@ -39,8 +42,8 @@ import {
 } from "./triage-repository-values.ts";
 
 const triggerBareOutcomes = [
-  "role_scope_unsupported",
   "company_archived",
+  "role_archived",
   "not_found",
   "invalid_request",
 ] as const;
@@ -57,6 +60,7 @@ const deadLetterBareOutcomes = ["not_eligible", "invalid_request"] as const;
 const requestBareOutcomes = [
   "not_found",
   "company_archived",
+  "role_archived",
   "invalid_request",
   "actor_forbidden",
 ] as const;
@@ -69,7 +73,8 @@ const quotesMaximum = 5;
 const webItemsMaximum = 10_000;
 const sourcesMaximum = 100;
 const segmentsMaximum = 200_000;
-const runsMaximum = 8;
+const sellingPointsMaximum = 225;
+const runsMaximum = 9;
 const countMaximum = 1_000_000;
 
 function outcomeOf(value: unknown): unknown {
@@ -139,7 +144,11 @@ function triggerResult(
 
 function claimResult(value: unknown): ClaimContextBrainBuildPortResult {
   const outcome = outcomeOf(value);
-  if (outcome === "claimed" || outcome === "company_unavailable") {
+  if (
+    outcome === "claimed" ||
+    outcome === "company_unavailable" ||
+    outcome === "role_unavailable"
+  ) {
     const row = readRecord(value, ["outcome", "buildId"]);
     return { outcome, buildId: readUuid(row.buildId) };
   }
@@ -158,7 +167,10 @@ function claimResult(value: unknown): ClaimContextBrainBuildPortResult {
   return bareOutcome(value, claimBareOutcomes);
 }
 
-function readFact(value: unknown): ContextBrainBuildFact {
+function readFact(
+  value: unknown,
+  sections: readonly string[] = contextBrainCompanySections,
+): ContextBrainBuildFact {
   const row = readRecord(value, [
     "id",
     "sectionKey",
@@ -172,7 +184,10 @@ function readFact(value: unknown): ContextBrainBuildFact {
   ]);
   return {
     id: readUuid(row.id),
-    sectionKey: readMember(row.sectionKey, contextBrainCompanySections),
+    sectionKey: readMember(
+      row.sectionKey,
+      sections,
+    ) as ContextBrainBuildFact["sectionKey"],
     subject: readMember(row.subject, subjects),
     statement: readNonEmptyString(row.statement),
     itemId: readUuid(row.itemId),
@@ -186,6 +201,14 @@ function readFact(value: unknown): ContextBrainBuildFact {
         quote: readNonEmptyString(quote.quote),
       };
     }),
+  };
+}
+
+function readRoleFact(value: unknown): RoleContextBrainBuildFact {
+  const fact = readFact(value, contextBrainRoleSections);
+  return {
+    ...fact,
+    sectionKey: fact.sectionKey as RoleContextBrainBuildFact["sectionKey"],
   };
 }
 
@@ -222,8 +245,79 @@ function readSegment(value: unknown): ContextBrainBuildSegment {
   };
 }
 
+function readBegunPrompt(value: unknown) {
+  if (!isRecord(value)) fail();
+  const prompt = readRecord(value, [
+    "versionId",
+    "model",
+    "reasoningEffort",
+    "template",
+    "outputSchema",
+  ]);
+  if (!isRecord(prompt.outputSchema)) fail();
+  return {
+    versionId: readUuid(prompt.versionId),
+    model: readNonEmptyString(prompt.model),
+    reasoningEffort: readNullableString(prompt.reasoningEffort),
+    template: readNonEmptyString(prompt.template),
+    outputSchema: prompt.outputSchema,
+  };
+}
+
+function readBegunRuns(value: unknown, sections: readonly string[]) {
+  const runs = array(value, runsMaximum).map((entry) => {
+    const run = readRecord(entry, ["aiRunId", "sectionKey"]);
+    return {
+      aiRunId: readUuid(run.aiRunId),
+      sectionKey: readNullableMember(
+        run.sectionKey,
+        sections,
+      ) as ContextBrainBuildRun["sectionKey"],
+    };
+  });
+  if (runs.length < 1) fail();
+  return runs;
+}
+
+function readPreviousVersion(value: unknown) {
+  return value === null ? null : readContextBrainVersionDocument(value);
+}
+
 function beginResult(value: unknown): BeginContextBrainCompositionPortResult {
   const outcome = outcomeOf(value);
+  if (outcome === "begun" && isRecord(value) && "scope" in value) {
+    // A Role build's answer names its scope and holds the selling points instead of web items; a
+    // Company build's answer has neither key, so each shape is read exactly.
+    const row = readRecord(value, [
+      "outcome",
+      "scope",
+      "lockVersion",
+      "path",
+      "runs",
+      "prompt",
+      "facts",
+      "sellingPoints",
+      "previousVersion",
+      "segments",
+    ]);
+    if (row.scope !== "role") fail();
+    return {
+      outcome,
+      scope: "role",
+      lockVersion: readInteger(row.lockVersion, 0, Number.MAX_SAFE_INTEGER),
+      path: readMember(row.path, contextBrainCompositionPaths),
+      runs: readBegunRuns(row.runs, contextBrainRoleSections),
+      prompt: readBegunPrompt(row.prompt),
+      facts: array(row.facts, factsMaximum).map(readRoleFact),
+      sellingPoints: array(row.sellingPoints, sellingPointsMaximum).map(
+        (entry) => ({
+          text: readNonEmptyString(readRecord(entry, ["text"]).text),
+        }),
+      ),
+      previousVersion: readPreviousVersion(row.previousVersion),
+      segments: array(row.segments, segmentsMaximum).map(readSegment),
+    };
+  }
   if (outcome === "begun") {
     const row = readRecord(value, [
       "outcome",
@@ -236,44 +330,15 @@ function beginResult(value: unknown): BeginContextBrainCompositionPortResult {
       "previousVersion",
       "segments",
     ]);
-    if (!isRecord(row.prompt)) fail();
-    const prompt = readRecord(row.prompt, [
-      "versionId",
-      "model",
-      "reasoningEffort",
-      "template",
-      "outputSchema",
-    ]);
-    if (!isRecord(prompt.outputSchema)) fail();
-    const runs = array(row.runs, runsMaximum).map((entry) => {
-      const run = readRecord(entry, ["aiRunId", "sectionKey"]);
-      return {
-        aiRunId: readUuid(run.aiRunId),
-        sectionKey: readNullableMember(
-          run.sectionKey,
-          contextBrainCompanySections,
-        ),
-      };
-    });
-    if (runs.length < 1) fail();
     return {
       outcome,
       lockVersion: readInteger(row.lockVersion, 0, Number.MAX_SAFE_INTEGER),
       path: readMember(row.path, contextBrainCompositionPaths),
-      runs,
-      prompt: {
-        versionId: readUuid(prompt.versionId),
-        model: readNonEmptyString(prompt.model),
-        reasoningEffort: readNullableString(prompt.reasoningEffort),
-        template: readNonEmptyString(prompt.template),
-        outputSchema: prompt.outputSchema,
-      },
-      facts: array(row.facts, factsMaximum).map(readFact),
+      runs: readBegunRuns(row.runs, contextBrainCompanySections),
+      prompt: readBegunPrompt(row.prompt),
+      facts: array(row.facts, factsMaximum).map((fact) => readFact(fact)),
       webItems: array(row.webItems, webItemsMaximum).map(readWebItem),
-      previousVersion:
-        row.previousVersion === null
-          ? null
-          : readContextBrainVersionDocument(row.previousVersion),
+      previousVersion: readPreviousVersion(row.previousVersion),
       segments: array(row.segments, segmentsMaximum).map(readSegment),
     };
   }
@@ -404,6 +469,7 @@ function settleParameters(command: SettleContextBrainBuildCommand) {
       counts: null,
       sections: null,
       items: null,
+      seniorityBand: null,
     };
   const counts = command.result.counts;
   for (const count of [
@@ -419,6 +485,15 @@ function settleParameters(command: SettleContextBrainBuildCommand) {
     outcome: "composed",
     errorCode: null,
     retryable: null,
+    seniorityBand:
+      command.result.seniorityBand === null
+        ? null
+        : JSON.stringify({
+            levelMax: command.result.seniorityBand.levelMax,
+            levelMin: command.result.seniorityBand.levelMin,
+            yearsMax: command.result.seniorityBand.yearsMax,
+            yearsMin: command.result.seniorityBand.yearsMin,
+          }),
     counts: JSON.stringify({
       conflicts: counts.conflicts,
       dropped: counts.dropped,
@@ -463,10 +538,11 @@ function settleParameters(command: SettleContextBrainBuildCommand) {
 }
 
 /**
- * The build doors: the worker queues a build for a trigger, claims it, begins the composition,
- * settles it (publishing in the same transaction), dead-letters it and sweeps for builds that are
- * due; the web runtime asks for a rebuild for a Member. The begin answer carries facts, web text and
- * the live version, and nothing else here returns any. Every reader checks each key, so an unknown
+ * The build doors of the Company and Role Brains: the worker queues a build for a trigger, claims
+ * it, begins the composition, settles it (publishing in the same transaction, with the seniority
+ * band of a Role), dead-letters it and sweeps for builds that are due; the web runtime asks for a
+ * rebuild for a Member. The begin answer carries facts, web text or selling points and the live
+ * version, and nothing else here returns any. Every reader checks each key, so an unknown
  * outcome or a drifted shape fails closed, and every failure, whatever PostgreSQL said, becomes the
  * caller's fixed error with no cause attached, because a constraint failure can quote the row it
  * refused.
@@ -515,7 +591,7 @@ export function createContextBrainBuildRepository(
         const parameters = settleParameters(command);
         return settleResult(
           readSingleRow(
-            await execute`select private.settle_context_brain_build(${identifier(command.buildId)}::uuid, ${runId(command.workflowRunId)}::text, ${parameters.runs}::jsonb, ${parameters.outcome}::text, ${parameters.errorCode}::text, ${parameters.retryable}::boolean, ${parameters.counts}::jsonb, ${parameters.sections}::jsonb, ${parameters.items}::jsonb, ${identifier(command.correlationId)}::uuid)::jsonb as value`,
+            await execute`select private.settle_context_brain_build(${identifier(command.buildId)}::uuid, ${runId(command.workflowRunId)}::text, ${parameters.runs}::jsonb, ${parameters.outcome}::text, ${parameters.errorCode}::text, ${parameters.retryable}::boolean, ${parameters.counts}::jsonb, ${parameters.sections}::jsonb, ${parameters.items}::jsonb, ${parameters.seniorityBand}::jsonb, ${identifier(command.correlationId)}::uuid)::jsonb as value`,
             ["value"],
           ).value,
         );

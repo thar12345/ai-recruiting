@@ -210,6 +210,7 @@ const composedCommand: SettleContextBrainBuildCommand = {
         })),
       },
     ],
+    seniorityBand: null,
   },
 };
 const failedCommand: SettleContextBrainBuildCommand = {
@@ -248,8 +249,8 @@ describe("queue for a trigger", () => {
         ).queueContextBrainBuildForTrigger(trigger),
       ).resolves.toEqual({ outcome, buildId: ids.build });
     for (const outcome of [
-      "role_scope_unsupported",
       "company_archived",
+      "role_archived",
       "not_found",
       "invalid_request",
     ] as const)
@@ -324,6 +325,11 @@ describe("claim", () => {
         rows({ outcome: "company_unavailable", buildId: ids.build }),
       ).claimContextBrainBuild(build),
     ).resolves.toEqual({ outcome: "company_unavailable", buildId: ids.build });
+    await expect(
+      repository(
+        rows({ outcome: "role_unavailable", buildId: ids.build }),
+      ).claimContextBrainBuild(build),
+    ).resolves.toEqual({ outcome: "role_unavailable", buildId: ids.build });
     for (const outcome of ["not_found", "invalid_request"] as const)
       await expect(
         repository(rows({ outcome })).claimContextBrainBuild(build),
@@ -381,7 +387,8 @@ describe("begin", () => {
         outputSchema: { type: "object" },
       },
     });
-    if (result.outcome !== "begun") throw new Error("not begun");
+    if (result.outcome !== "begun" || result.scope === "role")
+      throw new Error("not a Company begin");
     expect(result.facts[0]).toMatchObject({
       id: ids.fact,
       statement: secretText,
@@ -519,6 +526,187 @@ describe("begin", () => {
   });
 });
 
+function roleDocument(overrides: Record<string, unknown> = {}) {
+  return {
+    ...document({
+      sections: [{ sectionKey: "must_have", coverage: "covered" }],
+      items: [
+        {
+          id: ids.fact,
+          sectionKey: "must_have",
+          position: 1,
+          text: secretText,
+          origin: "composed",
+          stableKey: "b".repeat(32),
+          pinned: false,
+          evidence: [evidenceSegment],
+        },
+      ],
+      seniorityBand: {
+        levelMin: "senior",
+        levelMax: "lead",
+        yearsMin: 4,
+        yearsMax: 10,
+      },
+    }),
+    ...overrides,
+  };
+}
+
+function roleBegun(overrides: Record<string, unknown> = {}) {
+  return {
+    ...Object.fromEntries(
+      Object.entries(begun()).filter(([key]) => key !== "webItems"),
+    ),
+    scope: "role",
+    facts: [
+      {
+        id: ids.fact,
+        sectionKey: "seniority",
+        subject: "organisation",
+        statement: secretText,
+        itemId: ids.item,
+        itemKind: "meeting_transcript",
+        sourceGroup: "role_intake",
+        datedOn: "2026-10-05",
+        quotes: [{ segmentPosition: 1, quote: secretQuote }],
+      },
+    ],
+    sellingPoints: [{ text: "Synthetic selling point of a client" }],
+    previousVersion: roleDocument(),
+    ...overrides,
+  };
+}
+
+describe("begin for a Role", () => {
+  it("parses the Role shape with its facts, selling points, version and segments", async () => {
+    const result = await repository(
+      rows(roleBegun()),
+    ).beginContextBrainComposition(build);
+    if (result.outcome !== "begun" || result.scope !== "role")
+      throw new Error("not a Role begin");
+    expect(result).toMatchObject({
+      lockVersion: 3,
+      path: "single",
+      runs: [{ aiRunId: ids.run, sectionKey: null }],
+    });
+    expect(result.facts[0]).toMatchObject({
+      sectionKey: "seniority",
+      itemKind: "meeting_transcript",
+      datedOn: "2026-10-05",
+    });
+    expect(result.sellingPoints).toEqual([
+      { text: "Synthetic selling point of a client" },
+    ]);
+    expect(result.previousVersion).toMatchObject({
+      seniorityBand: { levelMin: "senior", levelMax: "lead" },
+      items: [{ sectionKey: "must_have" }],
+    });
+    expect("webItems" in result).toBe(false);
+  });
+
+  it("parses a Role build with no selling points, no previous version and a run per section", async () => {
+    const result = await repository(
+      rows(
+        roleBegun({
+          path: "by_section",
+          sellingPoints: [],
+          previousVersion: null,
+          runs: [
+            { aiRunId: ids.run, sectionKey: "must_have" },
+            { aiRunId: ids.runTwo, sectionKey: "selling_point" },
+          ],
+        }),
+      ),
+    ).beginContextBrainComposition(build);
+    expect(result).toMatchObject({
+      outcome: "begun",
+      scope: "role",
+      sellingPoints: [],
+      previousVersion: null,
+      runs: [{ sectionKey: "must_have" }, { sectionKey: "selling_point" }],
+    });
+  });
+
+  it("keeps the Company shape exact: a Company answer with the Role keys, or a Role answer with web items, fails closed", async () => {
+    const company = begun();
+    const role = roleBegun();
+    const fact = role.facts[0]!;
+    const drifted: Record<string, unknown>[] = [
+      { ...company, scope: "role" },
+      { ...company, scope: "company" },
+      { ...company, sellingPoints: [] },
+      { ...role, webItems: [] },
+      { ...role, scope: "company" },
+      { ...role, extra: 1 },
+      { ...role, sellingPoints: undefined },
+      roleBegun({ sellingPoints: [{ text: "" }] }),
+      roleBegun({ sellingPoints: [{ text: "x", extra: 1 }] }),
+      roleBegun({ sellingPoints: "none" }),
+      roleBegun({ facts: [{ ...fact, sectionKey: "what_they_do" }] }),
+      roleBegun({ facts: [{ ...fact, sectionKey: "selling_points" }] }),
+      roleBegun({ facts: [{ ...fact, extra: 1 }] }),
+      roleBegun({ runs: [{ aiRunId: ids.run, sectionKey: "what_they_do" }] }),
+      roleBegun({ runs: [] }),
+      roleBegun({
+        previousVersion: roleDocument({
+          seniorityBand: { levelMin: "senior" },
+        }),
+      }),
+    ];
+    for (const answer of drifted)
+      await expect(
+        repository(rows(answer)).beginContextBrainComposition(build),
+      ).rejects.toThrow(fixedMessage);
+    await expect(
+      repository(
+        rows(
+          begun({ facts: [{ ...begun().facts[0]!, sectionKey: "must_have" }] }),
+        ),
+      ).beginContextBrainComposition(build),
+    ).rejects.toThrow(fixedMessage);
+  });
+
+  it("accepts nine runs, one per Role section", async () => {
+    const result = await repository(
+      rows(
+        roleBegun({
+          path: "by_section",
+          runs: Array.from({ length: 9 }, (_, index) => ({
+            aiRunId: `10000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+            sectionKey: [
+              "must_have",
+              "nice_to_have",
+              "anti_pattern",
+              "target_company",
+              "target_background",
+              "salary_band",
+              "location_rule",
+              "seniority",
+              "selling_point",
+            ][index],
+          })),
+        }),
+      ),
+    ).beginContextBrainComposition(build);
+    expect(result).toMatchObject({ outcome: "begun" });
+    if (result.outcome !== "begun") throw new Error("not begun");
+    expect(result.runs).toHaveLength(9);
+    await expect(
+      repository(
+        rows(
+          roleBegun({
+            runs: Array.from({ length: 10 }, (_, index) => ({
+              aiRunId: `10000000-0000-4000-8000-0000000002${String(index).padStart(2, "0")}`,
+              sectionKey: null,
+            })),
+          }),
+        ),
+      ).beginContextBrainComposition(build),
+    ).rejects.toThrow(fixedMessage);
+  });
+});
+
 describe("settle", () => {
   it("sends a composition with the runs, the counts, the sections and the items as JSON with only the keys the door takes", async () => {
     const execute = rows({
@@ -546,16 +734,27 @@ describe("settle", () => {
       counts,
       sections,
       items,
+      seniorityBand,
       correlation,
     ] = callValues(execute);
-    expect([buildId, run, outcome, errorCode, retryable, correlation]).toEqual([
+    expect([
+      buildId,
+      run,
+      outcome,
+      errorCode,
+      retryable,
+      seniorityBand,
+      correlation,
+    ]).toEqual([
       ids.build,
       runId,
       "composed",
       null,
       null,
+      null,
       ids.correlation,
     ]);
+    expect(callValues(execute)).toHaveLength(11);
     expect(JSON.parse(runs as string)).toEqual([
       {
         aiRunId: ids.run,
@@ -636,7 +835,8 @@ describe("settle", () => {
       values[6],
       values[7],
       values[8],
-    ]).toEqual(["failed", "provider_timeout", true, null, null, null]);
+      values[9],
+    ]).toEqual(["failed", "provider_timeout", true, null, null, null, null]);
   });
 
   it("sends a composition with nothing kept with no sections or items", async () => {
@@ -655,11 +855,44 @@ describe("settle", () => {
           },
           sections: null,
           items: null,
+          seniorityBand: null,
         },
       }),
     ).resolves.toEqual({ outcome: "failed", errorCode: "no_grounded_items" });
     const values = callValues(execute);
     expect([values[7], values[8]]).toEqual([null, null]);
+  });
+
+  it("sends the band of a Role version as the tenth parameter with only the four fields", async () => {
+    const execute = rows({
+      outcome: "published",
+      versionId: ids.version,
+      versionNumber: 6,
+    });
+    await repository(execute).settleContextBrainBuild({
+      ...composedCommand,
+      result: {
+        ...(composedCommand.result as Extract<
+          SettleContextBrainBuildCommand["result"],
+          { outcome: "composed" }
+        >),
+        seniorityBand: {
+          levelMin: "senior",
+          levelMax: "lead",
+          yearsMin: 4,
+          yearsMax: 10,
+        },
+      },
+    });
+    const values = callValues(execute);
+    expect(values).toHaveLength(11);
+    expect(JSON.parse(values[9] as string)).toEqual({
+      levelMax: "lead",
+      levelMin: "senior",
+      yearsMax: 10,
+      yearsMin: 4,
+    });
+    expect(statementOf(execute)).toContain("::jsonb, ?::uuid)::jsonb as value");
   });
 
   it("parses every other answer", async () => {
@@ -691,6 +924,11 @@ describe("settle", () => {
         rows({ outcome: "failed", errorCode: "version_refused" }),
       ).settleContextBrainBuild(composedCommand),
     ).resolves.toEqual({ outcome: "failed", errorCode: "version_refused" });
+    await expect(
+      repository(
+        rows({ outcome: "failed", errorCode: "role_unavailable" }),
+      ).settleContextBrainBuild(composedCommand),
+    ).resolves.toEqual({ outcome: "failed", errorCode: "role_unavailable" });
   });
 
   it("fails closed on a drifted answer", async () => {
@@ -713,7 +951,7 @@ describe("settle", () => {
       { ...composedCommand, runs: [] },
       {
         ...composedCommand,
-        runs: Array.from({ length: 9 }, () => succeededRun),
+        runs: Array.from({ length: 10 }, () => succeededRun),
       },
       { ...composedCommand, runs: [{ ...succeededRun, inputTokenCount: -1 }] },
       {
@@ -743,6 +981,7 @@ describe("settle", () => {
           },
           sections: null,
           items: null,
+          seniorityBand: null,
         },
       },
       {
@@ -758,6 +997,7 @@ describe("settle", () => {
           },
           sections: null,
           items: null,
+          seniorityBand: null,
         },
       },
       { ...composedCommand, workflowRunId: "" },
@@ -934,6 +1174,7 @@ describe("dead-letter, sweep and request", () => {
     for (const outcome of [
       "not_found",
       "company_archived",
+      "role_archived",
       "invalid_request",
       "actor_forbidden",
     ] as const)
