@@ -4,6 +4,7 @@ import { cron, eventType, type Inngest } from "inngest";
 
 import {
   requestDueRoleTalentStudies,
+  requestRoleTargetRanking,
   runRoleTalentStudyStep,
   trackRoleTalentStudyFeeders,
   type MarketCompanyAsOfWorkerPort,
@@ -12,6 +13,7 @@ import {
   type RoleTalentStudyPeerCounts,
   type RoleTalentStudySweepCounts,
   type RoleTalentStudyWorkerPort,
+  type RoleTargetWorkerPort,
   type TalentRoleBriefSource,
 } from "@provena/application";
 import {
@@ -137,7 +139,8 @@ type StudyStore = Pick<
 > &
   TalentRoleBriefSource &
   MarketCompanyAsOfWorkerPort &
-  Pick<MarketCompanyTrackingWorkerPort, "requestMarketCompanyPeerTracking">;
+  Pick<MarketCompanyTrackingWorkerPort, "requestMarketCompanyPeerTracking"> &
+  Pick<RoleTargetWorkerPort, "requestRoleTargetRanking">;
 
 /**
  * PRO-760. Samples who holds a Role's kind of job at companies like the client's through one Crustdata
@@ -158,7 +161,9 @@ type StudyStore = Pick<
  * admits one call after another, so the function runs one at a time, and a wait for it is a sleep that does
  * not use up one of the ten studies a run works.
  *
- * After a study settles usable, the top feeders nobody tracks are asked to be tracked as peers, within the
+ * After a study settles usable, a ranking of the Role's target companies is requested (PRO-762) with the
+ * study's id as its key, so the same study asks once; the ranking function waits a few minutes for its other
+ * triggers and rebuilds once. Then the top feeders nobody tracks are asked to be tracked as peers, within the
  * tracking door's own daily limit. Without `TALENT_INTELLIGENCE_ENABLED` and `CRUSTDATA_API_KEY` the
  * function answers `configuration_unavailable` without calling a door: nothing is claimed, reserved or
  * sent, and a study stays queued.
@@ -364,6 +369,34 @@ export function createRunRoleTalentStudy(
               studiesRan: studies.studiesRan + 1,
               thin: studies.thin + (result.status === "thin" ? 1 : 0),
             });
+            if (
+              result.studyId !== null &&
+              result.roleId !== null &&
+              (result.status === "completed" || result.status === "thin")
+            ) {
+              const rankedRoleId = result.roleId;
+              const rankedStudyId = result.studyId;
+              await step.run(
+                `request-role-target-ranking-${index}`,
+                async () => {
+                  const asked = await requestRoleTargetRanking(database, {
+                    correlationId,
+                    idempotencyKey: `study:${rankedStudyId}`,
+                    reason: "study_completed",
+                    roleId: rankedRoleId,
+                  });
+                  workflowsLogger.info(
+                    {
+                      outcome: asked.outcome,
+                      round: index,
+                      study_id: rankedStudyId,
+                    },
+                    "role_talent_study_ranking_request",
+                  );
+                  return { outcome: asked.outcome };
+                },
+              );
+            }
             const limit = result.peerTrackingCount ?? 0;
             if (
               result.studyId !== null &&

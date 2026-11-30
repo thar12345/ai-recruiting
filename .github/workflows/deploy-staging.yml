@@ -1862,7 +1862,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 111 and
+            .function_count == 112 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -2054,7 +2054,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 111 and
+              .function_count == 112 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2193,7 +2193,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 111 and
+                .data.functionCount == 112 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2219,9 +2219,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=111" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=112" && \
               jq --exit-status '
-                (.data | length) == 111 and
+                (.data | length) == 112 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2297,6 +2297,7 @@ jobs:
               "provision-slack-channel-v1-failure",
               "raise-pending-client-chases-v1",
               "raise-unbooked-candidate-tasks-v1",
+              "rank-role-target-companies-v1",
               "reconcile-calcom-bookings-v1",
               "reconcile-provider-v1",
               "reconcile-sending-v1",
@@ -2410,6 +2411,7 @@ jobs:
               ["provision-slack-channel-v1-failure", 1],
               ["raise-pending-client-chases-v1", 1],
               ["raise-unbooked-candidate-tasks-v1", 1],
+              ["rank-role-target-companies-v1", 1],
               ["reconcile-calcom-bookings-v1", 1],
               ["reconcile-provider-v1", 2],
               ["reconcile-sending-v1", 2],

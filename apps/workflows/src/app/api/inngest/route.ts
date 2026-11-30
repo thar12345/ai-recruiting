@@ -106,6 +106,7 @@ import { createResearchMarketNews } from "../../../inngest/research-market-news"
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
 import { createRefreshPersonProfile } from "../../../inngest/refresh-person-profile";
+import { createRankRoleTargetCompanies } from "../../../inngest/rank-role-target-companies";
 import { createRefreshTalentPool } from "../../../inngest/refresh-talent-pool";
 import { createRunRoleTalentStudy } from "../../../inngest/run-role-talent-study";
 import { createComputeTenureBaselines } from "../../../inngest/compute-tenure-baselines";
@@ -731,6 +732,7 @@ function createHandlers(config: WorkflowsConfig) {
         createDerivePersonCareerFacts(client, database),
         createComputeTenureBaselines(client, database),
         createProjectOutcomeEvents(client, database),
+        createRankRoleTargetCompanies(client, database),
         createRefreshTalentPool(client, database),
         createSweepTalentIntelligence(client, database),
         createEnqueueMarketDataRefresh(

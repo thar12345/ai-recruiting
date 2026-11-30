@@ -54,6 +54,7 @@ const workflowFiles: ReadonlySet<string> = new Set([
   "apps/workflows/src/inngest/compute-tenure-baselines.ts",
   "apps/workflows/src/inngest/derive-person-career-facts.ts",
   "apps/workflows/src/inngest/project-outcome-events.ts",
+  "apps/workflows/src/inngest/rank-role-target-companies.ts",
   "apps/workflows/src/inngest/refresh-person-profile.ts",
   "apps/workflows/src/inngest/refresh-talent-pool.ts",
   "apps/workflows/src/inngest/run-role-talent-study.ts",

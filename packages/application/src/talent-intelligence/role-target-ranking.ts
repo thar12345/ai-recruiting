@@ -458,7 +458,12 @@ export async function requestRoleTargetRankingForMember(
 // ---------------------------------------------------------------------------
 
 export type RankRoleTargetCompaniesDependencies = Readonly<{
-  doors: RoleTargetWorkerPort &
+  doors: Pick<
+    RoleTargetWorkerPort,
+    | "loadRoleTargetRankingState"
+    | "publishRoleTargetRecommendations"
+    | "readRoleTargetCandidates"
+  > &
     TalentRoleBriefSource &
     Pick<RoleTalentStudyWorkerPort, "loadRoleTalentStudy"> &
     MarketOpennessWorkerPort &

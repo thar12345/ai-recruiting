@@ -27,6 +27,7 @@ import {
   type CompleteRoleTalentStudyPortResult,
   type RoleTalentSampleOutcome,
   type RoleTalentStudyWorkerPort,
+  type RoleTargetWorkerPort,
   type WalkRoleTalentStudyRolesPortResult,
 } from "@provena/application";
 import { roleTalentStudyRequestedEventName } from "@provena/contracts";
@@ -283,6 +284,9 @@ function store(scenario: Scenario) {
             wasReplayed: false,
           } as never);
     }),
+    requestRoleTargetRanking: vi
+      .fn<RoleTargetWorkerPort["requestRoleTargetRanking"]>()
+      .mockResolvedValue({ outcome: "requested", requestId: id(950) }),
     requestRoleTalentStudy: vi
       .fn<RoleTalentStudyWorkerPort["requestRoleTalentStudy"]>()
       .mockResolvedValue({
@@ -434,9 +438,17 @@ describe("run role talent studies", () => {
       studyId: id(2),
     });
     expect(doors.requestMarketCompanyPeerTracking).toHaveBeenCalledTimes(2);
+    expect(doors.requestRoleTargetRanking).toHaveBeenCalledTimes(1);
+    expect(doors.requestRoleTargetRanking).toHaveBeenCalledWith({
+      correlationId: correlation,
+      idempotencyKey: `study:${id(2)}`,
+      reason: "study_completed",
+      roleId,
+    });
     expect(logged.map((entry) => entry.message)).toEqual([
       "role_talent_study_sweep",
       "role_talent_study_step",
+      "role_talent_study_ranking_request",
       "role_talent_study_peers",
       "role_talent_study_step",
     ]);
@@ -617,6 +629,27 @@ describe("run role talent studies", () => {
       studies: { completed: 0, failed: 1, peersRead: 0 },
     });
     expect(doors.readRoleTalentStudyFeederPeers).not.toHaveBeenCalled();
+    expect(doors.requestRoleTargetRanking).not.toHaveBeenCalled();
+  });
+
+  it("asks for a ranking after a thin study too, once for each study", async () => {
+    const fp = await fingerprint();
+    const doors = store({
+      claims: [claimed(2, fp, { peerTrackingCount: 0 }), empty()],
+      completes: [recorded("thin")],
+    });
+    const result = await workflow(
+      doors,
+      new FakeRoleTalentSample({ outcomes: [accepted] }),
+    ).execute({ events: [requestEvent(2)] });
+    expect(result.error).toBeUndefined();
+    expect(doors.requestRoleTargetRanking).toHaveBeenCalledTimes(1);
+    expect(doors.requestRoleTargetRanking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `study:${id(2)}`,
+        reason: "study_completed",
+      }),
+    );
   });
 
   it("stops asking for peers at the tracking door's own limit", async () => {
