@@ -3,6 +3,10 @@ import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
 import {
+  autonomousSourcingFitJudgeFailureCodes,
+  isAutonomousSourcingFitJudgeUnavailableCode,
+} from "@provena/application";
+import {
   autonomousSourcingFitJudgeJsonSchema,
   autonomousSourcingFitProfileProjectionVersion,
 } from "@provena/contracts";
@@ -361,5 +365,29 @@ test("the fit repair check lists the domain's rejection codes and sections", asy
   assert.deepEqual(
     literalsAfter(body, "(rejection.entry ->> 'section') in ("),
     [...autonomousSourcingFitRejectionSections],
+  );
+});
+
+test("the settle door's failure codes are the application's, less the one the step reports as an invalid row", async () => {
+  const sql = await migration();
+  const body = functionBody(sql, doors.settle.name);
+  const failures = autonomousSourcingFitJudgeFailureCodes.filter(
+    (code) => code !== "autonomous_sourcing_fit_judge_output_invalid",
+  );
+  assert.deepEqual(
+    literalsAfter(
+      body,
+      "(p_kind = 'provider_failed' and (p_error_code is null or p_error_code not in (",
+    ),
+    failures,
+  );
+  assert.deepEqual(
+    literalsAfter(
+      body,
+      "(p_kind = 'judge_unavailable' and (p_error_code is null or p_error_code not in (",
+    ),
+    failures.filter((code) =>
+      isAutonomousSourcingFitJudgeUnavailableCode(code),
+    ),
   );
 });
