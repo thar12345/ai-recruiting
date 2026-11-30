@@ -98,7 +98,7 @@ create table app.candidate_compensation_estimates (
   constraint candidate_compensation_estimates_payload_check check ((status='completed' and estimate_json is not null and private.candidate_compensation_is_valid(estimate_json)) or (status<>'completed' and estimate_json is null)),
   constraint candidate_compensation_estimates_claim_check check ((status='processing' and claim_token is not null and lease_expires_at is not null) or (status<>'processing' and claim_token is null and lease_expires_at is null)),
   constraint candidate_compensation_estimates_amount_check check (reserved_micro_usd between 0 and 200000 and charged_micro_usd between 0 and 1000000000),
-  constraint candidate_compensation_estimates_failure_check check (failure_code is null or failure_code in ('profile_unavailable','provider_unavailable','output_invalid','budget_exhausted','prompt_unavailable','outcome_unknown','role_unavailable'))
+  constraint candidate_compensation_estimates_failure_check check (failure_code is null or failure_code in ('profile_unavailable','provider_unavailable','output_invalid','budget_exhausted','prompt_unavailable','outcome_unknown','role_unavailable','source_cancelled'))
 );
 comment on table app.candidate_compensation_estimates is
   'One compensation prediction per immutable source snapshot and prompt version. A claimed paid attempt is never automatically repeated. Its first originating run or cycle owns the reserved and final charge.';
@@ -236,7 +236,8 @@ begin
     if e.sourcing_run_id is not null then
       select * into run_record from app.sourcing_runs where id=e.sourcing_run_id and role_id=e.role_id for update;
       if not exists (select 1 from app.members m where m.id=run_record.requested_by_member_id and m.status='active'::app.member_status) then failure:='role_unavailable'; end if;
-      if run_record.id is null or run_record.cost_cap_micro_usd is null or run_record.cost_micro_usd+reserve > run_record.cost_cap_micro_usd then failure:='budget_exhausted';
+      if run_record.status='cancelled'::app.run_status then failure:='source_cancelled';
+      elsif run_record.id is null or run_record.cost_cap_micro_usd is null or run_record.cost_micro_usd+reserve > run_record.cost_cap_micro_usd then failure:='budget_exhausted';
       elsif failure is null then update app.sourcing_runs set cost_micro_usd=cost_micro_usd+reserve where id=run_record.id; end if;
     else
       perform 1 from app.autonomous_sourcing_cycles where role_id=e.role_id order by cycle_number for update;
@@ -270,7 +271,7 @@ begin
 end
 $function$;
 comment on function private.claim_candidate_compensation(uuid) is
-  'Admits one gpt-6-sol attempt under its originating search/cycle cap. The $0.20 reserve covers 40,000 profile bytes, 10,000 instruction bytes, 20,000 schema bytes and at most 4,000 output tokens. Measured usage replaces the reserve; an uncertain crashed call keeps it.';
+  'Admits one gpt-6-sol attempt after its originating search/cycle finishes, excluding stopped searches, under the source cap. The $0.20 reserve covers 40,000 profile bytes, 10,000 instruction bytes, 20,000 schema bytes and at most 4,000 output tokens. Measured usage replaces the reserve; an uncertain crashed call keeps it.';
 
 create function private.settle_candidate_compensation(p_estimate_id uuid,p_claim_token uuid,p_estimate jsonb,p_failure_code text,p_input_tokens integer,p_output_tokens integer,p_cost_micro_usd bigint,p_cost_status text)
 returns text language plpgsql volatile security definer set search_path = ''

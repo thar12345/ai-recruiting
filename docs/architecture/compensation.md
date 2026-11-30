@@ -98,6 +98,11 @@ dispatches no provider call settles known zero usage. A claim whose
 paid outcome is uncertain becomes unavailable and keeps its reserved cost. It
 never starts another paid attempt implicitly.
 
+Stopping a normal search makes its queued estimates unavailable before any new
+reservation or model call. An already admitted attempt retains its accounting.
+Switching off autonomous discovery preserves its existing contract: evaluation
+of people already found may continue within the cycle's budget.
+
 The worker executes at most two estimates across Roles and one estimate per Role.
 A busy admission returns its retry time. The worker sleeps durably until that
 time and attempts admission in a new step, without consuming the SDK crash retry

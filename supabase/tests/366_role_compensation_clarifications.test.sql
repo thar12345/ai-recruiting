@@ -1,5 +1,5 @@
 begin;
-select plan(36);
+select plan(45);
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.id(n integer) returns uuid language sql immutable as $$
@@ -159,6 +159,47 @@ update app.sourcing_runs set status='completed'::app.run_status,completed_at=pg_
 reset role;
 set local role provena_worker;
 select is(private.claim_candidate_compensation(pg_temp.id(203))->>'outcome','claimed','a finished normal search can admit its first estimate');
+reset role;
+set local role provena_web;
+select is(pg_temp.request(2,pg_temp.policy(2,'search_override',280000),'compensation-stop-admission'),'created','a fresh normal search starts before the Member stops it');
+reset role;
+set local role provena_migrator;
+insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,profile_json,content_checksum,observed_at)
+values(pg_temp.id(204),pg_temp.id(201),5,'Synthetic compensation admission','{"schemaVersion":5,"profileText":"Built software systems."}'::jsonb,'comp-source-stopped',pg_catalog.transaction_timestamp());
+insert into app.candidate_compensation_estimates(id,profile_snapshot_id,person_id,role_id,sourcing_run_id,prompt_version_id)
+select pg_temp.id(205),pg_temp.id(204),pg_temp.id(201),r.role_id,r.id,p.id
+from app.sourcing_runs r cross join app.ai_prompt_versions p
+where r.role_id=pg_temp.id(32) and r.status='queued'::app.run_status and p.capability='candidate_compensation_estimation' and p.version_number=1;
+reset role;
+create temporary table stopped_compensation_run(id uuid) on commit drop;
+grant all on stopped_compensation_run to public;
+set local role provena_migrator;
+insert into stopped_compensation_run select sourcing_run_id from app.candidate_compensation_estimates where id=pg_temp.id(205);
+reset role;
+set local role provena_web;
+select is((select outcome from private.stop_sourcing_run(pg_temp.id(11),pg_temp.id(1),pg_temp.id(32),
+  (select id from stopped_compensation_run),
+  pg_catalog.gen_random_uuid())),'stopped','the Member stops the pending source search');
+reset role;
+set local role provena_worker;
+select is(private.claim_candidate_compensation(pg_temp.id(205))->>'outcome','unavailable','Stop prevents a queued estimate from making a new paid call');
+reset role;
+set local role provena_migrator;
+select is((select status || ':' || failure_code || ':' || reserved_micro_usd::text || ':' || charged_micro_usd::text || ':' || (ai_run_id is null)::text from app.candidate_compensation_estimates where id=pg_temp.id(205)),'unavailable:source_cancelled:0:0:true','a stopped source has no compensation reserve or AI attempt');
+select is((select r.cost_micro_usd from app.sourcing_runs r join app.candidate_compensation_estimates e on e.sourcing_run_id=r.id where e.id=pg_temp.id(205)),0::bigint,'Stop preserves the unspent provider budget');
+reset role;
+-- Older workers may already have admitted a provider call when Stop cancels its source.
+set local role provena_migrator;
+update app.sourcing_runs set status='cancelled'::app.run_status where id=(select sourcing_run_id from app.candidate_compensation_estimates where id=pg_temp.id(203));
+update normal_compensation_claim set payload=pg_catalog.jsonb_build_object('claimToken',(select claim_token from app.candidate_compensation_estimates where id=pg_temp.id(203)));
+reset role;
+set local role provena_worker;
+select is(private.claim_candidate_compensation(pg_temp.id(203))->>'outcome','busy','Stop never dispatches an already-admitted provider attempt twice');
+select is(private.settle_candidate_compensation(pg_temp.id(203),(select (payload->>'claimToken')::uuid from normal_compensation_claim),null,'provider_unavailable',10,20,2200,'calculated'),'settled','an in-flight provider attempt can still settle its measured cost after Stop');
+reset role;
+set local role provena_migrator;
+select is((select r.cost_micro_usd from app.sourcing_runs r join app.candidate_compensation_estimates e on e.sourcing_run_id=r.id where e.id=pg_temp.id(203)),2200::bigint,'in-flight settlement replaces the reservation on a stopped source');
+select is((select a.cost_calculation_status || ':' || a.cost_micro_usd::text from app.ai_runs a join app.candidate_compensation_estimates e on e.ai_run_id=a.id where e.id=pg_temp.id(203)),'calculated:2200','the AI ledger preserves the measured cost after Stop');
 reset role;
 select * from finish();
 rollback;
