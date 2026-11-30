@@ -83,7 +83,7 @@ The prompt row `company_context_brain_composition` version 1 holds the template,
 
 ## References, evidence and rules
 
-`buildContextBrainCompositionDraft` in `packages/domain/src/context-brain-composition.ts` turns the proposal into items. The model cites facts as `f<n>`, web items as `w<n>` and earlier items as `p<n>`. Code builds every evidence row from the reference. A reference that does not resolve drops the item, and the drop is counted.
+`buildContextBrainCompositionDraft` in `packages/domain/src/context-brain-composition.ts` turns the proposal into items. The model cites facts as `f<n>`, web items as `w<n>` and earlier items as `p<n>`. Code builds every evidence row from the reference. A reference that does not resolve drops the item, and the drop is counted. Section by section, each call is held to what it was sent: a reference that only another call was given, and an item in a section the call was not asked for, drop the item the same way. A conflict a call reports settles only between references it was sent, and an earlier item it was not sent gives no key.
 
 | Rule         | Behaviour                                                                                                                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -103,12 +103,13 @@ The Brain store checks every item again, so a payload the code allowed and the s
 2. It checks the run fence and the lock version of the Brain. A Brain that changed since the build read it ends the build `superseded` and queues another.
 3. A queued build supersedes the composing one, unless `contextBrainBuildSupersessionLimit` builds before it were superseded in a row.
 4. It calls `private.publish_context_brain_version`. The version is `published`, or `unchanged` when its checksum matches the live one.
+5. A publication that answers `stale` or `evidence_unresolved` ends the build `superseded` and queues a build with the same reason, unless `contextBrainBuildSupersessionLimit` builds before it were superseded in a row. Then the build ends `failed` as `version_refused` and queues nothing, so the failure cooldown applies.
 
-A retryable provider failure is recorded, the build stays `composing` and the step throws so Inngest retries it. Any other failure ends the build with its code. A failed build leaves the live version. `private.dead_letter_context_brain_build` ends a live build as `automatic_retries_exhausted` and leaves one that another run holds.
+A retryable provider failure is recorded, the build stays `composing` and the step throws so Inngest retries it. Any other failure ends the build with its code. A failed build leaves the live version. When the settle door refuses the shape of what was composed, it writes nothing, so `composeContextBrain` settles the same calls once more as a failure that is not retried with the reason `context_brain_composition_output_invalid`. A second refusal is reported as `stale` and the build ends through the lapsed lease described below. `private.dead_letter_context_brain_build` ends a live build as `automatic_retries_exhausted` and leaves one that another run holds.
 
 ## The sweep
 
-`private.queue_due_context_brain_builds` is the fourth step of `sweep-context-requests-v1`. For each active Company it asks `private.context_brain_build_due_reason`, queues a build for the reason and writes the compose event. It also writes another event for a queued build stuck past `contextBrainBuildRedispatchGraceMinutes`.
+`private.queue_due_context_brain_builds` is the fourth step of `sweep-context-requests-v1`. It first ends every composing build whose lease has lapsed as `failed` with `lease_expired`, and cancels its open AI runs. Such a build has lost its run: the function returned `disabled`, the run was cancelled, the failure handler failed, or a settlement was refused. Nothing else would end it, and a Brain with a composing build is never due. It locks the Brain and then the build, as the claim does, and leaves one another session holds for the next pass. The answer counts them as `expiredCount`. Then, for each active Company, it asks `private.context_brain_build_due_reason`, queues a build for the reason and writes the compose event. It also writes another event for a queued build stuck past `contextBrainBuildRedispatchGraceMinutes`.
 
 - No build is due while one is queued or composing.
 - No build is due for `contextBrainBuildFailureCooldownMinutes` after a failure, or the rest of the UTC day after `spend_ceiling_reached`.
