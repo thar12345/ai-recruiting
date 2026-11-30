@@ -113,9 +113,9 @@ select is(
 
 select is(
   (select pg_catalog.count(*)::integer from app.ai_prompt_versions
-   where capability = 'autonomous_sourcing_learning'),
+   where capability = 'autonomous_sourcing_learning' and version_number = 1),
   1,
-  'and it is the capability''s only row');
+  'and it is the capability''s only version 1 row');
 
 select ok(
   (select prompt_row.schema_hash = 'f058fa1fc7eed0e4837347816ffccb9df21a1df0da6ab609d1d3a926fc7c28ed'

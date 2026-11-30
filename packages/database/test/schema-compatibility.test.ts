@@ -1252,7 +1252,13 @@ describe("schema compatibility", () => {
     // The role review queue adds one web read and two helpers, no table or column, and nothing calls
     // the read yet: the queue screen that does moves the web minimum with it. A build that does not
     // know the door is unaffected, so only the head moves and every floor stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130123050");
+    // The persona lessons add a nullable column and a trigger on the learning lines, two defaulted
+    // counts, four worker doors and helpers granted to no role, and seed the second learning prompt
+    // inactive. Nothing deployed lists the new columns or calls the new doors, so the ledger floor
+    // and the web minimum stay at the previous head. The worker calls the two learning doors, the
+    // fit judge's examples door and the writer's lesson door, which an older database lacks, so its
+    // minimum moves with the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130133836");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1415,7 +1421,7 @@ describe("schema compatibility", () => {
       ).toBe("compatible");
     }
   });
-  it("keeps a worker at its minimum compatible with the judge replay head", () => {
+  it("keeps a worker at its minimum compatible with the persona lessons head", () => {
     expect(
       evaluateSchemaCompatibility(
         {
@@ -1426,7 +1432,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130074140");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130105750");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130133836");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130074140");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

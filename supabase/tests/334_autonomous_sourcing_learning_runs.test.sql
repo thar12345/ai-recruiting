@@ -651,7 +651,7 @@ begin
   set local role provena_migrator;
   alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
   update app.ai_prompt_versions set activated_at = case when p_active then pg_catalog.now() end
-  where capability = 'autonomous_sourcing_learning';
+  where capability = 'autonomous_sourcing_learning' and version_number = 1;
   alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
   execute pg_catalog.format('set local role %I', caller);
 end
