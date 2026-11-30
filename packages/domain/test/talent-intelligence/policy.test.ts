@@ -60,6 +60,16 @@ describe("talent intelligence policy catalogue", () => {
       "profile_refresh_not_found_retry_days",
       "profile_refresh_reserve_micro_usd",
       "profile_refresh_daily_limit_micro_usd",
+      "role_study_max_age_days",
+      "role_study_sample_limit",
+      "role_study_minimum_sample",
+      "role_study_feeder_minimum_people",
+      "role_study_title_minimum_people",
+      "role_study_minimum_companies",
+      "role_study_size_range_percent",
+      "role_study_reserve_micro_usd_per_result",
+      "role_study_daily_limit_micro_usd",
+      "role_study_peer_tracking_count",
     ]);
   });
 
@@ -73,7 +83,7 @@ describe("talent intelligence policy catalogue", () => {
     }
   });
 
-  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C, and a tenure baseline of at least 10 stays at a company or 30 in a size band from the last 6 years, read as typical from 75%, longer from 125% and much longer from 200% of the usual stay, and a profile refresh of a profile older than 120 days, at most once in 30 days, 90 days after a person was not found, held at $0.60 under a $10 daily share", () => {
+  it("starts at a $50 daily cap, a 30 minute timeout, a $0.007 lookup, 25 peers, 3 manual refreshes a day, 9 and 6 month fades, a $0.60 enrichment held at $0.30 a credit, a $40 daily enrichment share and a 90 day retry and the market data rules at a 6 month raise, a 15% team decline against a 5 point gap and a 50% hiring slowdown, read from data at most 62 days old, and a company as of a date read within 3 months, an early joiner under 50 people or before series C, and a tenure baseline of at least 10 stays at a company or 30 in a size band from the last 6 years, read as typical from 75%, longer from 125% and much longer from 200% of the usual stay, and a profile refresh of a profile older than 120 days, at most once in 30 days, 90 days after a person was not found, held at $0.60 under a $10 daily share, and a role study of at most 300 people, flagged thin under 30, that is repeated after 60 days, keeps a feeder of at least 3 people and a title of at least 3, compares at least 10 companies at 34 to 300 percent of the client's size, holds $0.009 for each person sampled under a $15 daily share and tracks 5 feeders", () => {
     expect(defaults).toEqual({
       daily_cap_micro_usd: 50_000_000,
       reservation_timeout_minutes: 30,
@@ -116,6 +126,16 @@ describe("talent intelligence policy catalogue", () => {
       profile_refresh_not_found_retry_days: 90,
       profile_refresh_reserve_micro_usd: 600_000,
       profile_refresh_daily_limit_micro_usd: 10_000_000,
+      role_study_max_age_days: 60,
+      role_study_sample_limit: 300,
+      role_study_minimum_sample: 30,
+      role_study_feeder_minimum_people: 3,
+      role_study_title_minimum_people: 3,
+      role_study_minimum_companies: 10,
+      role_study_size_range_percent: 300,
+      role_study_reserve_micro_usd_per_result: 9_000,
+      role_study_daily_limit_micro_usd: 15_000_000,
+      role_study_peer_tracking_count: 5,
     });
     expect(
       findTalentIntelligencePolicySetting("daily_cap_micro_usd"),
@@ -259,6 +279,16 @@ describe("checkTalentIntelligencePolicySettings", () => {
         "profile_refresh_not_found_retry_days",
         "profile_refresh_reserve_micro_usd",
         "profile_refresh_daily_limit_micro_usd",
+        "role_study_max_age_days",
+        "role_study_sample_limit",
+        "role_study_minimum_sample",
+        "role_study_feeder_minimum_people",
+        "role_study_title_minimum_people",
+        "role_study_minimum_companies",
+        "role_study_size_range_percent",
+        "role_study_reserve_micro_usd_per_result",
+        "role_study_daily_limit_micro_usd",
+        "role_study_peer_tracking_count",
       ].map((setting) => ({
         setting,
         code: "missing_setting",
