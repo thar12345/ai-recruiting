@@ -1535,6 +1535,18 @@ export {
   type AutonomousJudgeReplayVerdictFigure,
 } from "./autonomous-sourcing/judge-replay.ts";
 export {
+  autonomousFitJudgeInjectionFocus,
+  autonomousFitJudgePassMarkNames,
+  autonomousFitJudgePassMarks,
+  evaluateAutonomousFitJudgeApprovalsRejectedMark,
+  evaluateAutonomousFitJudgeFixtureMarks,
+  evaluateAutonomousFitJudgeReplayDecisionsMark,
+  evaluateAutonomousFitJudgeStrongOverMaybeMark,
+  type AutonomousFitJudgeFixtureObservation,
+  type AutonomousFitJudgePassMark,
+  type AutonomousFitJudgePassMarkVerdict,
+} from "./autonomous-sourcing/fit-judge-pass-marks.ts";
+export {
   autonomousSourcingLearningExampleKinds,
   autonomousSourcingLearningExamplesCeiling,
   autonomousSourcingLearningExamplesDefault,
