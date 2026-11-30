@@ -95,7 +95,10 @@ async function call<T>(
   }
   if (response.status === 401 || response.status === 403) {
     await response.body?.cancel().catch(() => undefined);
-    return Object.freeze({ outcome: "unauthorized" });
+    return Object.freeze({
+      outcome: "unauthorized",
+      status: response.status === 403 ? 403 : 401,
+    });
   }
   if (response.status === 404 && request.method === "DELETE") {
     await response.body?.cancel().catch(() => undefined);
