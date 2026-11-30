@@ -31,6 +31,10 @@ export {
   type PersonProfileRefreshQueryExecutor,
 } from "./profile-refresh-repository.ts";
 export {
+  createRoleTalentStudyRepository,
+  type RoleTalentStudyQueryExecutor,
+} from "./role-talent-study-repository.ts";
+export {
   createTalentIntelligencePolicyRepository,
   type TalentIntelligencePolicyQueryExecutor,
 } from "./policy-repository.ts";

@@ -181,6 +181,8 @@ import type {
   PersonCareerFactsWorkerPort,
   PersonProfileRefreshMemberPort,
   PersonProfileRefreshWorkerPort,
+  RoleTalentStudyMemberPort,
+  RoleTalentStudyWorkerPort,
   TenureBaselineWorkerPort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
@@ -381,6 +383,7 @@ import {
   createOutcomeEventsRepository,
   createPersonCareerFactsRepository,
   createPersonProfileRefreshRepository,
+  createRoleTalentStudyRepository,
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
   createTalentRoleBriefRepository,
@@ -661,6 +664,8 @@ export interface Database
     PersonCareerFactsWorkerPort,
     PersonProfileRefreshMemberPort,
     PersonProfileRefreshWorkerPort,
+    RoleTalentStudyMemberPort,
+    RoleTalentStudyWorkerPort,
     TenureBaselineWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketCompanyTrackingWebPort,
@@ -1392,6 +1397,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const personProfileRefreshes = createPersonProfileRefreshRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleTalentStudies = createRoleTalentStudyRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6598,6 +6607,109 @@ export function createDatabase(
       return personProfileRefreshes.worker.recordPersonProfileRefresh(
         ...arguments_,
       );
+    },
+    requestRoleTalentStudyForMember: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyMemberPort["requestRoleTalentStudyForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTalentStudies.member.requestRoleTalentStudyForMember(
+        ...arguments_,
+      );
+    },
+    loadRoleTalentStudyForMember: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyMemberPort["loadRoleTalentStudyForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTalentStudies.member.loadRoleTalentStudyForMember(
+        ...arguments_,
+      );
+    },
+    requestRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["requestRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.requestRoleTalentStudy(...arguments_);
+    },
+    walkRoleTalentStudyRoles: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["walkRoleTalentStudyRoles"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.walkRoleTalentStudyRoles(...arguments_);
+    },
+    claimRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["claimRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.claimRoleTalentStudy(...arguments_);
+    },
+    readRoleTalentStudyCompanies: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["readRoleTalentStudyCompanies"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.readRoleTalentStudyCompanies(
+        ...arguments_,
+      );
+    },
+    beginRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["beginRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.beginRoleTalentStudy(...arguments_);
+    },
+    endRoleTalentStudy: async (
+      ...arguments_: Parameters<RoleTalentStudyWorkerPort["endRoleTalentStudy"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.endRoleTalentStudy(...arguments_);
+    },
+    completeRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["completeRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.completeRoleTalentStudy(...arguments_);
+    },
+    readRoleTalentStudyFeederPeers: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["readRoleTalentStudyFeederPeers"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.readRoleTalentStudyFeederPeers(
+        ...arguments_,
+      );
+    },
+    loadRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["loadRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.loadRoleTalentStudy(...arguments_);
     },
     claimTenureBaselineGroups: async (
       ...arguments_: Parameters<

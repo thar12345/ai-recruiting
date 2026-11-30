@@ -411,8 +411,6 @@ export {
   roleTalentStudyIndustrySources,
   roleTalentStudyInterruptMinutes,
   roleTalentStudyJobsMaximum,
-  roleTalentStudyListLimitMaximum,
-  roleTalentStudyListOutcomes,
   roleTalentStudyLoadOutcomes,
   roleTalentStudyMedian,
   roleTalentStudyMemberLoadOutcomes,
@@ -437,6 +435,8 @@ export {
   roleTalentStudyStopReasons,
   roleTalentStudyTitleLengthMaximum,
   roleTalentStudyTitleMaximum,
+  roleTalentStudyWalkLimitMaximum,
+  roleTalentStudyWalkOutcomes,
   roleTalentStudyWidenMultiplier,
   selectRoleTalentEligiblePeople,
   talentSeniorityCrustdataLabels,
@@ -459,7 +459,6 @@ export {
   type RoleTalentStudyEndCode,
   type RoleTalentStudyEndOutcome,
   type RoleTalentStudyIndustrySource,
-  type RoleTalentStudyListOutcome,
   type RoleTalentStudyLoadOutcome,
   type RoleTalentStudyMemberLoadOutcome,
   type RoleTalentStudyMemberRequestOutcome,
@@ -473,6 +472,7 @@ export {
   type RoleTalentStudySizeBasis,
   type RoleTalentStudyStatus,
   type RoleTalentStudyStopReason,
+  type RoleTalentStudyWalkOutcome,
   type RoleTitleFamily,
 } from "./role-talent-study.ts";
 export {

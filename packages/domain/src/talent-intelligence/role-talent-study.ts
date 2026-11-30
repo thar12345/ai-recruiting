@@ -78,12 +78,13 @@ export const roleTalentStudyMemberRequestOutcomes = Object.freeze([
 export type RoleTalentStudyMemberRequestOutcome =
   (typeof roleTalentStudyMemberRequestOutcomes)[number];
 
-export const roleTalentStudyListOutcomes = Object.freeze([
+export const roleTalentStudyWalkOutcomes = Object.freeze([
   "listed",
+  "busy",
   "invalid_request",
 ] as const);
-export type RoleTalentStudyListOutcome =
-  (typeof roleTalentStudyListOutcomes)[number];
+export type RoleTalentStudyWalkOutcome =
+  (typeof roleTalentStudyWalkOutcomes)[number];
 
 export const roleTalentStudyClaimOutcomes = Object.freeze([
   "claimed",
@@ -284,7 +285,7 @@ export const roleTalentStudyPeerKeyPrefix = "role-study:";
 export const roleTalentStudyCompaniesCandidateMaximum = 2000;
 export const roleTalentStudyNamedMaximum = 50;
 export const roleTalentStudySampleMaximum = 500;
-export const roleTalentStudyListLimitMaximum = 200;
+export const roleTalentStudyWalkLimitMaximum = 200;
 
 /**
  * Crustdata's `seniority_level` labels each Role seniority counts as. A label may serve two levels: the
