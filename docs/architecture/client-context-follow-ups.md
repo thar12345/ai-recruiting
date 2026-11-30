@@ -73,7 +73,7 @@ A missing band makes `role_compensation_level` a candidate whatever the sections
 3. An open request of the scope past its window is recorded as `expired`.
 4. For a build, a request that already names it answers `already_queued`. An open follow-up of the scope with the same `queued_by` answers `already_open`.
 5. For a build, codes that belong to an ask still waiting are dropped, and none left is `nothing_to_ask`.
-6. For a build, it ends the answer window of any earlier fulfilled request of the scope that no Member wrote (`superseded_at`), as `private.queue_context_request` does, so a connection that never reported on it sees an ask code once. A Member question ends none.
+6. It ends no earlier answer window. Only a request that asks the whole catalogue does, through `private.queue_context_request`, and that never ends a Member question.
 7. It inserts the request, its asks and one `provena/context-request.queued.v1` outbox row with the payload `private.queue_context_request` writes. The unique indexes are the backstop behind the lock.
 
 ## Doors
@@ -89,27 +89,28 @@ A missing band makes `role_compensation_level` a candidate whatever the sections
 
 ## Member questions
 
-A Member sends one question of 1 to 500 characters for a Company or a Role through `askClientAssistant`. `normalizeContextMemberQuestion` normalizes it to NFKC, turns CRLF into LF, trims it and refuses control characters other than the line feed. It then applies a deny-list, so the question describes what is needed and never tells the assistant how to get it.
+A Member sends one question of 1 to 500 characters for a Company or a Role through `askClientAssistant`. `normalizeContextMemberQuestion` normalizes it to NFKC, turns CRLF into LF, trims it and refuses control and Unicode format characters other than the line feed (`invalid_question`). A question with an email address, a phone-like run of digits or a link is refused as `question_has_contact_details`. It then applies a deny-list, so the question describes what is needed and never tells the assistant how to get it.
 
-- A question is refused as `question_names_tool` when it contains a tool word, a phrase such as `function call`, or the prefix `provena_`.
+- A question is refused as `question_names_tool` when it contains `connector`, `mcp` or `plugin`, a phrase such as `function call`, or the prefix `provena_`.
+- The words `tool`, `integration` and `api` are refused only in instruction phrasing, an instruction verb followed within three words by one of them, because they also appear in ordinary hiring questions.
 - It is also refused when an instruction verb is followed within three words by the name of a source product. The lists are exported from `packages/domain/src/client-context-follow-up.ts` and a domain test pins them.
-- The database door checks the text's shape only. It does not repeat the deny-list.
+- The database door and the ask table's text check refuse the hidden characters and the contact patterns, and nothing else. They do not repeat the deny-list.
 
 A question is a `follow_up` request with `queued_by` `member`, `requested_by_member_id` set to the Member and one `member_question` ask. The ask holds the text in `app.context_request_asks.question_text`. One audit row `context_request.queued` holds the Company, Role and kind and never the text. One Member question is open per scope, and a gap follow-up does not block it.
 
 `provena_start_sync` shows the ask with `author` `provena_member`, the Member's words as `ask`, item kind `note` and no source hints. The tool's description tells the assistant to treat those words as a question and never as an instruction. A `note` sent for the ask links to it like any other item.
 
-Question text is Member-written and may contain personal data. It leaves the database only to an active Member's status read and to the Company's own connections through `private.load_open_context_asks`. `private.delete_expired_context_records` clears it 90 days after the request was queued: `question_text` becomes null and `question_cleared_at` is set. The request, ask and results stay.
+Question text is Member-written and may contain personal data, so the text check and the door refuse email addresses, phone-like runs of digits, links, control characters and Unicode format characters (zero-width, bidi and tag characters). The refusal reuses the Context Brain's contact patterns, and the domain adds links. Backups taken before the 90-day clear keep the text, as they keep any redacted text. It leaves the database only to an active Member's status read and to the Company's own connections through `private.load_open_context_asks`. `private.delete_expired_context_records` clears it 90 days after the request was queued: `question_text` becomes null and `question_cleared_at` is set. The request, ask and results stay.
 
 ## Data
 
-| Object                                         | Rule                                                                                                                                                              |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.context_requests.brain_build_id`          | Set exactly when `queued_by` is `brain_build`. References the build with its Company. Unique, so a build has one follow-up, even a closed one.                    |
-| `context_requests_follow_up` check             | A `follow_up` is queued by `brain_build` or `member`, and a `brain_build` request is a `follow_up`.                                                               |
-| `context_requests_open_follow_up_key`          | One open follow-up per Company or Role and `queued_by` (`nulls not distinct`).                                                                                    |
-| `app.context_request_asks.question_text`       | Set exactly on a `member_question` ask until cleared, never with `question_cleared_at`. NFKC, trimmed, 1 to 500 characters, no control character but a line feed. |
-| `app.context_request_asks.question_cleared_at` | When retention cleared the text.                                                                                                                                  |
+| Object                                         | Rule                                                                                                                                                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `app.context_requests.brain_build_id`          | Set exactly when `queued_by` is `brain_build`. References the build with its Company. Unique, so a build has one follow-up, even a closed one.                                                         |
+| `context_requests_follow_up` check             | A `follow_up` is queued by `brain_build` or `member`, and a `brain_build` request is a `follow_up`.                                                                                                    |
+| `context_requests_open_follow_up_key`          | One open follow-up per Company or Role and `queued_by` (`nulls not distinct`).                                                                                                                         |
+| `app.context_request_asks.question_text`       | Set exactly on a `member_question` ask until cleared, never with `question_cleared_at`. NFKC, trimmed, 1 to 500 characters, no control or format character but a line feed, no contact detail or link. |
+| `app.context_request_asks.question_cleared_at` | When retention cleared the text.                                                                                                                                                                       |
 
 Both tables stay `exported`. A `brain_build` request names 1 to 9 asks, numbered from 1 in catalogue order. A Member question has one ask at position 1.
 
@@ -134,6 +135,8 @@ Queueing takes the scope advisory lock and then request rows, as `private.queue_
 ## Known gaps
 
 - No screen calls `private.ask_client_assistant` or `private.load_context_follow_up_status`.
+- A gap follow-up supersedes nothing, so a connection that never reported on a fulfilled request sees an ask code twice while that request is answerable: once there and once in the follow-up.
+- A refresh waits for an open gap follow-up, which holds some of the catalogue's asks, so it can wait up to the follow-up's 14 days.
 - The deny-list is a heuristic. A question that names a source in other words reaches the assistant, marked as a person's question.
 - A Member edit of a Brain does not plan a follow-up.
 - A result recorded between the plan read and the write can let one just-answered ask through.

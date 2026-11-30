@@ -230,7 +230,7 @@ Unique indexes make the initial kinds once per scope, and a partial unique index
 2. A Company that is not active and unarchived, or a Role that is not a draft or active Role of that Company, is `not_found`.
 3. A Company with no active connection is `no_active_connection`, and nothing is written, so the screen can offer the manual path.
 4. An open request of the scope past its window is first recorded as `expired`.
-5. An initial kind with an existing request of that kind, in any state, answers `already_queued` with it. A refresh with an open `company_initial`, `role_initial` or `refresh` of the scope answers `already_open` with it, so asks are never duplicated.
+5. An initial kind with an existing request of that kind, in any state, answers `already_queued` with it. A refresh with an open `company_initial`, `role_initial`, `refresh` or gap follow-up of the scope answers `already_open` with it, so asks are never duplicated. An open Member question does not stop a refresh.
 6. Otherwise it inserts the request, its asks in catalogue order and one `provena/context-request.queued.v1` outbox row in the same transaction. The unique indexes are the backstop behind the lock.
 
 `private.queue_initial_context_requests` queues a `company_initial` and then a `role_initial` for each draft or active Role without one, oldest Role first, and stops at a limit. It is idempotent.
@@ -251,7 +251,7 @@ Unique indexes make the initial kinds once per scope, and a partial unique index
 | `expired`     | The window passed. `expired_at` records when something noticed.                                                   |
 | `cancelled`   | The Role (`role_archived`) or Company (`company_archived`) was archived. Ending every connection does not cancel. |
 
-Time is authoritative. An open request can be answered until `expires_at`, 14 days after it was queued. A fulfilled request stays answerable by connections that have not reported on it for 7 days after `fulfilled_at`, or until a newer request for the same scope is queued, which sets `superseded_at` on it, so a connection sees each ask code of a scope once. Both ends are exclusive, and an expired or cancelled request is never answerable. `private.context_request_answerable` decides this in every read and write, so a request past its window is closed whether or not the sweep has recorded it.
+Time is authoritative. An open request can be answered until `expires_at`, 14 days after it was queued. A fulfilled request stays answerable by connections that have not reported on it for 7 days after `fulfilled_at`, or until a newer request that asks the whole catalogue (`company_initial`, `role_initial` or `refresh`) is queued for the same scope, which sets `superseded_at` on it, so a connection sees each ask code of a scope once. A Member question is never superseded, and a gap follow-up supersedes nothing. Both ends are exclusive, and an expired or cancelled request is never answerable. `private.context_request_answerable` decides this in every read and write, so a request past its window is closed whether or not the sweep has recorded it.
 
 ### Per connection
 

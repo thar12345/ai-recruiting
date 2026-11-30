@@ -104,7 +104,7 @@ The rule that keeps this deadlock-free is that a transaction locks every item it
 
 Ending a connection does not redact. The items stay and the consent page says so. `private.disconnect_client_connection` does not read the item tables.
 
-Redacted text is removed from the database, not from backups made before the redaction. The backup bucket has no expiration rule and the backup job has no delete permission. `infrastructure/aws/README.md` records that retention deletion is pending legal review. The consent copy says encrypted backups keep a copy until they are deleted.
+Redacted text, and a Member question's text cleared after 90 days, is removed from the database, not from backups made before the redaction. The backup bucket has no expiration rule and the backup job has no delete permission. `infrastructure/aws/README.md` records that retention deletion is pending legal review. The consent copy says encrypted backups keep a copy until they are deleted.
 
 ## Content stays out of plumbing
 
