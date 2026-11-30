@@ -554,6 +554,31 @@ export type AutonomousSourcingJudgeReplayRequestedEnvelope = z.infer<
   typeof autonomousSourcingJudgeReplayRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingFitJudgeReplayRequestedEventName =
+  "provena/autonomous-sourcing-fit-judge-replay.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_fit_judge_replay` is the producer for this event, when an
+ * operator asks for a replay of the fit judge that is not a dry run. `recordId` is the
+ * `app.autonomous_sourcing_judge_replays.id`. Like the batch judge's replay, the envelope names
+ * neither a Company nor a Role: the Role, the decisions, the brief and the prompt stay off it and
+ * are reloaded from the pinned replay in the claim.
+ */
+export const autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type AutonomousSourcingFitJudgeReplayRequestedEnvelope = z.infer<
+  typeof autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema
+>;
+
 export const autonomousSourcingLearningsUpdateRequestedEventName =
   "provena/autonomous-sourcing-learnings.update.requested.v1" as const;
 
@@ -1012,6 +1037,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingCycleRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingCycleRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingFitJudgeReplayRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [autonomousSourcingJudgeReplayRequestedEventName]: Object.freeze({
