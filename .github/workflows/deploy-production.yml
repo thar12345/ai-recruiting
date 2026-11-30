@@ -386,24 +386,7 @@ jobs:
             "${response_file}" > /dev/null
 
           functions_file="${RUNNER_TEMP}/production-inngest-functions-preflight.json"
-          functions_status="$(curl --silent --show-error \
-            --retry 3 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            --connect-timeout 10 \
-            --max-time 30 \
-            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --output "${functions_file}" \
-            --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=105")"
-          if [[ "${functions_status}" != "200" ]]; then
-            echo "Production Inngest functions preflight returned HTTP ${functions_status}." >&2
-            jq --raw-output '
-              [.errors[]? | "\(.code // "unknown"): \(.message // "")"] |
-              join("; ")
-            ' "${functions_file}" >&2 || true
-            exit 1
-          fi
+          bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
           jq --exit-status '
             (.data | type == "array") and
             (.page.hasMore // false) == false
@@ -931,7 +914,7 @@ jobs:
             previous_function_count="$(jq --exit-status --raw-output '
               select(
                 .authentication_succeeded == true and
-                (.function_count | type == "number" and . > 0 and . <= 100 and floor == .) and
+                (.function_count | type == "number" and . > 0 and . <= 200 and floor == .) and
                 .has_event_key == true and
                 .has_signing_key == true and
                 .mode == "cloud"
@@ -940,16 +923,7 @@ jobs:
             test -n "${previous_function_count}"
 
             functions_file="${RUNNER_TEMP}/production-inngest-previous-functions.json"
-            curl --silent --show-error \
-              --fail-with-body \
-              --retry 3 \
-              --retry-all-errors \
-              --retry-delay 2 \
-              --connect-timeout 10 \
-              --max-time 30 \
-              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${previous_function_count}"
+            bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
             previous_registry_manifest="$(jq --exit-status --compact-output \
               --argjson expected_count "${previous_function_count}" '
               select(
@@ -1856,24 +1830,7 @@ jobs:
           ' "${app_file}" > /dev/null
 
           functions_file="${RUNNER_TEMP}/production-inngest-functions.json"
-          functions_status="$(curl --silent --show-error \
-            --retry 3 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            --connect-timeout 10 \
-            --max-time 30 \
-            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --output "${functions_file}" \
-            --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=105")"
-          if [[ "${functions_status}" != "200" ]]; then
-            echo "Production Inngest functions verification returned HTTP ${functions_status}." >&2
-            jq --raw-output '
-              [.errors[]? | "\(.code // "unknown"): \(.message // "")"] |
-              join("; ")
-            ' "${functions_file}" >&2 || true
-            exit 1
-          fi
+          bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
           jq --exit-status '
             (.data | length) == 105 and
             all(.data[]; .app.id == "provena-workflows") and
@@ -3022,16 +2979,7 @@ jobs:
           if [[ "${REGISTRY_RESYNCED}" == "true" ]]; then
             test "${INNGEST_ENVIRONMENT}" = "production"
             functions_file="${RUNNER_TEMP}/production-inngest-recovery-functions.json"
-            curl --silent --show-error \
-              --fail-with-body \
-              --retry 3 \
-              --retry-all-errors \
-              --retry-delay 2 \
-              --connect-timeout 10 \
-              --max-time 30 \
-              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${recovered_workflow_function_count}"
+            bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
             jq --exit-status \
               --argjson expected_count "${recovered_workflow_function_count}" \
               --argjson expected_manifest "${recovered_workflow_registry_manifest}" '

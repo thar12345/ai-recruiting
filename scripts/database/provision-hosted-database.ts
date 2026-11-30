@@ -20,6 +20,7 @@ import {
   verifiedSupabaseCliDatabaseUrl,
   withSupabaseRootCertificateFile,
 } from "../../packages/database/src/transport-security.js";
+import { stagingMaintenanceSources } from "../backup/staging-maintenance-source-profile.js";
 import { readCheckedMigrationInventory } from "./checked-migration-inventory.js";
 import { verifyLocalDatabaseState } from "./local-database-state.js";
 import type {
@@ -67,6 +68,7 @@ interface HostedDatabaseProvisioningDependencies {
     sourcingContractBridge?: boolean,
     reviewContractBridge?: boolean,
     outreachContractBridge?: boolean,
+    linkedInStagingBridge?: boolean,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -525,6 +527,28 @@ export function isReviewedClientMailboxContractBridge(
   );
 }
 
+const linkedInStagingTargetHead = "20261129093717";
+const linkedInStagingTargetFloor = "20261127081500";
+const linkedInStagingSource = stagingMaintenanceSources.linkedin_staging;
+
+function isLinkedInStagingBoundary(
+  revision: string | null,
+  floor: string | null,
+): boolean {
+  return [
+    [linkedInStagingSource.head, linkedInStagingSource.floor],
+    ["20261127081000", linkedInStagingSource.floor],
+    ["20261127081100", linkedInStagingSource.floor],
+    ["20261127081200", linkedInStagingSource.floor],
+    ["20261127081300", "20261127081300"],
+    ["20261127081400", "20261127081300"],
+    ["20261127081500", linkedInStagingTargetFloor],
+    ["20261127081600", linkedInStagingTargetFloor],
+    ["20261127081700", linkedInStagingTargetFloor],
+    [linkedInStagingTargetHead, linkedInStagingTargetFloor],
+  ].some(([head, minimum]) => revision === head && floor === minimum);
+}
+
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
@@ -535,12 +559,14 @@ export async function verifyHostedReleaseCompatibility(
   sourcingContractBridge = false,
   reviewContractBridge = false,
   outreachContractBridge = false,
+  linkedInStagingBridge = false,
 ): Promise<void> {
   if (
     (emptyStagingUpgrade ||
       stagingContractBridge ||
       scopedSendingContractBridge ||
-      slackContractBridge) &&
+      slackContractBridge ||
+      linkedInStagingBridge) &&
     config.environment !== "staging"
   )
     fail();
@@ -553,6 +579,7 @@ export async function verifyHostedReleaseCompatibility(
       sourcingContractBridge,
       reviewContractBridge,
       outreachContractBridge,
+      linkedInStagingBridge,
     ].filter(Boolean).length > 1
   )
     fail();
@@ -562,6 +589,13 @@ export async function verifyHostedReleaseCompatibility(
   // TypeScript can prove impossible and quietly drop.
   const checkedHead: string = MAX_SCHEMA_REVISION;
   const checkedFloor: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
+  if (
+    linkedInStagingBridge &&
+    (config.projectRef !== "awlmdhtbmdygijyshhyp" ||
+      checkedHead !== linkedInStagingTargetHead ||
+      checkedFloor !== linkedInStagingTargetFloor)
+  )
+    fail();
   if (
     scopedSendingContractBridge &&
     (checkedHead !== "20261001020000" || checkedFloor !== "20261001020000")
@@ -633,7 +667,8 @@ export async function verifyHostedReleaseCompatibility(
         slackContractBridge ||
         sourcingContractBridge ||
         reviewContractBridge ||
-        outreachContractBridge) &&
+        outreachContractBridge ||
+        linkedInStagingBridge) &&
       (!discovered.has_migration_ledger ||
         !discovered.has_revision_table ||
         !discovered.has_state_function)
@@ -707,6 +742,13 @@ export async function verifyHostedReleaseCompatibility(
             checkedHead,
             checkedFloor,
           );
+        const admittedLinkedInBoundary =
+          linkedInStagingBridge &&
+          row !== undefined &&
+          isLinkedInStagingBoundary(
+            row.current_revision,
+            row.minimum_runtime_revision,
+          );
         if (
           state.rows.length !== 1 ||
           row === undefined ||
@@ -724,6 +766,7 @@ export async function verifyHostedReleaseCompatibility(
               MINIMUM_RUNTIME_SCHEMA_REVISION,
             )) ||
           (outreachContractBridge && !admittedOutreachBoundary) ||
+          (linkedInStagingBridge && !admittedLinkedInBoundary) ||
           (slackContractBridge &&
             !isReviewedSlackContractBridge(
               row.current_revision,
@@ -777,6 +820,7 @@ export async function verifyHostedReleaseCompatibility(
               )
             ) &&
             !admittedOutreachBoundary &&
+            !admittedLinkedInBoundary &&
             !(
               slackContractBridge &&
               isReviewedSlackContractBridge(
@@ -1780,12 +1824,16 @@ export async function runHostedDatabaseProvisioningCli(
   const outreachContractBridge =
     mode === "--verify-outreach-contract-bridge" ||
     mode === "--apply-outreach-contract-bridge";
+  const linkedInStagingBridge =
+    mode === "--verify-linkedin-staging-bridge" ||
+    mode === "--apply-linkedin-staging-bridge";
   const stagingException =
     emptyStagingUpgrade ||
     stagingContractBridge ||
     scopedSendingContractBridge ||
     slackContractBridge ||
-    outreachContractBridge;
+    outreachContractBridge ||
+    linkedInStagingBridge;
   if (
     (normalized.length !== 1 &&
       !(
@@ -1803,7 +1851,7 @@ export async function runHostedDatabaseProvisioningCli(
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge|--verify-linkedin-staging-bridge|--apply-linkedin-staging-bridge]",
     );
     return 2;
   }
@@ -1831,7 +1879,14 @@ export async function runHostedDatabaseProvisioningCli(
       sourcingContractBridge,
       reviewContractBridge,
       outreachContractBridge,
+      linkedInStagingBridge,
     );
+    if (mode === "--verify-linkedin-staging-bridge") {
+      dependencies.stdout(
+        "LinkedIn staging bridge preflight passed; no database changes made.",
+      );
+      return 0;
+    }
     if (mode === "--verify-outreach-contract-bridge") {
       dependencies.stdout(
         "Outreach contract preflight passed; no database changes made.",

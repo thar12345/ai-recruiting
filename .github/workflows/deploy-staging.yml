@@ -37,8 +37,8 @@ on:
         required: true
         default: false
         type: boolean
-      outreach_contract_bridge:
-        description: Apply the reviewed client-mailbox maintenance bridge from the exact staging source
+      linkedin_staging_bridge:
+        description: Apply the reviewed LinkedIn schema bridge from the exact staging source
         required: true
         default: false
         type: boolean
@@ -104,7 +104,7 @@ jobs:
         env:
           RELEASE_BATCH: ${{ inputs.release_batch }}
           RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
-          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
@@ -139,7 +139,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BATCH: ${{ inputs.release_batch }}
           RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
-          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
         run: |
           if [[ -n "${RELEASE_BATCH}" ]]; then
             test "${MAINTENANCE_REQUESTED}" = "false"
@@ -572,11 +572,12 @@ jobs:
           echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
 
       - name: Prepare reviewed staging contract bridge
-        if: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+        if: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
         id: contract_bridge
         env:
           GH_TOKEN: ${{ github.token }}
-          OUTREACH_CONTRACT_BRIDGE: ${{ inputs.outreach_contract_bridge }}
+          LINKEDIN_STAGING_BRIDGE: ${{ inputs.linkedin_staging_bridge }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
           BACKUP_RUN_ID: ${{ vars.SOURCING_MAINTENANCE_BACKUP_RUN_ID }}
           RESTORE_EVIDENCE: ${{ vars.SOURCING_MAINTENANCE_RESTORE_EVIDENCE }}
           SCOPED_SENDING_CONTRACT_BRIDGE: ${{ inputs.scoped_sending_contract_bridge }}
@@ -619,13 +620,15 @@ jobs:
           test "${GITHUB_REF}" = "refs/heads/main"
           test "${BOOTSTRAP_FOUNDATION}" = "false"
           test "${EMPTY_STAGING_UPGRADE}" = "false"
-          if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" || "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
+          if [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" || "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
+            if [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
               test "${SLACK_CONTRACT_BRIDGE}" = "false"
-              test "${TARGET_SCHEMA_HEAD}" = "20261127071815"
-              test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261117030958"
+              test "${TARGET_SCHEMA_HEAD}" = "20261129093717"
+              test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261127081500"
+              test "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" != "1"
+              test "${HEYREACH_DELIVERY_ENABLED}" != "1"
               [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
               [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
               gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}" | jq --exit-status --arg sha "${GITHUB_SHA}" '
@@ -698,8 +701,8 @@ jobs:
           ' "${auth_file}" > /dev/null
           rm "${auth_file}"
 
-          if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
-            pnpm db:hosted:provision -- staging --verify-outreach-contract-bridge
+          if [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
+            pnpm db:hosted:provision -- staging --verify-linkedin-staging-bridge
           elif [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --verify-slack-contract-bridge
           elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
@@ -708,7 +711,7 @@ jobs:
             pnpm db:hosted:provision -- staging --verify-staging-contract-bridge
           fi
 
-          if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" || "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
+          if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" || "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
             test "${PREVIOUS_WEB_DEPLOYMENT_ID}" = "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"
             test "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" = "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"
           elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
@@ -992,7 +995,7 @@ jobs:
       - name: Select staging serving deployments
         id: serving
         env:
-          CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           BRIDGE_WEB_ID: ${{ steps.contract_bridge.outputs.web_id }}
           BRIDGE_WEB_URL: ${{ steps.contract_bridge.outputs.web_url }}
           BRIDGE_WORKFLOW_ID: ${{ steps.contract_bridge.outputs.workflow_id }}
@@ -1058,7 +1061,7 @@ jobs:
         id: previous_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           RESUME_ARCHIVED_WORKFLOWS: ${{ inputs.resume_archived_workflows }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
@@ -1178,7 +1181,7 @@ jobs:
         id: previous_workflows_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           RESUME_ARCHIVED_WORKFLOWS: ${{ inputs.resume_archived_workflows }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.workflow_id }}
@@ -1349,7 +1352,7 @@ jobs:
       - name: Provision hosted database
         id: database
         env:
-          OUTREACH_CONTRACT_BRIDGE: ${{ inputs.outreach_contract_bridge }}
+          LINKEDIN_STAGING_BRIDGE: ${{ inputs.linkedin_staging_bridge }}
           APP_ENV: staging
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
@@ -1384,13 +1387,13 @@ jobs:
           ' "${deployment_file}" > /dev/null
           if [[ "${EMPTY_STAGING_UPGRADE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade
-          elif [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
+          elif [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
             node --import tsx -e '
               const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
               const {verifyStagingMaintenance} = require("./scripts/backup/staging-maintenance-snapshot.ts");
-              void verifyStagingMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("staging_outreach_maintenance_preflight_failed");});
+              void verifyStagingMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("staging_linkedin_maintenance_preflight_failed");});
             '
-            pnpm db:hosted:provision -- staging --apply-outreach-contract-bridge
+            pnpm db:hosted:provision -- staging --apply-linkedin-staging-bridge
           elif [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-slack-contract-bridge
           elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
@@ -2080,7 +2083,7 @@ jobs:
           fi
 
       - name: Wait for staging operator unarchive
-        if: ${{ inputs.resume_archived_workflows || inputs.outreach_contract_bridge }}
+        if: ${{ inputs.resume_archived_workflows || inputs.linkedin_staging_bridge }}
         env:
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
@@ -2213,16 +2216,7 @@ jobs:
           functions_file="${RUNNER_TEMP}/staging-inngest-functions.json"
           functions_verified=false
           for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            if curl --silent --show-error \
-              --fail-with-body \
-              --retry 3 \
-              --retry-all-errors \
-              --retry-delay 2 \
-              --connect-timeout 10 \
-              --max-time 30 \
-              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=105" && \
+            if bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}" && \
               jq --exit-status '
                 (.data | length) == 105 and
                 all(.data[]; .app.id == "provena-workflows") and
@@ -2889,7 +2883,7 @@ jobs:
       - name: Record deployment evidence
         env:
           EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
-          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge }}
+          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge }}
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
@@ -2933,16 +2927,16 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Record staging contract bridge recovery
-        if: ${{ failure() && (inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.outreach_contract_bridge) }}
+        if: ${{ failure() && (inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge || inputs.linkedin_staging_bridge) }}
         env:
-          OUTREACH_CONTRACT_BRIDGE: ${{ inputs.outreach_contract_bridge }}
+          LINKEDIN_STAGING_BRIDGE: ${{ inputs.linkedin_staging_bridge }}
         run: |
           {
             echo "### Staging contract bridge requires forward recovery"
             echo
             echo "The canonical domains may be held by the database-independent bridge and the database may have advanced."
             echo "Preserve every hosted row and applied migration; do not restore incompatible database-backed applications after migration starts."
-            if [[ "${OUTREACH_CONTRACT_BRIDGE}" == "true" ]]; then
+            if [[ "${LINKEDIN_STAGING_BRIDGE}" == "true" ]]; then
               echo "If Inngest was unarchived, archive the staging app and verify its runs have drained."
               echo "If recovery retained the new workflow deployment after registry sync, restore the recorded database-independent staging workflow alias after the drain. Verify both maintenance aliases are active."
             fi
