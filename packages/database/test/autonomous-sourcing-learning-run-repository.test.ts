@@ -589,8 +589,12 @@ describe("begin", () => {
       Record<string, unknown>,
       Record<string, unknown>,
     ];
-    const { personas: _personas, ...withoutPersonas } = context;
-    const { persona: _persona, ...withoutPersonaKey } = first;
+    const without = (value: object, key: string) =>
+      Object.fromEntries(
+        Object.entries(value).filter(([name]) => name !== key),
+      );
+    const withoutPersonas = without(context, "personas");
+    const withoutPersonaKey = without(first, "persona");
     const drifted: readonly unknown[] = [
       withoutPersonas,
       { ...context, personas: "none" },
