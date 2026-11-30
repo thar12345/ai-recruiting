@@ -185,6 +185,8 @@ import type {
   PersonProfileRefreshWorkerPort,
   RoleTalentStudyMemberPort,
   RoleTalentStudyWorkerPort,
+  TalentPoolMemberPort,
+  TalentPoolWorkerPort,
   TenureBaselineWorkerPort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
@@ -389,6 +391,7 @@ import {
   createRoleTalentStudyRepository,
   createTalentIntelligencePolicyRepository,
   createTalentIntelligenceSpendRepository,
+  createTalentPoolRepository,
   createTalentRoleBriefRepository,
   createTenureBaselineRepository,
 } from "./talent-intelligence/index.ts";
@@ -671,6 +674,8 @@ export interface Database
     PersonProfileRefreshWorkerPort,
     RoleTalentStudyMemberPort,
     RoleTalentStudyWorkerPort,
+    TalentPoolMemberPort,
+    TalentPoolWorkerPort,
     TenureBaselineWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketCompanyTrackingWebPort,
@@ -1418,6 +1423,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const outcomeStats = createOutcomeStatsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const talentPool = createTalentPoolRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6814,6 +6823,43 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return outcomeStats.recordTalentRoleKinds(...arguments_);
+    },
+    refreshTalentPoolEntries: async (
+      ...arguments_: Parameters<
+        TalentPoolWorkerPort["refreshTalentPoolEntries"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return talentPool.refreshTalentPoolEntries(...arguments_);
+    },
+    loadRolePoolMatches: async (
+      ...arguments_: Parameters<TalentPoolWorkerPort["loadRolePoolMatches"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return talentPool.loadRolePoolMatches(...arguments_);
+    },
+    loadTalentPool: async (
+      ...arguments_: Parameters<TalentPoolWorkerPort["loadTalentPool"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return talentPool.loadTalentPool(...arguments_);
+    },
+    loadRolePoolMatchesForMember: async (
+      ...arguments_: Parameters<
+        TalentPoolMemberPort["loadRolePoolMatchesForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentPool.loadRolePoolMatchesForMember(...arguments_);
+    },
+    loadTalentPoolForMember: async (
+      ...arguments_: Parameters<TalentPoolMemberPort["loadTalentPoolForMember"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentPool.loadTalentPoolForMember(...arguments_);
     },
     loadOutcomeFunnelForRoleForMember: async (
       ...arguments_: Parameters<

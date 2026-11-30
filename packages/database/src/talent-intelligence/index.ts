@@ -43,6 +43,10 @@ export {
   type TalentIntelligencePolicyQueryExecutor,
 } from "./policy-repository.ts";
 export {
+  createTalentPoolRepository,
+  type TalentPoolQueryExecutor,
+} from "./talent-pool-repository.ts";
+export {
   createTalentRoleBriefRepository,
   type TalentRoleBriefQueryExecutor,
 } from "./role-brief-repository.ts";
