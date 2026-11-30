@@ -149,6 +149,22 @@ export {
   type UndoAutonomousSourcingReviewDecisionResult,
 } from "./review-decisions.ts";
 export {
+  loadAutonomousSourcingRoleReviewQueue,
+  type AutonomousSourcingRoleReviewDecision,
+  type AutonomousSourcingRoleReviewQueueAntiPattern,
+  type AutonomousSourcingRoleReviewQueueCard,
+  type AutonomousSourcingRoleReviewQueueConfidence,
+  type AutonomousSourcingRoleReviewQueueFoundBy,
+  type AutonomousSourcingRoleReviewQueueMustHave,
+  type AutonomousSourcingRoleReviewQueueNiceToHave,
+  type AutonomousSourcingRoleReviewQueuePort,
+  type AutonomousSourcingRoleReviewQueueProfile,
+  type AutonomousSourcingRoleReviewQueueRequest,
+  type AutonomousSourcingRoleReviewQueueSummary,
+  type AutonomousSourcingRoleReviewQueueWillingness,
+  type LoadAutonomousSourcingRoleReviewQueuePortResult,
+} from "./review-queue.ts";
+export {
   loadAutonomousSourcingPersonaModes,
   moveAutonomousSourcingToRolePersonas,
   type AutonomousSourcingPersonaModePort,
