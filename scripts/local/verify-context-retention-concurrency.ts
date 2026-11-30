@@ -264,7 +264,7 @@ export async function createLocalContextRetentionFixture(
            content,content_sha256,byte_length,segment_count,status,received_at,receiving_expires_at,completed_at,correlation_id)
          values($1::uuid,$2::uuid,$3::uuid,'member','note','member_paste','Member paste','Race item',1,
            $4,pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to($4,'UTF8')),'hex'),pg_catalog.octet_length($4),1,'complete',
-           pg_catalog.now() - interval '1 day',pg_catalog.now() - interval '1 day' + interval '24 hours',pg_catalog.now() - interval '1 day',$5::uuid)`,
+           pg_catalog.now() - interval '100 days',pg_catalog.now() - interval '100 days' + interval '24 hours',pg_catalog.now() - interval '100 days' + interval '1 minute',$5::uuid)`,
         [item, company, member, text, randomUUID()],
       );
       await owner.query(
