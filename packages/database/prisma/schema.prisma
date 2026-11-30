@@ -3747,6 +3747,8 @@ model members {
   role_requests                                                                                           role_requests[]
   role_talent_studies                                                                                     role_talent_studies[]
   role_target_events                                                                                      role_target_events[]
+  role_target_ranking_requests_role_target_ranking_requests_requested_by_member_idTomembers               role_target_ranking_requests[]                @relation("role_target_ranking_requests_requested_by_member_idTomembers")
+  role_target_ranking_requests_role_target_ranking_requests_retrigger_member_idTomembers                  role_target_ranking_requests[]                @relation("role_target_ranking_requests_retrigger_member_idTomembers")
   roles_roles_assigned_member_idTomembers                                                                 roles[]                                       @relation("roles_assigned_member_idTomembers")
   roles_roles_created_by_member_idTomembers                                                               roles[]                                       @relation("roles_created_by_member_idTomembers")
   scoped_sending_adoption_checks                                                                          scoped_sending_adoption_checks[]
@@ -3787,8 +3789,6 @@ model members {
   triage_edge_cases                                                                                       triage_edge_cases[]
   triage_reply_send_history_corrections                                                                   triage_reply_send_history_corrections[]
   triage_reply_sends                                                                                      triage_reply_sends[]
-  role_target_ranking_requests_role_target_ranking_requests_requested_by_member_idTomembers               role_target_ranking_requests[]                @relation("role_target_ranking_requests_requested_by_member_idTomembers")
-  role_target_ranking_requests_role_target_ranking_requests_retrigger_member_idTomembers                  role_target_ranking_requests[]                @relation("role_target_ranking_requests_retrigger_member_idTomembers")
 
   @@index([status, email])
   @@schema("app")
@@ -4898,8 +4898,8 @@ model role_talent_studies {
   talent_intelligence_spend_reservations talent_intelligence_spend_reservations? @relation(fields: [reservation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_talent_studies_reservation_fkey")
   roles                                  roles                                   @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "role_talent_studies_role_fkey")
   role_talent_study_feeders              role_talent_study_feeders[]
-  role_title_families                    role_title_families[]
   role_target_recommendation_sets        role_target_recommendation_sets[]
+  role_title_families                    role_title_families[]
 
   @@index([role_id, brief_fingerprint, settled_at(sort: Desc)], map: "role_talent_studies_role_fingerprint_idx", where: raw("(status = ANY (ARRAY['completed'::text, 'thin'::text, 'failed'::text]))"))
   @@index([role_id, settled_at(sort: Desc)], map: "role_talent_studies_role_settled_idx", where: raw("(status = ANY (ARRAY['completed'::text, 'thin'::text]))"))
@@ -5016,10 +5016,10 @@ model role_target_recommendation_sets {
   correlation_id                      String                              @db.Uuid
   built_at                            DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   role_target_ranking_requests        role_target_ranking_requests[]
-  role_target_recommendations         role_target_recommendations[]
   talent_intelligence_policy_versions talent_intelligence_policy_versions @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "role_target_recommendation_sets_policy_fkey")
   roles                               roles                               @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "role_target_recommendation_sets_role_fkey")
   role_talent_studies                 role_talent_studies?                @relation(fields: [study_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_target_recommendation_sets_study_fkey")
+  role_target_recommendations         role_target_recommendations[]
 
   @@unique([role_id, set_number], map: "role_target_recommendation_sets_role_number_key")
   @@schema("app")
@@ -5131,6 +5131,8 @@ model roles {
   role_requests                                                                          role_requests[]
   role_talent_studies                                                                    role_talent_studies?
   role_target_events                                                                     role_target_events[]
+  role_target_ranking_requests                                                           role_target_ranking_requests[]
+  role_target_recommendation_sets                                                        role_target_recommendation_sets[]
   members_roles_assigned_member_idTomembers                                              members?                                          @relation("roles_assigned_member_idTomembers", fields: [assigned_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   companies                                                                              companies                                         @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   members_roles_created_by_member_idTomembers                                            members                                           @relation("roles_created_by_member_idTomembers", fields: [created_by_member_id], references: [id], onUpdate: NoAction)
@@ -5146,8 +5148,6 @@ model roles {
   submissions                                                                            submissions[]
   talent_role_function_assignments                                                       talent_role_function_assignments?
   triage_reply_sends                                                                     triage_reply_sends[]
-  role_target_ranking_requests                                                           role_target_ranking_requests[]
-  role_target_recommendation_sets                                                        role_target_recommendation_sets[]
 
   @@unique([company_id, id])
   @@index([assigned_member_id, status], map: "roles_assignee_status_idx")
@@ -6233,82 +6233,82 @@ model talent_intelligence_policy_changes {
 }
 
 model talent_intelligence_policy_versions {
-  id                                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  version_number                                 Int                              @unique(map: "talent_intelligence_policy_versions_version_key")
+  id                                             String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_number                                 Int                               @unique(map: "talent_intelligence_policy_versions_version_key")
   origin                                         String
-  created_by_member_id                           String?                          @db.Uuid
+  created_by_member_id                           String?                           @db.Uuid
   change_reason                                  String?
-  created_at                                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  daily_cap_micro_usd                            BigInt                           @default(50000000)
-  reservation_timeout_minutes                    Int                              @default(30) @db.SmallInt
-  company_lookup_reserve_micro_usd               BigInt                           @default(7000)
-  peer_tracking_daily_limit                      Int                              @default(25) @db.SmallInt
-  manual_refresh_daily_limit                     Int                              @default(3) @db.SmallInt
-  manual_refresh_max_companies                   Int                              @default(500) @db.SmallInt
-  refresh_headcount_move_min_percent             Int                              @default(10) @db.SmallInt
-  refresh_headcount_move_min_people              Int                              @default(5)
-  refresh_openness_move_min_points               Int                              @default(10) @db.SmallInt
-  market_leadership_arrival_fade_months          Int                              @default(9) @db.SmallInt
-  market_tender_offer_fade_months                Int                              @default(6) @db.SmallInt
-  company_enrichment_reserve_micro_usd           BigInt                           @default(600000)
-  crustdata_credit_price_micro_usd               BigInt                           @default(300000)
-  company_enrichment_daily_limit_micro_usd       BigInt                           @default(40000000)
-  company_enrichment_not_found_retry_days        Int                              @default(90) @db.SmallInt
-  market_recent_raise_months                     Int                              @default(6) @db.SmallInt
-  market_recent_raise_strength_level             Int                              @default(2) @db.SmallInt
-  market_function_shrinking_months               Int                              @default(6) @db.SmallInt
-  market_function_shrinking_min_decline_percent  Int                              @default(15) @db.SmallInt
-  market_function_shrinking_high_decline_percent Int                              @default(30) @db.SmallInt
-  market_function_shrinking_min_team_headcount   Int                              @default(10)
-  market_function_shrinking_min_gap_percent      Int                              @default(5) @db.SmallInt
-  market_hiring_slowdown_average_months          Int                              @default(6) @db.SmallInt
-  market_hiring_slowdown_min_drop_percent        Int                              @default(50) @db.SmallInt
-  market_hiring_slowdown_min_average_open_jobs   Int                              @default(10)
-  market_hiring_slowdown_strength_level          Int                              @default(1) @db.SmallInt
-  market_enrichment_fresh_days                   Int                              @default(62) @db.SmallInt
-  company_as_of_headcount_tolerance_months       Int                              @default(3) @db.SmallInt
-  company_early_joiner_headcount_under           Int                              @default(50)
-  company_early_joiner_before_stage_rank         Int                              @default(5) @db.SmallInt
-  tenure_baseline_min_company_stints             Int                              @default(10) @db.SmallInt
-  tenure_baseline_min_size_band_stints           Int                              @default(30) @db.SmallInt
-  tenure_baseline_max_age_years                  Int                              @default(6) @db.SmallInt
-  tenure_typical_from_percent                    Int                              @default(75) @db.SmallInt
-  tenure_longer_from_percent                     Int                              @default(125) @db.SmallInt
-  tenure_much_longer_from_percent                Int                              @default(200) @db.SmallInt
-  profile_refresh_stale_after_days               Int                              @default(120) @db.SmallInt
-  profile_refresh_min_interval_days              Int                              @default(30) @db.SmallInt
-  profile_refresh_not_found_retry_days           Int                              @default(90) @db.SmallInt
-  profile_refresh_reserve_micro_usd              BigInt                           @default(600000)
-  profile_refresh_daily_limit_micro_usd          BigInt                           @default(10000000)
-  role_study_max_age_days                        Int                              @default(60) @db.SmallInt
-  role_study_sample_limit                        Int                              @default(300) @db.SmallInt
-  role_study_minimum_sample                      Int                              @default(30) @db.SmallInt
-  role_study_feeder_minimum_people               Int                              @default(3) @db.SmallInt
-  role_study_title_minimum_people                Int                              @default(3) @db.SmallInt
-  role_study_minimum_companies                   Int                              @default(10) @db.SmallInt
-  role_study_size_range_percent                  Int                              @default(300) @db.SmallInt
-  role_study_reserve_micro_usd_per_result        BigInt                           @default(9000)
-  role_study_daily_limit_micro_usd               BigInt                           @default(15000000)
-  role_study_peer_tracking_count                 Int                              @default(5) @db.SmallInt
-  outcome_stats_window_months                    Int                              @default(18) @db.SmallInt
-  outcome_stats_minimum_sample                   Int                              @default(10) @db.SmallInt
-  talent_pool_not_now_revisit_months             Int                              @default(6) @db.SmallInt
-  talent_pool_recent_contact_days                Int                              @default(90) @db.SmallInt
-  talent_pool_unusable_profile_days              Int                              @default(730) @db.SmallInt
-  role_target_list_limit                         Int                              @default(50) @db.SmallInt
-  role_target_named_weight                       Int                              @default(3000) @db.SmallInt
-  role_target_study_share_weight                 Int                              @default(3000) @db.SmallInt
-  role_target_openness_weight                    Int                              @default(2000) @db.SmallInt
-  role_target_outcomes_weight                    Int                              @default(1500) @db.SmallInt
-  role_target_early_joiner_weight                Int                              @default(500) @db.SmallInt
-  role_target_openness_full_points               Int                              @default(60) @db.SmallInt
-  role_target_openness_change_points             Int                              @default(10) @db.SmallInt
-  role_target_industry_candidate_limit           Int                              @default(100) @db.SmallInt
-  role_target_move_places                        Int                              @default(5) @db.SmallInt
-  role_target_hint_feeder_count                  Int                              @default(10) @db.SmallInt
+  created_at                                     DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  daily_cap_micro_usd                            BigInt                            @default(50000000)
+  reservation_timeout_minutes                    Int                               @default(30) @db.SmallInt
+  company_lookup_reserve_micro_usd               BigInt                            @default(7000)
+  peer_tracking_daily_limit                      Int                               @default(25) @db.SmallInt
+  manual_refresh_daily_limit                     Int                               @default(3) @db.SmallInt
+  manual_refresh_max_companies                   Int                               @default(500) @db.SmallInt
+  refresh_headcount_move_min_percent             Int                               @default(10) @db.SmallInt
+  refresh_headcount_move_min_people              Int                               @default(5)
+  refresh_openness_move_min_points               Int                               @default(10) @db.SmallInt
+  market_leadership_arrival_fade_months          Int                               @default(9) @db.SmallInt
+  market_tender_offer_fade_months                Int                               @default(6) @db.SmallInt
+  company_enrichment_reserve_micro_usd           BigInt                            @default(600000)
+  crustdata_credit_price_micro_usd               BigInt                            @default(300000)
+  company_enrichment_daily_limit_micro_usd       BigInt                            @default(40000000)
+  company_enrichment_not_found_retry_days        Int                               @default(90) @db.SmallInt
+  market_recent_raise_months                     Int                               @default(6) @db.SmallInt
+  market_recent_raise_strength_level             Int                               @default(2) @db.SmallInt
+  market_function_shrinking_months               Int                               @default(6) @db.SmallInt
+  market_function_shrinking_min_decline_percent  Int                               @default(15) @db.SmallInt
+  market_function_shrinking_high_decline_percent Int                               @default(30) @db.SmallInt
+  market_function_shrinking_min_team_headcount   Int                               @default(10)
+  market_function_shrinking_min_gap_percent      Int                               @default(5) @db.SmallInt
+  market_hiring_slowdown_average_months          Int                               @default(6) @db.SmallInt
+  market_hiring_slowdown_min_drop_percent        Int                               @default(50) @db.SmallInt
+  market_hiring_slowdown_min_average_open_jobs   Int                               @default(10)
+  market_hiring_slowdown_strength_level          Int                               @default(1) @db.SmallInt
+  market_enrichment_fresh_days                   Int                               @default(62) @db.SmallInt
+  company_as_of_headcount_tolerance_months       Int                               @default(3) @db.SmallInt
+  company_early_joiner_headcount_under           Int                               @default(50)
+  company_early_joiner_before_stage_rank         Int                               @default(5) @db.SmallInt
+  tenure_baseline_min_company_stints             Int                               @default(10) @db.SmallInt
+  tenure_baseline_min_size_band_stints           Int                               @default(30) @db.SmallInt
+  tenure_baseline_max_age_years                  Int                               @default(6) @db.SmallInt
+  tenure_typical_from_percent                    Int                               @default(75) @db.SmallInt
+  tenure_longer_from_percent                     Int                               @default(125) @db.SmallInt
+  tenure_much_longer_from_percent                Int                               @default(200) @db.SmallInt
+  profile_refresh_stale_after_days               Int                               @default(120) @db.SmallInt
+  profile_refresh_min_interval_days              Int                               @default(30) @db.SmallInt
+  profile_refresh_not_found_retry_days           Int                               @default(90) @db.SmallInt
+  profile_refresh_reserve_micro_usd              BigInt                            @default(600000)
+  profile_refresh_daily_limit_micro_usd          BigInt                            @default(10000000)
+  role_study_max_age_days                        Int                               @default(60) @db.SmallInt
+  role_study_sample_limit                        Int                               @default(300) @db.SmallInt
+  role_study_minimum_sample                      Int                               @default(30) @db.SmallInt
+  role_study_feeder_minimum_people               Int                               @default(3) @db.SmallInt
+  role_study_title_minimum_people                Int                               @default(3) @db.SmallInt
+  role_study_minimum_companies                   Int                               @default(10) @db.SmallInt
+  role_study_size_range_percent                  Int                               @default(300) @db.SmallInt
+  role_study_reserve_micro_usd_per_result        BigInt                            @default(9000)
+  role_study_daily_limit_micro_usd               BigInt                            @default(15000000)
+  role_study_peer_tracking_count                 Int                               @default(5) @db.SmallInt
+  outcome_stats_window_months                    Int                               @default(18) @db.SmallInt
+  outcome_stats_minimum_sample                   Int                               @default(10) @db.SmallInt
+  talent_pool_not_now_revisit_months             Int                               @default(6) @db.SmallInt
+  talent_pool_recent_contact_days                Int                               @default(90) @db.SmallInt
+  talent_pool_unusable_profile_days              Int                               @default(730) @db.SmallInt
+  role_target_list_limit                         Int                               @default(50) @db.SmallInt
+  role_target_named_weight                       Int                               @default(3000) @db.SmallInt
+  role_target_study_share_weight                 Int                               @default(3000) @db.SmallInt
+  role_target_openness_weight                    Int                               @default(2000) @db.SmallInt
+  role_target_outcomes_weight                    Int                               @default(1500) @db.SmallInt
+  role_target_early_joiner_weight                Int                               @default(500) @db.SmallInt
+  role_target_openness_full_points               Int                               @default(60) @db.SmallInt
+  role_target_openness_change_points             Int                               @default(10) @db.SmallInt
+  role_target_industry_candidate_limit           Int                               @default(100) @db.SmallInt
+  role_target_move_places                        Int                               @default(5) @db.SmallInt
+  role_target_hint_feeder_count                  Int                               @default(10) @db.SmallInt
   role_talent_studies                            role_talent_studies[]
   role_target_recommendation_sets                role_target_recommendation_sets[]
-  members                                        members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
+  members                                        members?                          @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
   talent_intelligence_spend_days                 talent_intelligence_spend_days[]
 
   @@schema("app")
