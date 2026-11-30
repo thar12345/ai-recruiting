@@ -620,7 +620,8 @@ select pg_temp.mkitem(9, pg_temp.c(21), pg_temp.c(54), 'job_description',
 select pg_temp.mkitem(11, pg_temp.c(31), pg_temp.c(61), 'job_description', array['Sweep role one builds internal tools for analysts.']);
 select pg_temp.mkitem(12, pg_temp.c(31), pg_temp.c(62), 'job_description', array['Sweep role two runs the reliability programme.']);
 select pg_temp.mkitem(13, pg_temp.c(31), pg_temp.c(63), 'job_description', array['Sweep role three leads the security team.']);
-select pg_temp.mkevent(n) from pg_catalog.unnest(array[1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 13]) as n;
+select pg_temp.mkitem(16, pg_temp.c(31), pg_temp.c(61), 'note', array['Sweep role one also reviews dashboards each week.']);
+select pg_temp.mkevent(n) from pg_catalog.unnest(array[1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 13, 16]) as n;
 reset role;
 
 -- The Company Brain's current version has two selling points, which a Role build reads as background.
@@ -673,6 +674,9 @@ select pg_temp.keep('x9', pg_temp.extract(9, pg_catalog.jsonb_build_array(
 select pg_temp.keep('x11', pg_temp.extract(11, pg_catalog.jsonb_build_array(
   pg_temp.f('role', pg_temp.c(61), 'must_have', 'Sweep role one builds internal tools.',
     pg_catalog.jsonb_build_array(pg_temp.q(1, 'Sweep role one builds internal tools for analysts.'))))));
+select pg_temp.keep('x16', pg_temp.extract(16, pg_catalog.jsonb_build_array(
+  pg_temp.f('role', pg_temp.c(61), 'nice_to_have', 'Sweep role one also reviews dashboards.',
+    pg_catalog.jsonb_build_array(pg_temp.q(1, 'Sweep role one also reviews dashboards each week.'))))));
 select pg_temp.keep('x12', pg_temp.extract(12, pg_catalog.jsonb_build_array(
   pg_temp.f('role', pg_temp.c(62), 'must_have', 'Sweep role two runs the reliability programme.',
     pg_catalog.jsonb_build_array(pg_temp.q(1, 'Sweep role two runs the reliability programme.'))))));
@@ -741,9 +745,13 @@ reset role;
 select pg_temp.set_extraction(6, $set$started_at = pg_catalog.now() - interval '11 minutes'$set$);
 set local role provena_worker;
 select is(pg_temp.claim(pg_temp.bid(53)), jsonb_build_object('outcome', 'claimed', 'buildId', pg_temp.bid(53)),
-  'a Role item of another Role still being extracted does not hold it back, nor a Company-wide item past ten minutes');
+  'the oldest pending extraction of the items a build reads decides: a Company-wide item past ten minutes no longer holds it back');
 select is(pg_temp.bstate(pg_temp.bid(53)), 'composing:-:1:extraction_finished:true', 'the Role build is composing under the run');
-select is(pg_temp.claim(pg_temp.bid(51))->>'outcome', 'waiting', 'the Role''s own item still being extracted holds the Role build back');
+reset role;
+select pg_temp.set_extraction(6, $set$status = 'cancelled', error_code = 'item_unavailable', completed_at = pg_catalog.statement_timestamp()$set$);
+set local role provena_worker;
+select is(pg_temp.claim(pg_temp.bid(51))->>'outcome', 'waiting',
+  'the Role''s own item still being extracted holds the Role build back, and another Role''s does not hold Role 53''s');
 reset role;
 select pg_temp.set_extraction(5, $set$started_at = pg_catalog.now() - interval '11 minutes'$set$);
 set local role provena_worker;
