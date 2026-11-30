@@ -19,8 +19,10 @@ export const roleInputImportBatchSize = 25;
  * each source is recorded so it is handled once. One run happens at a time, and a failed run
  * retries: each door re-reads its own rows, so the next tick covers whatever a run left, and the
  * import is a second step so a failure there never repeats the sweep. The step outputs hold counts
- * and a flag, never an identifier. It runs only while MCP Connect is on, because no connection can
- * be served otherwise and nothing reads the copied text until it is.
+ * and a flag, never an identifier. It runs only while MCP Connect is on. The copied text is personal
+ * data, so the import starts only when an owner turns MCP Connect on, and the extraction and Brain
+ * builds of later tickets are what consume it. The sweep needs the switch too, because no connection
+ * can be served otherwise.
  */
 export function createSweepContextRequests(
   inngest: Inngest,

@@ -181,7 +181,7 @@ Every imported item has group `role_intake`, origin `Role intake` and the source
 
 ### Locks
 
-A Member add takes an advisory lock named for the Member and key, the scope row `for share`, the content lock, then the existing item `for share`. A removal takes one item `for update`. The import takes the source lock, then the content lock. None waits on a connection, counter or request row, so there is no cycle with the accept door or the request doors. `scripts/local/verify-context-item-intake-concurrency.ts` races a Member add against a connector submission of the same text in both orders and proves the second session is blocked on the content lock.
+A Member add takes an advisory lock named for the Member and key, the scope row `for share`, the content lock, then the existing item `for share`. A removal takes one item `for update`. The import takes the source lock, then the content lock. None waits on a connection, counter or request row, so there is no cycle with the accept door or the request doors. `scripts/local/verify-context-item-intake-concurrency.ts` races a Member add against a connector submission of the same text in both orders and shows the second session waiting before the first commits. The lane does not name the lock it waits on. `scripts/database/context-item-catalogue.test.ts` pins the two doors' content lock keys equal.
 
 ### The removal event
 
@@ -296,7 +296,8 @@ Every writer of requests takes the scope's advisory lock before any request row 
 - No function consumes the extraction or the removal event. The outbox dispatcher publishes them and nothing listens, and nothing re-drives a complete item that was never extracted.
 - No sweep deletes expired `receiving` items, refusal rows or expired idempotency records.
 - No door redacts a connector item, and nothing redacts on a timer. `private.remove_member_context_item` answers `connector_item`.
-- Member and imported items keep their text until a Member removes it, because no retention sweep exists. The import copies every eligible Role's job description and transcripts into `app.context_items`.
+- Member and imported items keep their text until a Member removes it, because no retention sweep exists. Once MCP Connect is on, the import copies the current job description and every intake transcript of each unarchived Role of every active Company into `app.context_items`, and no retention exists yet to bound those copies.
+- Removal keeps the Member's free-text title, the digest and the byte and segment counts. The title may hold personal data, and no retention flow covers it.
 - A source recorded as `duplicate` of an item that is later removed is not imported again, so its text has no item.
 - An uploaded transcript is mirrored as its `speaker: text` lines without cue timings, so a quote matches that text, not the file. Only a Role's current job description version is mirrored, so a version replaced before the import runs never is.
 - No screen calls the Role or refresh door, no page calls `private.load_company_client_connections` so nothing shows `reportedSourceGroups`, and nothing consumes the request event.
