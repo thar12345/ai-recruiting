@@ -88,6 +88,7 @@ export class FakeConnector {
   readonly results: { askId: string; outcome: string }[] = [];
   readonly requests: readonly FakeRequest[];
   tokensIssued = 0;
+  refreshes = 0;
   toolCalls = 0;
   registeredClients = 0;
   readonly #options: FakeConnectorOptions;
@@ -101,6 +102,7 @@ export class FakeConnector {
     { challenge: string; redirectUri: string }
   >();
   readonly #accessTokens = new Set<string>();
+  readonly #refreshTokens = new Set<string>();
   readonly #parts = new Map<string, string[]>();
   readonly #stored = new Set<string>();
   readonly #finished = new Set<string>();
@@ -272,6 +274,16 @@ export class FakeConnector {
   }
 
   #token(form: URLSearchParams, response: ServerResponse) {
+    if (form.get("grant_type") === "refresh_token") {
+      const presented = form.get("refresh_token") ?? "";
+      if (!this.#refreshTokens.delete(presented)) {
+        this.#json(response, 400, { error: "invalid_grant" });
+        return;
+      }
+      this.refreshes += 1;
+      this.#issue(response);
+      return;
+    }
     const code = form.get("code") ?? "";
     const issued = this.#codes.get(code);
     this.#codes.delete(code);
@@ -284,16 +296,27 @@ export class FakeConnector {
       this.#json(response, 400, { error: "invalid_grant" });
       return;
     }
+    this.#issue(response);
+  }
+
+  #issue(response: ServerResponse) {
     const access = randomBytes(24).toString("base64url");
+    const refresh = randomBytes(24).toString("base64url");
     this.#accessTokens.add(access);
+    this.#refreshTokens.add(refresh);
     this.tokensIssued += 1;
     this.#json(response, 200, {
       access_token: access,
       token_type: "Bearer",
       expires_in: 3600,
-      refresh_token: randomBytes(24).toString("base64url"),
+      refresh_token: refresh,
       scope: "context:write",
     });
+  }
+
+  /** Every access token ends, as it does after its hour. A refresh token still works. */
+  expireAccessTokens(): void {
+    this.#accessTokens.clear();
   }
 
   async #mcp(request: IncomingMessage, response: ServerResponse) {

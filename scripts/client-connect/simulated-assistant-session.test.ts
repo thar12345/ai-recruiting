@@ -178,6 +178,33 @@ test("the second profile sends its own items and a repeat of the first one's tex
   );
 });
 
+test("an access token that ends is refreshed with the refresh token and the sync goes on", async () => {
+  await withConnector(
+    { allowedSourceGroups: primaryGroups, roleTitles },
+    async (fake) => {
+      const consent = fake.consentPort();
+      const session = await signIn(signInOptions(fake, consent));
+      try {
+        const tools = mcpToolPort(session.client);
+        assert.equal(
+          (await tools.call("provena_connection_status", {})).ok,
+          true,
+        );
+        fake.expireAccessTokens();
+        assert.equal(
+          (await tools.call("provena_connection_status", {})).ok,
+          true,
+        );
+        assert.equal(fake.refreshes, 1);
+        assert.equal(fake.registeredClients, 1);
+        assert.equal(consent.accepted.length, 1);
+      } finally {
+        await session.close();
+      }
+    },
+  );
+});
+
 test("a rate limit is waited out and the same call is retried", async () => {
   await withConnector(
     { allowedSourceGroups: primaryGroups, roleTitles, rateLimitFirst: 2 },
