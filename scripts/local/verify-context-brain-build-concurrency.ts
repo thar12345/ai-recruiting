@@ -409,7 +409,9 @@ async function composingBuild(
     {
       sectionKey: "what_they_do",
       position: 1,
-      text: `Synthetic composed line ${buildId}.`,
+      // Digits are spelled as letters: a run of digits in a random id can read as a phone number, which
+      // the store refuses.
+      text: `Synthetic composed line ${buildId.replace(/\d/gu, (digit) => "ghijklmnop"[Number(digit)]!)}.`,
       origin: "composed",
       stableKey: buildId.replaceAll("-", ""),
       pinned: false,
