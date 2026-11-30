@@ -5,9 +5,13 @@ import {
   contextAskCatalogue,
   contextAskCodes,
   contextAskCodesFor,
+  contextAskCodesForSection,
+  contextAskMemberQuestionCode,
   contextAskScopes,
   contextAskSourceHints,
+  contextBrainSectionsFor,
   contextItemKinds,
+  contextRequestAskCodes,
   findContextAsk,
 } from "../src/index.js";
 
@@ -100,5 +104,57 @@ describe("context ask catalogue", () => {
     expect(contextAskSourceHints(entry, ["slack", "carrier_pigeon"])).toEqual([
       "slack",
     ]);
+  });
+});
+
+describe("member question and section map", () => {
+  it("lists the catalogue codes and then the member question", () => {
+    expect(contextAskMemberQuestionCode).toBe("member_question");
+    expect(contextRequestAskCodes).toEqual([
+      ...contextAskCodes,
+      "member_question",
+    ]);
+    expect(contextAskCodes).not.toContain("member_question");
+    expect(findContextAsk("member_question")).toBeNull();
+  });
+
+  it("maps every section of each scope to asks of that scope, in catalogue order", () => {
+    for (const scope of contextAskScopes) {
+      const order = contextAskCodesFor(scope);
+      const used = new Set<string>();
+      for (const section of contextBrainSectionsFor(scope)) {
+        const codes = contextAskCodesForSection(scope, section);
+        expect(codes.length).toBeGreaterThanOrEqual(1);
+        expect(new Set(codes).size).toBe(codes.length);
+        for (const code of codes) {
+          expect(order).toContain(code);
+          used.add(code);
+        }
+        expect([...codes]).toEqual(
+          order.filter((code) => codes.includes(code)),
+        );
+      }
+      for (const code of used) expect(order).toContain(code);
+    }
+  });
+
+  it("never raises the two asks no section needs", () => {
+    const raised = new Set<string>();
+    for (const scope of contextAskScopes) {
+      for (const section of contextBrainSectionsFor(scope)) {
+        for (const code of contextAskCodesForSection(scope, section)) {
+          raised.add(code);
+        }
+      }
+    }
+    expect(contextAskCodes.filter((code) => !raised.has(code))).toEqual([
+      "company_past_hire_sources",
+      "role_interview_process",
+    ]);
+  });
+
+  it("answers nothing for a section of the other scope", () => {
+    expect(contextAskCodesForSection("role", "what_they_do")).toEqual([]);
+    expect(contextAskCodesForSection("company", "must_have")).toEqual([]);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * What started a context request. `refresh` is a Member asking for fresh
- * context; `follow_up` is reserved for questions a later change adds and has no
- * writer yet. The database checks the same four values.
+ * context. `follow_up` asks for what a Brain still lacks, and has two origins:
+ * a build that found gaps (`queued_by` `brain_build`) and a Member's own
+ * question (`member`). The database checks the same four values.
  */
 export const contextRequestKinds = Object.freeze([
   "company_initial",
@@ -44,11 +45,12 @@ export const contextAskOutcomes = Object.freeze([
 
 export type ContextAskOutcome = (typeof contextAskOutcomes)[number];
 
-/** What queued a request. The database checks the same three values. */
+/** What queued a request. The database checks the same four values. */
 export const contextRequestQueuedBy = Object.freeze([
   "client_connect",
   "member",
   "sweep",
+  "brain_build",
 ] as const);
 
 export type ContextRequestQueuedBy = (typeof contextRequestQueuedBy)[number];

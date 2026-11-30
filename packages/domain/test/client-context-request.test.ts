@@ -47,6 +47,7 @@ describe("context request vocabulary", () => {
       "client_connect",
       "member",
       "sweep",
+      "brain_build",
     ]);
     expect(contextRequestCancelReasons).toEqual([
       "role_archived",
