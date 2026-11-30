@@ -97,7 +97,7 @@ A multipart item arrives under one item key with a part index and a part count. 
 
 ## Segments
 
-`private.segment_context_item_text` is the only splitter. It has no grant and is called inside the door. A kind in `contextItemSegmentModes` with mode `lines` (`meeting_transcript`, `chat_thread`, `email_thread`, `org_chart`) splits at every newline. Mode `paragraphs` splits at every blank line, where a line of only spaces or tabs is blank. A unit with no non-space character is dropped. The rest keep their text exactly. A unit over the segment limit is cut into consecutive pieces. Positions run from 1 with no gaps. Splitting in SQL means the segments never depend on the order the parts arrived in.
+`private.segment_context_item_text` is the only splitter. It has no grant and is called inside the door. A kind in `contextItemSegmentModes` with mode `lines` (`meeting_transcript`, `chat_thread`, `email_thread`, `org_chart`) splits at every newline. Mode `paragraphs` splits at every blank line, where a line of only spaces or tabs is blank. A unit with no non-space character is dropped. The rest keep their text exactly. A unit over the segment limit is cut into consecutive pieces. Positions run from 1 with no gaps. Splitting in SQL means the segments never depend on the order the parts arrived in. A Context Brain evidence row references `(item_id, position)`, so a segment is emptied by redaction and never deleted. See [context-brains.md](context-brains.md).
 
 ## Dedupe
 
