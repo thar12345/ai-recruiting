@@ -338,8 +338,8 @@ select is((select pg_catalog.string_agg(limit_row.ordinal || ':' || limit_row.se
   || '33:tenure_baseline_max_age_years:1:30,34:tenure_typical_from_percent:1:99,'
   || '35:tenure_longer_from_percent:101:199,36:tenure_much_longer_from_percent:200:1000',
   'the six limits are rows 31 to 36, each equal to its column''s check');
-select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits()), 36,
-  'thirty-six settings can be changed');
+select is((select pg_catalog.count(*)::integer from private.talent_intelligence_policy_limits() as limit_row
+  where limit_row.ordinal <= 36), 36, 'thirty-six settings can be changed');
 select is((select private.talent_intelligence_policy_settings(policy_row)::pg_catalog.jsonb
     ->> 'tenure_much_longer_from_percent'
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),

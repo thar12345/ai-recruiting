@@ -237,7 +237,9 @@ select is((select private.talent_intelligence_policy_settings(policy_row)::pg_ca
     - 'company_early_joiner_before_stage_rank' - 'tenure_baseline_min_company_stints'
     - 'tenure_baseline_min_size_band_stints' - 'tenure_baseline_max_age_years'
     - 'tenure_typical_from_percent' - 'tenure_longer_from_percent'
-    - 'tenure_much_longer_from_percent'
+    - 'tenure_much_longer_from_percent' - 'profile_refresh_stale_after_days'
+    - 'profile_refresh_min_interval_days' - 'profile_refresh_not_found_retry_days'
+    - 'profile_refresh_reserve_micro_usd' - 'profile_refresh_daily_limit_micro_usd'
   from app.talent_intelligence_policy_versions as policy_row where policy_row.version_number = 1),
   '{"manual_refresh_daily_limit": 3, "manual_refresh_max_companies": 500,
     "refresh_headcount_move_min_percent": 10, "refresh_headcount_move_min_people": 5,

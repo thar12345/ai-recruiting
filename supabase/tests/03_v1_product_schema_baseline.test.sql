@@ -207,6 +207,8 @@ values
   ('person_employment_stints'),
   ('person_highlights'),
   ('person_identifiers'),
+  ('person_moves'),
+  ('person_profile_refreshes'),
   ('person_profile_snapshots'),
   ('provider_campaign_control_requests'),
   ('provider_campaign_control_settlement_receipts'),
