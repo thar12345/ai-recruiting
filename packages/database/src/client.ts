@@ -175,6 +175,7 @@ import type {
   ClientCompanyStagePort,
   MarketCompanyAsOfWorkerPort,
   MarketCompanyEnrichmentWorkerPort,
+  OutcomeProjectionWorkerPort,
   PersonCareerFactsWorkerPort,
   PersonProfileRefreshMemberPort,
   PersonProfileRefreshWorkerPort,
@@ -374,6 +375,7 @@ import {
   createMarketCompanyEnrichmentRepository,
   createMarketCompanyTrackingRepository,
   createMarketRefreshRepository,
+  createOutcomeEventsRepository,
   createPersonCareerFactsRepository,
   createPersonProfileRefreshRepository,
   createTalentIntelligencePolicyRepository,
@@ -650,6 +652,7 @@ export interface Database
     MarketHeadcountBackfillWorkerPort,
     MarketCompanyAsOfWorkerPort,
     MarketCompanyEnrichmentWorkerPort,
+    OutcomeProjectionWorkerPort,
     PersonCareerFactsWorkerPort,
     PersonProfileRefreshMemberPort,
     PersonProfileRefreshWorkerPort,
@@ -1388,6 +1391,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const tenureBaselines = createTenureBaselineRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const outcomeEvents = createOutcomeEventsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -6579,6 +6586,24 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return tenureBaselines.loadTenureBaselines(...arguments_);
+    },
+    projectOutcomeEvents: async (
+      ...arguments_: Parameters<
+        OutcomeProjectionWorkerPort["projectOutcomeEvents"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeEvents.projectOutcomeEvents(...arguments_);
+    },
+    restampOutcomeEvents: async (
+      ...arguments_: Parameters<
+        OutcomeProjectionWorkerPort["restampOutcomeEvents"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeEvents.restampOutcomeEvents(...arguments_);
     },
     estimateMarketRefresh: async (
       ...arguments_: Parameters<MarketRefreshWebPort["estimateMarketRefresh"]>

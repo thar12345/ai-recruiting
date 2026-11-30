@@ -1016,6 +1016,8 @@ function databaseHandle(
     claimTenureBaselineGroups: vi.fn(),
     writeTenureBaselines: vi.fn(),
     loadTenureBaselines: vi.fn(),
+    projectOutcomeEvents: vi.fn(),
+    restampOutcomeEvents: vi.fn(),
     requestPersonProfileRefresh: vi.fn(),
     loadPersonProfileRefreshes: vi.fn(),
     requestPersonProfileRefreshForPoolMatch: vi.fn(),

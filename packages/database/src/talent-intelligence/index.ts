@@ -19,6 +19,10 @@ export {
   type MarketRefreshQueryExecutor,
 } from "./market-refresh-repository.ts";
 export {
+  createOutcomeEventsRepository,
+  type OutcomeEventsQueryExecutor,
+} from "./outcome-events-repository.ts";
+export {
   createPersonProfileRefreshRepository,
   type PersonProfileRefreshQueryExecutor,
 } from "./profile-refresh-repository.ts";
