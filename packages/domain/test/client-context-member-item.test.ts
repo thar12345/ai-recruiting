@@ -313,6 +313,32 @@ describe("uploaded Member files", () => {
     ).toBe("invalid_request");
   });
 
+  it.each([
+    ["missing bytes", { bytes: undefined }],
+    ["bytes that are not a byte array", { bytes: "Host: Welcome." }],
+    ["bytes that are a plain array", { bytes: [72, 105] }],
+    ["a missing file name", { filename: undefined }],
+    ["a file name that is not a string", { filename: 42 }],
+    ["a missing media type", { mediaType: undefined }],
+    ["a media type that is not a string", { mediaType: null }],
+  ])(
+    "answers %s as an unsupported file instead of throwing",
+    (_l, overrides) => {
+      expect(
+        refusalOf(
+          parseMemberContextUpload({
+            kind: "note",
+            title: "Kickoff call",
+            bytes: encoder.encode("Host: Welcome."),
+            filename: "kickoff.md",
+            mediaType: "text/markdown",
+            ...overrides,
+          }),
+        ),
+      ).toBe("unsupported_file");
+    },
+  );
+
   it("keeps the decoded text exactly, with its line endings", () => {
     expect(
       valueOf(

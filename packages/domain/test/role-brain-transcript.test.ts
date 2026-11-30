@@ -17,15 +17,35 @@ describe("Role Brain transcript parsing", () => {
     expect(Object.keys(transcriptUploadMediaTypes)).toStrictEqual([
       ...transcriptUploadExtensions,
     ]);
-    expect([...transcriptUploadMediaTypes[".md"]]).toStrictEqual([
+    expect(transcriptUploadMediaTypes[".md"]).toStrictEqual([
       "text/markdown",
       "text/plain",
     ]);
-    expect([...transcriptUploadMediaTypes[".txt"]]).toStrictEqual([
+    expect(transcriptUploadMediaTypes[".txt"]).toStrictEqual(["text/plain"]);
+    expect(transcriptUploadMediaTypes[".vtt"]).toStrictEqual(["text/vtt"]);
+    expect(Object.isFrozen(transcriptUploadMediaTypes)).toBe(true);
+  });
+
+  it("cannot be widened by an importer of the media type lists", () => {
+    for (const extension of transcriptUploadExtensions) {
+      const types = transcriptUploadMediaTypes[extension];
+      expect(Object.isFrozen(types)).toBe(true);
+      expect(() => (types as string[]).push("application/pdf")).toThrow(
+        TypeError,
+      );
+      expect(() => {
+        (types as string[])[0] = "application/pdf";
+      }).toThrow(TypeError);
+    }
+    expect(() => {
+      (transcriptUploadMediaTypes as Record<string, readonly string[]>)[
+        ".pdf"
+      ] = ["application/pdf"];
+    }).toThrow(TypeError);
+    expect(transcriptUploadMediaTypes[".md"]).toStrictEqual([
+      "text/markdown",
       "text/plain",
     ]);
-    expect([...transcriptUploadMediaTypes[".vtt"]]).toStrictEqual(["text/vtt"]);
-    expect(Object.isFrozen(transcriptUploadMediaTypes)).toBe(true);
   });
 
   it("normalizes CRLF, preserves stable one-based lines, and extracts speakers", async () => {

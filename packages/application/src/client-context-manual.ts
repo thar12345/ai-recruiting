@@ -97,8 +97,20 @@ function isUuid(value: unknown): value is string {
   return typeof value === "string" && uuidPattern.test(value);
 }
 
-function isActor(actor: OutreachActor): boolean {
-  return isUuid(actor.actorMemberId) && isUuid(actor.actorAuthUserId);
+function isActor(actor: unknown): boolean {
+  return (
+    typeof actor === "object" &&
+    actor !== null &&
+    isUuid(Reflect.get(actor, "actorMemberId")) &&
+    isUuid(Reflect.get(actor, "actorAuthUserId"))
+  );
+}
+
+/** One field of a source that came from a form, or undefined when it is not an object. */
+function sourceField(source: unknown, name: string): unknown {
+  return typeof source === "object" && source !== null
+    ? Reflect.get(source, name)
+    : undefined;
 }
 
 export type MemberContextItemSource =
@@ -141,19 +153,22 @@ export function addMemberContextItem(
     !isUuid(command.correlationId)
   )
     return Promise.resolve(invalidRequest);
+  const sourceKind = sourceField(command.source, "kind");
+  if (sourceKind !== "paste" && sourceKind !== "upload")
+    return Promise.resolve(invalidRequest);
   const parsed =
-    command.source.kind === "paste"
+    sourceKind === "paste"
       ? parseMemberContextPaste({
           kind: command.itemKind,
           title: command.title,
-          text: command.source.text,
+          text: sourceField(command.source, "text"),
         })
       : parseMemberContextUpload({
           kind: command.itemKind,
           title: command.title,
-          bytes: command.source.bytes,
-          filename: command.source.filename,
-          mediaType: command.source.mediaType,
+          bytes: sourceField(command.source, "bytes"),
+          filename: sourceField(command.source, "filename"),
+          mediaType: sourceField(command.source, "mediaType"),
         });
   if (!parsed.ok)
     return Promise.resolve(Object.freeze({ outcome: parsed.code }));

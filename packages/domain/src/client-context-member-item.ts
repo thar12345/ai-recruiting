@@ -72,12 +72,13 @@ export type MemberContextPasteInput = Readonly<{
   text: unknown;
 }>;
 
+/** Every field is checked at run time, because an upload reaches here from a form. */
 export type MemberContextUploadInput = Readonly<{
   kind: unknown;
   title: unknown;
-  bytes: Uint8Array;
-  filename: string;
-  mediaType: string;
+  bytes: unknown;
+  filename: unknown;
+  mediaType: unknown;
 }>;
 
 const maximumFilenameCharacters = 255;
@@ -141,10 +142,19 @@ export function parseMemberContextUpload(
   if (!isMemberContextItemKind(input.kind) || title === null) {
     return refusal("invalid_request");
   }
-  if (input.bytes.byteLength > memberContextItemMaximumBytes) {
+  const bytes: unknown = input.bytes;
+  const filename: unknown = input.filename;
+  const declaredType: unknown = input.mediaType;
+  if (
+    !(bytes instanceof Uint8Array) ||
+    typeof filename !== "string" ||
+    typeof declaredType !== "string"
+  ) {
+    return refusal("unsupported_file");
+  }
+  if (bytes.byteLength > memberContextItemMaximumBytes) {
     return refusal("too_large");
   }
-  const { filename } = input;
   if (
     filename === "" ||
     filename.length > maximumFilenameCharacters ||
@@ -161,14 +171,13 @@ export function parseMemberContextUpload(
     (candidate) => candidate === extension,
   );
   if (checkedExtension === undefined) return refusal("unsupported_file");
-  const mediaType =
-    input.mediaType.toLowerCase().split(";", 1)[0]?.trim() ?? "";
-  if (!transcriptUploadMediaTypes[checkedExtension].has(mediaType)) {
+  const mediaType = declaredType.toLowerCase().split(";", 1)[0]?.trim() ?? "";
+  if (!transcriptUploadMediaTypes[checkedExtension].includes(mediaType)) {
     return refusal("unsupported_file");
   }
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(input.bytes);
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return refusal("unsupported_file");
   }

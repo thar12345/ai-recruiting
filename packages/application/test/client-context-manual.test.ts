@@ -238,6 +238,71 @@ describe("adding a Member context item", () => {
     expect(manual.addMemberContextItem).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["no source", undefined],
+    ["a null source", null],
+    ["a source that is not an object", "paste"],
+    [
+      "a source of an unknown kind",
+      { kind: "link", url: "https://example.test" },
+    ],
+    ["a source without a kind", { text: pastedText }],
+  ])("refuses %s without throwing or calling the port", async (_l, source) => {
+    const manual = port();
+    expect(
+      await addMemberContextItem(
+        manual,
+        pasteCommand({ source: source as never }),
+      ),
+    ).toStrictEqual({ outcome: "invalid_request" });
+    expect(manual.addMemberContextItem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a missing actor", { actor: undefined }],
+    ["a null actor", { actor: null }],
+  ])("refuses %s without throwing", async (_l, overrides) => {
+    const manual = port();
+    expect(
+      await addMemberContextItem(
+        manual,
+        pasteCommand(
+          overrides as unknown as Partial<AddMemberContextItemCommand>,
+        ),
+      ),
+    ).toStrictEqual({ outcome: "invalid_request" });
+    expect(manual.addMemberContextItem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing bytes", { bytes: undefined }],
+    ["bytes that are not a byte array", { bytes: "Host: Welcome." }],
+    ["a missing file name", { filename: undefined }],
+    ["a file name that is not a string", { filename: 7 }],
+    ["a missing media type", { mediaType: undefined }],
+    ["a media type that is not a string", { mediaType: {} }],
+  ])(
+    "answers an upload with %s as an unsupported file without throwing",
+    async (_l, overrides) => {
+      const manual = port();
+      expect(
+        await addMemberContextItem(manual, uploadCommand(overrides as never)),
+      ).toStrictEqual({ outcome: "unsupported_file" });
+      expect(manual.addMemberContextItem).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a paste whose text field is missing", async () => {
+    const manual = port();
+    expect(
+      await addMemberContextItem(
+        manual,
+        pasteCommand({ source: { kind: "paste" } as never }),
+      ),
+    ).toStrictEqual({ outcome: "invalid_request" });
+    expect(manual.addMemberContextItem).not.toHaveBeenCalled();
+  });
+
   it("passes every door answer through unchanged", async () => {
     for (const result of [
       { outcome: "not_found" },
