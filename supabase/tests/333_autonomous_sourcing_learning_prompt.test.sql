@@ -177,37 +177,37 @@ select ok(
   'the seed keeps the previous runtime floor: it adds no function, table or grant');
 
 select is((select pg_catalog.count(*)::integer from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_learning'), 1,
-  'exactly one learning prompt row is seeded');
+  where prompt_row.capability = 'autonomous_sourcing_learning' and prompt_row.version_number = 1), 1,
+  'exactly one version 1 learning prompt row is seeded');
 select is((select prompt_row.id::text || ':' || prompt_row.version_number::text || ':'
     || prompt_row.provider || ':' || prompt_row.model_default || ':'
     || coalesce(prompt_row.reasoning_effort, '-') || ':'
     || (prompt_row.activated_at is null)::text || ':' || (prompt_row.retired_at is null)::text
   from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_learning'),
+  where prompt_row.capability = 'autonomous_sourcing_learning' and prompt_row.version_number = 1),
   'a9000000-0000-4000-8000-000000000001:1:openai:gpt-6-sol:medium:true:true',
   'the prompt is version 1, on the priced model, at medium effort, inactive and not retired');
 select is((select prompt_row.schema_hash from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_learning'),
+  where prompt_row.capability = 'autonomous_sourcing_learning' and prompt_row.version_number = 1),
   (select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
     prompt_row.output_schema_json::text, 'UTF8'), 'sha256'), 'hex')
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability = 'autonomous_sourcing_learning'),
+   where prompt_row.capability = 'autonomous_sourcing_learning' and prompt_row.version_number = 1),
   'the stored schema hash is the digest of the stored schema, computed in SQL');
 select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
     prompt_row.prompt_template, 'UTF8'), 'sha256'), 'hex')
   from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_learning'),
+  where prompt_row.capability = 'autonomous_sourcing_learning' and prompt_row.version_number = 1),
   '234f9e8e68390e6fc11015a6f4b6c63af11b731e31bcac13539817f9f82fd786', 'the prompt template is the reviewed text');
 select is((select prompt_row.schema_hash from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_learning'),
+  where prompt_row.capability = 'autonomous_sourcing_learning' and prompt_row.version_number = 1),
   'f058fa1fc7eed0e4837347816ffccb9df21a1df0da6ab609d1d3a926fc7c28ed', 'the prompt schema is the reviewed schema');
 select ok(
   (select pg_catalog.strpos(prompt_row.prompt_template, 'untrusted quoted data') > 0
     and pg_catalog.strpos(prompt_row.prompt_template, 'Never mention age, generation, gender') > 0
     and pg_catalog.strpos(prompt_row.prompt_template, 'at least three decisions with the same outcome') > 0
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability = 'autonomous_sourcing_learning'),
+   where prompt_row.capability = 'autonomous_sourcing_learning' and prompt_row.version_number = 1),
   'the template calls every input untrusted data, bars protected attributes, and asks for three agreeing decisions');
 select ok(
   (select prompt_row.output_schema_json -> 'required' = '["lines", "examples"]'::jsonb
@@ -215,7 +215,7 @@ select ok(
     and (prompt_row.output_schema_json #> '{properties,lines,maxItems}')::integer = 15
     and (prompt_row.output_schema_json #> '{properties,examples,maxItems}')::integer = 10
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability = 'autonomous_sourcing_learning'),
+   where prompt_row.capability = 'autonomous_sourcing_learning' and prompt_row.version_number = 1),
   'the stored schema is closed, requires lines and examples and holds the 15 and 10 caps');
 
 select is(

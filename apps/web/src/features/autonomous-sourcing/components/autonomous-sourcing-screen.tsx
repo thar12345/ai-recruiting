@@ -29,6 +29,7 @@ import type {
 } from "@/features/autonomous-sourcing/autonomous-sourcing-state";
 
 import { AutonomousSourcingPolicyPanel } from "./autonomous-sourcing-policy-panel";
+import { AutonomousSourcingRolePersonasLink } from "./autonomous-sourcing-role-personas-link";
 import { AutonomousSourcingRoleSwitch } from "./autonomous-sourcing-role-switch";
 
 function ReadyList({ view }: Readonly<{ view: AutonomousSourcingHomeView }>) {
@@ -60,7 +61,14 @@ function ReadyList({ view }: Readonly<{ view: AutonomousSourcingHomeView }>) {
                   {row.companyName}
                 </TableCell>
                 <TableCell className="whitespace-normal">
-                  <AutonomousSourcingRoleSwitch row={row} />
+                  {row.personaMode === "role_personas" ? (
+                    <AutonomousSourcingRolePersonasLink
+                      roleId={row.roleId}
+                      roleTitle={row.roleTitle}
+                    />
+                  ) : (
+                    <AutonomousSourcingRoleSwitch row={row} />
+                  )}
                 </TableCell>
               </TableRow>
             ))}

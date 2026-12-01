@@ -22,7 +22,7 @@ function withChanges(changes: Record<string, unknown>) {
 }
 
 describe("autonomous sourcing policy catalogue", () => {
-  it("lists the thirty-seven policy columns once each, in column order", () => {
+  it("lists the fifty-five policy columns once each, in column order", () => {
     expect(autonomousSourcingPolicySettingKeys).toEqual([
       "cycle_cap_micro_usd",
       "monthly_role_cap_micro_usd",
@@ -61,15 +61,33 @@ describe("autonomous sourcing policy catalogue", () => {
       "market_fit_min_headcount",
       "market_fit_headcount_max_age_days",
       "low_approval_cycle_count",
+      "personas_per_role_max",
+      "persona_source_companies_max",
+      "persona_company_pool",
+      "searches_per_cycle_max",
+      "profiles_per_search",
+      "market_searches_per_persona",
+      "market_spend_share_max_percent",
+      "search_min_new_percent",
+      "search_cooldown_days",
+      "judged_per_cycle_max",
+      "persona_retire_min_decisions",
+      "persona_retire_max_approval_percent",
+      "unverifiable_must_have_percent",
+      "unverifiable_must_have_min_judged",
+      "review_undo_hours",
+      "learning_outcome_weight_percent",
+      "autostart_roles_created_from",
+      "move_read_enabled",
     ]);
-    expect(new Set(autonomousSourcingPolicySettingKeys).size).toBe(37);
+    expect(new Set(autonomousSourcingPolicySettingKeys).size).toBe(55);
   });
 
   it("gives every setting a known group, unit, effect time and ticket", () => {
     for (const setting of autonomousSourcingPolicySettings) {
       expect(autonomousSourcingPolicyGroups).toContain(setting.group);
       expect(autonomousSourcingPolicyAppliesAt).toContain(setting.appliesAt);
-      expect(setting.ticket).toMatch(/^PRO-6[0-9]{2}$/u);
+      expect(setting.ticket).toMatch(/^PRO-[0-9]{3}$/u);
       if (setting.kind === "integer") {
         expect(autonomousSourcingPolicyUnits).toContain(setting.unit);
       }
@@ -79,6 +97,53 @@ describe("autonomous sourcing policy catalogue", () => {
         .filter((setting) => setting.group === "signal_fades")
         .map((setting) => setting.key),
     ).toEqual(["market_signal_rules_json"]);
+    expect(
+      autonomousSourcingPolicySettings
+        .filter((setting) => setting.group === "role_personas")
+        .map((setting) => setting.key),
+    ).toEqual(autonomousSourcingPolicySettingKeys.slice(37));
+  });
+
+  it("holds the numbers of the persona mode, the go-live date unset and the willingness step on", () => {
+    expect(
+      Object.fromEntries(
+        autonomousSourcingPolicySettings
+          .filter((setting) => setting.group === "role_personas")
+          .map((setting) => [
+            setting.key,
+            setting.kind === "integer"
+              ? [
+                  setting.default,
+                  setting.minimum,
+                  setting.maximum,
+                  setting.unit,
+                  setting.appliesAt,
+                ]
+              : [setting.kind, setting.default, setting.appliesAt],
+          ]),
+      ),
+    ).toEqual({
+      personas_per_role_max: [15, 1, 30, "count", "next_cycle"],
+      persona_source_companies_max: [12, 1, 50, "count", "next_cycle"],
+      persona_company_pool: [40, 1, 200, "count", "next_cycle"],
+      searches_per_cycle_max: [40, 1, 200, "count", "next_cycle"],
+      profiles_per_search: [50, 1, 100, "count", "next_cycle"],
+      market_searches_per_persona: [1, 0, 5, "count", "next_cycle"],
+      market_spend_share_max_percent: [25, 0, 100, "percent", "next_cycle"],
+      search_min_new_percent: [10, 0, 100, "percent", "next_cycle"],
+      search_cooldown_days: [30, 1, 365, "days", "next_cycle"],
+      judged_per_cycle_max: [200, 1, 1000, "count", "next_cycle"],
+      persona_retire_min_decisions: [15, 1, 1000, "count", "next_cycle"],
+      persona_retire_max_approval_percent: [5, 0, 100, "percent", "next_cycle"],
+      unverifiable_must_have_percent: [70, 1, 100, "percent", "next_scan"],
+      unverifiable_must_have_min_judged: [30, 1, 1000, "count", "next_scan"],
+      review_undo_hours: [24, 1, 168, "hours", "at_once"],
+      learning_outcome_weight_percent: [50, 0, 100, "percent", "next_sweep"],
+      autostart_roles_created_from: ["date", null, "next_sweep"],
+      move_read_enabled: ["switch", true, "next_cycle"],
+    });
+    expect(defaults.autostart_roles_created_from).toBeNull();
+    expect(defaults.move_read_enabled).toBe(true);
   });
 
   it("keeps every default inside its limits, and the defaults pass every check", () => {
@@ -206,6 +271,107 @@ describe("autonomous sourcing policy catalogue", () => {
         maximum: 10,
       },
     ]);
+  });
+});
+
+describe("the switch and date settings", () => {
+  it("accepts a boolean for a switch and refuses anything else with the code and no limits", () => {
+    for (const value of [true, false]) {
+      expect(
+        checkAutonomousSourcingPolicySettings(
+          withChanges({ move_read_enabled: value }),
+        ),
+      ).toEqual([]);
+    }
+    for (const value of [0, 1, "true", "on", null, [true], {}]) {
+      expect(
+        checkAutonomousSourcingPolicySettings(
+          withChanges({ move_read_enabled: value }),
+        ),
+      ).toEqual([
+        {
+          setting: "move_read_enabled",
+          code: "not_a_boolean",
+          minimum: null,
+          maximum: null,
+        },
+      ]);
+    }
+  });
+
+  it("accepts null or a real ISO day for a date and refuses anything else", () => {
+    for (const value of [null, "2026-12-01", "2028-02-29", "0001-01-01"]) {
+      expect(
+        checkAutonomousSourcingPolicySettings(
+          withChanges({ autostart_roles_created_from: value }),
+        ),
+      ).toEqual([]);
+    }
+    for (const value of [
+      "2026-02-30",
+      "2027-02-29",
+      "2026-13-01",
+      "2026-00-10",
+      "2026-04-31",
+      "0000-01-01",
+      "2026-1-01",
+      "2026-12-01T00:00:00Z",
+      " 2026-12-01",
+      "tomorrow",
+      "",
+      20261201,
+      true,
+      {},
+    ]) {
+      expect(
+        checkAutonomousSourcingPolicySettings(
+          withChanges({ autostart_roles_created_from: value }),
+        ),
+      ).toEqual([
+        {
+          setting: "autostart_roles_created_from",
+          code: "not_a_date",
+          minimum: null,
+          maximum: null,
+        },
+      ]);
+    }
+  });
+
+  it("names a missing switch or date only when the document must be complete", () => {
+    const incomplete: Record<string, unknown> = { ...defaults };
+    delete incomplete.move_read_enabled;
+    delete incomplete.autostart_roles_created_from;
+    expect(
+      checkAutonomousSourcingPolicySettings(incomplete).map(
+        (problem) => problem.setting,
+      ),
+    ).toEqual(["autostart_roles_created_from", "move_read_enabled"]);
+    expect(
+      checkAutonomousSourcingPolicySettings(incomplete, { complete: false }),
+    ).toEqual([]);
+  });
+
+  it("tells a changed date and a changed switch from an unchanged one", () => {
+    expect(
+      diffAutonomousSourcingPolicy(defaults, {
+        autostart_roles_created_from: null,
+        move_read_enabled: true,
+      }).changedKeys,
+    ).toEqual([]);
+    expect(
+      diffAutonomousSourcingPolicy(defaults, {
+        autostart_roles_created_from: "2026-12-01",
+        move_read_enabled: false,
+      }).changedKeys,
+    ).toEqual(["autostart_roles_created_from", "move_read_enabled"]);
+  });
+
+  it("names the two new problem codes", () => {
+    expect(autonomousSourcingPolicyProblemCodes).toContain("not_a_boolean");
+    expect(autonomousSourcingPolicyProblemCodes).toContain("not_a_date");
+    expect(autonomousSourcingPolicyUnits).toContain("hours");
+    expect(autonomousSourcingPolicyGroups).toContain("role_personas");
   });
 });
 
@@ -556,6 +722,8 @@ describe("checkAutonomousSourcingPolicySettings", () => {
       "backfill_limit_above_market_cap",
       "reserve_above_market_cap",
       "market_targets_per_cycle_above_max",
+      "not_a_boolean",
+      "not_a_date",
     ]);
   });
 });

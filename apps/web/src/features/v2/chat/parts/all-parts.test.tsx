@@ -6,7 +6,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 
 import { V2ChatPart } from "./chat-part";
 import { v2ChatPartKinds } from "./kinds";
-import { recordingV2ChatPartActions } from "./recording-actions";
+import { recordingV2ChatPartActions } from "./action-recorder";
 
 const { actions } = recordingV2ChatPartActions();
 

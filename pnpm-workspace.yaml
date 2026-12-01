@@ -72,10 +72,13 @@ overrides:
   # Inngest's host metrics pull systeminformation below the fixes for
   # GHSA-3f7j-7jwc-fxfj, GHSA-7648-jmwf-vw7j, and GHSA-4vjg-vx72-qq4g.
   "systeminformation@>=5.0.0 <5.33.16": "5.33.16"
-  # GHSA-3g3m-2fjr-6pw4 fixes traversal continuing after cancellation.
-  "glob@>=9.0.0 <14.0.2": "14.0.2"
+  # GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c fix traversal cancellation
+  # and unbounded brace expansion in ignore patterns.
+  "glob@>=9.0.0 <14.0.6": "14.0.6"
   # GHSA-g3hv-75wg-m249 fixes optimizer amplification in modern minimatch.
   "minimatch@>=9.0.0 <11.0.1": "11.0.1"
+  # GHSA-ghv9-86vm-4v8m fixes Windows batch argument escaping.
+  "cross-spawn@>=7.0.0 <7.1.0": "7.1.0"
   # The Playwright MCP server ships against a prerelease Playwright with its own
   # Chromium build. Pinning it to the browser suite's Playwright lets agents drive
   # the Chromium that `pnpm test:e2e:install` already installs.

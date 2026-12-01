@@ -55,6 +55,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "TRIAGE_INBOX_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
   "TRIAGE_REPLY_SEND_ENABLED",
+  "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_SIGNING_SECRET",
   "HEYREACH_WORKSPACE_ID",
@@ -98,6 +99,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "CONTACT_ENRICHMENT_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
   "TRIAGE_REPLY_SEND_ENABLED",
+  "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -118,6 +120,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "SLACK_CORE_MEMBER_USER_IDS",
   "SLACK_INTERESTED_REPLY_CHANNEL_ID",
   "SLACK_BOOKING_ALERT_CHANNEL_ID",
+  "SLACK_SEARCH_REQUEST_CHANNEL_ID",
   "SLACK_SIGNING_SECRET",
   "CALCOM_TOKEN_ENCRYPTION_KEY",
   "CALCOM_OAUTH_CLIENT_ID",
@@ -152,6 +155,7 @@ const webServerSchema = z.object({
   TRIAGE_INBOX_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
+  AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: optionalEnabledSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   HEYREACH_WORKSPACE_ID: z.preprocess(
@@ -197,6 +201,7 @@ const workflowsSchema = z.object({
   CONTACT_ENRICHMENT_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
+  AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -223,6 +228,7 @@ const workflowsSchema = z.object({
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
   SLACK_INTERESTED_REPLY_CHANNEL_ID: optionalStringSchema,
   SLACK_BOOKING_ALERT_CHANNEL_ID: optionalStringSchema,
+  SLACK_SEARCH_REQUEST_CHANNEL_ID: optionalStringSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   CALCOM_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
   CALCOM_OAUTH_CLIENT_ID: optionalStringSchema,
@@ -282,6 +288,12 @@ export interface WebServerConfig {
    * `reply_send_disabled` while it is off.
    */
   readonly triageReplySendEnabled: boolean;
+  /**
+   * Exact-`1` `AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED`, the same switch the workers read. While it
+   * is off the move of a Role to the `role_personas` persona mode is refused before the database is
+   * reached.
+   */
+  readonly autonomousSourcingRolePersonasEnabled: boolean;
   /**
    * Exact-`1` `SLACK_CLIENT_APPROVAL_ENABLED`, the same switch the workers
    * read. With it on, web must hold both `SLACK_SIGNING_SECRET` for the
@@ -369,6 +381,11 @@ export interface WorkflowsConfig
    * otherwise neither claims a send nor reads provider history.
    */
   readonly triageReplySendEnabled: boolean;
+  /**
+   * Exact-`1` `AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED`, the same switch web reads. No worker job
+   * reads it yet.
+   */
+  readonly autonomousSourcingRolePersonasEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -431,6 +448,8 @@ export interface WorkflowsConfig
    * skipped and nothing is sent; it needs `SLACK_BOT_TOKEN`.
    */
   readonly slackBookingAlertChannelId?: string;
+  /** Private internal Slack channel for public landing-page requests. */
+  readonly slackSearchRequestChannelId?: string;
   readonly slackSigningSecret?: string;
   /**
    * `CALCOM_TOKEN_ENCRYPTION_KEY`: 32 bytes in base64, the AES-256-GCM key
@@ -759,6 +778,8 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     TRIAGE_INBOX_ENABLED: environment.TRIAGE_INBOX_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
+    AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED:
+      environment.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     HEYREACH_WORKSPACE_ID: environment.HEYREACH_WORKSPACE_ID,
@@ -923,6 +944,8 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     triageInboxEnabled: parsed.TRIAGE_INBOX_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",
+    autonomousSourcingRolePersonasEnabled:
+      parsed.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED === "1",
     slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
@@ -986,6 +1009,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     CONTACT_ENRICHMENT_ENABLED: environment.CONTACT_ENRICHMENT_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
+    AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED:
+      environment.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -1007,6 +1032,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     SLACK_INTERESTED_REPLY_CHANNEL_ID:
       environment.SLACK_INTERESTED_REPLY_CHANNEL_ID,
     SLACK_BOOKING_ALERT_CHANNEL_ID: environment.SLACK_BOOKING_ALERT_CHANNEL_ID,
+    SLACK_SEARCH_REQUEST_CHANNEL_ID:
+      environment.SLACK_SEARCH_REQUEST_CHANNEL_ID,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     CALCOM_TOKEN_ENCRYPTION_KEY: environment.CALCOM_TOKEN_ENCRYPTION_KEY,
     CALCOM_OAUTH_CLIENT_ID: environment.CALCOM_OAUTH_CLIENT_ID,
@@ -1060,6 +1087,16 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (
+    parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID !== undefined &&
+    !/^[CG][A-Z0-9]{1,31}$/u.test(parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID)
+  )
+    issues.push(
+      configIssue(
+        "SLACK_SEARCH_REQUEST_CHANNEL_ID",
+        "must be a Slack channel ID",
+      ),
+    );
 
   validateCommonRuntime(
     parsed.APP_ENV,
@@ -1255,6 +1292,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     contactEnrichmentEnabled: parsed.CONTACT_ENRICHMENT_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",
+    autonomousSourcingRolePersonasEnabled:
+      parsed.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined
@@ -1281,6 +1320,11 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.SLACK_BOOKING_ALERT_CHANNEL_ID === undefined
       ? {}
       : { slackBookingAlertChannelId: parsed.SLACK_BOOKING_ALERT_CHANNEL_ID }),
+    ...(parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID === undefined
+      ? {}
+      : {
+          slackSearchRequestChannelId: parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID,
+        }),
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
       : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),
