@@ -1,8 +1,8 @@
 export const MIN_SCHEMA_REVISION = "20260828111059" as const;
-export const MAX_SCHEMA_REVISION = "20261129141801" as const;
-export const MINIMUM_RUNTIME_SCHEMA_REVISION = "20261127081500" as const;
-export const WEB_MIN_SCHEMA_REVISION = "20261129120139" as const;
-export const WORKER_MIN_SCHEMA_REVISION = "20261129141801" as const;
+export const MAX_SCHEMA_REVISION = "20261130133842" as const;
+export const MINIMUM_RUNTIME_SCHEMA_REVISION = "20261130074140" as const;
+export const WEB_MIN_SCHEMA_REVISION = "20261130133841" as const;
+export const WORKER_MIN_SCHEMA_REVISION = "20261130133842" as const;
 
 export interface DatabaseSchemaState {
   readonly currentRevision: string | null;

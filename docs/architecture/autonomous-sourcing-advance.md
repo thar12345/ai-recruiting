@@ -6,7 +6,11 @@ cycle. A cycle starts when enough of the last one is decided, and a Member can s
 one sooner after a batch of decisions. Two of the six pauses can be resumed by a
 Member. The switch and the policy row are in
 [autonomous-sourcing.md](autonomous-sourcing.md), the cycle it opens in
-[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
+[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md). The visit does not see a `role_personas` Role:
+a second cron starts new ones and opens their first round, see
+[autonomous-sourcing-auto-start.md](autonomous-sourcing-auto-start.md), and a third visits them and opens the next
+round. A Member's pause and a weekly approval target hold the next round of either mode, see
+[autonomous-sourcing-next-round.md](autonomous-sourcing-next-round.md).
 
 ## Flow
 
@@ -17,7 +21,7 @@ Member. The switch and the policy row are in
    `apps/workflows/src/inngest/advance-autonomous-sourcing.ts`.
 2. `advanceAutonomousSourcing` in `packages/application/src/autonomous-sourcing-advance.ts`
    calls `private.list_autonomous_sourcing_roles_to_advance`, which lists the switched-on
-   Roles in id order, at most 500, and then calls `private.advance_autonomous_sourcing_role`
+   Roles in the `per_company` persona mode in id order, at most 500, and then calls `private.advance_autonomous_sourcing_role`
    once per Role. Each call is its own transaction, so one Role's error is counted and
    logged by Role id and error class and the sweep goes on.
 3. The visit takes the Company for share, the Role for no key update, the Role Brain, the
@@ -35,7 +39,7 @@ Member. The switch and the policy row are in
 ## States
 
 `private.autonomous_sourcing_advance_state` is the one decision. The cron reads it under
-the Role's locks. `private.load_autonomous_sourcing_advance` reads it without them for the
+the Role's locks. `private.load_autonomous_sourcing_advance_v3` reads it without them for the
 Role page. `decideAutonomousSourcingAdvance` in
 `packages/domain/src/autonomous-sourcing/cycle-triggers.ts` holds the same order.
 
@@ -67,8 +71,12 @@ learnings already in force.
 
 ## Pauses
 
-The reasons are the six codes of `autonomous_sourcing_settings_pause_reason_check`. The first
-that holds is stored. The visit rewrites a stored pause only when the reason changes, with a
+The reasons are the eight codes of `autonomous_sourcing_settings_pause_reason_check`, and the
+domain lists them in precedence order in `packages/domain/src/autonomous-sourcing/cycle-triggers.ts`.
+Six are produced by the decision below. `member_paused` and `weekly_target_met` are holds that are computed and
+never stored, so nothing writes them and the table leaves them out. The cycle gate answers `paused` for them, see
+[autonomous-sourcing-next-round.md](autonomous-sourcing-next-round.md).
+The first that holds is stored. The visit rewrites a stored pause only when the reason changes, with a
 new lock version and one `autonomous_sourcing.paused` audit row. A stored pause whose cause
 is gone is cleared with one `autonomous_sourcing.unpaused` row.
 
@@ -80,6 +88,9 @@ is gone is cleared with one `autonomous_sourcing.unpaused` row.
 | 4          | `targets_exhausted`       | No queued company, none still to look up, no market company a cycle could add and no approved Role Brain company no cycle has read. | A company is queued, pinned, or approved in. | No     |
 | 5          | `queue_full`              | More results wait for a decision than `pause_queue_undecided_max`, over every cycle of the Role.                                    | The queue is back at the limit.              | Yes    |
 | 6          | `low_approval`            | The `low_approval_cycle_count` newest counted ended cycles, two by default, are all low approval.                                   | One of them stops being low approval.        | Yes    |
+
+Resume of a stored pause never lifts either hold. A cycle trigger has a fourth value, `auto_start`, which nothing writes
+either, so `start` decisions carry only `switch_on` or `threshold`.
 
 The cap door `private.set_autonomous_sourcing_monthly_cap` applies this same decision after it
 writes a Member's cap, under the switch's locks: a cap below the month's spend writes
@@ -109,11 +120,13 @@ passes. `private.autonomous_sourcing_cycle_review_counts` counts one cycle:
 | Count      | Definition                                                                                                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | waiting    | `private.autonomous_sourcing_waiting_results`: the results a Member can decide now, by the review queue's rule, the reject sample included. |
-| decided    | Current decisions on the cycle's results, the sample included. A decision a later one supersedes is not counted.                            |
+| decided    | Current answers on the cycle's results, the sample included. A decision a later one supersedes is not counted, and neither is an undo.      |
 | non-sample | The same without the sample, and the approvals among them. These feed the low approval rule.                                                |
 
 A person who is suppressed or in the pipeline, a redacted profile and a company an exclusion
-covers leave the waiting count and the denominator. The waiting count equals the review
+covers leave the waiting count and the denominator. The candidacy an undone approval closed
+does not count as the pipeline, so that card waits again; see
+[autonomous-sourcing-one-click-review.md](autonomous-sourcing-one-click-review.md). The waiting count equals the review
 queue's `waitingCount`. `private.autonomous_sourcing_cycle_decided_share` returns the same
 numbers to the learning trigger, so one definition serves both.
 
@@ -125,7 +138,7 @@ start gate's reason, then `too_few_decisions`, then `waiting_for_learning`, and 
 nothing. A request that passes reaches the first door, which stays the one writer of a
 manual cycle.
 
-- `too_few_decisions` holds when fewer current decisions, the sample included, were made since
+- `too_few_decisions` holds when fewer current answers, the sample included, were made since
   the newest cycle was created than `decision_batch_min`. It does not apply before the first
   cycle since the switch, so a Member can start the first one.
 - The button reads Start cycle until a cycle has run since the switch, then Run next cycle now.
@@ -168,13 +181,13 @@ and policy defaults equal to the domain file. The vector file is run by TypeScri
 
 ## Doors and authority
 
-| Door                                                | Runtime | Purpose                                                                                 |
-| --------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
-| `private.list_autonomous_sourcing_roles_to_advance` | worker  | The switched-on Roles, no lock.                                                         |
-| `private.advance_autonomous_sourcing_role`          | worker  | One visit. Outcomes `started`, `paused`, `waiting`, `not_enabled`, `busy`, `not_found`. |
-| `private.load_autonomous_sourcing_advance`          | web     | The Role page's read. Outcomes `loaded`, `actor_forbidden`, `role_not_found`.           |
-| `private.request_autonomous_sourcing_cycle_v2`      | web     | Run next cycle now.                                                                     |
-| `private.resume_autonomous_sourcing`                | web     | Resume.                                                                                 |
+| Door                                                | Runtime | Purpose                                                                                                      |
+| --------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `private.list_autonomous_sourcing_roles_to_advance` | worker  | The switched-on `per_company` Roles, no lock.                                                                |
+| `private.advance_autonomous_sourcing_role`          | worker  | One visit. Outcomes `started`, `paused`, `waiting`, `not_enabled`, `busy`, `not_found`.                      |
+| `private.load_autonomous_sourcing_advance_v3`       | web     | The Role page's read with a hold shown as the pause. Outcomes `loaded`, `actor_forbidden`, `role_not_found`. |
+| `private.request_autonomous_sourcing_cycle_v2`      | web     | Run next cycle now.                                                                                          |
+| `private.resume_autonomous_sourcing`                | web     | Resume.                                                                                                      |
 
 The helpers have no grant. The first request door keeps its grant and has no decision
 threshold. Audit rows, events and step outputs carry ids, codes and counts. The Role page

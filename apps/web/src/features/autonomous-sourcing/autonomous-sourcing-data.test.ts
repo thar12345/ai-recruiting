@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadAutonomousSourcingHome: vi.fn(),
+  loadAutonomousSourcingPersonaModes: vi.fn(),
   loadWebServerConfig: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
@@ -54,6 +55,12 @@ describe("loadAutonomousSourcingHomeData", () => {
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
       loadAutonomousSourcingHome: mocks.loadAutonomousSourcingHome,
+      loadAutonomousSourcingPersonaModes:
+        mocks.loadAutonomousSourcingPersonaModes,
+    });
+    mocks.loadAutonomousSourcingPersonaModes.mockResolvedValue({
+      modes: new Map([[role.roleId, "per_company"]]),
+      outcome: "loaded",
     });
     mocks.close.mockResolvedValue(undefined);
   });
@@ -72,6 +79,7 @@ describe("loadAutonomousSourcingHomeData", () => {
             companyName: "Alpha Co",
             enabled: true,
             lockVersion: "3",
+            personaMode: "per_company",
             readiness: "ready",
             roleId: role.roleId,
             roleTitle: "Staff Engineer",
@@ -84,11 +92,84 @@ describe("loadAutonomousSourcingHomeData", () => {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
     });
+    expect(
+      mocks.loadAutonomousSourcingPersonaModes,
+    ).toHaveBeenCalledExactlyOnceWith(
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      [role.roleId],
+    );
     expect(mocks.createDatabase).toHaveBeenCalledExactlyOnceWith(
       "postgresql://synthetic-only",
       { runtime: "web" },
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reads the persona mode of every listed Role and carries it to its row", async () => {
+    const other = {
+      ...role,
+      roleId: "00000000-0000-4000-8000-000000000202",
+      roleTitle: "Designer",
+    };
+    mocks.loadAutonomousSourcingHome.mockResolvedValue({
+      home: { policy, roles: [role, other], truncated: false },
+      outcome: "loaded",
+    });
+    mocks.loadAutonomousSourcingPersonaModes.mockResolvedValue({
+      modes: new Map([
+        [role.roleId, "per_company"],
+        [other.roleId, "role_personas"],
+      ]),
+      outcome: "loaded",
+    });
+
+    await expect(loadAutonomousSourcingHomeData()).resolves.toMatchObject({
+      status: "ready",
+      view: {
+        rows: [
+          { personaMode: "per_company", roleId: role.roleId },
+          { personaMode: "role_personas", roleId: other.roleId },
+        ],
+      },
+    });
+    expect(mocks.loadAutonomousSourcingPersonaModes.mock.calls[0]![1]).toEqual([
+      role.roleId,
+      other.roleId,
+    ]);
+  });
+
+  it("reports the list as unavailable when a mode cannot be read, so no switch is drawn blind", async () => {
+    mocks.loadAutonomousSourcingHome.mockResolvedValue({
+      home: { policy, roles: [role], truncated: false },
+      outcome: "loaded",
+    });
+    for (const answer of [
+      { outcome: "actor_forbidden" },
+      { outcome: "invalid_request" },
+      { modes: new Map(), outcome: "loaded" },
+    ]) {
+      mocks.loadAutonomousSourcingPersonaModes.mockResolvedValueOnce(answer);
+      await expect(loadAutonomousSourcingHomeData()).resolves.toEqual({
+        status: "unavailable",
+      });
+    }
+    mocks.loadAutonomousSourcingPersonaModes.mockRejectedValueOnce(
+      new Error("down"),
+    );
+    await expect(loadAutonomousSourcingHomeData()).resolves.toEqual({
+      status: "unavailable",
+    });
+    expect(mocks.close).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not read modes for an empty list", async () => {
+    mocks.loadAutonomousSourcingHome.mockResolvedValue({
+      home: { policy, roles: [], truncated: false },
+      outcome: "loaded",
+    });
+
+    await loadAutonomousSourcingHomeData();
+    expect(mocks.loadAutonomousSourcingPersonaModes).not.toHaveBeenCalled();
   });
 
   it("reports no active Roles as empty, not unavailable", async () => {

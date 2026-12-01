@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "undoWindow": [
+    {
+      "name": "one second inside the 24 hour window",
+      "decidedAt": "2026-11-30T12:00:00Z",
+      "undoHours": 24,
+      "now": "2026-12-01T11:59:59Z",
+      "expected": true
+    },
+    {
+      "name": "exactly at the bound the window is closed",
+      "decidedAt": "2026-11-30T12:00:00Z",
+      "undoHours": 24,
+      "now": "2026-12-01T12:00:00Z",
+      "expected": false
+    },
+    {
+      "name": "one second past the bound",
+      "decidedAt": "2026-11-30T12:00:00Z",
+      "undoHours": 24,
+      "now": "2026-12-01T12:00:01Z",
+      "expected": false
+    },
+    {
+      "name": "the same instant as the decision",
+      "decidedAt": "2026-11-30T12:00:00Z",
+      "undoHours": 24,
+      "now": "2026-11-30T12:00:00Z",
+      "expected": true
+    },
+    {
+      "name": "a one hour policy, inside",
+      "decidedAt": "2026-11-30T12:00:00Z",
+      "undoHours": 1,
+      "now": "2026-11-30T12:59:59Z",
+      "expected": true
+    },
+    {
+      "name": "a one hour policy, at the bound",
+      "decidedAt": "2026-11-30T12:00:00Z",
+      "undoHours": 1,
+      "now": "2026-11-30T13:00:00Z",
+      "expected": false
+    },
+    {
+      "name": "a 168 hour policy, inside the last second",
+      "decidedAt": "2026-11-30T12:00:00Z",
+      "undoHours": 168,
+      "now": "2026-12-07T11:59:59Z",
+      "expected": true
+    },
+    {
+      "name": "a 168 hour policy, at the bound",
+      "decidedAt": "2026-11-30T12:00:00Z",
+      "undoHours": 168,
+      "now": "2026-12-07T12:00:00Z",
+      "expected": false
+    },
+    {
+      "name": "a decision time in the future is still open",
+      "decidedAt": "2026-12-01T12:00:00Z",
+      "undoHours": 24,
+      "now": "2026-11-30T12:00:00Z",
+      "expected": true
+    },
+    {
+      "name": "the window runs across a spring clock change on elapsed hours",
+      "decidedAt": "2026-03-07T12:00:00Z",
+      "undoHours": 24,
+      "now": "2026-03-08T11:59:59Z",
+      "expected": true
+    }
+  ],
+  "answers": [
+    { "decision": "approved", "expected": true },
+    { "decision": "rejected", "expected": true },
+    { "decision": "approval_undone", "expected": false },
+    { "decision": "rejection_undone", "expected": false },
+    { "decision": "approve", "expected": false },
+    { "decision": "", "expected": false }
+  ]
+}

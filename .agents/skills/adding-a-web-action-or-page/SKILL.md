@@ -58,6 +58,10 @@ Read `references/route-handler-order.md`.
 5. Add the path to the route list in `apps/web/src/lib/auth/route-authorization-policy.test.ts` (`references/policy-matrices.md`). A route outside the proxy gate also needs `apps/web/src/proxy.ts` and `apps/web/src/proxy.test.ts` changes.
 6. Run `pnpm --filter @provena/web test`, then hand off to `validating-a-change`.
 
+## D. `/v2` screens
+
+`/v2` pages run on sample data until wired. Loaders and actions live in `apps/web/src/features/v2/<area>/<name>-data.ts` and `<name>-actions.ts` and follow sections A and B, with three differences: components import a loader with `import type` only, a wired page must be listed in `wiredV2Pages` in the route policy test, and `apps/web/src/features/v2/boundary.test.ts` scans the files. Read the "New `/v2` page, loader or action" section of `references/policy-matrices.md`.
+
 ## Web limits that apply to every section
 
 - Respect `apps/web/eslint.config.mjs`. Allowed: `@provena/config/web-public`, `web-server`, `web-readiness`; integrations only through `ingress`, `slack/interactive` and `slack/compose` subpaths; `jd-extraction` only in `apps/web/src/server/job-description-resolver.ts`. No computed dynamic imports, no deep `@provena/*/src` imports, no `@provena/testkit` or `@provena/workflows`. A new package export is `changing-package-boundaries`.
