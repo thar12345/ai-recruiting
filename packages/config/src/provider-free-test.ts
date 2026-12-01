@@ -10,6 +10,12 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   APP_VERSION: "preserve",
   APP_ORIGIN: "preserve",
   WORKFLOWS_ORIGIN: "preserve",
+  // The connector's OAuth routes are a local control, not a provider: only the
+  // gate is blanked, so provider-free runs answer 404 and the origin and
+  // allow-list keep validating.
+  MCP_CONNECT_ENABLED: "blank",
+  MCP_PUBLIC_ORIGIN: "preserve",
+  MCP_OAUTH_REDIRECT_ALLOWLIST: "preserve",
   LOG_LEVEL: "preserve",
   OTEL_SERVICE_NAME: "preserve",
   WORKER_DATABASE_URL: "preserve",
@@ -27,6 +33,7 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   CONTACT_ENRICHMENT_ENABLED: "blank",
   TRIAGE_CLASSIFIER_ENABLED: "blank",
   TRIAGE_REPLY_SEND_ENABLED: "blank",
+  AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "blank",
   HEALTHCHECK_TOKEN: "preserve",
   INTERNAL_SERVICE_TOKEN: "preserve",
   INSTANTLY_API_KEY: "blank",
@@ -48,6 +55,7 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   SLACK_CORE_MEMBER_USER_IDS: "blank",
   SLACK_INTERESTED_REPLY_CHANNEL_ID: "blank",
   SLACK_BOOKING_ALERT_CHANNEL_ID: "blank",
+  SLACK_SEARCH_REQUEST_CHANNEL_ID: "blank",
   SLACK_SIGNING_SECRET: "blank",
   // A local-only key, not a provider credential: the fake cal.com path still
   // encrypts what a hiring manager pastes.
@@ -76,12 +84,14 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   CONTACT_ENRICHMENT_ENABLED: "",
   TRIAGE_CLASSIFIER_ENABLED: "",
   TRIAGE_REPLY_SEND_ENABLED: "",
+  AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "",
   INSTANTLY_API_KEY: "",
   INSTANTLY_WEBHOOK_SECRET: "",
   CRUSTDATA_API_KEY: "",
   EXA_API_KEY: "",
   MARKET_REFRESH_ENABLED: "",
   TALENT_INTELLIGENCE_ENABLED: "",
+  MCP_CONNECT_ENABLED: "",
   SLACK_CLIENT_APPROVAL_ENABLED: "",
   SLACK_SIGNING_SECRET: "",
   HEYREACH_WORKSPACE_ID: "",
@@ -96,6 +106,7 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   SLACK_CORE_MEMBER_USER_IDS: "",
   SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
   SLACK_BOOKING_ALERT_CHANNEL_ID: "",
+  SLACK_SEARCH_REQUEST_CHANNEL_ID: "",
   CALCOM_OAUTH_CLIENT_ID: "",
   CALCOM_OAUTH_CLIENT_SECRET: "",
 } as const);

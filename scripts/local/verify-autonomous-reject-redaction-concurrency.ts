@@ -302,7 +302,7 @@ async function createDrawnResult(
 const approveSql =
   "select outcome, candidacy_id from private.approve_autonomous_sourcing_result($1::uuid,$2::uuid,$3::uuid,$4::uuid,null,'{}'::text[],null,4200,$5::uuid,$6::uuid)";
 const redactSql =
-  "select redacted_count from private.redact_expired_autonomous_reject_profiles(250, pg_catalog.now())";
+  "select redacted_count from private.redact_expired_autonomous_reject_profiles_v3(250, pg_catalog.now())";
 
 async function state(owner: Client, drawn: Drawn) {
   const rows = await as<{

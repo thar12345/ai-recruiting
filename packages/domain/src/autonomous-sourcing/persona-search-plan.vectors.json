@@ -1,0 +1,2229 @@
+{
+  "schemaVersion": 1,
+  "compiler": [
+    {
+      "name": "writes titles, employer, domain and places",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "current",
+        "company": {
+          "name": "Acme Payments",
+          "domain": "acme.example"
+        },
+        "locations": ["London"]
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "Staff Engineer or Engineering Manager currently at Acme Payments (acme.example) in London"
+      }
+    },
+    {
+      "name": "says formerly for a former employer, with no domain and no place",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "former",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": []
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "Staff Engineer or Engineering Manager formerly at Acme"
+      }
+    },
+    {
+      "name": "says only at for either, and joins places with or",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "either",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": ["London", "Leeds"]
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "Staff Engineer or Engineering Manager at Acme in London or Leeds"
+      }
+    },
+    {
+      "name": "collapses white space in every part",
+      "input": {
+        "titles": ["  Staff   Engineer "],
+        "employment": "current",
+        "company": {
+          "name": " Acme\tPayments ",
+          "domain": " acme.example "
+        },
+        "locations": [" Lon  don "]
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "Staff Engineer currently at Acme Payments (acme.example) in Lon don"
+      }
+    },
+    {
+      "name": "drops trailing titles first and keeps the places",
+      "input": {
+        "titles": [
+          "{a*100}",
+          "{b*100}",
+          "{c*100}",
+          "{d*100}",
+          "{e*100}",
+          "{f*100}"
+        ],
+        "employment": "current",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": []
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "{a*100} or {b*100} or {c*100} or {d*100} currently at Acme"
+      }
+    },
+    {
+      "name": "keeps one title and drops trailing places next",
+      "input": {
+        "titles": ["T"],
+        "employment": "current",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": ["{a*100}", "{b*100}", "{c*100}", "{d*100}", "{e*100}"]
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "T currently at Acme in {a*100} or {b*100} or {c*100} or {d*100}"
+      }
+    },
+    {
+      "name": "drops the domain last",
+      "input": {
+        "titles": ["{t*470}"],
+        "employment": "current",
+        "company": {
+          "name": "Acme",
+          "domain": "acme.example"
+        },
+        "locations": []
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "{t*470} currently at Acme"
+      }
+    },
+    {
+      "name": "refuses a text that is still too long",
+      "input": {
+        "titles": ["{t*495}"],
+        "employment": "either",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": []
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "too_long"
+      }
+    },
+    {
+      "name": "refuses no titles",
+      "input": {
+        "titles": [],
+        "employment": "current",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": []
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "empty"
+      }
+    },
+    {
+      "name": "refuses a blank company name",
+      "input": {
+        "titles": ["Staff Engineer"],
+        "employment": "current",
+        "company": {
+          "name": "  ",
+          "domain": null
+        },
+        "locations": []
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "empty"
+      }
+    },
+    {
+      "name": "writes titles and places only for the market",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "current",
+        "company": null,
+        "locations": ["London", "Leeds"]
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "Staff Engineer or Engineering Manager in London or Leeds"
+      }
+    },
+    {
+      "name": "writes titles only for the market when there are no places",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "former",
+        "company": null,
+        "locations": []
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "Staff Engineer or Engineering Manager"
+      }
+    },
+    {
+      "name": "trims the market text the same way",
+      "input": {
+        "titles": [
+          "{a*100}",
+          "{b*100}",
+          "{c*100}",
+          "{d*100}",
+          "{e*100}",
+          "{f*100}"
+        ],
+        "employment": "current",
+        "company": null,
+        "locations": []
+      },
+      "expected": {
+        "outcome": "composed",
+        "text": "{a*100} or {b*100} or {c*100} or {d*100}"
+      }
+    },
+    {
+      "name": "refuses a market text with no titles",
+      "input": {
+        "titles": [],
+        "employment": "current",
+        "company": null,
+        "locations": ["London"]
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "empty"
+      }
+    }
+  ],
+  "variants": [
+    {
+      "name": "orders all titles, each title, then each place",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "current",
+        "company": {
+          "name": "Acme Payments",
+          "domain": "acme.example"
+        },
+        "locations": ["London", "Leeds"]
+      },
+      "expected": [
+        {
+          "variantKind": "all_titles",
+          "variantIndex": 0,
+          "text": "Staff Engineer or Engineering Manager currently at Acme Payments (acme.example) in London or Leeds",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 0,
+          "text": "Staff Engineer currently at Acme Payments (acme.example) in London or Leeds",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 1,
+          "text": "Engineering Manager currently at Acme Payments (acme.example) in London or Leeds",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "place",
+          "variantIndex": 0,
+          "text": "Staff Engineer or Engineering Manager currently at Acme Payments (acme.example) in London",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "place",
+          "variantIndex": 1,
+          "text": "Staff Engineer or Engineering Manager currently at Acme Payments (acme.example) in Leeds",
+          "outcome": "sendable"
+        }
+      ]
+    },
+    {
+      "name": "has one variant for one title and one place",
+      "input": {
+        "titles": ["Staff Engineer"],
+        "employment": "either",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": ["London"]
+      },
+      "expected": [
+        {
+          "variantKind": "all_titles",
+          "variantIndex": 0,
+          "text": "Staff Engineer at Acme in London",
+          "outcome": "sendable"
+        }
+      ]
+    },
+    {
+      "name": "has no place variants without places",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "former",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": []
+      },
+      "expected": [
+        {
+          "variantKind": "all_titles",
+          "variantIndex": 0,
+          "text": "Staff Engineer or Engineering Manager formerly at Acme",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 0,
+          "text": "Staff Engineer formerly at Acme",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 1,
+          "text": "Engineering Manager formerly at Acme",
+          "outcome": "sendable"
+        }
+      ]
+    },
+    {
+      "name": "drops a variant whose normalised text repeats an earlier one",
+      "input": {
+        "titles": ["Staff Engineer", "staff  engineer"],
+        "employment": "either",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": []
+      },
+      "expected": [
+        {
+          "variantKind": "all_titles",
+          "variantIndex": 0,
+          "text": "Staff Engineer or staff engineer at Acme",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 0,
+          "text": "Staff Engineer at Acme",
+          "outcome": "sendable"
+        }
+      ]
+    },
+    {
+      "name": "keeps a variant the screen flags as refused",
+      "protectedWords": ["forbidden"],
+      "input": {
+        "titles": ["Forbidden Engineer", "Staff Engineer"],
+        "employment": "either",
+        "company": {
+          "name": "Acme",
+          "domain": null
+        },
+        "locations": []
+      },
+      "expected": [
+        {
+          "variantKind": "all_titles",
+          "variantIndex": 0,
+          "text": "Forbidden Engineer or Staff Engineer at Acme",
+          "outcome": "refused"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 0,
+          "text": "Forbidden Engineer at Acme",
+          "outcome": "refused"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 1,
+          "text": "Staff Engineer at Acme",
+          "outcome": "sendable"
+        }
+      ]
+    },
+    {
+      "name": "orders the market variants the same way",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "current",
+        "company": null,
+        "locations": ["London", "Leeds"]
+      },
+      "expected": [
+        {
+          "variantKind": "all_titles",
+          "variantIndex": 0,
+          "text": "Staff Engineer or Engineering Manager in London or Leeds",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 0,
+          "text": "Staff Engineer in London or Leeds",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 1,
+          "text": "Engineering Manager in London or Leeds",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "place",
+          "variantIndex": 0,
+          "text": "Staff Engineer or Engineering Manager in London",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "place",
+          "variantIndex": 1,
+          "text": "Staff Engineer or Engineering Manager in Leeds",
+          "outcome": "sendable"
+        }
+      ]
+    },
+    {
+      "name": "has titles only for the market without places",
+      "input": {
+        "titles": ["Staff Engineer", "Engineering Manager"],
+        "employment": "current",
+        "company": null,
+        "locations": []
+      },
+      "expected": [
+        {
+          "variantKind": "all_titles",
+          "variantIndex": 0,
+          "text": "Staff Engineer or Engineering Manager",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 0,
+          "text": "Staff Engineer",
+          "outcome": "sendable"
+        },
+        {
+          "variantKind": "title",
+          "variantIndex": 1,
+          "text": "Engineering Manager",
+          "outcome": "sendable"
+        }
+      ]
+    }
+  ],
+  "fingerprints": [
+    {
+      "text": "Staff Engineer or Engineering Manager currently at Acme (acme.example) in London",
+      "normalized": "staff engineer or engineering manager currently at acme (acme.example) in london",
+      "fingerprint": "0c35e87b540140e2aea0d3a44e828a3d403d04452de10c79dcb5df96115c32d9"
+    },
+    {
+      "text": "\ufb01  ACME",
+      "normalized": "fi acme",
+      "fingerprint": "3f36cf6ed365907932366bcdd0a80eddee13795e931b5c4b2df9a276ee7edcfb"
+    },
+    {
+      "text": "\uff21\uff23\uff2d\uff25",
+      "normalized": "acme",
+      "fingerprint": "822b33ad87c148a0a20a5ba7cd5ebcaa68d36a18e7aad165554903f52ca82757"
+    },
+    {
+      "text": "  A\t B ",
+      "normalized": "a b",
+      "fingerprint": "c8687a08aa5d6ed2044328fa6a697ab8e96dc34291e8c2034ae8c38e6fcc6d65"
+    }
+  ],
+  "ordering": [
+    {
+      "name": "puts personas no Member has judged first, oldest first",
+      "personas": [
+        {
+          "personaId": "p1",
+          "approvedCount": 0,
+          "rejectedCount": 0,
+          "createdAt": "2026-01-02T00:00:00.000000Z"
+        },
+        {
+          "personaId": "p2",
+          "approvedCount": 3,
+          "rejectedCount": 1,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        },
+        {
+          "personaId": "p3",
+          "approvedCount": 0,
+          "rejectedCount": 0,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        }
+      ],
+      "expected": ["p3", "p1", "p2"]
+    },
+    {
+      "name": "orders by approval rate, then more decisions",
+      "personas": [
+        {
+          "personaId": "a",
+          "approvedCount": 3,
+          "rejectedCount": 1,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        },
+        {
+          "personaId": "b",
+          "approvedCount": 1,
+          "rejectedCount": 1,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        },
+        {
+          "personaId": "c",
+          "approvedCount": 6,
+          "rejectedCount": 2,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        }
+      ],
+      "expected": ["c", "a", "b"]
+    },
+    {
+      "name": "breaks a full tie by age, then id",
+      "personas": [
+        {
+          "personaId": "d",
+          "approvedCount": 1,
+          "rejectedCount": 1,
+          "createdAt": "2026-01-02T00:00:00.000000Z"
+        },
+        {
+          "personaId": "e",
+          "approvedCount": 1,
+          "rejectedCount": 1,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        },
+        {
+          "personaId": "c",
+          "approvedCount": 1,
+          "rejectedCount": 1,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        }
+      ],
+      "expected": ["c", "e", "d"]
+    },
+    {
+      "name": "puts a persona with more rejections first at rate zero",
+      "personas": [
+        {
+          "personaId": "h",
+          "approvedCount": 0,
+          "rejectedCount": 1,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        },
+        {
+          "personaId": "g",
+          "approvedCount": 0,
+          "rejectedCount": 5,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        }
+      ],
+      "expected": ["g", "h"]
+    },
+    {
+      "name": "compares rates without rounding",
+      "personas": [
+        {
+          "personaId": "j",
+          "approvedCount": 1,
+          "rejectedCount": 2,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        },
+        {
+          "personaId": "i",
+          "approvedCount": 2,
+          "rejectedCount": 3,
+          "createdAt": "2026-01-01T00:00:00.000000Z"
+        }
+      ],
+      "expected": ["i", "j"]
+    }
+  ],
+  "plan": {
+    "countOrder": [
+      "companySearchesPlanned",
+      "marketSearchesPlanned",
+      "queriesRefused",
+      "companiesSkipped",
+      "variantsSkippedLowYield",
+      "pairsExhausted",
+      "duplicatesSkipped"
+    ],
+    "scenarios": [
+      {
+        "name": "plans one search per pair, the first variant",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [
+                    ["all_titles", 0, "f1", "sendable"],
+                    ["title", 0, "f2", "sendable"]
+                  ]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", "c2", "all_titles", 0, "f3", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [2, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "orders companies by list position, then id",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "cB",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "cA",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "cC",
+                  "pos": 0,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "cC", "all_titles", 0, "f3", "planned"],
+            ["p1", "cA", "all_titles", 0, "f2", "planned"],
+            ["p1", "cB", "all_titles", 0, "f1", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [3, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "stops at the search limit and plans no market search",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "c3",
+                  "pos": 3,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "m1", "sendable"]]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 2,
+          "marketPerPersona": 1,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": "search_limit",
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", "c2", "all_titles", 0, "f2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [2, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "stops when the cycle headroom would be passed",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "c3",
+                  "pos": 3,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 100,
+          "cycleHeadroom": 250,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": "cycle_cap_reached",
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", "c2", "all_titles", 0, "f2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [2, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "stops when the month headroom would be passed",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "c3",
+                  "pos": 3,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 100,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 150
+        },
+        "expected": {
+          "stop": "monthly_cap_reached",
+          "searches": [["p1", "c1", "all_titles", 0, "f1", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "names the cycle cap when both headrooms are short",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "c3",
+                  "pos": 3,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 100,
+          "cycleHeadroom": 150,
+          "monthHeadroom": 150
+        },
+        "expected": {
+          "stop": "cycle_cap_reached",
+          "searches": [["p1", "c1", "all_titles", 0, "f1", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "keeps the market at a quarter: one of four accepted, two of five refused",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "c3",
+                  "pos": 3,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                }
+              ],
+              "m": [
+                ["all_titles", 0, "m1", "sendable"],
+                ["all_titles", 0, "m2", "sendable"],
+                ["all_titles", 0, "m3", "sendable"]
+              ]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 2,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", "c2", "all_titles", 0, "f2", "planned"],
+            ["p1", "c3", "all_titles", 0, "f3", "planned"],
+            ["p1", null, "all_titles", 0, "m1", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [3, 1, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "allows a second market search in a larger plan",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "c3",
+                  "pos": 3,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                },
+                {
+                  "id": "c4",
+                  "pos": 4,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f4", "sendable"]]
+                },
+                {
+                  "id": "c5",
+                  "pos": 5,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f5", "sendable"]]
+                },
+                {
+                  "id": "c6",
+                  "pos": 6,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f6", "sendable"]]
+                },
+                {
+                  "id": "c7",
+                  "pos": 7,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f7", "sendable"]]
+                },
+                {
+                  "id": "c8",
+                  "pos": 8,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f8", "sendable"]]
+                }
+              ],
+              "m": [
+                ["all_titles", 0, "m1", "sendable"],
+                ["all_titles", 0, "m2", "sendable"],
+                ["all_titles", 0, "m3", "sendable"]
+              ]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 2,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", "c2", "all_titles", 0, "f2", "planned"],
+            ["p1", "c3", "all_titles", 0, "f3", "planned"],
+            ["p1", "c4", "all_titles", 0, "f4", "planned"],
+            ["p1", "c5", "all_titles", 0, "f5", "planned"],
+            ["p1", "c6", "all_titles", 0, "f6", "planned"],
+            ["p1", "c7", "all_titles", 0, "f7", "planned"],
+            ["p1", "c8", "all_titles", 0, "f8", "planned"],
+            ["p1", null, "all_titles", 0, "m1", "planned"],
+            ["p1", null, "all_titles", 0, "m2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [8, 2, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "caps market searches per persona",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": [
+                ["all_titles", 0, "m1", "sendable"],
+                ["all_titles", 0, "m2", "sendable"],
+                ["all_titles", 0, "m3", "sendable"]
+              ]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 2,
+          "sharePercent": 100,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", null, "all_titles", 0, "m1", "planned"],
+            ["p1", null, "all_titles", 0, "m2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 2, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "plans no market search at a share of zero",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "m1", "sendable"]]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 1,
+          "sharePercent": 0,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", "c2", "all_titles", 0, "f2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [2, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "allows the market beside one company search at a share of one hundred",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "m1", "sendable"]]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 1,
+          "sharePercent": 100,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", null, "all_titles", 0, "m1", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 1, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "plans no market search once the company pass stopped",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "m1", "sendable"]]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 1,
+          "marketPerPersona": 1,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": "search_limit",
+          "searches": [["p1", "c1", "all_titles", 0, "f1", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "stops at the search limit in the market pass",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "m1", "sendable"]]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 1,
+          "marketPerPersona": 1,
+          "sharePercent": 100,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": "search_limit",
+          "searches": [["p1", "c1", "all_titles", 0, "f1", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "skips an exhausted fingerprint and plans the next variant",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [
+                    ["all_titles", 0, "f1", "sendable"],
+                    ["title", 0, "f2", "sendable"],
+                    ["title", 1, "f3", "sendable"]
+                  ]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": ["f1"],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [["p1", "c1", "title", 0, "f2", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 1, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "counts a pair with every variant exhausted as exhausted",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [
+                    ["all_titles", 0, "f1", "sendable"],
+                    ["title", 0, "f2", "sendable"]
+                  ]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": ["f1", "f2"],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "exhausted",
+              "counts": [0, 0, 0, 0, 2, 1, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "calls a persona exhausted when every pair, the market included, is",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "f2", "sendable"]]
+            }
+          ],
+          "exhausted": ["f1", "f2"],
+          "searchesMax": 40,
+          "marketPerPersona": 1,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "exhausted",
+              "counts": [0, 0, 0, 0, 2, 2, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "keeps a persona with a planned search out of exhausted",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": ["f1"],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [["p1", "c2", "all_titles", 0, "f2", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 1, 1, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "calls a persona with every company skipped and no market exhausted",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": "removed",
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "exhausted",
+              "counts": [0, 0, 0, 1, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "plans nothing for a skipped company, whatever the reason",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": "excluded",
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": "client",
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "c3",
+                  "pos": 3,
+                  "skip": "stage_dropped",
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                },
+                {
+                  "id": "c4",
+                  "pos": 4,
+                  "skip": "dropped",
+                  "v": [["all_titles", 0, "f4", "sendable"]]
+                },
+                {
+                  "id": "c5",
+                  "pos": 5,
+                  "skip": "not_searchable",
+                  "v": [["all_titles", 0, "f5", "sendable"]]
+                },
+                {
+                  "id": "c6",
+                  "pos": 6,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f6", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [["p1", "c6", "all_titles", 0, "f6", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 5, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "skips a fingerprint already in the plan",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": []
+            },
+            {
+              "id": "p2",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-02T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [
+                    ["all_titles", 0, "f1", "sendable"],
+                    ["title", 0, "f2", "sendable"]
+                  ]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p2", "c1", "title", 0, "f2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            },
+            {
+              "id": "p2",
+              "rank": 1,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 1]
+            }
+          ]
+        }
+      },
+      {
+        "name": "does not call a pair of only duplicates exhausted",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": []
+            },
+            {
+              "id": "p2",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-02T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [["p1", "c1", "all_titles", 0, "f1", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            },
+            {
+              "id": "p2",
+              "rank": 1,
+              "status": "not_reached",
+              "counts": [0, 0, 0, 0, 0, 0, 1]
+            }
+          ]
+        }
+      },
+      {
+        "name": "stores a refused query and tries the next variant",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [
+                    ["all_titles", 0, "f1", "refused"],
+                    ["title", 0, "f2", "sendable"]
+                  ]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "not_sent"],
+            ["p1", "c1", "title", 0, "f2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 1, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "counts a pair whose every variant is refused as exhausted",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "refused"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "not_sent"],
+            ["p1", "c2", "all_titles", 0, "f2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 1, 0, 0, 1, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "calls a persona whose only pair is refused exhausted",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "refused"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [["p1", "c1", "all_titles", 0, "f1", "not_sent"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "exhausted",
+              "counts": [0, 0, 1, 0, 0, 1, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "writes no row after a stop but still works out exhaustion",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                },
+                {
+                  "id": "c3",
+                  "pos": 3,
+                  "skip": null,
+                  "v": [
+                    ["all_titles", 0, "f3", "refused"],
+                    ["title", 0, "f4", "sendable"]
+                  ]
+                },
+                {
+                  "id": "c4",
+                  "pos": 4,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f5", "sendable"]]
+                },
+                {
+                  "id": "c5",
+                  "pos": 5,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f6", "refused"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": ["f5"],
+          "searchesMax": 1,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": "search_limit",
+          "searches": [["p1", "c1", "all_titles", 0, "f1", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 2, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "searches a persona no Member has judged before an older one",
+        "input": {
+          "personas": [
+            {
+              "id": "old",
+              "a": 3,
+              "r": 1,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": []
+            },
+            {
+              "id": "new",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-02T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c2",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["new", "c2", "all_titles", 0, "f2", "planned"],
+            ["old", "c1", "all_titles", 0, "f1", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "new",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            },
+            {
+              "id": "old",
+              "rank": 1,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "leaves a persona the stop never reached as not reached",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": []
+            },
+            {
+              "id": "p2",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-02T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 1,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": "search_limit",
+          "searches": [["p1", "c1", "all_titles", 0, "f1", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 0, 0]
+            },
+            {
+              "id": "p2",
+              "rank": 1,
+              "status": "not_reached",
+              "counts": [0, 0, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "plans nothing without personas",
+        "input": {
+          "personas": [],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 0,
+          "sharePercent": 25,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [],
+          "personas": []
+        }
+      },
+      {
+        "name": "plans company searches persona by persona, then the market",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                },
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "m1", "sendable"]]
+            },
+            {
+              "id": "p2",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-02T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c3",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f3", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "m2", "sendable"]]
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 1,
+          "sharePercent": 100,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [
+            ["p1", "c1", "all_titles", 0, "f1", "planned"],
+            ["p1", "c2", "all_titles", 0, "f2", "planned"],
+            ["p2", "c3", "all_titles", 0, "f3", "planned"],
+            ["p1", null, "all_titles", 0, "m1", "planned"],
+            ["p2", null, "all_titles", 0, "m2", "planned"]
+          ],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "planned",
+              "counts": [2, 1, 0, 0, 0, 0, 0]
+            },
+            {
+              "id": "p2",
+              "rank": 1,
+              "status": "planned",
+              "counts": [1, 1, 0, 0, 0, 0, 0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "plans nothing for a persona the upkeep marked exhausted and still serves the others",
+        "input": {
+          "personas": [
+            {
+              "id": "p1",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-01T00:00:00.000000Z",
+              "x": true,
+              "c": [
+                {
+                  "id": "c1",
+                  "pos": 1,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f1", "sendable"]]
+                }
+              ],
+              "m": [["all_titles", 0, "f9", "sendable"]]
+            },
+            {
+              "id": "p2",
+              "a": 0,
+              "r": 0,
+              "t": "2026-01-02T00:00:00.000000Z",
+              "c": [
+                {
+                  "id": "c2",
+                  "pos": 2,
+                  "skip": null,
+                  "v": [["all_titles", 0, "f2", "sendable"]]
+                }
+              ],
+              "m": []
+            }
+          ],
+          "exhausted": [],
+          "searchesMax": 40,
+          "marketPerPersona": 1,
+          "sharePercent": 100,
+          "reserve": 47000,
+          "cycleHeadroom": 10000000,
+          "monthHeadroom": 10000000
+        },
+        "expected": {
+          "stop": null,
+          "searches": [["p2", "c2", "all_titles", 0, "f2", "planned"]],
+          "personas": [
+            {
+              "id": "p1",
+              "rank": 0,
+              "status": "exhausted",
+              "counts": [0, 0, 0, 0, 0, 0, 0]
+            },
+            {
+              "id": "p2",
+              "rank": 1,
+              "status": "planned",
+              "counts": [1, 0, 0, 0, 0, 1, 0]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

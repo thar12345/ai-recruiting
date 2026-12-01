@@ -69,8 +69,8 @@ The result carries the baseline it used or saw, so a figure never travels withou
 | Application      | `packages/application/src/talent-intelligence/tenure-baseline.ts`             |
 | Database adapter | `packages/database/src/talent-intelligence/tenure-baseline-repository.ts`     |
 | Function         | `apps/workflows/src/inngest/compute-tenure-baselines.ts`                      |
-| Migration        | `supabase/migrations/20261129225016_talent_intelligence_tenure_baselines.sql` |
-| Database tests   | `supabase/tests/370_talent_intelligence_tenure_baselines.test.sql`            |
+| Migration        | `supabase/migrations/20261130133901_talent_intelligence_tenure_baselines.sql` |
+| Database tests   | `supabase/tests/402_talent_intelligence_tenure_baselines.test.sql`            |
 | Catalogue tests  | `scripts/database/talent-intelligence-tenure-baseline-catalogue.test.ts`      |
 | Literal guard    | `scripts/architecture/talent-intelligence-policy-literals.test.ts`            |
 

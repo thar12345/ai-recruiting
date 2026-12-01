@@ -430,6 +430,7 @@ test("production restore preserves full bundles for the reviewed sources only", 
     "blank_subjects",
     "company_brain",
     "chat_sourcing_exa",
+    "linkedin",
   ] as const) {
     const f = await bundle(profile);
     const project = "rnhlaavrhzcjalzhsomi";

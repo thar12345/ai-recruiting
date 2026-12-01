@@ -152,7 +152,7 @@ describe("cal.com reconciliation", () => {
   });
 
   it("marks a rejected credential revoked and an outage as a plain failure", async () => {
-    const revoked = rig(async () => ({ outcome: "unauthorized" }));
+    const revoked = rig(async () => ({ outcome: "unauthorized", status: 401 }));
     await expect(
       reconcileCalcomConnection(revoked.deps, claim(), claimToken),
     ).resolves.toMatchObject({
