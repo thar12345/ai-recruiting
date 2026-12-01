@@ -15,6 +15,7 @@ import {
   autonomousSourcingMonthlyCapBoundsUsd,
   usdToMicroUsd,
   type AutonomousSourcingCostPart,
+  type AutonomousSourcingCycleTrigger,
   type AutonomousSourcingMonthlyCapOutcome,
   type AutonomousSourcingOutsideCycleSpendKind,
 } from "@provena/domain";
@@ -42,7 +43,7 @@ export type AutonomousSourcingActivityCycle = Readonly<{
   cycleId: string;
   cycleNumber: number;
   status: AutonomousSourcingCycleStatus;
-  trigger: "switch_on" | "threshold" | "manual";
+  trigger: AutonomousSourcingCycleTrigger;
   stopReason: AutonomousSourcingStopReason | null;
   /** A closed code, set only on a failed cycle. */
   failureReason: string | null;

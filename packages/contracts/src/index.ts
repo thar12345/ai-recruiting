@@ -59,17 +59,52 @@ export {
   type CompanyBrainResearchSectionName,
 } from "./company-brain-research.ts";
 export {
+  contextBrainItemTextRefusal,
+  type ContextBrainItemTextRefusal,
+} from "./context-brain.ts";
+export {
+  contextItemExtractionJsonSchema,
+  contextItemExtractionOutputSchema,
+  contextItemExtractionSchemaVersion,
+  contextItemExtractionSectionNames,
+  type ContextItemExtractionOutput,
+} from "./context-item-extraction.ts";
+export {
+  contextBrainCompositionJsonSchema,
+  contextBrainCompositionOutputSchema,
+  contextBrainCompositionSchemaVersion,
+  type ContextBrainCompositionOutput,
+} from "./context-brain-composition.ts";
+export {
+  roleContextBrainCompositionJsonSchema,
+  roleContextBrainCompositionOutputSchema,
+  roleContextBrainCompositionSchemaVersion,
+  type RoleContextBrainCompositionOutput,
+} from "./role-context-brain-composition.ts";
+export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   autonomousSourcingCycleRequestedEnvelopeSchema,
   autonomousSourcingCycleRequestedEventName,
   type AutonomousSourcingCycleRequestedEnvelope,
+  autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema,
+  autonomousSourcingFitJudgeReplayRequestedEventName,
+  type AutonomousSourcingFitJudgeReplayRequestedEnvelope,
   autonomousSourcingJudgeReplayRequestedEnvelopeSchema,
   autonomousSourcingJudgeReplayRequestedEventName,
   type AutonomousSourcingJudgeReplayRequestedEnvelope,
   autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
   autonomousSourcingLearningsUpdateRequestedEventName,
   type AutonomousSourcingLearningsUpdateRequestedEnvelope,
+  autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema,
+  autonomousSourcingPersonaAdvanceRequestedEventName,
+  type AutonomousSourcingPersonaAdvanceRequestedEnvelope,
+  autonomousSourcingPersonaCycleRequestedEnvelopeSchema,
+  autonomousSourcingPersonaCycleRequestedEventName,
+  type AutonomousSourcingPersonaCycleRequestedEnvelope,
+  autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema,
+  autonomousSourcingRolePersonasWriteRequestedEventName,
+  type AutonomousSourcingRolePersonasWriteRequestedEnvelope,
   autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
   autonomousSourcingTargetCompanyConfirmRequestedEventName,
   type AutonomousSourcingTargetCompanyConfirmRequestedEnvelope,
@@ -151,6 +186,8 @@ export {
   calcomBookingAlertRequestedEnvelopeSchema,
   calcomBookingAlertRequestedEventName,
   type CalcomBookingAlertRequestedEnvelope,
+  landingSearchNotifyRequestedEnvelopeSchema,
+  landingSearchNotifyRequestedEventName,
   calcomConnectionSetupRequestedEnvelopeSchema,
   calcomConnectionSetupRequestedEventName,
   type CalcomConnectionSetupRequestedEnvelope,
@@ -160,6 +197,17 @@ export {
   interestedReplyNotifyRequestedEnvelopeSchema,
   interestedReplyNotifyRequestedEventName,
   type InterestedReplyNotifyRequestedEnvelope,
+  contextBrainBuildRequestedEnvelopeSchema,
+  contextBrainBuildRequestedEventName,
+  contextBrainComposeRequestedEnvelopeSchema,
+  contextBrainComposeRequestedEventName,
+  type ContextBrainComposeRequestedEnvelope,
+  contextItemExtractionRequestedEnvelopeSchema,
+  contextItemExtractionRequestedEventName,
+  contextItemRemovedEnvelopeSchema,
+  contextItemRemovedEventName,
+  contextRequestQueuedEnvelopeSchema,
+  contextRequestQueuedEventName,
   webhookProcessRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
@@ -175,6 +223,8 @@ export {
   type MessageDraftGenerateRequestedEnvelope,
   type TriageClassificationRunRequestedEnvelope,
   type TriageReplySendRequestedEnvelope,
+  type ContextItemExtractionRequestedEnvelope,
+  type ContextRequestQueuedEnvelope,
   type WebhookProcessRequestedEnvelope,
 } from "./outbox-events.ts";
 export {
@@ -898,6 +948,21 @@ export {
   type AutonomousSourcingStoredPersonaJson,
 } from "./autonomous-sourcing-persona.ts";
 export {
+  autonomousSourcingRolePersonaWriterAnswerSchema,
+  autonomousSourcingRolePersonaWriterCompanyRefPattern,
+  autonomousSourcingRolePersonaWriterJsonSchema,
+  autonomousSourcingRolePersonaWriterLimits,
+  autonomousSourcingRolePersonaWriterPersonaRefPattern,
+  type AutonomousSourcingRolePersonaWriterAnswer,
+} from "./autonomous-sourcing-role-persona-writer.ts";
+export {
+  autonomousSourcingRolePersonaSchema,
+  autonomousSourcingRolePersonaSpecSchema,
+  parseAutonomousSourcingRolePersona,
+  parseAutonomousSourcingRolePersonaSet,
+  type AutonomousSourcingRolePersonaJson,
+} from "./autonomous-sourcing-role-persona.ts";
+export {
   autonomousJudgeProfileProjectionVersion,
   autonomousSourcingAntiPatternHitSchema,
   autonomousSourcingJudgeAntiPatternIdPattern,
@@ -914,12 +979,33 @@ export {
   type AutonomousSourcingJudgementProtectedAttributeFinding,
 } from "./autonomous-sourcing-judgement.ts";
 export {
+  autonomousSourcingFitJudgeJsonSchema,
+  autonomousSourcingFitJudgeLimits,
+  autonomousSourcingFitJudgeNiceToHaveIdPattern,
+  autonomousSourcingFitJudgeOutputSchema,
+  autonomousSourcingFitProfileProjectionVersion,
+  resolveAutonomousSourcingFitJudgeOutput,
+  type AutonomousSourcingFitJudgeOutput,
+} from "./autonomous-sourcing-fit-judge.ts";
+export {
+  autonomousSourcingMoveReadJsonSchema,
+  autonomousSourcingMoveReadLimits,
+  autonomousSourcingMoveReadOutputSchema,
+  resolveAutonomousSourcingMoveReadOutput,
+  type AutonomousSourcingMoveReadOutput,
+  type AutonomousSourcingMoveReadResolution,
+} from "./autonomous-sourcing-move-read.ts";
+export {
   autonomousSourcingLearningAgentJsonSchema,
   autonomousSourcingLearningAgentLimits,
   autonomousSourcingLearningAgentOutputSchema,
   autonomousSourcingLearningDecisionRefPattern,
   autonomousSourcingLearningLineRefPattern,
+  autonomousSourcingLearningPersonaRefPattern,
+  autonomousSourcingPersonaLearningAgentJsonSchema,
+  autonomousSourcingPersonaLearningAgentOutputSchema,
   type AutonomousSourcingLearningAgentOutput,
+  type AutonomousSourcingPersonaLearningAgentOutput,
 } from "./autonomous-sourcing-learning-agent.ts";
 export {
   autonomousSourcingProtectedAttributeCategory,
@@ -966,3 +1052,37 @@ export {
   type AutonomousSourcingPolicyRequestProblemCode,
   type AutonomousSourcingPolicyRequestResult,
 } from "./autonomous-sourcing-policy.ts";
+
+export {
+  landingSearchRequestSchema,
+  landingSearchSubmissionSchema,
+  type LandingSearchRequest,
+} from "./landing-search-request.ts";
+export {
+  maximumMcpClientNameLength,
+  maximumMcpRedirectUris,
+  mcpAuthorizationResponseUrl,
+  mcpAuthorizationServerMetadata,
+  mcpClientMetadataDocumentSchema,
+  mcpClientRegistrationRequestSchema,
+  mcpClientRegistrationResponseSchema,
+  mcpIssuer,
+  mcpOAuthErrorCodes,
+  mcpProtectedResourceMetadata,
+  mcpResourcePath,
+  mcpResourceUrl,
+  mcpTokenResponseSchema,
+  type McpAuthorizationResponse,
+  type McpClientMetadataDocument,
+  type McpClientRegistrationRequest,
+  type McpClientRegistrationResponse,
+  type McpOAuthErrorCode,
+  type McpTokenResponse,
+} from "./mcp-oauth.ts";
+
+export {
+  mcpSyncPromptDescription,
+  mcpSyncPromptName,
+  mcpSyncPromptText,
+  mcpSyncPromptTitle,
+} from "./mcp-sync-prompt.ts";

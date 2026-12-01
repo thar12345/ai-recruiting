@@ -36,6 +36,17 @@ jobs:
           CI_BEFORE_SHA: ${{ github.event.before }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: scripts/ci-classify-changes.sh
+      - if: github.event_name == 'pull_request'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - if: github.event_name == 'pull_request'
+        name: Flag a schema floor raise that needs a maintenance window
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/infrastructure/schema-floor-advisory.ts "${CI_BASE_SHA}" "${CI_HEAD_SHA}"
 
   secrets:
     name: Secret scan and audit

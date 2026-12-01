@@ -526,7 +526,14 @@ const marketKeys = [
   "signalsTruncated",
 ] as const;
 
-function readTargetMarket(value: unknown): TargetMarketView {
+/**
+ * The market side of one company, with at most `signalLimit` live signals listed. The review queue
+ * lists fewer than the Companies screen does, so its adapter passes its own limit.
+ */
+export function readTargetMarket(
+  value: unknown,
+  signalLimit: number = maximumListedSignals,
+): TargetMarketView {
   const record = readRecord(value, marketKeys);
   return Object.freeze({
     marketCompanyId: readUuid(record.marketCompanyId),
@@ -536,7 +543,7 @@ function readTargetMarket(value: unknown): TargetMarketView {
       record.liveSignalCount,
       record.signals,
       record.signalsTruncated,
-      maximumListedSignals,
+      signalLimit,
     ),
   });
 }

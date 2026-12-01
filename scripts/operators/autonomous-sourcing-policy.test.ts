@@ -522,6 +522,21 @@ test("rolls back a description it cannot read", async () => {
     describeRow({
       current_json: {
         ...base.current_json,
+        settings: { ...autonomousSourcingPolicyDefaults, move_read_enabled: 1 },
+      },
+    }),
+    describeRow({
+      current_json: {
+        ...base.current_json,
+        settings: {
+          ...autonomousSourcingPolicyDefaults,
+          autostart_roles_created_from: "2026-02-30",
+        },
+      },
+    }),
+    describeRow({
+      current_json: {
+        ...base.current_json,
         settings: { ...autonomousSourcingPolicyDefaults, extra: 1 },
       },
     }),
@@ -679,6 +694,67 @@ test("names what is wrong with a request without calling the database or printin
   assert.equal(output.all().includes("REASON-SENTINEL"), false);
 });
 
+test("accepts a switch and a date in the changes and names a wrong kind without printing the value", async () => {
+  const output = capture();
+  let received: unknown;
+  assert.equal(
+    await runAutonomousSourcingPolicyCli(
+      [
+        ...setArguments.slice(0, -1),
+        '{"autostart_roles_created_from": "2026-12-01", "move_read_enabled": false}',
+      ],
+      {
+        ...unusedDatabase,
+        ...output.dependencies,
+        loadConfig: () => config,
+        readTextFile: reading({ "reason.txt": reasonSentinel }),
+        set: async (_config, request) => {
+          received = request;
+          return {
+            changedKeys: ["autostart_roles_created_from", "move_read_enabled"],
+            outcome: "changed",
+            problems: [],
+            rolesOverMonthlyCap: 0,
+            version: 2,
+          };
+        },
+      },
+    ),
+    0,
+  );
+  assert.deepEqual((received as { changes: unknown }).changes, {
+    autostart_roles_created_from: "2026-12-01",
+    move_read_enabled: false,
+  });
+  assert.deepEqual(output.stdout, [
+    "Autonomous sourcing policy: changed version=2 changed=autostart_roles_created_from,move_read_enabled roles_over_monthly_cap=0",
+  ]);
+  const wrong = capture();
+  assert.equal(
+    await runAutonomousSourcingPolicyCli(
+      [
+        ...setArguments.slice(0, -1),
+        '{"autostart_roles_created_from": "secret-day", "move_read_enabled": "secret-switch"}',
+      ],
+      {
+        ...unusedDatabase,
+        ...wrong.dependencies,
+        loadConfig: () => {
+          throw new Error("unreachable");
+        },
+        readTextFile: reading({ "reason.txt": reasonSentinel }),
+      },
+    ),
+    1,
+  );
+  assert.deepEqual(wrong.stderr, [
+    "Autonomous sourcing policy: invalid_request",
+    "problem setting=autostart_roles_created_from code=not_a_date minimum=- maximum=-",
+    "problem setting=move_read_enabled code=not_a_boolean minimum=- maximum=-",
+  ]);
+  assert.equal(wrong.all().includes("secret-"), false);
+});
+
 test("reads the changes from a file, and a file that is not JSON is a usage error", async () => {
   const output = capture();
   let received: unknown;
@@ -794,8 +870,24 @@ test("shows every setting in the catalogue's order with when it applies", async 
         `setting=${setting.key} value=${
           setting.kind === "integer"
             ? setting.default
-            : JSON.stringify(setting.default)
+            : setting.kind === "switch"
+              ? setting.default
+                ? "on"
+                : "off"
+              : setting.kind === "date"
+                ? "unset"
+                : JSON.stringify(setting.default)
         } applies=${setting.appliesAt}`,
+    ),
+  );
+  assert.ok(
+    output.stdout.includes(
+      "setting=autostart_roles_created_from value=unset applies=next_sweep",
+    ),
+  );
+  assert.ok(
+    output.stdout.includes(
+      "setting=move_read_enabled value=on applies=next_cycle",
     ),
   );
   assert.equal(

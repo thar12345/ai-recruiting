@@ -22,6 +22,8 @@ playwright/.auth/
 /.provena-a5-canaries/
 /.provena-local-sourcing-eval/
 /.provena-local-agent-eval/
+/.provena-local-judge-eval/
+/.provena-local-persona-writer-eval/
 /.canary-rehearsal/
 /.spike/
 

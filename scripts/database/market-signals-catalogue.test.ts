@@ -618,7 +618,7 @@ test("the migration's own rules in force literal is the domain's default rules i
   assert.ok(name, "the data signal kinds migration exists");
   const test368 = await readFile(
     new URL(
-      "../../supabase/tests/368_talent_intelligence_data_signal_kinds.test.sql",
+      "../../supabase/tests/400_talent_intelligence_data_signal_kinds.test.sql",
       import.meta.url,
     ),
     "utf8",
