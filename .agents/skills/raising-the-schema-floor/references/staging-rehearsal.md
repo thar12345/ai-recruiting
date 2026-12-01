@@ -18,7 +18,7 @@ Before any approved step, confirm and record these without printing secrets:
 
 1. The `confirm_project_ref` you will type equals the environment variable `SUPABASE_PROJECT_REF` of the `staging` GitHub environment (`gh variable get SUPABASE_PROJECT_REF --env staging`). For production, it equals the `production` environment value and differs from `STAGING_SUPABASE_PROJECT_REF`.
 2. `INNGEST_ENVIRONMENT` is `staging` or `production` to match.
-3. The environment flags the workflow checks are set as the plan requires: `SENDING_RELEASE_ENABLED`, `INSTANTLY_PROVIDER_EXECUTION_ENABLED`, `SND06_INACTIVE_CAMPAIGN_ENABLED`, `TRIAGE_REPLY_SEND_ENABLED` and `SLACK_CLIENT_APPROVAL_ENABLED` are not `1`.
+3. The environment flags the workflow checks are set as the plan requires: `SENDING_RELEASE_ENABLED`, `INSTANTLY_PROVIDER_EXECUTION_ENABLED`, `SND06_INACTIVE_CAMPAIGN_ENABLED`, `TRIAGE_REPLY_SEND_ENABLED` and `SLACK_CLIENT_APPROVAL_ENABLED` are not `1`. A closed gate is unset: delete the variable, never set it to `0`. The runtime environment schema accepts only `1` or unset (`optionalEnabledSchema` in `packages/config/src/internal/runtime-env.ts`), so deploy preflight rejects `0`.
 4. The branch is `main` for staging and `production-release` for production.
 5. Stop on any mismatch. Do not relax a pin to proceed.
 
@@ -26,7 +26,7 @@ Before any approved step, confirm and record these without printing secrets:
 
 The repository has no wrapper for these platform actions. The release owner performs and evidences them.
 
-- Close Google sign-in and every provider gate.
+- Close Google sign-in and every provider gate. Close a gate by deleting its environment variable (`gh variable delete <NAME> --env <environment>`); `0` fails deploy preflight. Record which gates were set so step 10 restores exactly those.
 - Record the canonical web and workflow deployment ids. They become `expected_web_deployment_id` and `expected_workflow_deployment_id`.
 - Archive the Inngest app and retire the old immutable handlers from dispatch. Archiving stops new runs but leaves running ones. Cancel or pause with cancellation, then confirm that running steps finished. Cancellation acts between steps and cannot recall a request already sent, so record outstanding provider effects.
 - Write a private evidence reference that says all of this. It is the `maintenance_evidence` input.
@@ -50,7 +50,7 @@ Dispatch `.github/workflows/prepare-staging-maintenance.yml` on `main`.
 | `maintenance_evidence`            | The private evidence reference.                                                                    |
 | `workers_drained`                 | `true`, only when the drain is evidenced.                                                          |
 
-It runs `prepareStagingMaintenance` in `scripts/infrastructure/prepare-staging-maintenance.ts`. It checks the source and the recorded database-independent deployments first, then routes workflows to maintenance, then web, and verifies both canonical identities. It never migrates, builds, syncs Inngest, unarchives or captures a backup. On a partial failure keep what was applied, read the current canonical identities, then rerun. An unacknowledged routing write is not retried blindly (`scripts/infrastructure/prepare-staging-maintenance.test.ts`).
+It runs `prepareStagingMaintenance` in `scripts/infrastructure/prepare-staging-maintenance.ts`. It checks the source and the recorded database-independent deployments first, then routes workflows to maintenance, then web, and verifies both canonical identities. It routes each runtime with Vercel's rollback API when the recorded bootstrap has served production traffic (`readySubstate` `PROMOTED`) and with the promote API when it is a production build that was never promoted (`STAGED`); any other substate stops before the routing write. It never migrates, builds, syncs Inngest, unarchives or captures a backup. On a partial failure keep what was applied, read the current canonical identities, then rerun. An unacknowledged routing write is not retried blindly (`scripts/infrastructure/prepare-staging-maintenance.test.ts`).
 
 ### 3. Prepare custody (local, no hosted write)
 

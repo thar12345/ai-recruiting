@@ -6,7 +6,10 @@ vi.mock("@/features/autonomous-sourcing/autonomous-sourcing-actions", () => ({
 }));
 
 import englishMessages from "../../../../messages/en.json";
-import { currentPolicyFixture } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-test-fixtures";
+import {
+  currentPolicyFixture,
+  policyWeekTimeZone,
+} from "@/features/autonomous-sourcing/autonomous-sourcing-policy-test-fixtures";
 import type { AutonomousSourcingPolicyState } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-state";
 import { toAutonomousSourcingPolicyView } from "@/features/autonomous-sourcing/autonomous-sourcing-policy-view-model";
 import type {
@@ -25,6 +28,7 @@ const row = (
     companyName: "Alpha Co",
     enabled: false,
     lockVersion: "0",
+    personaMode: "per_company",
     readiness: "ready",
     roleId: "00000000-0000-4000-8000-000000000201",
     roleTitle: "Staff Engineer",
@@ -32,7 +36,10 @@ const row = (
   });
 const policy: AutonomousSourcingPolicyState = Object.freeze({
   status: "ready",
-  view: toAutonomousSourcingPolicyView(currentPolicyFixture()),
+  view: toAutonomousSourcingPolicyView(
+    currentPolicyFixture(),
+    policyWeekTimeZone,
+  ),
 });
 const view: AutonomousSourcingHomeView = Object.freeze({
   rows: Object.freeze([
@@ -123,6 +130,48 @@ describe("AutonomousSourcingScreen", () => {
     ).toEqual(["false", "true", "false", "false"]);
   });
 
+  it("shows a Role in Role personas a link to the new sourcing in place of its switch, and leaves the other rows as they were", () => {
+    const personasId = "00000000-0000-4000-8000-000000000205";
+    renderWithIntl(
+      <AutonomousSourcingScreen
+        policy={policy}
+        state={{
+          status: "ready",
+          view: Object.freeze({
+            rows: Object.freeze([
+              ...view.rows,
+              row({
+                companyName: "Epsilon Co",
+                enabled: true,
+                lockVersion: "3",
+                personaMode: "role_personas",
+                roleId: personasId,
+                roleTitle: "Principal",
+              }),
+            ]),
+            truncated: false,
+          }),
+        }}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(5);
+    const personasRow = rows[4]!;
+    const link = within(personasRow).getByRole("link", {
+      name: "Open Principal in the new sourcing",
+    });
+    expect(link).toHaveAttribute("href", `/v2/sourcing?role=${personasId}`);
+    expect(within(personasRow).getByText(copy.rolePersonas.line)).toBeVisible();
+    expect(within(personasRow).queryByRole("switch")).toBeNull();
+    for (const perCompany of rows.slice(0, 4)) {
+      expect(within(perCompany).getByRole("switch")).toBeVisible();
+      expect(within(perCompany).queryByText(copy.rolePersonas.line)).toBeNull();
+    }
+    expect(screen.getAllByRole("switch")).toHaveLength(4);
+  });
+
   it("links to the review metrics across Roles from the page header, in every state and outside the settings", () => {
     for (const state of [
       { status: "ready", view },
@@ -202,7 +251,7 @@ describe("AutonomousSourcingScreen", () => {
     expect(
       screen.getByRole("region", { name: copy.settings.title }),
     ).toBeVisible();
-    expect(screen.getAllByRole("button")).toHaveLength(6);
+    expect(screen.getAllByRole("button")).toHaveLength(7);
   });
 
   it("disables only the off Roles that are not ready, each with its reason", () => {

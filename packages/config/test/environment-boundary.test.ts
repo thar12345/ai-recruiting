@@ -128,6 +128,19 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows the shared Role personas decision on both runtime boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", [
+        "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+      ]),
+    ).not.toThrow();
+  });
+
   it("allows the shared Slack client-approval decision and bot token on both runtime boundaries", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", [

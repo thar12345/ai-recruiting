@@ -19,8 +19,8 @@ exception when others then
 end
 $fn$;
 
-select ok(exists(select 1 from app.schema_revisions where revision = '20261129040557'
-  and minimum_runtime_revision = '20261127081500' and release_sha is null),
+select ok(exists(select 1 from app.schema_revisions where revision = '20261130133837'
+  and minimum_runtime_revision = '20261130074140' and release_sha is null),
   'the client connect revision is additive and keeps the runtime floor');
 
 select has_function('private', 'create_client_connect_invitation',

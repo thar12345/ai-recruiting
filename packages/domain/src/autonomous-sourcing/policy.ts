@@ -28,6 +28,7 @@ export const autonomousSourcingPolicyGroups = [
   "learning",
   "market",
   "signal_fades",
+  "role_personas",
 ] as const;
 export type AutonomousSourcingPolicyGroup =
   (typeof autonomousSourcingPolicyGroups)[number];
@@ -52,6 +53,7 @@ export const autonomousSourcingPolicyUnits = [
   "percent",
   "days",
   "credits",
+  "hours",
 ] as const;
 export type AutonomousSourcingPolicyUnit =
   (typeof autonomousSourcingPolicyUnits)[number];
@@ -77,8 +79,34 @@ export type AutonomousSourcingPolicyRulesSetting = Readonly<{
   ticket: string;
 }>;
 
+/** An on-or-off setting, stored as a boolean column. */
+export type AutonomousSourcingPolicySwitchSetting = Readonly<{
+  key: string;
+  kind: "switch";
+  default: boolean;
+  group: AutonomousSourcingPolicyGroup;
+  appliesAt: AutonomousSourcingPolicyAppliesAt;
+  ticket: string;
+}>;
+
+/**
+ * A calendar day as `YYYY-MM-DD`, stored as a nullable `date` column. Null means the feature the day
+ * dates is off, so no setting of this kind has a limit.
+ */
+export type AutonomousSourcingPolicyDateSetting = Readonly<{
+  key: string;
+  kind: "date";
+  default: null;
+  group: AutonomousSourcingPolicyGroup;
+  appliesAt: AutonomousSourcingPolicyAppliesAt;
+  ticket: string;
+}>;
+
 export type AutonomousSourcingPolicySetting =
-  AutonomousSourcingPolicyIntegerSetting | AutonomousSourcingPolicyRulesSetting;
+  | AutonomousSourcingPolicyIntegerSetting
+  | AutonomousSourcingPolicyRulesSetting
+  | AutonomousSourcingPolicySwitchSetting
+  | AutonomousSourcingPolicyDateSetting;
 
 const integer = (
   key: string,
@@ -101,6 +129,30 @@ const integer = (
     appliesAt,
     ticket,
   });
+
+const switchSetting = (
+  key: string,
+  defaultValue: boolean,
+  group: AutonomousSourcingPolicyGroup,
+  appliesAt: AutonomousSourcingPolicyAppliesAt,
+  ticket: string,
+): AutonomousSourcingPolicySwitchSetting =>
+  Object.freeze({
+    key,
+    kind: "switch",
+    default: defaultValue,
+    group,
+    appliesAt,
+    ticket,
+  });
+
+const dateSetting = (
+  key: string,
+  group: AutonomousSourcingPolicyGroup,
+  appliesAt: AutonomousSourcingPolicyAppliesAt,
+  ticket: string,
+): AutonomousSourcingPolicyDateSetting =>
+  Object.freeze({ key, kind: "date", default: null, group, appliesAt, ticket });
 
 /** One entry per policy column, in the table's column order. */
 export const autonomousSourcingPolicySettings: readonly AutonomousSourcingPolicySetting[] =
@@ -473,6 +525,179 @@ export const autonomousSourcingPolicySettings: readonly AutonomousSourcingPolicy
       "next_sweep",
       "PRO-659",
     ),
+    integer(
+      "personas_per_role_max",
+      "count",
+      15,
+      1,
+      30,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "persona_source_companies_max",
+      "count",
+      12,
+      1,
+      50,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "persona_company_pool",
+      "count",
+      40,
+      1,
+      200,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "searches_per_cycle_max",
+      "count",
+      40,
+      1,
+      200,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "profiles_per_search",
+      "count",
+      50,
+      1,
+      100,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "market_searches_per_persona",
+      "count",
+      1,
+      0,
+      5,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "market_spend_share_max_percent",
+      "percent",
+      25,
+      0,
+      100,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "search_min_new_percent",
+      "percent",
+      10,
+      0,
+      100,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "search_cooldown_days",
+      "days",
+      30,
+      1,
+      365,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "judged_per_cycle_max",
+      "count",
+      200,
+      1,
+      1000,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "persona_retire_min_decisions",
+      "count",
+      15,
+      1,
+      1000,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "persona_retire_max_approval_percent",
+      "percent",
+      5,
+      0,
+      100,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
+    integer(
+      "unverifiable_must_have_percent",
+      "percent",
+      70,
+      1,
+      100,
+      "role_personas",
+      "next_scan",
+      "PRO-780",
+    ),
+    integer(
+      "unverifiable_must_have_min_judged",
+      "count",
+      30,
+      1,
+      1000,
+      "role_personas",
+      "next_scan",
+      "PRO-780",
+    ),
+    integer(
+      "review_undo_hours",
+      "hours",
+      24,
+      1,
+      168,
+      "role_personas",
+      "at_once",
+      "PRO-780",
+    ),
+    integer(
+      "learning_outcome_weight_percent",
+      "percent",
+      50,
+      0,
+      100,
+      "role_personas",
+      "next_sweep",
+      "PRO-780",
+    ),
+    dateSetting(
+      "autostart_roles_created_from",
+      "role_personas",
+      "next_sweep",
+      "PRO-780",
+    ),
+    switchSetting(
+      "move_read_enabled",
+      true,
+      "role_personas",
+      "next_cycle",
+      "PRO-780",
+    ),
   ]);
 
 export const autonomousSourcingPolicySettingKeys: readonly string[] =
@@ -490,6 +715,8 @@ export const autonomousSourcingPolicyProblemCodes = [
   "backfill_limit_above_market_cap",
   "reserve_above_market_cap",
   "market_targets_per_cycle_above_max",
+  "not_a_boolean",
+  "not_a_date",
 ] as const;
 export type AutonomousSourcingPolicyProblemCode =
   (typeof autonomousSourcingPolicyProblemCodes)[number];
@@ -577,6 +804,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Whether `value` is an ISO `YYYY-MM-DD` that names a real day, as `pg_catalog.make_date` reads it. */
+export function isAutonomousSourcingPolicyDate(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match === null) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const monthDays = [
+    31,
+    leap ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  return day <= (monthDays[month - 1] ?? 0);
+}
+
 function numberAt(values: Record<string, unknown>, key: string): number | null {
   const value = values[key];
   return typeof value === "number" && Number.isSafeInteger(value)
@@ -627,6 +881,22 @@ export function checkAutonomousSourcingPolicySettings(
         problem(setting.key, "invalid_rules", null, null);
       } else {
         valid.add(setting.key);
+      }
+      continue;
+    }
+    if (setting.kind === "switch") {
+      if (typeof value === "boolean") {
+        valid.add(setting.key);
+      } else {
+        problem(setting.key, "not_a_boolean", null, null);
+      }
+      continue;
+    }
+    if (setting.kind === "date") {
+      if (value === null || isAutonomousSourcingPolicyDate(value)) {
+        valid.add(setting.key);
+      } else {
+        problem(setting.key, "not_a_date", null, null);
       }
       continue;
     }
