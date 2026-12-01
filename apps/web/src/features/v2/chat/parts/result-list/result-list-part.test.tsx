@@ -9,7 +9,7 @@ import {
 import { v2Href, v2Routes } from "@/features/v2/shell/routes";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { resolveV2ChatPart } from "../validate";
 import { ResultListPart } from "./result-list-part";
 import type { ResultListData } from "./schema";

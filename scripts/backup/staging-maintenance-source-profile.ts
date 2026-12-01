@@ -78,7 +78,7 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261116101100",
     workerMinimum: "20261116100100",
   },
-  linkedin_staging: {
+  linkedin: {
     head: "20261127080900",
     floor: "20261117030958",
     webMinimum: "20261127080700",
@@ -133,7 +133,21 @@ export function maintenanceEnvironmentMatches(
   projectRef: string | undefined,
   sourceSha?: string,
 ): boolean {
-  if (profile === "client_mailbox_staging" || profile === "linkedin_staging") {
+  if (profile === "linkedin") {
+    // One LinkedIn source window serves both environments: staging from main,
+    // production from the exact release branch.
+    return (
+      (environment === "staging" &&
+        ref === "refs/heads/main" &&
+        projectRef === "awlmdhtbmdygijyshhyp") ||
+      (environment === "production" &&
+        projectRef === "rnhlaavrhzcjalzhsomi" &&
+        (ref === "refs/heads/production-release" ||
+          (/^[a-f0-9]{40}$/.test(sourceSha ?? "") &&
+            ref === `refs/heads/release-candidate/${sourceSha}`)))
+    );
+  }
+  if (profile === "client_mailbox_staging") {
     return (
       environment === "staging" &&
       ref === "refs/heads/main" &&
