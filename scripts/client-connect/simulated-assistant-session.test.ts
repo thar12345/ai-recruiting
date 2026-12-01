@@ -209,13 +209,26 @@ test("an access token that ends is refreshed with the refresh token and the sync
     { allowedSourceGroups: primaryGroups, roleTitles },
     async (fake) => {
       const consent = fake.consentPort();
-      const session = await signIn(signInOptions(fake, consent));
+      const requests: { streamProbe?: Promise<Response> } = {};
+      const session = await signIn({
+        ...signInOptions(fake, consent),
+        fetch: (input, init) => {
+          const response = fetch(input, init);
+          if (init?.method === "GET" && String(input) === fake.mcpUrl.href) {
+            requests.streamProbe = response;
+          }
+          return response;
+        },
+      });
       try {
         const tools = mcpToolPort(session.client);
         assert.equal(
           (await tools.call("provena_connection_status", {})).ok,
           true,
         );
+        // The SDK opens a background stream after initialization. Finish that probe while
+        // the token is valid so the tool call alone exercises the refresh.
+        assert.equal((await requests.streamProbe)?.status, 405);
         fake.expireAccessTokens();
         assert.equal(
           (await tools.call("provena_connection_status", {})).ok,
