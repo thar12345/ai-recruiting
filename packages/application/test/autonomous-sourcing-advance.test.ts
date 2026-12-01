@@ -210,6 +210,8 @@ describe("the web side of the advance", () => {
     runNowBlocker: "paused",
     state: "paused",
     undecidedTotal: 151,
+    weekResetsAt: new Date("2026-12-07T00:00:00.000Z"),
+    weekTimeZone: "UTC",
   };
 
   it("hands the read to the port as it is", async () => {

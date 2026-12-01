@@ -3,6 +3,7 @@ import type {
   AutonomousSourcingCycleSummary,
   AutonomousSourcingRoleView as ApplicationRoleView,
 } from "@provena/application";
+import type { AutonomousSourcingPersonaMode } from "@provena/domain";
 
 import type {
   AutonomousSourcingAdvanceView,
@@ -67,6 +68,8 @@ export function toAutonomousSourcingAdvanceView(
     runNowBlocker: advance.runNowBlocker,
     state: advance.state,
     undecidedTotal: advance.undecidedTotal,
+    weekResetsAt: advance.weekResetsAt.toISOString(),
+    weekTimeZone: advance.weekTimeZone,
   });
 }
 
@@ -78,12 +81,14 @@ export function toAutonomousSourcingAdvanceView(
 export function toAutonomousSourcingRoleView(
   view: ApplicationRoleView,
   advance: ApplicationAdvanceView,
+  personaMode: AutonomousSourcingPersonaMode,
 ): AutonomousSourcingRoleView {
   return Object.freeze({
     advance: toAutonomousSourcingAdvanceView(advance),
     companyName: view.role.companyName,
     cycle: view.cycle === null ? null : toCycleView(view.cycle),
     enabled: view.role.enabled,
+    personaMode,
     roleId: view.role.roleId,
     roleTitle: view.role.roleTitle,
     spend: Object.freeze({

@@ -221,3 +221,19 @@ export function assertBareRefusal(
     fail();
   }
 }
+
+/**
+ * An IANA time zone name the runtime can format with. A name the database holds but a browser or
+ * Node cannot use would break the page that shows a date in it, so it is refused here.
+ */
+export function readTimeZone(value: unknown): string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 64) {
+    fail();
+  }
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+  } catch {
+    fail();
+  }
+  return value;
+}

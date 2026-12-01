@@ -567,17 +567,18 @@ from app.ai_prompt_versions as prompt_row
 where prompt_row.id = 'a7000000-0000-4000-8000-000000000001';
 select pg_temp.mk_world(9, 21, 43, 900, 500, 880, 300, null, pg_temp.tid(64));
 
--- Learning prompt rows: an inactive version 2 (a candidate), a retired one, one with another output schema.
+-- Learning prompt rows, numbered above the persona-aware version the migrations seed: an inactive candidate, a
+-- retired one, one with another output schema.
 insert into app.ai_prompt_versions (id, capability, version_number, provider, model_default,
   prompt_template, output_schema_json, schema_hash, reasoning_effort)
-select pg_temp.tid(61), prompt_row.capability, 2, prompt_row.provider, prompt_row.model_default,
+select pg_temp.tid(61), prompt_row.capability, 12, prompt_row.provider, prompt_row.model_default,
   'learning replay fixture candidate template', prompt_row.output_schema_json, prompt_row.schema_hash,
   prompt_row.reasoning_effort
 from app.ai_prompt_versions as prompt_row
 where prompt_row.id = 'a9000000-0000-4000-8000-000000000001';
 insert into app.ai_prompt_versions (id, capability, version_number, provider, model_default,
   prompt_template, output_schema_json, schema_hash, reasoning_effort, created_at, activated_at, retired_at)
-select pg_temp.tid(62), prompt_row.capability, 3, prompt_row.provider, prompt_row.model_default,
+select pg_temp.tid(62), prompt_row.capability, 13, prompt_row.provider, prompt_row.model_default,
   'learning replay fixture retired template', prompt_row.output_schema_json, prompt_row.schema_hash,
   prompt_row.reasoning_effort, pg_catalog.now() - interval '10 days',
   pg_catalog.now() - interval '3 days', pg_catalog.now() - interval '2 days'
@@ -585,7 +586,7 @@ from app.ai_prompt_versions as prompt_row
 where prompt_row.id = 'a9000000-0000-4000-8000-000000000001';
 insert into app.ai_prompt_versions (id, capability, version_number, provider, model_default,
   prompt_template, output_schema_json, schema_hash, reasoning_effort)
-select pg_temp.tid(63), prompt_row.capability, 4, prompt_row.provider, prompt_row.model_default,
+select pg_temp.tid(63), prompt_row.capability, 14, prompt_row.provider, prompt_row.model_default,
   'learning replay fixture other schema template',
   prompt_row.output_schema_json || '{"x": 1}'::jsonb,
   pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
@@ -747,8 +748,8 @@ select is(pg_temp.q($q$select string_agg(attribute_row.attname, ',' order by att
     and not attribute_row.attisdropped and attribute_row.attnum > (select active_row.attnum
       from pg_catalog.pg_attribute as active_row
       where active_row.attrelid = attribute_row.attrelid and active_row.attname = 'active_key')$q$),
-  'learning_prompt_version_id,test_cycle_id,training_cycle_id,learning_cutoff_at,learning_status,learning_stop_reason,learning_attempt_count,learning_current_ai_run_id,learning_cost_micro_usd,learnings_json,examples_json,training_decision_count,training_excluded_consent_count,skipped_before_cutoff_count,human_lines_kept,human_lines_screened_out,agent_lines_written,examples_written,examples_filled,dropped_uncited,dropped_mixed_outcome,dropped_protected,dropped_personal_data,dropped_duplicate,dropped_dismissed,dropped_over_limit',
-  'the replay row gains exactly the learning columns, after PRO-662''s, and its status and generated key are not among them');
+  'learning_prompt_version_id,test_cycle_id,training_cycle_id,learning_cutoff_at,learning_status,learning_stop_reason,learning_attempt_count,learning_current_ai_run_id,learning_cost_micro_usd,learnings_json,examples_json,training_decision_count,training_excluded_consent_count,skipped_before_cutoff_count,human_lines_kept,human_lines_screened_out,agent_lines_written,examples_written,examples_filled,dropped_uncited,dropped_mixed_outcome,dropped_protected,dropped_personal_data,dropped_duplicate,dropped_dismissed,dropped_over_limit,fit_max_model_calls,fit_brief_id',
+  'the replay row gains exactly the learning columns, after PRO-662''s, then the two of the fit replay, and its status and generated key are not among them');
 select is(pg_temp.q($q$select string_agg(constraint_row.conname, ',' order by constraint_row.conname)
   from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'app.autonomous_sourcing_replay_training_decisions'::pg_catalog.regclass$q$),

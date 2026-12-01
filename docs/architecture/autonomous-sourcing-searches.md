@@ -187,4 +187,8 @@ the profile.
   enforced.
 - An interrupted search is charged the reserve, not its cost.
 - A profile redacted earlier and found again is skipped, not stored.
+- A result can also come from a persona search, with no target company and no row in
+  `app.autonomous_sourcing_searches`. The readers of this engine are Role scoped and a
+  per-company Role has no such result, so they read what they always read. See
+  [autonomous-sourcing-persona-search-run.md](autonomous-sourcing-persona-search-run.md).
 - The redaction race window matches the normal pipeline's.

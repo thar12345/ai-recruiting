@@ -23,6 +23,13 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * charge. A Member's learnings edit made while the learning begin door, and then while the learning
  * complete door, is open is never blocked and never changes what the running replay uses: the replay takes
  * no lock on the Role's learnings pointer.
+ *
+ * PRO-794 adds the fit kind. The same fit request sent twice waits on the idempotency record and
+ * replays the first answer, with one replay and one event. A fit request and a prompt request meet on
+ * the one active key in both orders: the one that waited answers replay_active and leaves nothing of
+ * itself behind. Two fit claims meet on the replay row and the second answers busy. After a lease
+ * lapses, a fit settle and a dead letter meet in both orders and leave one terminal state and one
+ * charge. The fit judge's prompt row is only read and no provider is called.
  */
 
 export function parseAutonomousSourcingJudgeReplayConcurrencyArguments(
@@ -88,10 +95,19 @@ const policyVersionId = "a5000000-0000-4000-8000-000000000001";
 
 type World = Readonly<{
   auth: string;
+  brief: string;
   member: string;
   results: readonly string[];
   role: string;
 }>;
+
+const fitPromptId = "ad000000-0000-4000-8000-000000000001";
+const seniorityBand = JSON.stringify({
+  levelMax: "senior",
+  levelMin: "mid",
+  yearsMax: 10,
+  yearsMin: 3,
+});
 
 /**
  * A Company that allowed training use, a Role with an approved Role Brain and two results the engine
@@ -110,6 +126,9 @@ async function createWorld(owner: Client): Promise<World> {
   const persona = randomUUID();
   const search = randomUUID();
   const results = [randomUUID(), randomUUID()] as const;
+  const companyBrain = randomUUID();
+  const companyBrainVersion = randomUUID();
+  const brief = randomUUID();
   await owner.query("begin");
   try {
     await owner.query("insert into auth.users(id) values($1::uuid)", [auth]);
@@ -137,9 +156,9 @@ async function createWorld(owner: Client): Promise<World> {
       [brain, role],
     );
     await owner.query(
-      `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
-       values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
-      [version, brain, `replay-lane-${version}`, member],
+      `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id,seniority_band_json)
+       values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid,$5::jsonb)`,
+      [version, brain, `replay-lane-${version}`, member, seniorityBand],
     );
     await owner.query(
       `insert into app.role_brain_items(role_brain_version_id,stable_key,section,display_text,ordinal,origin_kind,created_by_member_id)
@@ -150,6 +169,55 @@ async function createWorld(owner: Client): Promise<World> {
     await owner.query(
       `update app.role_brains set current_version_id=$1::uuid, latest_approved_version_id=$1::uuid where id=$2::uuid`,
       [version, brain],
+    );
+    // A fit replay's brief is built from the Role Brain, the Company Brain and the client stage.
+    await owner.query(
+      "insert into app.client_company_stages(company_id,headcount,source) values($1::uuid,50,'provider')",
+      [company],
+    );
+    await owner.query(
+      "insert into app.company_brains(id,company_id) values($1::uuid,$2::uuid)",
+      [companyBrain, company],
+    );
+    await owner.query(
+      `insert into app.company_brain_versions(id,company_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+       values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+      [
+        companyBrainVersion,
+        companyBrain,
+        `replay-lane-company-${companyBrain}`,
+        member,
+      ],
+    );
+    await owner.query(
+      "update app.company_brains set current_version_id=$1::uuid where id=$2::uuid",
+      [companyBrainVersion, companyBrain],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_briefs(id,role_id,source_kind,role_brain_version_id,company_brain_version_id,client_stage_lock_version,schema_version,brief_json,fingerprint)
+       values($1::uuid,$2::uuid,'role_brain',$3::uuid,$4::uuid,
+         (select lock_version from app.client_company_stages where company_id=$5::uuid),1,
+         jsonb_build_object('schemaVersion',1,
+           'role',jsonb_build_object('id',$2::text,'companyId',$5::text,'title','Synthetic replay role'),
+           'mustHaves',jsonb_build_array(
+             jsonb_build_object('id','m1','sourceKey','must_have:1','text','Runs payment systems'),
+             jsonb_build_object('id','m2','sourceKey','must_have:2','text','Has led engineers')),
+           'niceToHaves','[]'::jsonb,'antiPatterns','[]'::jsonb,'targetBackgrounds','[]'::jsonb,
+           'locationRule','[]'::jsonb,'namedCompanies','[]'::jsonb,
+           'seniority',jsonb_build_object('band',$7::jsonb,'texts','[]'::jsonb),
+           'company',jsonb_build_object('whatTheyDo','[]'::jsonb,'sellsTo','[]'::jsonb,
+             'stageAndFunding','[]'::jsonb,'growth','[]'::jsonb,
+             'stage',jsonb_build_object('latestRound',null,'headcount',50,'fundingTotalUsd',null,'growthBasisPoints',null))),
+         pg_catalog.md5($6::text) || pg_catalog.md5($6::text || 'x'))`,
+      [
+        brief,
+        role,
+        version,
+        companyBrainVersion,
+        company,
+        `replay-lane-brief-${brief}`,
+        seniorityBand,
+      ],
     );
     await owner.query(
       `insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,idempotency_key,input_json,correlation_id,completed_at)
@@ -212,12 +280,12 @@ async function createWorld(owner: Client): Promise<World> {
         [batch, role, cycle, index, result],
       );
       await owner.query(
-        `insert into app.autonomous_sourcing_judgements(id,role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version,created_at)
+        `insert into app.autonomous_sourcing_judgements(id,role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version,seniority_fit,created_at)
          values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,1,'judged','strong','strong',
            jsonb_build_array(
              jsonb_build_object('stableKey','must_have:1','modelReading','met','reading','met','evidence','Led card payment systems.'),
              jsonb_build_object('stableKey','must_have:2','modelReading','met','reading','met','evidence','Led card payment systems.')),
-           '[]'::jsonb,'Synthetic reason.',$6::uuid,$7::uuid,$8::uuid,1,pg_catalog.now() - interval '10 days')`,
+           '[]'::jsonb,'Synthetic reason.',$6::uuid,$7::uuid,$8::uuid,1,'unknown',pg_catalog.now() - interval '10 days')`,
         [
           judgement,
           role,
@@ -257,7 +325,7 @@ async function createWorld(owner: Client): Promise<World> {
     await owner.query("rollback");
     throw error;
   }
-  return { auth, member, results, role };
+  return { auth, brief, member, results, role };
 }
 
 const requestSql = `select outcome, replay_id as "replayId", was_replayed as "wasReplayed",
@@ -415,6 +483,157 @@ async function replayState(owner: Client, replayId: string) {
   );
   return state.rows[0]?.state;
 }
+
+// ---------------------------------------------------------------------------
+// PRO-794. The fit kind
+// ---------------------------------------------------------------------------
+
+const fitRequestSql = `select outcome, replay_id as "replayId", outbox_event_id as "outboxEventId",
+    was_replayed as "wasReplayed", selected_count as "selectedCount",
+    estimated_batch_count as "estimatedBatchCount",
+    estimated_max_model_calls as "estimatedMaxModelCalls"
+  from private.request_autonomous_sourcing_fit_judge_replay(
+    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::integer, $6::bigint, $7::integer, $8::uuid, $9::uuid,
+    $10::boolean)`;
+
+type FitRequested = Readonly<{
+  estimatedBatchCount: number | null;
+  estimatedMaxModelCalls: number | null;
+  outboxEventId: string | null;
+  outcome: string;
+  replayId: string | null;
+  selectedCount: number | null;
+  wasReplayed: boolean;
+}>;
+
+/** Two decisions are eligible, so the most calls are eight: four for each. */
+const fitAcceptedCalls = 8;
+
+function fitRequestValues(
+  world: World,
+  key: string,
+  maxDecisions: number,
+  dryRun: boolean,
+) {
+  return [
+    world.member,
+    world.auth,
+    fitPromptId,
+    world.role,
+    maxDecisions,
+    5_000_000,
+    dryRun ? null : fitAcceptedCalls,
+    key,
+    randomUUID(),
+    dryRun,
+  ];
+}
+
+const fitEventCount =
+  "select count(*)::text as n from app.outbox_events where event_type = 'provena/autonomous-sourcing-fit-judge-replay.requested.v1'";
+
+const fitClaimSql =
+  "select outcome, claim_token as token, brief_id as brief, pending_json as pending from private.claim_autonomous_sourcing_fit_judge_replay($1::uuid)";
+
+/** Ends a fit replay the lane made: claim it and finalize it. */
+async function endFitReplay(owner: Client, replayId: string) {
+  const claimed = await as<{ outcome: string; token: string | null }>(
+    owner,
+    "provena_worker",
+    fitClaimSql,
+    [replayId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const finalized = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    "select outcome from private.finalize_autonomous_sourcing_fit_judge_replay($1::uuid, $2::uuid, null)",
+    [replayId, claimed.rows[0]?.token],
+  );
+  assert.equal(finalized.rows[0]?.outcome, "finalized");
+}
+
+/** A new fit replay for the world, claimed and pinned to the Role's brief, with its first call begun. */
+async function startedFitReplay(owner: Client, world: World) {
+  const asked = await as<FitRequested>(
+    owner,
+    "provena_release_operator",
+    fitRequestSql,
+    fitRequestValues(world, randomUUID(), 100, false),
+  );
+  assert.equal(asked.rows[0]?.outcome, "requested");
+  const replayId = asked.rows[0]?.replayId as string;
+  const claimed = await as<{
+    outcome: string;
+    token: string;
+    pending: readonly { batchId: string; resultId: string }[];
+  }>(owner, "provena_worker", fitClaimSql, [replayId]);
+  const claim = claimed.rows[0];
+  assert.equal(claim?.outcome, "claimed");
+  assert.equal(claim?.pending.length, 2, "one decided profile to a batch");
+  const pinned = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    "select outcome from private.pin_autonomous_sourcing_fit_judge_replay_brief($1::uuid, $2::uuid, $3::uuid)",
+    [replayId, claim?.token, world.brief],
+  );
+  assert.equal(pinned.rows[0]?.outcome, "pinned");
+  const released = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    "select outcome from private.release_autonomous_sourcing_judge_replay($1::uuid, $2::uuid)",
+    [replayId, claim?.token],
+  );
+  assert.equal(released.rows[0]?.outcome, "released");
+  const reclaimed = await as<{ outcome: string; token: string }>(
+    owner,
+    "provena_worker",
+    fitClaimSql,
+    [replayId],
+  );
+  assert.equal(reclaimed.rows[0]?.outcome, "claimed");
+  const begun = await as<{
+    outcome: string;
+    batchToken: string;
+    runId: string;
+    resultId: string;
+  }>(
+    owner,
+    "provena_worker",
+    `select outcome, batch_claim_token as "batchToken", ai_run_id as "runId", result_id as "resultId"
+     from private.begin_autonomous_sourcing_fit_judge_replay_batch($1::uuid, $2::uuid, $3::uuid, null)`,
+    [replayId, reclaimed.rows[0]?.token, claim?.pending[0]?.batchId],
+  );
+  const attempt = begun.rows[0];
+  assert.equal(attempt?.outcome, "admitted");
+  return {
+    batchId: claim?.pending[0]?.batchId as string,
+    batchToken: attempt?.batchToken as string,
+    replayId,
+    resultId: attempt?.resultId as string,
+    runId: attempt?.runId as string,
+  };
+}
+
+function fitJudgedRow(resultId: string) {
+  return JSON.stringify({
+    antiPatternHitKeys: [],
+    confidence: "high",
+    fitRank: 0,
+    modelVerdict: "strong",
+    mustHaves: [
+      { basis: "stated", key: "must_have:1", reading: "met" },
+      { basis: "stated", key: "must_have:2", reading: "met" },
+    ],
+    resultId,
+    status: "judged",
+    turns: 1,
+    verdict: "strong",
+  });
+}
+
+const fitSettleSql = `select outcome from private.settle_autonomous_sourcing_fit_judge_replay_batch(
+  $1::uuid, $2::uuid, $3::uuid, 'answered', $4::jsonb, null, null, 9000, 1500, 40000, 'calculated')`;
 
 // ---------------------------------------------------------------------------
 // PRO-663. The learning kind
@@ -1370,6 +1589,241 @@ async function main() {
       "and the Role's pointer holds both Member edits, untouched by the replay",
     );
     await finalizeWith(owner, editedReplay, editToken);
+
+    // PRO-794. The fit kind.
+    const baselineFitReplays = await count(owner, replayCount);
+    const baselineFitEvents = await count(owner, fitEventCount);
+
+    // A fit dry run is a read only transaction and writes nothing.
+    await first.query("begin read only");
+    await first.query("set local role provena_release_operator");
+    const fitDry = await first.query<FitRequested>(
+      fitRequestSql,
+      fitRequestValues(world, randomUUID(), 100, true),
+    );
+    await first.query("rollback");
+    assert.equal(fitDry.rows[0]?.outcome, "estimated");
+    assert.equal(fitDry.rows[0]?.selectedCount, 2);
+    assert.equal(fitDry.rows[0]?.estimatedBatchCount, 2);
+    assert.equal(fitDry.rows[0]?.estimatedMaxModelCalls, fitAcceptedCalls);
+    assert.equal(await count(owner, replayCount), baselineFitReplays);
+    assert.equal(await count(owner, fitEventCount), baselineFitEvents);
+
+    // The same fit request, sent twice, meets on the idempotency record.
+    const fitKey = randomUUID();
+    await first.query("begin");
+    await first.query("set local role provena_release_operator");
+    const fitWinner = await first.query<FitRequested>(
+      fitRequestSql,
+      fitRequestValues(world, fitKey, 100, false),
+    );
+    assert.equal(fitWinner.rows[0]?.outcome, "requested");
+    const fitReplayId = fitWinner.rows[0]?.replayId as string;
+    await second.query("begin");
+    await second.query("set local role provena_release_operator");
+    const fitDuplicatePid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const fitDuplicate = second.query<FitRequested>(
+      fitRequestSql,
+      fitRequestValues(world, fitKey, 100, false),
+    );
+    await blocked(owner, fitDuplicatePid.rows[0]?.pid as number);
+    await first.query("commit");
+    const fitReplayed = await fitDuplicate;
+    await second.query("commit");
+    assert.equal(fitReplayed.rows[0]?.outcome, "replayed");
+    assert.equal(fitReplayed.rows[0]?.replayId, fitReplayId);
+    assert.equal(
+      fitReplayed.rows[0]?.outboxEventId,
+      fitWinner.rows[0]?.outboxEventId,
+    );
+    assert.equal(fitReplayed.rows[0]?.wasReplayed, true);
+    assert.equal(await count(owner, replayCount), baselineFitReplays + 1);
+    assert.equal(await count(owner, fitEventCount), baselineFitEvents + 1);
+    await endFitReplay(owner, fitReplayId);
+
+    // A fit request and a prompt request meet on the one active replay, whichever asks first.
+    await first.query("begin");
+    await first.query("set local role provena_release_operator");
+    const fitAsk = await first.query<FitRequested>(
+      fitRequestSql,
+      fitRequestValues(world, randomUUID(), 100, false),
+    );
+    assert.equal(fitAsk.rows[0]?.outcome, "requested");
+    await second.query("begin");
+    await second.query("set local role provena_release_operator");
+    const promptRacerPid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const promptLoserKey = randomUUID();
+    const promptLoser = second.query<Requested>(
+      requestSql,
+      requestValues(world, promptLoserKey, 20, false),
+    );
+    await blocked(owner, promptRacerPid.rows[0]?.pid as number);
+    await first.query("commit");
+    const promptRefused = await promptLoser;
+    await second.query("commit");
+    assert.equal(promptRefused.rows[0]?.outcome, "replay_active");
+    assert.equal(await count(owner, activeCount), 1);
+    await endFitReplay(owner, fitAsk.rows[0]?.replayId as string);
+
+    await first.query("begin");
+    await first.query("set local role provena_release_operator");
+    const promptAsk = await first.query<Requested>(
+      requestSql,
+      requestValues(world, randomUUID(), 100, false),
+    );
+    assert.equal(promptAsk.rows[0]?.outcome, "requested");
+    await second.query("begin");
+    await second.query("set local role provena_release_operator");
+    const fitRacerPid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const fitLoserKey = randomUUID();
+    const fitLoser = second.query<FitRequested>(
+      fitRequestSql,
+      fitRequestValues(world, fitLoserKey, 100, false),
+    );
+    await blocked(owner, fitRacerPid.rows[0]?.pid as number);
+    await first.query("commit");
+    const fitRefused = await fitLoser;
+    await second.query("commit");
+    assert.equal(fitRefused.rows[0]?.outcome, "replay_active");
+    assert.equal(fitRefused.rows[0]?.replayId, null, "no replay for the loser");
+    assert.equal(fitRefused.rows[0]?.outboxEventId, null, "and no event");
+    assert.equal(
+      fitRefused.rows[0]?.selectedCount,
+      2,
+      "the loser keeps the figures it worked out",
+    );
+    assert.equal(await count(owner, activeCount), 1);
+    assert.equal(
+      await count(owner, replayCount),
+      baselineFitReplays + 3,
+      "three replays from the four requests of the race",
+    );
+    assert.equal(await count(owner, fitEventCount), baselineFitEvents + 2);
+    const fitRecorded = await as<{ state: string }>(
+      owner,
+      "provena_migrator",
+      `select status || ':' || (response_json ->> 'outcome') as state from app.idempotency_records
+       where scope = 'autonomous_sourcing.fit_judge_replay' and idempotency_key = $1`,
+      [fitLoserKey],
+    );
+    assert.equal(fitRecorded.rows[0]?.state, "failed:replay_active");
+    await endReplay(owner, promptAsk.rows[0]?.replayId as string);
+
+    // Two fit claims meet on the replay's row.
+    const fitClaimed = await as<FitRequested>(
+      owner,
+      "provena_release_operator",
+      fitRequestSql,
+      fitRequestValues(world, randomUUID(), 100, false),
+    );
+    const fitClaimTarget = fitClaimed.rows[0]?.replayId as string;
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const fitClaim = await first.query<{
+      outcome: string;
+      token: string | null;
+    }>(fitClaimSql, [fitClaimTarget]);
+    assert.equal(fitClaim.rows[0]?.outcome, "claimed");
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const fitClaimerPid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const fitContender = second.query<{ outcome: string }>(fitClaimSql, [
+      fitClaimTarget,
+    ]);
+    await blocked(owner, fitClaimerPid.rows[0]?.pid as number);
+    await first.query("commit");
+    const fitBusy = await fitContender;
+    await second.query("commit");
+    assert.equal(fitBusy.rows[0]?.outcome, "busy");
+    const fitHolder = await as<{ held: boolean }>(
+      owner,
+      "provena_migrator",
+      `select job_row.claim_token = $2::uuid as held from app.autonomous_sourcing_judge_replays as replay_row
+       join app.job_runs as job_row on job_row.id = replay_row.job_run_id where replay_row.id = $1::uuid`,
+      [fitClaimTarget, fitClaim.rows[0]?.token],
+    );
+    assert.equal(
+      fitHolder.rows[0]?.held,
+      true,
+      "the first claim holds the job",
+    );
+    await lapse(owner, fitClaimTarget);
+    assert.equal(
+      (
+        await as<{ outcome: string }>(owner, "provena_worker", deadLetterSql, [
+          fitClaimTarget,
+        ])
+      ).rows[0]?.outcome,
+      "dead_lettered",
+    );
+
+    // A fit settle that gets the replay first, then the dead letter after the lease lapsed: one charge.
+    const fitSettleFirst = await startedFitReplay(owner, world);
+    await lapse(owner, fitSettleFirst.replayId);
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const fitSettled = await first.query<{ outcome: string }>(fitSettleSql, [
+      fitSettleFirst.batchId,
+      fitSettleFirst.batchToken,
+      fitSettleFirst.runId,
+      fitJudgedRow(fitSettleFirst.resultId),
+    ]);
+    assert.equal(fitSettled.rows[0]?.outcome, "settled");
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const lateFitDeadLetterPid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const lateFitDeadLetter = second.query<{ outcome: string }>(deadLetterSql, [
+      fitSettleFirst.replayId,
+    ]);
+    await blocked(owner, lateFitDeadLetterPid.rows[0]?.pid as number);
+    await first.query("commit");
+    assert.equal((await lateFitDeadLetter).rows[0]?.outcome, "dead_lettered");
+    await second.query("commit");
+    assert.equal(
+      await replayState(owner, fitSettleFirst.replayId),
+      "failed:workflow_retries_exhausted:40000:dead_lettered",
+      "one terminal state, and the one call that was paid for is charged once",
+    );
+
+    // A dead letter that gets the replay first, then the settle of the call it interrupted: one charge.
+    const fitDeadFirst = await startedFitReplay(owner, world);
+    await lapse(owner, fitDeadFirst.replayId);
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const fitDead = await first.query<{ outcome: string }>(deadLetterSql, [
+      fitDeadFirst.replayId,
+    ]);
+    assert.equal(fitDead.rows[0]?.outcome, "dead_lettered");
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const lateFitSettlePid = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const lateFitSettle = second.query<{ outcome: string }>(fitSettleSql, [
+      fitDeadFirst.batchId,
+      fitDeadFirst.batchToken,
+      fitDeadFirst.runId,
+      fitJudgedRow(fitDeadFirst.resultId),
+    ]);
+    await blocked(owner, lateFitSettlePid.rows[0]?.pid as number);
+    await first.query("commit");
+    assert.equal((await lateFitSettle).rows[0]?.outcome, "stale");
+    await second.query("commit");
+    assert.equal(
+      await replayState(owner, fitDeadFirst.replayId),
+      "failed:workflow_retries_exhausted:200000:dead_lettered",
+      "one terminal state, and the interrupted call is charged one reserve and never settled again",
+    );
     assert.equal(
       await count(owner, activeCount),
       0,

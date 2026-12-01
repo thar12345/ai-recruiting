@@ -27,12 +27,18 @@ import { classifyRoleBrainApproval } from "../role-readiness.ts";
 
 /**
  * The reasons a Role pauses itself, in precedence order: when several hold, the
- * first is the one stored. The values are the CHECK of the settings column.
+ * first is the one stored. The values are the CHECK of the settings column. The
+ * per-company decision below never produces `member_paused` or
+ * `weekly_target_met`, and nothing stores them: both are holds computed from
+ * the settings row and the review decisions for either persona mode
+ * (`weekly-target.ts`), and a stored reason would stop lessons and a round in flight.
  */
 export const autonomousSourcingPauseReasons = [
   "role_inactive",
   "role_brain_not_approved",
+  "member_paused",
   "monthly_cap_reached",
+  "weekly_target_met",
   "targets_exhausted",
   "queue_full",
   "low_approval",
@@ -41,7 +47,7 @@ export type AutonomousSourcingPauseReason =
   (typeof autonomousSourcingPauseReasons)[number];
 
 /**
- * The two pauses a Member may lift with Resume. The other four have a cause only a
+ * The two pauses a Member may lift with Resume. The others have a cause only a
  * change of state can clear: a Role Brain approval, an unarchive, a new UTC month
  * or a cap raise, and a new company on the list.
  */
@@ -93,6 +99,7 @@ export const autonomousSourcingCycleTriggers = [
   "switch_on",
   "threshold",
   "manual",
+  "auto_start",
 ] as const;
 export type AutonomousSourcingCycleTrigger =
   (typeof autonomousSourcingCycleTriggers)[number];
@@ -260,7 +267,7 @@ export type AutonomousSourcingAdvanceDecision =
     }>
   | Readonly<{
       action: "start";
-      trigger: Exclude<AutonomousSourcingCycleTrigger, "manual">;
+      trigger: "switch_on" | "threshold";
       clear: AutonomousSourcingPauseReason | null;
     }>;
 

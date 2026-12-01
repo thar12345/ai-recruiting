@@ -26,7 +26,7 @@ A floor raise also removes the usual safety net. Before the raise, the previous 
 
 1. Stop. Do not restore an older database-backed runtime. Do not rerun with a different bridge.
 2. Keep every applied migration and every hosted row.
-3. Keep Auth providers and positive gates closed. Keep the Inngest app archived until a compatible worker is canonical and its registry is verified.
+3. Keep Auth providers and positive gates closed (gate variables deleted, not `0`). Keep the Inngest app archived until a compatible worker is canonical and its registry is verified.
 4. The canonical domains hold either the database-independent maintenance deployments or an already verified compatible candidate. Confirm which, by reading both canonical deployment identities. Verify a candidate's identity before using it as the recovery source.
 5. Correct the cause in the repository. Go through the normal PR path.
 6. Rerun the same transition from `main` (staging) or through the reviewed request (production) with the same bridge input. The boundary rows admit the intermediate pairs, so an interrupted migration resumes. A changed source or target needs a new reviewed bridge.

@@ -216,7 +216,7 @@ const invalidCompanyTrainingUse = Object.freeze({
   kind: "validation",
 } as const satisfies RoleCompanySelectionValidationError);
 
-function normalizeCompanyName(
+export function normalizeCompanyName(
   value: unknown,
 ): NormalizedField<string, RoleCompanySelectionValidationError> {
   if (isBlankOptional(value)) {
@@ -236,7 +236,7 @@ function isIpv4Literal(hostname: string): boolean {
   );
 }
 
-function normalizeCompanyPrimaryDomain(
+export function normalizeCompanyPrimaryDomain(
   value: unknown,
 ): NormalizedField<string | null, RoleCompanySelectionValidationError> {
   if (isBlankOptional(value)) {

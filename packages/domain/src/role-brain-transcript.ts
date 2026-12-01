@@ -54,11 +54,17 @@ type UncheckedLine = Readonly<{
   text: string;
 }>;
 
-const acceptedMediaTypes = Object.freeze({
-  ".md": new Set(["text/markdown", "text/plain"]),
-  ".txt": new Set(["text/plain"]),
-  ".vtt": new Set(["text/vtt"]),
-} satisfies Record<(typeof transcriptUploadExtensions)[number], Set<string>>);
+/**
+ * The media types each upload extension may declare. Shared with the context item upload. Every
+ * list is frozen, so no importer can widen what an upload accepts.
+ */
+export const transcriptUploadMediaTypes: Readonly<
+  Record<(typeof transcriptUploadExtensions)[number], readonly string[]>
+> = Object.freeze({
+  ".md": Object.freeze(["text/markdown", "text/plain"]),
+  ".txt": Object.freeze(["text/plain"]),
+  ".vtt": Object.freeze(["text/vtt"]),
+});
 const forbiddenControlCharacters =
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 const speakerPrefix = /^([^:\n]{1,80}):[\t ]+(.+)$/u;
@@ -257,7 +263,7 @@ export async function parseTranscriptUpload(
     extension as (typeof transcriptUploadExtensions)[number];
   const mediaType =
     input.mediaType.toLowerCase().split(";", 1)[0]?.trim() ?? "";
-  if (!acceptedMediaTypes[checkedExtension].has(mediaType)) {
+  if (!transcriptUploadMediaTypes[checkedExtension].includes(mediaType)) {
     return failure("unsupported_file");
   }
 
