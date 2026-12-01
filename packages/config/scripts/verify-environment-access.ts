@@ -137,6 +137,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["execPath"]),
   ],
   [
+    "scripts/infrastructure/read-inngest-functions.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
     "scripts/infrastructure/schema-floor-advisory.ts",
     new Set(["argv", "stdout"]),
   ],

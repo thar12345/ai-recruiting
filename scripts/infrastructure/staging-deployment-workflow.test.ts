@@ -1240,7 +1240,11 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
   assert.match(sync, /\.data[.]functionCount == 100/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=100/u);
+  assert.match(
+    sync,
+    /read-inngest-functions\.sh provena-workflows "\$\{functions_file\}"/u,
+  );
+  assert.doesNotMatch(sync, /functions\?limit=/u);
   assert.match(sync, /\([.]data \| length\) == 100/u);
   assert.match(sync, /app_verified=false/u);
   assert.match(sync, /test "\$\{app_verified\}" = true/u);
