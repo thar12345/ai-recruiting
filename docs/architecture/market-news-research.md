@@ -15,7 +15,7 @@ A task already past research begins no Exa lookup either: the route hands the fu
 confirmation step stops as `configuration_unavailable` before it begins or reserves anything, and the task
 completes with its candidates unsent. The prompt row is seeded inactive and activated by
 `supabase/migrations/20261123113000_activate_market_news_research_prompt.sql`, a data-only migration that
-re-checks the model, effort and both digests first. Version 2 replaces it: `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`
+re-checks the model, effort and both digests first. Version 2 replaces it: `supabase/migrations/20261130133856_talent_intelligence_news_signal_kinds.sql`
 retires version 1 and activates version 2 in one transaction, on the same model and effort. The daily door reads the
 active row and, when none is active, queues nothing. Retirement is one-way, so a rollback is a new version that carries an
 earlier template and schema byte for byte.
@@ -54,8 +54,8 @@ earlier template and schema byte for byte.
 | Event contract    | `packages/contracts/src/outbox-events.ts`                                                                               |
 | Migration         | `supabase/migrations/20261123082723_market_news_research.sql`                                                           |
 | Prompt migration  | `supabase/migrations/20261123072852_market_news_research_prompt.sql`                                                    |
-| Kinds migration   | `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`                                          |
-| Database tests    | `supabase/tests/345_market_news_research.test.sql`, `supabase/tests/365_talent_intelligence_news_signal_kinds.test.sql` |
+| Kinds migration   | `supabase/migrations/20261130133856_talent_intelligence_news_signal_kinds.sql`                                          |
+| Database tests    | `supabase/tests/345_market_news_research.test.sql`, `supabase/tests/397_talent_intelligence_news_signal_kinds.test.sql` |
 | Catalogue test    | `scripts/database/market-news-research-catalogue.test.ts`                                                               |
 | Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                   |
 | Use cases         | `packages/application/src/market-news-research.ts`                                                                      |

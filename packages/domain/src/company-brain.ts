@@ -166,18 +166,11 @@ function normalizedText(value: string): string {
  * existing caller and test.
  */
 export { normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl } from "./public-source-url.ts";
+import { textContainsContactDetails } from "./contact-details.ts";
 import {
   normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl,
   pageWithoutTracking,
 } from "./public-source-url.ts";
-
-function containsObviousPersonalData(text: string): boolean {
-  return (
-    /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/iu.test(text) ||
-    /(?:\+?\d[\d ().-]{7,}\d)/u.test(text) ||
-    /https?:\/\/(?:[a-z0-9-]+\.)?linkedin\.com\/in\//iu.test(text)
-  );
-}
 
 function stableHash(value: string): string {
   function fnv32(seed: number): string {
@@ -249,7 +242,7 @@ export function groundCompanyBrainResearch(
     const title = sourceTitle(source.title, hostname);
     if (
       title === null ||
-      containsObviousPersonalData(title) ||
+      textContainsContactDetails(title) ||
       hostname.length > 253 ||
       !/^[a-z0-9.-]+$/u.test(hostname)
     ) {
@@ -315,7 +308,7 @@ export function groundCompanyBrainResearch(
         text === "" ||
         [...text].length > 1_500 ||
         seenText.has(normalizedKey) ||
-        containsObviousPersonalData(text)
+        textContainsContactDetails(text)
       ) {
         return invalid("company_brain_output_invalid");
       }

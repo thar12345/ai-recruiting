@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       release_batch:
-        description: Internal release batch deployment ID (empty for explicit Outreach maintenance)
+        description: Internal release batch deployment ID (empty for explicit LinkedIn maintenance)
         required: false
         type: string
-      outreach_contract_bridge:
-        description: Apply the reviewed client-mailbox maintenance bridge from an exact release candidate
+      linkedin_production_bridge:
+        description: Apply the reviewed LinkedIn schema bridge from an exact release candidate
         required: true
         default: false
         type: boolean
@@ -62,14 +62,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           RELEASE_BATCH: ${{ inputs.release_batch }}
-          OUTREACH_CONTRACT_BRIDGE: ${{ inputs.outreach_contract_bridge }}
+          LINKEDIN_PRODUCTION_BRIDGE: ${{ inputs.linkedin_production_bridge }}
           RESTORE_OUTREACH_GATES: ${{ inputs.restore_outreach_gates }}
           RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
           RELEASE_BRANCH_BEFORE: ${{ github.event.before }}
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${OUTREACH_CONTRACT_BRIDGE}" != "true" && "${RESTORE_OUTREACH_GATES}" != "true" ]]; then
-            test "${OUTREACH_CONTRACT_BRIDGE}" = "false"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${LINKEDIN_PRODUCTION_BRIDGE}" != "true" && "${RESTORE_OUTREACH_GATES}" != "true" ]]; then
+            test "${LINKEDIN_PRODUCTION_BRIDGE}" = "false"
             test "${RESTORE_OUTREACH_GATES}" = "false"
             test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
             [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
@@ -83,17 +83,17 @@ jobs:
           fi
           node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            case "${OUTREACH_CONTRACT_BRIDGE}:${RESTORE_OUTREACH_GATES}" in
+            case "${LINKEDIN_PRODUCTION_BRIDGE}:${RESTORE_OUTREACH_GATES}" in
               true:false|false:true) ;;
               *) exit 1 ;;
             esac
             test -z "${RELEASE_BATCH}"
             test "${GITHUB_REF}" = "refs/heads/release-candidate/${GITHUB_SHA}"
-            SOURCE_PROFILE=client_mailbox_production bash scripts/infrastructure/verify-production-maintenance-source.sh
+            SOURCE_PROFILE=linkedin bash scripts/infrastructure/verify-production-maintenance-source.sh
             release_sha="${GITHUB_SHA}"
             RELEASE_SHA="${GITHUB_SHA}"
             bootstrap_foundation=false
-            sourcing_contract_bridge="${OUTREACH_CONTRACT_BRIDGE}"
+            sourcing_contract_bridge="${LINKEDIN_PRODUCTION_BRIDGE}"
             if [[ "${RESTORE_OUTREACH_GATES}" == "true" ]]; then
               gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-production.yml/runs?head_sha=${GITHUB_SHA}&event=workflow_dispatch&status=success&per_page=100" | jq --exit-status --arg sha "${GITHUB_SHA}" --arg branch "${GITHUB_REF#refs/heads/}" '
                 any(.workflow_runs[];
@@ -119,7 +119,9 @@ jobs:
                 ((keys | sort) == ["bootstrapFoundation", "candidateReviewContractBridge", "releaseSha"] and
                   (.candidateReviewContractBridge | type == "boolean")) or
                 ((keys | sort) == ["bootstrapFoundation", "outreachContractBridge", "releaseSha"] and
-                  (.outreachContractBridge | type == "boolean"))) and
+                  (.outreachContractBridge | type == "boolean")) or
+                ((keys | sort) == ["bootstrapFoundation", "linkedInProductionBridge", "releaseSha"] and
+                  (.linkedInProductionBridge | type == "boolean"))) and
               (.releaseSha | type == "string" and test("^[0-9a-f]{40}$")) and
               (.bootstrapFoundation | type == "boolean")
             ' "${request_file}" > /dev/null
@@ -127,7 +129,8 @@ jobs:
             bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation | tostring' "${request_file}")"
             test "$(jq --raw-output '.sourcingContractBridge // false | tostring' "${request_file}")" = "false"
             test "$(jq --raw-output '.candidateReviewContractBridge // false | tostring' "${request_file}")" = "false"
-            sourcing_contract_bridge="$(jq --raw-output '.outreachContractBridge // false | tostring' "${request_file}")"
+            test "$(jq --raw-output '.outreachContractBridge // false | tostring' "${request_file}")" = "false"
+            sourcing_contract_bridge="$(jq --raw-output '.linkedInProductionBridge // false | tostring' "${request_file}")"
             if [[ "${sourcing_contract_bridge}" == "true" ]]; then test "${bootstrap_foundation}" = "false"; fi
             RELEASE_SHA="${release_sha}"
             [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
@@ -272,13 +275,14 @@ jobs:
           CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
+          AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: ${{ vars.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           EXA_SEARCH_AVAILABLE: ${{ vars.EXA_SEARCH_AVAILABLE }}
           TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '' || vars.SLACK_SEARCH_REQUEST_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
@@ -289,10 +293,13 @@ jobs:
           HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
+          SLACK_SEARCH_REQUEST_CHANNEL_ID: ${{ vars.SLACK_SEARCH_REQUEST_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           MARKET_REFRESH_ENABLED: ${{ vars.MARKET_REFRESH_ENABLED }}
           TALENT_INTELLIGENCE_ENABLED: ${{ vars.TALENT_INTELLIGENCE_ENABLED }}
+          MCP_CONNECT_ENABLED: ${{ vars.MCP_CONNECT_ENABLED }}
+          MCP_OAUTH_REDIRECT_ALLOWLIST: ${{ vars.MCP_OAUTH_REDIRECT_ALLOWLIST }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -319,6 +326,7 @@ jobs:
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           WORKFLOWS_INTERNAL_BASE_URL: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
           WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+          MCP_PUBLIC_ORIGIN: ${{ vars.MCP_PUBLIC_ORIGIN }}
         run: |
           test -n "${SUPABASE_ACCESS_TOKEN}"
           test -n "${SENTRY_AUTH_TOKEN}"
@@ -385,24 +393,7 @@ jobs:
             "${response_file}" > /dev/null
 
           functions_file="${RUNNER_TEMP}/production-inngest-functions-preflight.json"
-          functions_status="$(curl --silent --show-error \
-            --retry 3 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            --connect-timeout 10 \
-            --max-time 30 \
-            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --output "${functions_file}" \
-            --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=104")"
-          if [[ "${functions_status}" != "200" ]]; then
-            echo "Production Inngest functions preflight returned HTTP ${functions_status}." >&2
-            jq --raw-output '
-              [.errors[]? | "\(.code // "unknown"): \(.message // "")"] |
-              join("; ")
-            ' "${functions_file}" >&2 || true
-            exit 1
-          fi
+          bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
           jq --exit-status '
             (.data | type == "array") and
             (.page.hasMore // false) == false
@@ -493,7 +484,7 @@ jobs:
           echo "web_runtime_minimum=$(jq --raw-output '.webRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "worker_runtime_minimum=$(jq --raw-output '.workerRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
 
-      - name: Verify exact Outreach maintenance boundary
+      - name: Verify exact LinkedIn maintenance boundary
         if: ${{ steps.authorize.outputs.sourcing_contract_bridge == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -520,9 +511,13 @@ jobs:
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
+          CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           BACKUP_RUN_ID: ${{ vars.SOURCING_MAINTENANCE_BACKUP_RUN_ID }}
           RESTORE_EVIDENCE: ${{ vars.SOURCING_MAINTENANCE_RESTORE_EVIDENCE }}
         run: |
+          test "${HEYREACH_DELIVERY_ENABLED}" != "1"
+          test "${CONTACT_ENRICHMENT_ENABLED}" != "1"
           [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
           [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}" | jq --exit-status --arg sha "${GITHUB_SHA}" --arg branch "${GITHUB_REF#refs/heads/}" '
@@ -536,10 +531,10 @@ jobs:
           ' > /dev/null
           node --import tsx -e '
             const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
-            const {verifyOutreachProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
-            void verifyOutreachProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("outreach_production_maintenance_preflight_failed");});
+            const {verifyLinkedInProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+            void verifyLinkedInProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("linkedin_production_maintenance_preflight_failed");});
           '
-          pnpm db:hosted:provision -- production --verify-outreach-contract-bridge
+          pnpm db:hosted:provision -- production --verify-linkedin-production-bridge
 
       - name: Build production web candidate
         env:
@@ -930,7 +925,7 @@ jobs:
             previous_function_count="$(jq --exit-status --raw-output '
               select(
                 .authentication_succeeded == true and
-                (.function_count | type == "number" and . > 0 and . <= 100 and floor == .) and
+                (.function_count | type == "number" and . > 0 and . <= 200 and floor == .) and
                 .has_event_key == true and
                 .has_signing_key == true and
                 .mode == "cloud"
@@ -939,16 +934,7 @@ jobs:
             test -n "${previous_function_count}"
 
             functions_file="${RUNNER_TEMP}/production-inngest-previous-functions.json"
-            curl --silent --show-error \
-              --fail-with-body \
-              --retry 3 \
-              --retry-all-errors \
-              --retry-delay 2 \
-              --connect-timeout 10 \
-              --max-time 30 \
-              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${previous_function_count}"
+            bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
             previous_registry_manifest="$(jq --exit-status --compact-output \
               --argjson expected_count "${previous_function_count}" '
               select(
@@ -1033,6 +1019,8 @@ jobs:
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
+          CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -1054,12 +1042,14 @@ jobs:
             .id == $previous_id and .readyState == "READY"
           ' "${deployment_file}" > /dev/null
           if [[ "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]; then
+            test "${HEYREACH_DELIVERY_ENABLED}" != "1"
+            test "${CONTACT_ENRICHMENT_ENABLED}" != "1"
             node --import tsx -e '
               const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
-              const {verifyOutreachProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
-              void verifyOutreachProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("outreach_production_maintenance_preflight_failed");});
+              const {verifyLinkedInProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+              void verifyLinkedInProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("linkedin_production_maintenance_preflight_failed");});
             '
-            pnpm db:hosted:provision -- production --apply-outreach-contract-bridge
+            pnpm db:hosted:provision -- production --apply-linkedin-production-bridge
           else
             pnpm db:hosted:provision -- production
           fi
@@ -1302,11 +1292,12 @@ jobs:
           CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
+          AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: ${{ vars.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '' || vars.SLACK_BOOKING_ALERT_CHANNEL_ID != '' || vars.SLACK_SEARCH_REQUEST_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
@@ -1317,10 +1308,14 @@ jobs:
           HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           SLACK_BOOKING_ALERT_CHANNEL_ID: ${{ vars.SLACK_BOOKING_ALERT_CHANNEL_ID }}
+          SLACK_SEARCH_REQUEST_CHANNEL_ID: ${{ vars.SLACK_SEARCH_REQUEST_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           MARKET_REFRESH_ENABLED: ${{ vars.MARKET_REFRESH_ENABLED }}
           TALENT_INTELLIGENCE_ENABLED: ${{ vars.TALENT_INTELLIGENCE_ENABLED }}
+          MCP_CONNECT_ENABLED: ${{ vars.MCP_CONNECT_ENABLED }}
+          MCP_OAUTH_REDIRECT_ALLOWLIST: ${{ vars.MCP_OAUTH_REDIRECT_ALLOWLIST }}
+          MCP_PUBLIC_ORIGIN: ${{ vars.MCP_PUBLIC_ORIGIN }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -1362,6 +1357,7 @@ jobs:
             --env="CONTACT_ENRICHMENT_ENABLED=${CONTACT_ENRICHMENT_ENABLED}" \
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
+            --env="AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED=${AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
             --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
             --env="SLACK_CORE_MEMBER_USER_IDS=${SLACK_CORE_MEMBER_USER_IDS}" \
@@ -1377,10 +1373,14 @@ jobs:
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="SLACK_INTERESTED_REPLY_CHANNEL_ID=${SLACK_INTERESTED_REPLY_CHANNEL_ID}" \
             --env="SLACK_BOOKING_ALERT_CHANNEL_ID=${SLACK_BOOKING_ALERT_CHANNEL_ID}" \
+            --env="SLACK_SEARCH_REQUEST_CHANNEL_ID=${SLACK_SEARCH_REQUEST_CHANNEL_ID}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="EXA_API_KEY=${EXA_API_KEY}" \
             --env="MARKET_REFRESH_ENABLED=${MARKET_REFRESH_ENABLED}" \
             --env="TALENT_INTELLIGENCE_ENABLED=${TALENT_INTELLIGENCE_ENABLED}" \
+            --env="MCP_CONNECT_ENABLED=${MCP_CONNECT_ENABLED}" \
+            --env="MCP_OAUTH_REDIRECT_ALLOWLIST=${MCP_OAUTH_REDIRECT_ALLOWLIST}" \
+            --env="MCP_PUBLIC_ORIGIN=${MCP_PUBLIC_ORIGIN}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
@@ -1508,7 +1508,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 104 and
+            .function_count == 119 and
             .has_event_key == true and
             .has_signing_key == true and
             .env == null and
@@ -1696,7 +1696,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 104 and
+              .function_count == 119 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -1844,7 +1844,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 104 and
+            .data.functionCount == 119 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1853,26 +1853,9 @@ jobs:
           ' "${app_file}" > /dev/null
 
           functions_file="${RUNNER_TEMP}/production-inngest-functions.json"
-          functions_status="$(curl --silent --show-error \
-            --retry 3 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            --connect-timeout 10 \
-            --max-time 30 \
-            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --output "${functions_file}" \
-            --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=104")"
-          if [[ "${functions_status}" != "200" ]]; then
-            echo "Production Inngest functions verification returned HTTP ${functions_status}." >&2
-            jq --raw-output '
-              [.errors[]? | "\(.code // "unknown"): \(.message // "")"] |
-              join("; ")
-            ' "${functions_file}" >&2 || true
-            exit 1
-          fi
+          bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
           jq --exit-status '
-            (.data | length) == 104 and
+            (.data | length) == 119 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1881,11 +1864,14 @@ jobs:
               "accept-reply-v1",
               "accept-reply-v1-failure",
               "admit-linkedin-candidates-v1",
+              "advance-autonomous-sourcing-personas-v1",
               "advance-autonomous-sourcing-v1",
               "backfill-market-headcount-v1",
               "backfill-market-headcount-v1-failure",
               "build-autonomous-sourcing-target-list-v1",
               "build-autonomous-sourcing-target-list-v1-failure",
+              "build-context-brain-v1",
+              "build-context-brain-v1-failure",
               "check-slack-channels-v1",
               "classify-reply-v1",
               "classify-reply-v1-failure",
@@ -1905,6 +1891,7 @@ jobs:
               "enrich-campaign-member-v1",
               "enrich-campaign-member-v1-failure",
               "enrich-publication-v1",
+              "enrol-autonomous-sourcing-roles-v1",
               "evaluate-sourcing-run-v1",
               "evaluate-sourcing-run-v1-failure",
               "execute-provider-command-v1",
@@ -1913,6 +1900,8 @@ jobs:
               "execute-sourcing-run-v1-failure",
               "execute-sourcing-scan-v1",
               "execute-sourcing-scan-v1-failure",
+              "extract-context-item-v1",
+              "extract-context-item-v1-failure",
               "generate-company-brain-v1",
               "generate-company-brain-v1-failure",
               "generate-message-draft-v1",
@@ -1932,6 +1921,7 @@ jobs:
               "notify-calcom-booking-v1",
               "notify-interested-reply-v1",
               "notify-interested-reply-v1-failure",
+              "notify-landing-search-request-v1",
               "observe-linkedin-delivery-v1",
               "poll-linkedin-inbox-v1",
               "post-submission-card-v1",
@@ -1950,6 +1940,7 @@ jobs:
               "reconcile-sending-v1",
               "recover-scoped-sending-stops-v1",
               "redact-agent-transcripts-v1",
+              "redact-context-items-v1",
               "redact-filtered-profile-snapshots-v1",
               "redact-webhook-payloads-v1",
               "refresh-market-company-enrichment-v1",
@@ -1957,6 +1948,8 @@ jobs:
               "refresh-market-company-v1-failure",
               "release-sends-v1",
               "renew-sending-days-v1",
+              "replay-autonomous-sourcing-fit-judgement-v1",
+              "replay-autonomous-sourcing-fit-judgement-v1-failure",
               "replay-autonomous-sourcing-judgement-v1",
               "replay-autonomous-sourcing-judgement-v1-failure",
               "request-linkedin-enrollment-stage-v1",
@@ -1968,6 +1961,8 @@ jobs:
               "respond-sourcing-chat-v1-failure",
               "run-autonomous-sourcing-cycle-v1",
               "run-autonomous-sourcing-cycle-v1-failure",
+              "run-autonomous-sourcing-persona-cycle-v1",
+              "run-autonomous-sourcing-persona-cycle-v1-failure",
               "run-market-refresh-request-v1",
               "run-market-refresh-request-v1-failure",
               "send-linkedin-reply-v1",
@@ -1975,23 +1970,29 @@ jobs:
               "send-triage-reply-v1-failure",
               "setup-calcom-connection-v1",
               "stop-enrollment-v1",
+              "sweep-context-requests-v1",
               "sweep-linkedin-replies-v1",
               "sync-slack-threads-v1",
               "track-market-company-v1",
               "track-market-company-v1-failure",
               "update-autonomous-sourcing-learnings-v1",
               "update-autonomous-sourcing-learnings-v1-failure",
-              "update-submission-card-v1"
+              "update-submission-card-v1",
+              "write-autonomous-sourcing-personas-v1",
+              "write-autonomous-sourcing-personas-v1-failure"
             ] and
             ([.data[] | [.id, (.triggers | length)]] | sort) == [
               ["accept-reply-v1", 1],
               ["accept-reply-v1-failure", 1],
               ["admit-linkedin-candidates-v1", 2],
+              ["advance-autonomous-sourcing-personas-v1", 2],
               ["advance-autonomous-sourcing-v1", 1],
               ["backfill-market-headcount-v1", 2],
               ["backfill-market-headcount-v1-failure", 1],
               ["build-autonomous-sourcing-target-list-v1", 1],
               ["build-autonomous-sourcing-target-list-v1-failure", 1],
+              ["build-context-brain-v1", 3],
+              ["build-context-brain-v1-failure", 1],
               ["check-slack-channels-v1", 2],
               ["classify-reply-v1", 1],
               ["classify-reply-v1-failure", 1],
@@ -2011,6 +2012,7 @@ jobs:
               ["enrich-campaign-member-v1", 1],
               ["enrich-campaign-member-v1-failure", 1],
               ["enrich-publication-v1", 1],
+              ["enrol-autonomous-sourcing-roles-v1", 1],
               ["evaluate-sourcing-run-v1", 1],
               ["evaluate-sourcing-run-v1-failure", 1],
               ["execute-provider-command-v1", 1],
@@ -2019,6 +2021,8 @@ jobs:
               ["execute-sourcing-run-v1-failure", 1],
               ["execute-sourcing-scan-v1", 1],
               ["execute-sourcing-scan-v1-failure", 1],
+              ["extract-context-item-v1", 1],
+              ["extract-context-item-v1-failure", 1],
               ["generate-company-brain-v1", 1],
               ["generate-company-brain-v1-failure", 1],
               ["generate-message-draft-v1", 1],
@@ -2038,6 +2042,7 @@ jobs:
               ["notify-calcom-booking-v1", 2],
               ["notify-interested-reply-v1", 2],
               ["notify-interested-reply-v1-failure", 1],
+              ["notify-landing-search-request-v1", 2],
               ["observe-linkedin-delivery-v1", 1],
               ["poll-linkedin-inbox-v1", 1],
               ["post-submission-card-v1", 2],
@@ -2056,6 +2061,7 @@ jobs:
               ["reconcile-sending-v1", 2],
               ["recover-scoped-sending-stops-v1", 1],
               ["redact-agent-transcripts-v1", 1],
+              ["redact-context-items-v1", 1],
               ["redact-filtered-profile-snapshots-v1", 1],
               ["redact-webhook-payloads-v1", 1],
               ["refresh-market-company-enrichment-v1", 1],
@@ -2063,6 +2069,8 @@ jobs:
               ["refresh-market-company-v1-failure", 1],
               ["release-sends-v1", 1],
               ["renew-sending-days-v1", 1],
+              ["replay-autonomous-sourcing-fit-judgement-v1", 1],
+              ["replay-autonomous-sourcing-fit-judgement-v1-failure", 1],
               ["replay-autonomous-sourcing-judgement-v1", 1],
               ["replay-autonomous-sourcing-judgement-v1-failure", 1],
               ["request-linkedin-enrollment-stage-v1", 2],
@@ -2074,6 +2082,8 @@ jobs:
               ["respond-sourcing-chat-v1-failure", 1],
               ["run-autonomous-sourcing-cycle-v1", 1],
               ["run-autonomous-sourcing-cycle-v1-failure", 1],
+              ["run-autonomous-sourcing-persona-cycle-v1", 1],
+              ["run-autonomous-sourcing-persona-cycle-v1-failure", 1],
               ["run-market-refresh-request-v1", 1],
               ["run-market-refresh-request-v1-failure", 1],
               ["send-linkedin-reply-v1", 1],
@@ -2081,13 +2091,16 @@ jobs:
               ["send-triage-reply-v1-failure", 1],
               ["setup-calcom-connection-v1", 2],
               ["stop-enrollment-v1", 2],
+              ["sweep-context-requests-v1", 1],
               ["sweep-linkedin-replies-v1", 1],
               ["sync-slack-threads-v1", 1],
               ["track-market-company-v1", 1],
               ["track-market-company-v1-failure", 1],
               ["update-autonomous-sourcing-learnings-v1", 1],
               ["update-autonomous-sourcing-learnings-v1-failure", 1],
-              ["update-submission-card-v1", 1]
+              ["update-submission-card-v1", 1],
+              ["write-autonomous-sourcing-personas-v1", 1],
+              ["write-autonomous-sourcing-personas-v1-failure", 1]
             ] and
             (.page.hasMore // false) == false
           ' "${functions_file}" > /dev/null
@@ -2121,6 +2134,7 @@ jobs:
 
           run_file="${RUNNER_TEMP}/production-inngest-canary-run.json"
           completed=false
+          # Inngest's run lookup can report a finished run as queued for over a minute.
           for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
             run_http_status="$(curl --silent --show-error \
               --retry 3 \
@@ -2133,7 +2147,7 @@ jobs:
               --write-out "%{http_code}" \
               "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
             if [[ "${run_http_status}" == "404" ]]; then
-              if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+              if [[ "${attempt}" != "30" ]]; then sleep 10; fi
               continue
             fi
             test "${run_http_status}" = "200"
@@ -2153,7 +2167,7 @@ jobs:
               jq --exit-status '.data.output == null' "${run_file}" > /dev/null
             fi
             case "${run_status}" in FAILED|CANCELLED) exit 1 ;; esac
-            if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+            if [[ "${attempt}" != "30" ]]; then sleep 10; fi
           done
           test "${completed}" = true
 
@@ -2187,6 +2201,7 @@ jobs:
           EXA_SEARCH_AVAILABLE: ${{ vars.EXA_SEARCH_AVAILABLE }}
           TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
+          AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: ${{ vars.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
@@ -2198,6 +2213,7 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+          MCP_PUBLIC_ORIGIN: ${{ vars.MCP_PUBLIC_ORIGIN }}
           WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
         run: |
           deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
@@ -2210,6 +2226,7 @@ jobs:
             --env="APP_ORIGIN=${APP_ORIGIN}" \
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
             --env="WORKFLOWS_INTERNAL_BASE_URL=${VERCEL_WORKFLOWS_ORIGIN%/}" \
+            --env="MCP_PUBLIC_ORIGIN=${MCP_PUBLIC_ORIGIN}" \
             --env="LOG_LEVEL=info" \
             --env="OTEL_SERVICE_NAME=provena-web" \
             --env="SENTRY_DSN=${SENTRY_DSN}" \
@@ -2235,6 +2252,7 @@ jobs:
             --env="EXA_SEARCH_AVAILABLE=${EXA_SEARCH_AVAILABLE}" \
             --env="TRIAGE_INBOX_ENABLED=${TRIAGE_INBOX_ENABLED}" \
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
+            --env="AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED=${AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
             --env="NEXT_PUBLIC_APP_ENV=production" \
             --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
@@ -2881,8 +2899,8 @@ jobs:
           recovered_workflow_runtime_minimum="${PREVIOUS_WORKFLOW_RUNTIME_MINIMUM}"
           if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
             recovered_workflow_format=window
-            recovered_workflow_function_count=104
-            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["admit-linkedin-candidates-v1",2],["advance-autonomous-sourcing-v1",1],["backfill-market-headcount-v1",2],["backfill-market-headcount-v1-failure",1],["build-autonomous-sourcing-target-list-v1",1],["build-autonomous-sourcing-target-list-v1-failure",1],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["confirm-autonomous-sourcing-target-company-v1",1],["confirm-autonomous-sourcing-target-company-v1-failure",1],["connect-client-mailboxes-v1",1],["deliver-linkedin-actions-v1",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["draw-sourcing-label-samples-v1",1],["enqueue-due-company-brain-refreshes-v1",1],["enqueue-market-data-refresh-v1",1],["enqueue-market-news-research-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["import-linkedin-profiles-v1",1],["import-linkedin-profiles-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["notify-calcom-booking-v1",2],["notify-interested-reply-v1",2],["notify-interested-reply-v1-failure",1],["observe-linkedin-delivery-v1",1],["poll-linkedin-inbox-v1",1],["post-submission-card-v1",2],["prepare-linkedin-stage-v1",2],["process-calcom-inbox-v1",2],["process-linkedin-controls-v1",1],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["raise-unbooked-candidate-tasks-v1",1],["reconcile-calcom-bookings-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-agent-transcripts-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["refresh-market-company-enrichment-v1",1],["refresh-market-company-v1",1],["refresh-market-company-v1-failure",1],["release-sends-v1",1],["renew-sending-days-v1",1],["replay-autonomous-sourcing-judgement-v1",1],["replay-autonomous-sourcing-judgement-v1-failure",1],["request-linkedin-enrollment-stage-v1",2],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["research-market-news-v1",1],["research-market-news-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["run-autonomous-sourcing-cycle-v1",1],["run-autonomous-sourcing-cycle-v1-failure",1],["run-market-refresh-request-v1",1],["run-market-refresh-request-v1-failure",1],["send-linkedin-reply-v1",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["setup-calcom-connection-v1",2],["stop-enrollment-v1",2],["sweep-linkedin-replies-v1",1],["sync-slack-threads-v1",1],["track-market-company-v1",1],["track-market-company-v1-failure",1],["update-autonomous-sourcing-learnings-v1",1],["update-autonomous-sourcing-learnings-v1-failure",1],["update-submission-card-v1",1]]'
+            recovered_workflow_function_count=119
+            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["admit-linkedin-candidates-v1",2],["advance-autonomous-sourcing-personas-v1",2],["advance-autonomous-sourcing-v1",1],["backfill-market-headcount-v1",2],["backfill-market-headcount-v1-failure",1],["build-autonomous-sourcing-target-list-v1",1],["build-autonomous-sourcing-target-list-v1-failure",1],["build-context-brain-v1",3],["build-context-brain-v1-failure",1],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["confirm-autonomous-sourcing-target-company-v1",1],["confirm-autonomous-sourcing-target-company-v1-failure",1],["connect-client-mailboxes-v1",1],["deliver-linkedin-actions-v1",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["draw-sourcing-label-samples-v1",1],["enqueue-due-company-brain-refreshes-v1",1],["enqueue-market-data-refresh-v1",1],["enqueue-market-news-research-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["enrol-autonomous-sourcing-roles-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["extract-context-item-v1",1],["extract-context-item-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["import-linkedin-profiles-v1",1],["import-linkedin-profiles-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["notify-calcom-booking-v1",2],["notify-interested-reply-v1",2],["notify-interested-reply-v1-failure",1],["notify-landing-search-request-v1",2],["observe-linkedin-delivery-v1",1],["poll-linkedin-inbox-v1",1],["post-submission-card-v1",2],["prepare-linkedin-stage-v1",2],["process-calcom-inbox-v1",2],["process-linkedin-controls-v1",1],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["raise-unbooked-candidate-tasks-v1",1],["reconcile-calcom-bookings-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-agent-transcripts-v1",1],["redact-context-items-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["refresh-market-company-enrichment-v1",1],["refresh-market-company-v1",1],["refresh-market-company-v1-failure",1],["release-sends-v1",1],["renew-sending-days-v1",1],["replay-autonomous-sourcing-fit-judgement-v1",1],["replay-autonomous-sourcing-fit-judgement-v1-failure",1],["replay-autonomous-sourcing-judgement-v1",1],["replay-autonomous-sourcing-judgement-v1-failure",1],["request-linkedin-enrollment-stage-v1",2],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["research-market-news-v1",1],["research-market-news-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["run-autonomous-sourcing-cycle-v1",1],["run-autonomous-sourcing-cycle-v1-failure",1],["run-autonomous-sourcing-persona-cycle-v1",1],["run-autonomous-sourcing-persona-cycle-v1-failure",1],["run-market-refresh-request-v1",1],["run-market-refresh-request-v1-failure",1],["send-linkedin-reply-v1",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["setup-calcom-connection-v1",2],["stop-enrollment-v1",2],["sweep-context-requests-v1",1],["sweep-linkedin-replies-v1",1],["sync-slack-threads-v1",1],["track-market-company-v1",1],["track-market-company-v1-failure",1],["update-autonomous-sourcing-learnings-v1",1],["update-autonomous-sourcing-learnings-v1-failure",1],["update-submission-card-v1",1],["write-autonomous-sourcing-personas-v1",1],["write-autonomous-sourcing-personas-v1-failure",1]]'
             recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
             recovered_workflow_runtime_minimum="${TARGET_WORKER_RUNTIME_MINIMUM}"
           fi
@@ -3015,16 +3033,7 @@ jobs:
           if [[ "${REGISTRY_RESYNCED}" == "true" ]]; then
             test "${INNGEST_ENVIRONMENT}" = "production"
             functions_file="${RUNNER_TEMP}/production-inngest-recovery-functions.json"
-            curl --silent --show-error \
-              --fail-with-body \
-              --retry 3 \
-              --retry-all-errors \
-              --retry-delay 2 \
-              --connect-timeout 10 \
-              --max-time 30 \
-              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${recovered_workflow_function_count}"
+            bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
             jq --exit-status \
               --argjson expected_count "${recovered_workflow_function_count}" \
               --argjson expected_manifest "${recovered_workflow_registry_manifest}" '
@@ -3060,6 +3069,7 @@ jobs:
 
             run_file="${RUNNER_TEMP}/production-inngest-recovery-canary-run.json"
             completed=false
+            # Inngest's run lookup can report a finished run as queued for over a minute.
             for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
               run_http_status="$(curl --silent --show-error \
                 --retry 3 \
@@ -3072,7 +3082,7 @@ jobs:
                 --write-out "%{http_code}" \
                 "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
               if [[ "${run_http_status}" == "404" ]]; then
-                if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+                if [[ "${attempt}" != "30" ]]; then sleep 10; fi
                 continue
               fi
               test "${run_http_status}" = "200"
@@ -3092,7 +3102,7 @@ jobs:
                 jq --exit-status '.data.output == null' "${run_file}" > /dev/null
               fi
               case "${run_status}" in FAILED|CANCELLED) exit 1 ;; esac
-              if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+              if [[ "${attempt}" != "30" ]]; then sleep 10; fi
             done
             test "${completed}" = true
           else
