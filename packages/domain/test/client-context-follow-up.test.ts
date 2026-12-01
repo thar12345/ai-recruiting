@@ -553,6 +553,25 @@ describe("member question", () => {
     ).toEqual({ ok: false, reason: "invalid_question" });
   });
 
+  it("refuses invisible marks that split a word without showing", () => {
+    for (const codePoint of [0x034f, 0xfe0f, 0x180b, 0xe0100, 0x3164]) {
+      const hidden = String.fromCodePoint(codePoint);
+      expect(normalizeContextMemberQuestion(`con${hidden}nector`)).toEqual({
+        ok: false,
+        reason: "invalid_question",
+      });
+    }
+  });
+
+  it("refuses a year range as a phone-like run of digits", () => {
+    expect(
+      normalizeContextMemberQuestion("What changed in 2023-2024?"),
+    ).toEqual({ ok: false, reason: "question_has_contact_details" });
+    expect(
+      normalizeContextMemberQuestion("What changed between 2023 and 2024?").ok,
+    ).toBe(true);
+  });
+
   it("refuses an email address, a phone-like run of digits and a link", () => {
     for (const question of [
       "Does ada@example.com still work there?",

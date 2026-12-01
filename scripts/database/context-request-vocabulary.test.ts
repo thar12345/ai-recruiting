@@ -212,7 +212,7 @@ function coveredCodePoints(expression: string): (codePoint: number) => boolean {
     ranges.some(([low, high]) => codePoint >= low && codePoint <= high);
 }
 
-test("the question text check refuses every control and format character, in the table and the door", async () => {
+test("the question text check refuses every control, format and default-ignorable character, in the table and the door", async () => {
   const { sql } = await newestMigrationWhere(
     "context_request_asks_question_text_check",
   );
@@ -228,7 +228,11 @@ test("the question text check refuses every control and format character, in the
       assert.equal(covered(codePoint), false, `U+${codePoint.toString(16)}`);
       continue;
     }
-    if (/[\p{Cc}\p{Cf}]/u.test(String.fromCodePoint(codePoint))) {
+    if (
+      /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(
+        String.fromCodePoint(codePoint),
+      )
+    ) {
       assert.equal(covered(codePoint), true, `U+${codePoint.toString(16)}`);
     }
   }

@@ -326,8 +326,12 @@ export const contextMemberQuestionSourceNames: readonly string[] =
 /** How many words may lie between an instruction verb and the source name it points at. */
 const instructionReachWords = 3;
 
-/** Control and Unicode format characters: zero-width, bidi override and tag characters hide text. */
-const hiddenCharacterPattern = /[\p{Cc}\p{Cf}]/u;
+/**
+ * Control, Unicode format and default-ignorable characters. Zero-width, bidi and tag characters and
+ * invisible marks such as the variation selectors hide text or split a word without showing.
+ */
+const hiddenCharacterPattern =
+  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 
 function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];

@@ -1025,6 +1025,15 @@ select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request
   'ask' || pg_catalog.chr(8238) || 'text')), 'context_request_asks_question_text_check', 'a bidi override is refused');
 select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
     question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
+  'con' || pg_catalog.chr(847) || 'nector')), 'context_request_asks_question_text_check', 'a combining grapheme joiner is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
+  'con' || pg_catalog.chr(65039) || 'nector')), 'context_request_asks_question_text_check', 'a variation selector is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
+  'con' || pg_catalog.chr(917760) || 'nector')), 'context_request_asks_question_text_check', 'a supplementary variation selector is refused');
+select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
+    question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
   'ask about hires ' || pg_catalog.chr(917569))), 'context_request_asks_question_text_check', 'a tag character is refused');
 select is(pg_temp.try_sql(pg_catalog.format($sql$insert into app.context_request_asks (request_id, company_id, ask_code, position,
     question_text) values (%L, %L, 'member_question', 21, %L)$sql$, :'company_request'::uuid, pg_temp.c(21),
@@ -1045,13 +1054,17 @@ reset role;
 set local role provena_web;
 select pg_temp.keep('x-zero', pg_temp.question('con' || pg_catalog.chr(8203) || 'nector', 21, 60));
 select pg_temp.keep('x-tag', pg_temp.question('hires ' || pg_catalog.chr(917569), 21, 60));
+select pg_temp.keep('x-joiner', pg_temp.question('con' || pg_catalog.chr(847) || 'nector', 21, 60));
+select pg_temp.keep('x-selector', pg_temp.question('con' || pg_catalog.chr(65039) || 'nector', 21, 60));
+select pg_temp.keep('x-supplementary', pg_temp.question('con' || pg_catalog.chr(917760) || 'nector', 21, 60));
 select pg_temp.keep('x-email', pg_temp.question('Does ada@example.com still work there?', 21, 60));
 select pg_temp.keep('x-phone', pg_temp.question('Is 5551234567 their direct line?', 21, 60));
 select pg_temp.keep('x-link', pg_temp.question('See https://example.com for details', 21, 60));
 reset role;
 set local role provena_migrator;
 select is((select pg_catalog.array_agg(name order by name) from r where name like 'x-%' and v = '{"outcome":"invalid_request"}'::jsonb),
-  array['x-email', 'x-link', 'x-phone', 'x-tag', 'x-zero'], 'the door refuses all five as invalid requests');
+  array['x-email', 'x-joiner', 'x-link', 'x-phone', 'x-selector', 'x-supplementary', 'x-tag', 'x-zero'],
+  'the door refuses all eight as invalid requests');
 select is((select pg_catalog.count(*)::integer from app.context_request_asks as ask_row
   join app.context_requests as request_row on request_row.id = ask_row.request_id
   where request_row.role_id = pg_temp.c(60) and ask_row.ask_code = 'member_question'), 0, 'and stores nothing');
