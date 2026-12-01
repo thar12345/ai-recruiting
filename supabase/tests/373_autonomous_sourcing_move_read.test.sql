@@ -564,6 +564,7 @@ declare
   caller text := current_user;
   first_cycle uuid;
   round_cycle uuid;
+  crust_latest_on date := pg_temp.today() - 20;
 begin
   set local role provena_migrator;
   perform pg_temp.op(1, 'switch_on', 1);
@@ -587,8 +588,8 @@ begin
   perform pg_temp.snap(1, pg_temp.months_ago(12, -3), 200);
   perform pg_temp.snap(3, pg_temp.today() - 4, 50);
   perform pg_temp.crust(1, pg_catalog.format('(%L, 80), (%L, 100), (%L, 120)',
-    (pg_temp.today() - 20)::text, (pg_temp.months_ago(6) - 20)::text,
-    (pg_temp.months_ago(12) - 20)::text));
+    crust_latest_on::text, (crust_latest_on - interval '6 months')::date::text,
+    (crust_latest_on - interval '12 months')::date::text));
 
   perform pg_temp.mk_res(1, 'exa-co-1', '2023-01');
   perform pg_temp.mk_res(2, 'exa-co-2', '2024-06');
