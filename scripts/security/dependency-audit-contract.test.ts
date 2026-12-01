@@ -59,6 +59,12 @@ test("glob versions with AbortSignal support include the cancellation fix", () =
   }
 });
 
+test("Terser includes the input source map content disclosure fix", () => {
+  for (const version of lockedVersions("terser")) {
+    assert.ok(atLeast(version, [5, 51, 3]), version);
+  }
+});
+
 test("the pinned legacy matcher retains its callable API and lacks the affected optimizer", () => {
   const eslintDirectory = realpathSync(
     new URL("../../node_modules/eslint", import.meta.url),
