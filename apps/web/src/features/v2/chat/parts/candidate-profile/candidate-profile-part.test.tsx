@@ -5,7 +5,7 @@ import englishMessages from "../../../../../../messages/en.json";
 import { candidateProfileSamples } from "@/features/v2/sample-data/chat/candidate-profile";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { CandidateProfilePart } from "./candidate-profile-part";
 import type { CandidateProfileData } from "./schema";
 
