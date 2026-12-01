@@ -136,10 +136,10 @@ The walk over the Roles spans runs. The door takes the one row of `app.talent_ro
 | Database adapter (stats) | `packages/database/src/talent-intelligence/outcome-stats-repository.ts`     |
 | Function                 | `apps/workflows/src/inngest/project-outcome-events.ts`                      |
 | Function (kinds)         | `apps/workflows/src/inngest/sweep-talent-intelligence.ts`                   |
-| Migration                | `supabase/migrations/20261130041821_talent_intelligence_outcome_events.sql` |
-| Migration (stats)        | `supabase/migrations/20261130111654_talent_intelligence_outcome_stats.sql`  |
-| Database tests           | `supabase/tests/372_talent_intelligence_outcome_events.test.sql`            |
-| Database tests (stats)   | `supabase/tests/375_talent_intelligence_outcome_stats.test.sql`             |
+| Migration                | `supabase/migrations/20261130133903_talent_intelligence_outcome_events.sql` |
+| Migration (stats)        | `supabase/migrations/20261130133906_talent_intelligence_outcome_stats.sql`  |
+| Database tests           | `supabase/tests/404_talent_intelligence_outcome_events.test.sql`            |
+| Database tests (stats)   | `supabase/tests/407_talent_intelligence_outcome_stats.test.sql`             |
 | Catalogue tests          | `scripts/database/talent-intelligence-outcome-events-catalogue.test.ts`     |
 | Catalogue tests (stats)  | `scripts/database/talent-intelligence-outcome-stats-catalogue.test.ts`      |
 | Concurrency lane         | `scripts/local/verify-talent-intelligence-outcome-events-concurrency.ts`    |

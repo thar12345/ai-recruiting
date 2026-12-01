@@ -10,7 +10,7 @@ import {
 import { v2Href, v2Routes } from "@/features/v2/shell/routes";
 import { IntlTestProvider, renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { RoleSummaryPart } from "./role-summary-part";
 import type { RoleSummaryData, RoleSummaryPause } from "./schema";
 

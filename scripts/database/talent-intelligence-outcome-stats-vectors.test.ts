@@ -9,7 +9,7 @@ import test from "node:test";
  * through the TypeScript functions.
  */
 const suite = new URL(
-  "../../supabase/tests/375_talent_intelligence_outcome_stats.test.sql",
+  "../../supabase/tests/407_talent_intelligence_outcome_stats.test.sql",
   import.meta.url,
 );
 const vectors = new URL(

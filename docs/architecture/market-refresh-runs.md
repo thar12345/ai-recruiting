@@ -46,8 +46,8 @@ A refresh of the market tracker is a run: the scheduled run the 03:37 UTC cron o
 | Scoring pass  | `apps/workflows/src/inngest/market-signal-recompute-pass.ts`                     |
 | 03:37 cron    | `apps/workflows/src/inngest/enqueue-market-data-refresh.ts`                      |
 | 05:13 cron    | `apps/workflows/src/inngest/enqueue-market-news-research.ts`                     |
-| Migration     | `supabase/migrations/20261129095038_talent_intelligence_market_refresh_runs.sql` |
-| Database test | `supabase/tests/364_talent_intelligence_market_refresh_runs.test.sql`            |
+| Migration     | `supabase/migrations/20261130133855_talent_intelligence_market_refresh_runs.sql` |
+| Database test | `supabase/tests/396_talent_intelligence_market_refresh_runs.test.sql`            |
 | Catalogue     | `scripts/database/talent-intelligence-market-refresh-catalogue.test.ts`          |
 | Lane          | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`            |
 

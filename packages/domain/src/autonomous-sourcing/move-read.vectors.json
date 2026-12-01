@@ -1,0 +1,1737 @@
+{
+  "vesting": [
+    {
+      "months": null,
+      "stage": null
+    },
+    {
+      "months": 0,
+      "stage": "before_cliff"
+    },
+    {
+      "months": 11,
+      "stage": "before_cliff"
+    },
+    {
+      "months": 12,
+      "stage": "cliff_passed"
+    },
+    {
+      "months": 47,
+      "stage": "cliff_passed"
+    },
+    {
+      "months": 48,
+      "stage": "likely_fully_vested"
+    },
+    {
+      "months": 600,
+      "stage": "likely_fully_vested"
+    }
+  ],
+  "band": [
+    {
+      "score": 0,
+      "band": "low"
+    },
+    {
+      "score": 1,
+      "band": "low"
+    },
+    {
+      "score": 33,
+      "band": "low"
+    },
+    {
+      "score": 34,
+      "band": "medium"
+    },
+    {
+      "score": 50,
+      "band": "medium"
+    },
+    {
+      "score": 66,
+      "band": "medium"
+    },
+    {
+      "score": 67,
+      "band": "high"
+    },
+    {
+      "score": 99,
+      "band": "high"
+    },
+    {
+      "score": 100,
+      "band": "high"
+    }
+  ],
+  "headcountChange": [
+    {
+      "now": 80,
+      "then": 120,
+      "basisPoints": -3334
+    },
+    {
+      "now": 80,
+      "then": 100,
+      "basisPoints": -2000
+    },
+    {
+      "now": 150,
+      "then": 100,
+      "basisPoints": 5000
+    },
+    {
+      "now": 100,
+      "then": 100,
+      "basisPoints": 0
+    },
+    {
+      "now": 40,
+      "then": 20,
+      "basisPoints": 10000
+    },
+    {
+      "now": 10,
+      "then": 19,
+      "basisPoints": null
+    },
+    {
+      "now": 5,
+      "then": 0,
+      "basisPoints": null
+    },
+    {
+      "now": 101,
+      "then": 150,
+      "basisPoints": -3267
+    }
+  ],
+  "facts": [
+    {
+      "name": "tenure only, cliff passed",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": 30,
+        "roleTenureMonths": 14,
+        "pastJobMonths": [20, 10],
+        "company": null,
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "t2",
+          "kind": "role_tenure_months",
+          "months": 14
+        },
+        {
+          "id": "p1",
+          "kind": "past_job_months",
+          "months": 20,
+          "order": 1
+        },
+        {
+          "id": "p2",
+          "kind": "past_job_months",
+          "months": 10,
+          "order": 2
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        }
+      ],
+      "hasSignal": false
+    },
+    {
+      "name": "likely fully vested at 48 months",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": 48,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": null,
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 48
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "likely_fully_vested",
+          "estimate": true
+        }
+      ],
+      "hasSignal": false
+    },
+    {
+      "name": "before the cliff at 11 months",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": 11,
+        "roleTenureMonths": 11,
+        "pastJobMonths": [],
+        "company": null,
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 11
+        },
+        {
+          "id": "t2",
+          "kind": "role_tenure_months",
+          "months": 11
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "before_cliff",
+          "estimate": true
+        }
+      ],
+      "hasSignal": false
+    },
+    {
+      "name": "nothing known gives no fact",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": null,
+        "talent": null
+      },
+      "facts": [],
+      "hasSignal": false
+    },
+    {
+      "name": "only three past jobs, newest first",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [10, 20, 30, 40],
+        "company": null,
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "p1",
+          "kind": "past_job_months",
+          "months": 10,
+          "order": 1
+        },
+        {
+          "id": "p2",
+          "kind": "past_job_months",
+          "months": 20,
+          "order": 2
+        },
+        {
+          "id": "p3",
+          "kind": "past_job_months",
+          "months": 30,
+          "order": 3
+        }
+      ],
+      "hasSignal": false
+    },
+    {
+      "name": "a tracked employer with every company fact",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": 30,
+        "roleTenureMonths": 14,
+        "pastJobMonths": [20, 10],
+        "company": {
+          "headcount": {
+            "latest": {
+              "observedOn": "2026-11-20",
+              "headcount": 80
+            },
+            "sixMonthsBefore": {
+              "observedOn": "2026-05-20",
+              "headcount": 100
+            },
+            "twelveMonthsBefore": {
+              "observedOn": "2025-11-20",
+              "headcount": 120
+            }
+          },
+          "lastRound": {
+            "token": "series_b",
+            "on": "2024-06-15"
+          },
+          "events": [
+            {
+              "event": "layoffs",
+              "strength": "high",
+              "occurredOn": "2026-09-01"
+            },
+            {
+              "event": "hiring_freeze",
+              "strength": "medium",
+              "occurredOn": "2026-10-20"
+            },
+            {
+              "event": "stalled_funding",
+              "strength": "low",
+              "occurredOn": "2026-07-04"
+            }
+          ],
+          "openness": {
+            "score": 40,
+            "scoredOn": "2026-11-29"
+          }
+        },
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "t2",
+          "kind": "role_tenure_months",
+          "months": 14
+        },
+        {
+          "id": "p1",
+          "kind": "past_job_months",
+          "months": 20,
+          "order": 1
+        },
+        {
+          "id": "p2",
+          "kind": "past_job_months",
+          "months": 10,
+          "order": 2
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "h1",
+          "kind": "headcount_change",
+          "windowMonths": 12,
+          "changeBasisPoints": -3334,
+          "observedOn": "2026-11-20"
+        },
+        {
+          "id": "h2",
+          "kind": "headcount_change",
+          "windowMonths": 6,
+          "changeBasisPoints": -2000,
+          "observedOn": "2026-11-20"
+        },
+        {
+          "id": "f1",
+          "kind": "months_since_funding",
+          "months": 29,
+          "round": "series_b",
+          "observedOn": "2024-06-15"
+        },
+        {
+          "id": "e1",
+          "kind": "company_event",
+          "event": "hiring_freeze",
+          "strength": "medium",
+          "occurredOn": "2026-10-20"
+        },
+        {
+          "id": "e2",
+          "kind": "company_event",
+          "event": "layoffs",
+          "strength": "high",
+          "occurredOn": "2026-09-01"
+        },
+        {
+          "id": "e3",
+          "kind": "company_event",
+          "event": "stalled_funding",
+          "strength": "low",
+          "occurredOn": "2026-07-04"
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "hasSignal": true
+    },
+    {
+      "name": "a stale headcount point drops both changes",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": {
+          "headcount": {
+            "latest": {
+              "observedOn": "2026-08-31",
+              "headcount": 80
+            },
+            "sixMonthsBefore": {
+              "observedOn": "2026-05-20",
+              "headcount": 100
+            },
+            "twelveMonthsBefore": {
+              "observedOn": "2025-11-20",
+              "headcount": 120
+            }
+          },
+          "lastRound": null,
+          "events": [],
+          "openness": null
+        },
+        "talent": null
+      },
+      "facts": [],
+      "hasSignal": false
+    },
+    {
+      "name": "a headcount point on the ninetieth day still counts",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": {
+          "headcount": {
+            "latest": {
+              "observedOn": "2026-09-01",
+              "headcount": 150
+            },
+            "sixMonthsBefore": {
+              "observedOn": "2026-03-01",
+              "headcount": 100
+            },
+            "twelveMonthsBefore": null
+          },
+          "lastRound": null,
+          "events": [],
+          "openness": null
+        },
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "h2",
+          "kind": "headcount_change",
+          "windowMonths": 6,
+          "changeBasisPoints": 5000,
+          "observedOn": "2026-09-01"
+        }
+      ],
+      "hasSignal": true
+    },
+    {
+      "name": "a base under twenty people gives no change",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": {
+          "headcount": {
+            "latest": {
+              "observedOn": "2026-11-20",
+              "headcount": 40
+            },
+            "sixMonthsBefore": {
+              "observedOn": "2026-05-20",
+              "headcount": 19
+            },
+            "twelveMonthsBefore": {
+              "observedOn": "2025-11-20",
+              "headcount": 20
+            }
+          },
+          "lastRound": null,
+          "events": [],
+          "openness": null
+        },
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "h1",
+          "kind": "headcount_change",
+          "windowMonths": 12,
+          "changeBasisPoints": 10000,
+          "observedOn": "2026-11-20"
+        }
+      ],
+      "hasSignal": true
+    },
+    {
+      "name": "a score three days old drops the events and the score",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": {
+          "headcount": null,
+          "lastRound": null,
+          "events": [
+            {
+              "event": "layoffs",
+              "strength": "high",
+              "occurredOn": "2026-09-01"
+            },
+            {
+              "event": "hiring_freeze",
+              "strength": "medium",
+              "occurredOn": "2026-10-20"
+            },
+            {
+              "event": "stalled_funding",
+              "strength": "low",
+              "occurredOn": "2026-07-04"
+            }
+          ],
+          "openness": {
+            "score": 40,
+            "scoredOn": "2026-11-27"
+          }
+        },
+        "talent": null
+      },
+      "facts": [],
+      "hasSignal": false
+    },
+    {
+      "name": "a score two days old counts",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": {
+          "headcount": null,
+          "lastRound": null,
+          "events": [],
+          "openness": {
+            "score": 0,
+            "scoredOn": "2026-11-28"
+          }
+        },
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 0,
+          "scoredOn": "2026-11-28"
+        }
+      ],
+      "hasSignal": true
+    },
+    {
+      "name": "six events keep the five newest",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": {
+          "headcount": null,
+          "lastRound": null,
+          "openness": {
+            "score": 70,
+            "scoredOn": "2026-11-30"
+          },
+          "events": [
+            {
+              "event": "layoffs",
+              "strength": "high",
+              "occurredOn": "2026-01-01"
+            },
+            {
+              "event": "acquired",
+              "strength": "high",
+              "occurredOn": "2026-06-01"
+            },
+            {
+              "event": "down_round",
+              "strength": "medium",
+              "occurredOn": "2026-05-01"
+            },
+            {
+              "event": "rto_mandate",
+              "strength": "low",
+              "occurredOn": "2026-04-01"
+            },
+            {
+              "event": "strategy_change",
+              "strength": "low",
+              "occurredOn": "2026-03-01"
+            },
+            {
+              "event": "vesting_cohort",
+              "strength": "medium",
+              "occurredOn": "2026-02-01"
+            }
+          ]
+        },
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "e1",
+          "kind": "company_event",
+          "event": "acquired",
+          "strength": "high",
+          "occurredOn": "2026-06-01"
+        },
+        {
+          "id": "e2",
+          "kind": "company_event",
+          "event": "down_round",
+          "strength": "medium",
+          "occurredOn": "2026-05-01"
+        },
+        {
+          "id": "e3",
+          "kind": "company_event",
+          "event": "rto_mandate",
+          "strength": "low",
+          "occurredOn": "2026-04-01"
+        },
+        {
+          "id": "e4",
+          "kind": "company_event",
+          "event": "strategy_change",
+          "strength": "low",
+          "occurredOn": "2026-03-01"
+        },
+        {
+          "id": "e5",
+          "kind": "company_event",
+          "event": "vesting_cohort",
+          "strength": "medium",
+          "occurredOn": "2026-02-01"
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 70,
+          "scoredOn": "2026-11-30"
+        }
+      ],
+      "hasSignal": true
+    },
+    {
+      "name": "a round with no token and the month before the day of the month",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": {
+          "headcount": null,
+          "events": [],
+          "openness": null,
+          "lastRound": {
+            "token": null,
+            "on": "2026-06-30"
+          }
+        },
+        "talent": null
+      },
+      "facts": [
+        {
+          "id": "f1",
+          "kind": "months_since_funding",
+          "months": 5,
+          "round": null,
+          "observedOn": "2026-06-30"
+        }
+      ],
+      "hasSignal": true
+    },
+    {
+      "name": "talent facts when plugged in",
+      "input": {
+        "asOf": "2026-11-30",
+        "employerTenureMonths": null,
+        "roleTenureMonths": null,
+        "pastJobMonths": [],
+        "company": null,
+        "talent": {
+          "readinessScore": 62,
+          "readinessFactors": [
+            {
+              "code": "long_tenure",
+              "weight": 30
+            },
+            {
+              "code": "recent_layoffs",
+              "weight": -10
+            }
+          ],
+          "typicalTitleTenureMonths": 24
+        }
+      },
+      "facts": [
+        {
+          "id": "r1",
+          "kind": "readiness_score",
+          "score": 62
+        },
+        {
+          "id": "r2",
+          "kind": "readiness_factor",
+          "code": "long_tenure",
+          "weight": 30
+        },
+        {
+          "id": "r3",
+          "kind": "readiness_factor",
+          "code": "recent_layoffs",
+          "weight": -10
+        },
+        {
+          "id": "u1",
+          "kind": "typical_title_tenure_months",
+          "months": 24
+        }
+      ],
+      "hasSignal": true
+    }
+  ],
+  "invalidFacts": [
+    {
+      "name": "an id of another kind",
+      "facts": [
+        {
+          "id": "t2",
+          "kind": "employer_tenure_months",
+          "months": 5
+        }
+      ]
+    },
+    {
+      "name": "an unknown kind",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "age_in_years",
+          "months": 5
+        }
+      ]
+    },
+    {
+      "name": "an extra key",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 5,
+          "name": "x"
+        }
+      ]
+    },
+    {
+      "name": "a missing key",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months"
+        }
+      ]
+    },
+    {
+      "name": "a repeated id",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 5
+        },
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 6
+        }
+      ]
+    },
+    {
+      "name": "months out of range",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 1201
+        }
+      ]
+    },
+    {
+      "name": "negative months",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": -1
+        }
+      ]
+    },
+    {
+      "name": "fractional months",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 1.5
+        }
+      ]
+    },
+    {
+      "name": "a vesting estimate not labelled an estimate",
+      "facts": [
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": false
+        }
+      ]
+    },
+    {
+      "name": "an unknown vesting stage",
+      "facts": [
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "vested",
+          "estimate": true
+        }
+      ]
+    },
+    {
+      "name": "a past job whose order differs from its id",
+      "facts": [
+        {
+          "id": "p2",
+          "kind": "past_job_months",
+          "months": 4,
+          "order": 1
+        }
+      ]
+    },
+    {
+      "name": "a window that differs from its id",
+      "facts": [
+        {
+          "id": "h1",
+          "kind": "headcount_change",
+          "windowMonths": 6,
+          "changeBasisPoints": 0,
+          "observedOn": "2026-11-20"
+        }
+      ]
+    },
+    {
+      "name": "a change out of range",
+      "facts": [
+        {
+          "id": "h1",
+          "kind": "headcount_change",
+          "windowMonths": 12,
+          "changeBasisPoints": 100001,
+          "observedOn": "2026-11-20"
+        }
+      ]
+    },
+    {
+      "name": "a date that is not a date",
+      "facts": [
+        {
+          "id": "f1",
+          "kind": "months_since_funding",
+          "months": 3,
+          "round": null,
+          "observedOn": "last spring"
+        }
+      ]
+    },
+    {
+      "name": "a round token with a capital",
+      "facts": [
+        {
+          "id": "f1",
+          "kind": "months_since_funding",
+          "months": 3,
+          "round": "Series_B",
+          "observedOn": "2026-01-01"
+        }
+      ]
+    },
+    {
+      "name": "an unknown event",
+      "facts": [
+        {
+          "id": "e1",
+          "kind": "company_event",
+          "event": "ipo",
+          "strength": "low",
+          "occurredOn": "2026-01-01"
+        }
+      ]
+    },
+    {
+      "name": "an event id past five",
+      "facts": [
+        {
+          "id": "e6",
+          "kind": "company_event",
+          "event": "layoffs",
+          "strength": "low",
+          "occurredOn": "2026-01-01"
+        }
+      ]
+    },
+    {
+      "name": "an unknown strength",
+      "facts": [
+        {
+          "id": "e1",
+          "kind": "company_event",
+          "event": "layoffs",
+          "strength": "severe",
+          "occurredOn": "2026-01-01"
+        }
+      ]
+    },
+    {
+      "name": "a readiness score over a hundred",
+      "facts": [
+        {
+          "id": "r1",
+          "kind": "readiness_score",
+          "score": 101
+        }
+      ]
+    },
+    {
+      "name": "a readiness code with a capital",
+      "facts": [
+        {
+          "id": "r2",
+          "kind": "readiness_factor",
+          "code": "Long",
+          "weight": 5
+        }
+      ]
+    },
+    {
+      "name": "a readiness weight out of range",
+      "facts": [
+        {
+          "id": "r2",
+          "kind": "readiness_factor",
+          "code": "long",
+          "weight": 101
+        }
+      ]
+    },
+    {
+      "name": "facts that are not a list",
+      "facts": {
+        "id": "t1"
+      }
+    }
+  ],
+  "factors": [
+    {
+      "name": "every factor cites a supplied fact",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "v1",
+          "direction": "less_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "o1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "keptIds": ["t1", "v1", "o1"],
+      "droppedCount": 0
+    },
+    {
+      "name": "an unsupplied id is dropped",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "h1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "o1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "keptIds": ["t1", "o1"],
+      "droppedCount": 1
+    },
+    {
+      "name": "a repeated citation is dropped",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "t1",
+          "direction": "less_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "v1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "keptIds": ["t1", "v1"],
+      "droppedCount": 1
+    },
+    {
+      "name": "an empty id is dropped",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "v1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "keptIds": ["v1"],
+      "droppedCount": 1
+    },
+    {
+      "name": "nothing valid is kept",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "x9",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "h1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "keptIds": [],
+      "droppedCount": 2
+    },
+    {
+      "name": "six factors keep five",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 1
+        },
+        {
+          "id": "t2",
+          "kind": "role_tenure_months",
+          "months": 1
+        },
+        {
+          "id": "p1",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 1
+        },
+        {
+          "id": "p2",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 2
+        },
+        {
+          "id": "p3",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 3
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "before_cliff",
+          "estimate": true
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "t2",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p2",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p3",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "v1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "keptIds": ["t1", "t2", "p1", "p2", "p3"],
+      "droppedCount": 1
+    }
+  ],
+  "factorLists": [
+    {
+      "name": "one factor",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "valid": true
+    },
+    {
+      "name": "five factors",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 1
+        },
+        {
+          "id": "t2",
+          "kind": "role_tenure_months",
+          "months": 1
+        },
+        {
+          "id": "p1",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 1
+        },
+        {
+          "id": "p2",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 2
+        },
+        {
+          "id": "p3",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 3
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "before_cliff",
+          "estimate": true
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "t2",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p2",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p3",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "valid": true
+    },
+    {
+      "name": "no factor",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [],
+      "valid": false
+    },
+    {
+      "name": "six factors",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 1
+        },
+        {
+          "id": "t2",
+          "kind": "role_tenure_months",
+          "months": 1
+        },
+        {
+          "id": "p1",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 1
+        },
+        {
+          "id": "p2",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 2
+        },
+        {
+          "id": "p3",
+          "kind": "past_job_months",
+          "months": 1,
+          "order": 3
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "before_cliff",
+          "estimate": true
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "t2",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p2",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "p3",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "v1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "a fact that was not supplied",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "h1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "a repeated fact",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        },
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason."
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "an unknown direction",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "sideways",
+          "note": "A reason."
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "an empty note",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": ""
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "a note over 160 characters",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "a note of exactly 160 characters",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "valid": true
+    },
+    {
+      "name": "a note with a line break",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "one\ntwo"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "an extra key",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely",
+          "note": "A reason.",
+          "weight": 3
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "a missing key",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": [
+        {
+          "factId": "t1",
+          "direction": "more_likely"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "not a list",
+      "facts": [
+        {
+          "id": "t1",
+          "kind": "employer_tenure_months",
+          "months": 30
+        },
+        {
+          "id": "v1",
+          "kind": "vesting_estimate",
+          "stage": "cliff_passed",
+          "estimate": true
+        },
+        {
+          "id": "o1",
+          "kind": "openness_score",
+          "score": 40,
+          "scoredOn": "2026-11-29"
+        }
+      ],
+      "factors": {
+        "factId": "t1"
+      },
+      "valid": false
+    }
+  ]
+}

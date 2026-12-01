@@ -162,6 +162,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "to_jsonb",
   "to_regclass",
   "to_regprocedure",
+  "to_regtype",
   "to_tsvector",
   "transaction_timestamp",
   "translate",

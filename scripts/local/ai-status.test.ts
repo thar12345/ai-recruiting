@@ -209,3 +209,42 @@ test("Company Brain readiness pins the reviewed native-citation prompt without c
     ],
   );
 });
+
+test("Context item extraction readiness pins the reviewed prompt, its job and its event", () => {
+  assert.deepEqual(
+    localAiPromptExpectations.find(
+      ([capability]) => capability === "context_item_extraction",
+    ),
+    [
+      "context_item_extraction",
+      "2a744c6e-bd25-41c8-a291-a6da75e00e11",
+      "gpt-5.6-luna",
+    ],
+  );
+});
+
+test("Company Brain composition readiness pins the reviewed prompt and its two events", () => {
+  assert.deepEqual(
+    localAiPromptExpectations.find(
+      ([capability]) => capability === "company_context_brain_composition",
+    ),
+    [
+      "company_context_brain_composition",
+      "ac000000-0000-4000-8000-000000000002",
+      "gpt-5.6-luna",
+    ],
+  );
+});
+
+test("Role Brain composition readiness pins the reviewed prompt", () => {
+  assert.deepEqual(
+    localAiPromptExpectations.find(
+      ([capability]) => capability === "role_context_brain_composition",
+    ),
+    [
+      "role_context_brain_composition",
+      "ac000000-0000-4000-8000-000000000003",
+      "gpt-5.6-luna",
+    ],
+  );
+});

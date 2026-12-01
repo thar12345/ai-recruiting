@@ -82,8 +82,8 @@ The record door writes the identifiers, the snapshot and the person with the sta
 | Provider adapter | `packages/integrations/src/crust/person-profile-refresh.ts`                  |
 | Event contract   | `packages/contracts/src/outbox-events.ts`                                    |
 | Function         | `apps/workflows/src/inngest/refresh-person-profile.ts`                       |
-| Migration        | `supabase/migrations/20261130011349_talent_intelligence_profile_refresh.sql` |
-| Database tests   | `supabase/tests/371_talent_intelligence_profile_refresh.test.sql`            |
+| Migration        | `supabase/migrations/20261130133902_talent_intelligence_profile_refresh.sql` |
+| Database tests   | `supabase/tests/403_talent_intelligence_profile_refresh.test.sql`            |
 | Catalogue tests  | `scripts/database/talent-intelligence-profile-refresh-catalogue.test.ts`     |
 | Concurrency lane | `scripts/local/verify-talent-intelligence-spend-concurrency.ts`              |
 
