@@ -335,6 +335,15 @@ test.describe("chat component kit", () => {
           page,
           testInfo,
         });
+      });
+
+      // The complete kit is a long page. Rendering its evidence separately
+      // keeps capture time from consuming the accessibility scan's budget.
+      test(`captures every component at ${String(viewport.width)} px in ${theme} mode`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize(viewport);
+        await openKit(page, theme);
         await attachScreenshot(
           page,
           testInfo,
