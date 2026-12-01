@@ -10,7 +10,7 @@ After a Context Brain build settles, Provena asks the client's assistant for wha
 | Plan and question    | `packages/domain/src/client-context-follow-up.ts`              |
 | Application commands | `packages/application/src/client-context-follow-up.ts`         |
 | Adapter              | `packages/database/src/client-context-follow-up-repository.ts` |
-| Migration            | `supabase/migrations/20261130042334_context_follow_ups.sql`    |
+| Migration            | `supabase/migrations/20261130133851_context_follow_ups.sql`    |
 | Plan step            | `apps/workflows/src/inngest/build-context-brain.ts`            |
 | Tool field           | `apps/workflows/src/mcp/tools/start-sync.ts`                   |
 | Database tests       | `supabase/tests/375_context_follow_ups.test.sql`               |

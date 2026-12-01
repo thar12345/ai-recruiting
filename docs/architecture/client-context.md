@@ -10,18 +10,18 @@ A context item is one document, job description, meeting transcript, chat thread
 | Application command  | `packages/application/src/client-context-intake.ts`           |
 | Store adapter        | `packages/database/src/client-context-item-repository.ts`     |
 | Event contract       | `packages/contracts/src/outbox-events.ts`                     |
-| Migration            | `supabase/migrations/20261129141801_context_items.sql`        |
-| Sync migration       | `supabase/migrations/20261129161622_context_sync_tools.sql`   |
+| Migration            | `supabase/migrations/20261130133842_context_items.sql`        |
+| Sync migration       | `supabase/migrations/20261130133844_context_sync_tools.sql`   |
 | Sync commands        | `packages/application/src/client-context-sync.ts`             |
 | Member item rules    | `packages/domain/src/client-context-member-item.ts`           |
 | Member commands      | `packages/application/src/client-context-manual.ts`           |
 | Member adapter       | `packages/database/src/client-context-manual-repository.ts`   |
-| Manual migration     | `supabase/migrations/20261129171833_context_manual_items.sql` |
+| Manual migration     | `supabase/migrations/20261130133845_context_manual_items.sql` |
 | Ask catalogue        | `packages/domain/src/client-context-ask.ts`                   |
 | Request rules        | `packages/domain/src/client-context-request.ts`               |
 | Request commands     | `packages/application/src/client-context-requests.ts`         |
 | Request adapter      | `packages/database/src/client-context-request-repository.ts`  |
-| Request migration    | `supabase/migrations/20261129150645_context_requests.sql`     |
+| Request migration    | `supabase/migrations/20261130133843_context_requests.sql`     |
 | Follow-ups           | [client-context-follow-ups.md](client-context-follow-ups.md)  |
 | Sweep                | `apps/workflows/src/inngest/sweep-context-requests.ts`        |
 | Request parity       | `scripts/database/context-request-vocabulary.test.ts`         |

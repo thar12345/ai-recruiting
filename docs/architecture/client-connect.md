@@ -40,7 +40,7 @@ The Member actions are `apps/web/src/features/client-connect/client-connect-acti
 | -------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `app.client_connect_invitations` | One private link for one contact. Holds the contact email and name, which are personal data. | `pending`, `opened`, `accepted`, `needs_review`, `revoked`, `expired` |
 
-The migration is `supabase/migrations/20261129040557_client_connect_invitations.sql`. The table is classified `exported` in `infrastructure/backups/production-classification.json`. No runtime role holds a table privilege. `provena_backup` reads it through the `backup_select` policy. The consent step adds the connection tables and review columns described under [Consent](#consent).
+The migration is `supabase/migrations/20261130133837_client_connect_invitations.sql`. The table is classified `exported` in `infrastructure/backups/production-classification.json`. No runtime role holds a table privilege. `provena_backup` reads it through the `backup_select` policy. The consent step adds the connection tables and review columns described under [Consent](#consent).
 
 ## Doors
 
@@ -123,7 +123,7 @@ The route files are under `apps/workflows/src/app/.well-known` and `apps/workflo
 | `app.mcp_oauth_grants`                 | One consent: Company, connection, resource, code hash, revocation reason. A single-use code.                                       |
 | `app.mcp_oauth_tokens`                 | Access and refresh hashes with expiries. A refresh adds a child row through `rotated_from_id`.                                     |
 
-The migration is `supabase/migrations/20261129053752_mcp_oauth.sql`. All four tables are classified `exported`, hold hashes and client metadata and no personal data, and are read by `provena_backup` through `backup_select`. No runtime role holds a table privilege.
+The migration is `supabase/migrations/20261130133838_mcp_oauth.sql`. All four tables are classified `exported`, hold hashes and client metadata and no personal data, and are read by `provena_backup` through `backup_select`. No runtime role holds a table privilege.
 
 | Door                                      | Caller       | Outcomes                                                                                                                                                            |
 | ----------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -194,7 +194,7 @@ A review consumes the handle and sets `review_reason`, `review_company_id` and `
 | `private.accept_client_connection`       | Token holder  | `connected`, `needs_review`, `unavailable`, `invite_required`, `invalid_request` |
 | `private.decline_client_connect_consent` | Handle holder | `declined`, `unavailable`                                                        |
 
-The migration is `supabase/migrations/20261129074021_client_connect_consent.sql`. Only `provena_web` can execute the doors. Both tables are `exported` and have no runtime table privilege.
+The migration is `supabase/migrations/20261130133839_client_connect_consent.sql`. Only `provena_web` can execute the doors. Both tables are `exported` and have no runtime table privilege.
 
 ### Consent invariants
 

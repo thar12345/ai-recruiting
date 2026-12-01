@@ -22,7 +22,7 @@ The Company Brain build and the Role Brain build described in [context-brain-bui
 | Refused text         | `packages/contracts/src/context-brain.ts`               |
 | Application commands | `packages/application/src/context-brain.ts`             |
 | Store adapter        | `packages/database/src/context-brain-repository.ts`     |
-| Migration            | `supabase/migrations/20261129181857_context_brains.sql` |
+| Migration            | `supabase/migrations/20261130133846_context_brains.sql` |
 | Database tests       | `supabase/tests/370_context_brains.test.sql`            |
 | SQL and TS parity    | `scripts/database/context-brain-catalogue.test.ts`      |
 | Personal-data canary | `packages/testkit/test/context-brain.test.ts`           |

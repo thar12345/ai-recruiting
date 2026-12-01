@@ -20,7 +20,7 @@ The function runs in every environment and whether or not MCP Connect is on, bec
 | Domain      | `packages/domain/src/client-context-retention.ts`              |
 | Application | `packages/application/src/client-context-retention.ts`         |
 | Adapter     | `packages/database/src/client-context-retention-repository.ts` |
-| Migration   | `supabase/migrations/20261130020445_context_retention.sql`     |
+| Migration   | `supabase/migrations/20261130133850_context_retention.sql`     |
 | Workflow    | `apps/workflows/src/inngest/redact-context-items.ts`           |
 | SQL parity  | `scripts/database/context-retention-catalogue.test.ts`         |
 | Concurrency | `scripts/local/verify-context-retention-concurrency.ts`        |

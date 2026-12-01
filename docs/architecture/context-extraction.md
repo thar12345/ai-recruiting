@@ -22,7 +22,7 @@ Context extraction reads each complete context item once and keeps the facts a m
 | Store adapter        | `packages/database/src/context-item-extraction-repository.ts`                                                |
 | Model adapter        | `packages/integrations/src/context-brain/openai-context-extraction.ts`                                       |
 | Function and sweep   | `apps/workflows/src/inngest/extract-context-item.ts`, `apps/workflows/src/inngest/sweep-context-requests.ts` |
-| Migration            | `supabase/migrations/20261129193058_context_item_extraction.sql`                                             |
+| Migration            | `supabase/migrations/20261130133847_context_item_extraction.sql`                                             |
 | Database tests       | `supabase/tests/388_context_item_extraction.test.sql`                                                        |
 | SQL and TS parity    | `scripts/database/context-item-extraction-catalogue.test.ts`                                                 |
 | Fakes and fixtures   | `packages/testkit/src/context-brain-fakes.ts`, `packages/testkit/src/client-context-fixtures.ts`             |

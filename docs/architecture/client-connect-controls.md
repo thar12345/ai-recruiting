@@ -10,7 +10,7 @@ A Member reads one Company's client connections, disconnects one with a reason, 
 | Application commands    | `packages/application/src/client-connection.ts`                                                                                               |
 | Protected store adapter | `packages/database/src/client-connection-repository.ts`                                                                                       |
 | Server actions          | `apps/web/src/features/client-connect/client-connection-actions.ts`, `apps/web/src/features/client-connect/client-connection-action-state.ts` |
-| Migration               | `supabase/migrations/20261129120139_client_connection_controls.sql`                                                                           |
+| Migration               | `supabase/migrations/20261130133841_client_connection_controls.sql`                                                                           |
 | Concurrency lane        | `scripts/local/verify-client-connection-control-concurrency.ts`                                                                               |
 
 ## Health
