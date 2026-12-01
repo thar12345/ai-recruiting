@@ -33,6 +33,7 @@ const webServerConfigKeys = [
   "triageClassifierEnabled",
   "triageInboxEnabled",
   "triageReplySendEnabled",
+  "autonomousSourcingRolePersonasEnabled",
   "workflowsInternalBaseUrl",
   "workflowsOrigin",
 ].sort();
@@ -59,6 +60,7 @@ describe("web server environment", () => {
       triageClassifierEnabled: false,
       triageInboxEnabled: false,
       triageReplySendEnabled: false,
+      autonomousSourcingRolePersonasEnabled: false,
       workflowsInternalBaseUrl: "https://workflows-staging.provena.example",
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
@@ -130,6 +132,10 @@ describe("web server environment", () => {
     ["TRIAGE_INBOX_ENABLED", "triageInboxEnabled"],
     ["TRIAGE_CLASSIFIER_ENABLED", "triageClassifierEnabled"],
     ["TRIAGE_REPLY_SEND_ENABLED", "triageReplySendEnabled"],
+    [
+      "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+      "autonomousSourcingRolePersonasEnabled",
+    ],
   ] as const)("opens %s only for the exact value 1", (name, field) => {
     expect(parseWebServerEnv({ ...hostedWebEnv, [name]: "1" })[field]).toBe(
       true,
@@ -233,6 +239,7 @@ describe("web server environment", () => {
       "TRIAGE_INBOX_ENABLED",
       "TRIAGE_CLASSIFIER_ENABLED",
       "TRIAGE_REPLY_SEND_ENABLED",
+      "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
     ].flatMap((name) =>
       ["0", "true", "TRUE", " 1", "1 "].map((value) => [name, value] as const),
     ),
@@ -468,6 +475,58 @@ describe("web server environment", () => {
     expect(parseWebServerEnv(localWebEnv).workflowsInternalBaseUrl).toBe(
       "http://127.0.0.1:3001",
     );
+  });
+
+  it("leaves the connector origin absent when it is unset or blank", () => {
+    expect(Object.keys(parseWebServerEnv(hostedWebEnv))).not.toContain(
+      "mcpPublicOrigin",
+    );
+    expect(
+      Object.keys(
+        parseWebServerEnv({ ...hostedWebEnv, MCP_PUBLIC_ORIGIN: "" }),
+      ),
+    ).not.toContain("mcpPublicOrigin");
+  });
+
+  it("returns a valid connector origin", () => {
+    expect(
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        MCP_PUBLIC_ORIGIN: "https://mcp.provena.example",
+      }).mcpPublicOrigin,
+    ).toBe("https://mcp.provena.example");
+    expect(
+      parseWebServerEnv({
+        ...localWebEnv,
+        MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
+      }).mcpPublicOrigin,
+    ).toBe("http://127.0.0.1:3001");
+  });
+
+  it.each([
+    "https://mcp.provena.example/mcp",
+    "https://mcp.provena.example/",
+    "https://mcp.provena.example?x=1",
+    "https://mcp.provena.example#frag",
+    "https://user:secret@mcp.provena.example",
+    "mcp.provena.example",
+    "http://mcp.provena.example",
+    "https://127.0.0.1",
+  ])("rejects the hosted connector origin %s", (value) => {
+    expect(() =>
+      parseWebServerEnv({ ...hostedWebEnv, MCP_PUBLIC_ORIGIN: value }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/);
+  });
+
+  it.each([
+    "http://127.0.0.1:3002",
+    "https://127.0.0.1:3001",
+    "http://127.0.0.1:3001/mcp",
+    "http://mcp.provena.example:3001",
+  ])("rejects the local connector origin %s", (value) => {
+    expect(() =>
+      parseWebServerEnv({ ...localWebEnv, MCP_PUBLIC_ORIGIN: value }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/);
   });
 
   it("compares web and workflow origins after URL normalization", () => {

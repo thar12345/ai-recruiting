@@ -72,8 +72,8 @@ A person counts once for each previous employer. An employer fewer than 3 people
 | Function         | `apps/workflows/src/inngest/run-role-talent-study.ts`                            |
 | Composition      | `apps/workflows/src/lib/role-talent-study.ts`                                    |
 | Fake provider    | `packages/testkit/src/role-talent-sample-fake.ts`                                |
-| Migration        | `supabase/migrations/20261130082334_talent_intelligence_role_talent_studies.sql` |
-| Database tests   | `supabase/tests/374_talent_intelligence_role_talent_studies.test.sql`            |
+| Migration        | `supabase/migrations/20261130133905_talent_intelligence_role_talent_studies.sql` |
+| Database tests   | `supabase/tests/406_talent_intelligence_role_talent_studies.test.sql`            |
 | Catalogue tests  | `scripts/database/talent-intelligence-role-talent-study-catalogue.test.ts`       |
 
 ## Data

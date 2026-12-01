@@ -19,6 +19,7 @@ const readyRow: AutonomousSourcingRowView = Object.freeze({
   companyName: "Alpha Co",
   enabled: false,
   lockVersion: "4",
+  personaMode: "per_company",
   readiness: "ready",
   roleId: "00000000-0000-4000-8000-000000000201",
   roleTitle: "Staff Engineer",

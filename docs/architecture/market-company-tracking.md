@@ -46,8 +46,8 @@ A market company enters the tracker through a Role's target list, and also becau
 | Adapter            | `packages/database/src/talent-intelligence/company-tracking-repository.ts`    |
 | Event              | `packages/contracts/src/outbox-events.ts`                                     |
 | Function           | `apps/workflows/src/inngest/track-market-company.ts`                          |
-| Migration          | `supabase/migrations/20261129071357_talent_intelligence_company_tracking.sql` |
-| Database tests     | `supabase/tests/363_talent_intelligence_company_tracking.test.sql`            |
+| Migration          | `supabase/migrations/20261130133854_talent_intelligence_company_tracking.sql` |
+| Database tests     | `supabase/tests/395_talent_intelligence_company_tracking.test.sql`            |
 | Catalogue test     | `scripts/database/talent-intelligence-company-tracking-catalogue.test.ts`     |
 | Concurrency lane   | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`         |
 

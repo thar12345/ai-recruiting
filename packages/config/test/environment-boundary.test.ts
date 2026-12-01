@@ -142,6 +142,19 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows the shared Role personas decision on both runtime boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", [
+        "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+      ]),
+    ).not.toThrow();
+  });
+
   it("allows the shared Slack client-approval decision and bot token on both runtime boundaries", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", [
@@ -228,6 +241,27 @@ describe("deployment environment boundaries", () => {
       assertWorkflowsDeploymentBoundary("production", ["WORKFLOWS_ORIGIN"]),
     ).not.toThrow();
   });
+
+  it("allows the connector origin on both hosted runtimes", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["MCP_PUBLIC_ORIGIN"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", ["MCP_PUBLIC_ORIGIN"]),
+    ).not.toThrow();
+  });
+
+  it.each(["MCP_CONNECT_ENABLED", "MCP_OAUTH_REDIRECT_ALLOWLIST"])(
+    "allows %s on the workflows boundary only",
+    (name) => {
+      expect(() =>
+        assertWorkflowsDeploymentBoundary("production", [name]),
+      ).not.toThrow();
+      expect(() => assertWebDeploymentBoundary("production", [name])).toThrow(
+        name,
+      );
+    },
+  );
 
   it("allows the shared internal service token on both hosted sides", () => {
     expect(() =>

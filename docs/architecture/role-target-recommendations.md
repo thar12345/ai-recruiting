@@ -73,7 +73,7 @@ A set also keeps the counts of what it met and did not list, the reason the inpu
 | Sweep            | `apps/workflows/src/inngest/sweep-talent-intelligence.ts`                                |
 | Study hand-off   | `apps/workflows/src/inngest/run-role-talent-study.ts`                                    |
 | Migration        | `supabase/migrations/20261130143747_talent_intelligence_role_target_recommendations.sql` |
-| Database tests   | `supabase/tests/377_talent_intelligence_role_target_recommendations.test.sql`            |
+| Database tests   | `supabase/tests/409_talent_intelligence_role_target_recommendations.test.sql`            |
 | Catalogue tests  | `scripts/database/talent-intelligence-role-target-catalogue.test.ts`                     |
 | Integration test | `apps/workflows/testkit/verify-role-target-ranking-integration.ts`                       |
 
