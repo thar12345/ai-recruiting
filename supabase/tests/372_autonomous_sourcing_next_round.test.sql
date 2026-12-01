@@ -1748,7 +1748,9 @@ select is(pg_temp.scene_web($q$select pg_temp.mk_result(1, pg_temp.cy(1), pg_tem
     select pg_temp.mk_result(1, pg_temp.cy(1), pg_temp.mk_search(1, pg_temp.cy(1)), 'q2')$q$, array[
     $q$select (pg_temp.summary(1) ->> 'awaitingReview') || ' ' || (pg_temp.summary(1) ->> 'next') || ' ' || (pg_temp.summary(1) ->> 'state')$q$]),
   '2 when_reviewed waiting_for_decisions', 'results waiting for a decision are counted, and the Role waits for the 80 percent');
-select is(pg_temp.scene_web($q$update app.autonomous_sourcing_cycles set cost_micro_usd = 123456 where role_id = pg_temp.tid(100)$q$, array[
+select is(pg_temp.scene_web($q$update app.autonomous_sourcing_cycles
+    set cost_micro_usd = 123456, created_at = pg_catalog.transaction_timestamp()
+    where id = pg_temp.cy(1)$q$, array[
     $q$select ((pg_temp.summary(1) -> 'spend' ->> 'monthMicroUsd')::bigint = pg_temp.q($t$select private.autonomous_sourcing_month_spend_micro_usd(pg_temp.tid(100))::text$t$)::bigint
       and (pg_temp.summary(1) -> 'spend' ->> 'monthMicroUsd')::bigint >= 123456)::text$q$,
     $q$select ((pg_temp.summary(1) -> 'spend' ->> 'capMicroUsd')::bigint = pg_temp.q($t$select monthly_role_cap_micro_usd::text from private.current_autonomous_sourcing_policy()$t$)::bigint)::text

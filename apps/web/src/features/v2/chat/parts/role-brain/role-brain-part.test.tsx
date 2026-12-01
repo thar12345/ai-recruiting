@@ -8,7 +8,7 @@ import {
 } from "@/features/v2/sample-data/chat/role-brain";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { RoleBrainPart } from "./role-brain-part";
 import type { RoleBrainData } from "./schema";
 
