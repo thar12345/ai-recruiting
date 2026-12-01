@@ -1,4 +1,7 @@
-import { autonomousSourcingLearningAgentJsonSchema } from "@provena/contracts";
+import {
+  autonomousSourcingLearningAgentJsonSchema,
+  autonomousSourcingPersonaLearningAgentJsonSchema,
+} from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,8 +13,10 @@ import {
   type AutonomousSourcingLearningAgentOutcome,
   type AutonomousSourcingLearningAgentPort,
   type AutonomousSourcingLearningContext,
+  type AutonomousSourcingLearningAgentRequest,
   type AutonomousSourcingLearningMapping,
   type AutonomousSourcingLearningPrompt,
+  type AutonomousSourcingPersonaLearningContext,
   type AutonomousSourcingLearningRunWorkerPort,
   type BeginAutonomousSourcingLearningAttemptPortResult,
   type ClaimAutonomousSourcingLearningRunPortResult,
@@ -118,6 +123,7 @@ describe("buildAutonomousSourcingLearningRequest", () => {
     expect(request.promptTemplate).toBe("Stored template.");
     expect(request.jsonSchema).toBe(autonomousSourcingLearningAgentJsonSchema);
     expect(request.reasoningEffort).toBe("medium");
+    expect(request.inputVersion).toBe(1);
     expect(Object.keys(request.input).sort()).toEqual([
       "currentLines",
       "decisions",
@@ -599,19 +605,55 @@ const claimed: ClaimAutonomousSourcingLearningRunPortResult = {
   outcome: "claimed",
 };
 
-function admitted(): BeginAutonomousSourcingLearningAttemptPortResult {
+/** The persona-aware context the begin door loads: the first one, with no persona on any decision. */
+function personaContext(
+  base: AutonomousSourcingLearningContext = context(),
+  personas: AutonomousSourcingPersonaLearningContext["personas"] = [],
+  facts: (
+    number: number,
+  ) => Partial<
+    AutonomousSourcingPersonaLearningContext["decisions"][number]
+  > = () => ({}),
+): AutonomousSourcingPersonaLearningContext {
   return {
-    aiRunId,
-    attemptNumber: 1,
-    context: context({
+    ...base,
+    decisions: base.decisions.map((entry) => ({
+      ...entry,
+      inferredMustHaves: null,
+      persona: null,
+      personaLabel: null,
+      source: null,
+      ...facts(entry.number),
+    })),
+    personas,
+  };
+}
+
+function admitted(
+  promptVersionNumber: 1 | 2 = 1,
+  begunContext: AutonomousSourcingPersonaLearningContext = personaContext(
+    context({
       decisions: [
         decision(1, { note: canaryNote }),
         ...context().decisions.slice(1),
       ],
     }),
+  ),
+): BeginAutonomousSourcingLearningAttemptPortResult {
+  return {
+    aiRunId,
+    attemptNumber: 1,
+    context: begunContext,
     outcome: "admitted",
-    prompt,
+    prompt:
+      promptVersionNumber === 2
+        ? {
+            ...prompt,
+            jsonSchema: autonomousSourcingPersonaLearningAgentJsonSchema,
+          }
+        : prompt,
     promptVersionId: id(9),
+    promptVersionNumber,
   };
 }
 
@@ -622,6 +664,7 @@ function doorsWith(
     beginAutonomousSourcingLearningAttempt: vi.fn(async () => admitted()),
     claimAutonomousSourcingLearningRun: vi.fn(async () => claimed),
     completeAutonomousSourcingLearningRun: vi.fn(async () => ({
+      droppedNamedPerson: 0,
       examplesWritten: 3,
       humanLinesKept: 1,
       linesWritten: 1,
@@ -671,13 +714,31 @@ describe("runAutonomousSourcingLearningAttemptStep", () => {
     expect(command).toMatchObject({
       aiRunId,
       answer: {
-        examples: [1, 4, 6],
-        lines: [{ basedOnLine: null, decisions: [1, 2, 3], text: canaryLine }],
+        lines: [
+          {
+            basedOnLine: null,
+            decisions: [1, 2, 3],
+            persona: null,
+            text: canaryLine,
+          },
+        ],
       },
       claimToken,
       inputTokenCount: 20_000,
       outputTokenCount: 3_000,
       runId,
+    });
+    // The database chooses the examples, so the answer carries none, and the counts are the door's.
+    expect(command.answer).not.toHaveProperty("examples");
+    expect(command.counts).toEqual({
+      droppedDismissed: 0,
+      droppedDuplicate: 0,
+      droppedMixedOutcome: 0,
+      droppedOverLimit: 0,
+      droppedPersonaMismatch: 0,
+      droppedPersonalData: 0,
+      droppedProtected: 0,
+      droppedUncited: 0,
     });
     // 20,000 input and 3,000 output tokens at 2,000 and 10,000 nano-USD.
     expect(command.cost).toEqual({
@@ -690,10 +751,131 @@ describe("runAutonomousSourcingLearningAttemptStep", () => {
       outcome: "completed",
     });
     expect(result.counts).toMatchObject({
+      droppedNamedPerson: 0,
       examplesWritten: 3,
       humanLinesKept: 1,
       linesWritten: 1,
     });
+  });
+
+  it("sends the first request when the prompt is version 1, and the persona-aware one for version 2", async () => {
+    const first = agentOf(succeeded(goodAnswer));
+    await runAutonomousSourcingLearningAttemptStep(
+      { agent: first, clock, doors: doorsWith() },
+      { runId },
+    );
+    const firstRequest = first.draftLearnings.mock
+      .calls[0]![0] as AutonomousSourcingLearningAgentRequest;
+    expect(firstRequest.inputVersion).toBe(1);
+    expect(Object.keys(firstRequest.input)).not.toContain("personas");
+
+    const second = agentOf(succeeded({ lines: [] }));
+    await runAutonomousSourcingLearningAttemptStep(
+      {
+        agent: second,
+        clock,
+        doors: doorsWith({
+          beginAutonomousSourcingLearningAttempt: vi.fn(async () =>
+            admitted(2),
+          ),
+        }),
+      },
+      { runId },
+    );
+    const secondRequest = second.draftLearnings.mock
+      .calls[0]![0] as AutonomousSourcingLearningAgentRequest;
+    expect(secondRequest.inputVersion).toBe(2);
+    expect(Object.keys(secondRequest.input)).toContain("personas");
+    expect(secondRequest.jsonSchema).toBe(
+      autonomousSourcingPersonaLearningAgentJsonSchema,
+    );
+  });
+
+  it("sends a persona-tagged line with the persona's number, and counts a mismatch the agent made", async () => {
+    const personaDecisions = (number: number) =>
+      number <= 3
+        ? {
+            persona: 1,
+            personaLabel: "Payments leads",
+            source: "company" as const,
+          }
+        : {
+            persona: 2,
+            personaLabel: "Staff engineers",
+            source: "market" as const,
+          };
+    const doors = doorsWith({
+      beginAutonomousSourcingLearningAttempt: vi.fn(async () =>
+        admitted(
+          2,
+          personaContext(
+            context(),
+            [
+              { active: true, label: "Payments leads", number: 1 },
+              { active: false, label: "Staff engineers", number: 2 },
+            ],
+            personaDecisions,
+          ),
+        ),
+      ),
+    });
+    const agent = agentOf(
+      succeeded({
+        lines: [
+          {
+            basedOnLineRef: null,
+            decisionRefs: ["d1", "d2", "d3"],
+            personaRef: "p1",
+            text: "Rejected for the wrong level.",
+          },
+          {
+            basedOnLineRef: null,
+            decisionRefs: ["d4", "d5", "d6"],
+            personaRef: "p1",
+            text: "Approved when they ran the whole team.",
+          },
+        ],
+      }),
+    );
+    const result = await runAutonomousSourcingLearningAttemptStep(
+      { agent, clock, doors },
+      { runId },
+    );
+    const command = vi.mocked(doors.completeAutonomousSourcingLearningRun).mock
+      .calls[0]![0];
+    expect(command.answer.lines).toEqual([
+      {
+        basedOnLine: null,
+        decisions: [1, 2, 3],
+        persona: 1,
+        text: "Rejected for the wrong level.",
+      },
+    ]);
+    expect(command.counts.droppedPersonaMismatch).toBe(1);
+    expect(result.counts).toMatchObject({ droppedPersonaMismatch: 1 });
+  });
+
+  it("surfaces the lines the database dropped for naming a person, as a count and nothing else", async () => {
+    const doors = doorsWith({
+      completeAutonomousSourcingLearningRun: vi.fn(async () => ({
+        droppedNamedPerson: 1,
+        examplesWritten: 3,
+        humanLinesKept: 1,
+        linesWritten: 0,
+        outcome: "completed" as const,
+        versionId: id(20),
+      })),
+    });
+    const result = await runAutonomousSourcingLearningAttemptStep(
+      { agent: agentOf(succeeded(goodAnswer)), clock, doors },
+      { runId },
+    );
+    expect(result.outcome).toBe("completed");
+    expect(result.counts).toMatchObject({
+      droppedNamedPerson: 1,
+      linesWritten: 0,
+    });
+    expect(JSON.stringify(result)).not.toContain("Canary");
   });
 
   it("sends the agent the redacted, cut input and never the claim token", async () => {

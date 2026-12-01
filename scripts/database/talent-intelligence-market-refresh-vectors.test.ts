@@ -9,7 +9,7 @@ import test from "node:test";
  * rule.
  */
 const suite = new URL(
-  "../../supabase/tests/364_talent_intelligence_market_refresh_runs.test.sql",
+  "../../supabase/tests/396_talent_intelligence_market_refresh_runs.test.sql",
   import.meta.url,
 );
 const vectors = new URL(

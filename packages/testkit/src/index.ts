@@ -89,6 +89,25 @@ export {
   FakeCampaignCopyDrafter,
   type CampaignCopyFakeScenario,
 } from "./campaign-copy-fakes.ts";
+export { FakeMcpClientMetadataFetcher } from "./mcp-client-metadata-fake.ts";
+export {
+  FakeClientContextFollowUpStore,
+  type FakeFollowUpBuild,
+  type FakeFollowUpRequest,
+  type FakeFollowUpScopeInput,
+} from "./client-context-follow-up-fake.ts";
+export {
+  FakeClientContextSync,
+  type FakeContextItem,
+  type FakeContextRequest,
+  type FakeContextRequestInput,
+  type FakeSyncConnection,
+} from "./client-context-sync-fake.ts";
+export {
+  FakeMcpConnectionStore,
+  type FakeMcpCallRow,
+  type FakeMcpConnection,
+} from "./mcp-connection-fake.ts";
 export {
   FakeExaCompanySearch,
   FakeExaPeopleSearch,
@@ -165,6 +184,46 @@ export {
   FakeCompanyBrainResearch,
   type CompanyBrainFakeScenario,
 } from "./company-brain-fakes.ts";
+export {
+  compositionAnswer,
+  extractionAnswer,
+  FakeContextBrainBuildStore,
+  FakeContextBrainComposer,
+  FakeContextBrainBuildRouter,
+  FakeContextItemExtractionStore,
+  FakeContextItemExtractor,
+  roleCorpusBuildInputs,
+  type ContextBrainComposerScript,
+  type ContextItemExtractorScript,
+  type FakeBuildCall,
+  type FakeBuildInputs,
+  type FakeExtractionCall,
+  type FakeExtractionItem,
+} from "./context-brain-fakes.ts";
+export {
+  clientContextSyncCorpus,
+  clientContextSyncMarker,
+  companyBrainCorpus,
+  companyBrainCorpusAnswer,
+  injectionContextItem,
+  protectedAttributesContextItem,
+  roleBrainCorpus,
+  roleBrainCorpusAnswer,
+  type ClientContextFixture,
+  type ClientContextSyncAdversarial,
+  type ClientContextSyncConnection,
+  type ClientContextSyncFixture,
+  type ClientContextSyncIntake,
+  type ClientContextSyncProfile,
+  type ClientContextSyncRoleKey,
+  type CompanyBrainCorpusDocument,
+  type CompanyBrainCorpusResearchItem,
+  type CorpusComposerInput,
+  type RoleBrainCorpusDocument,
+  type RoleBrainCorpusRole,
+  type RoleBrainCorpusSection,
+  type RoleCorpusComposerInput,
+} from "./client-context-fixtures.ts";
 export {
   InMemoryOutbox,
   RecordingEventPublisher,
@@ -272,6 +331,19 @@ export {
   type MarketNewsResearchFakeAnswer,
   type MarketNewsResearchFakeScenario,
 } from "./market-signals-fakes.ts";
+export {
+  ScriptedAutonomousSourcingFitJudge,
+  ScriptedAutonomousSourcingMoveReader,
+  runAutonomousSourcingFitEvalCase,
+  runAutonomousSourcingMoveEvalCase,
+  type AutonomousSourcingFitEvalCase,
+  type AutonomousSourcingFitEvalObservation,
+  type AutonomousSourcingFitEvalReading,
+  type AutonomousSourcingJudgeEvalPrompt,
+  type AutonomousSourcingMoveEvalCase,
+  type AutonomousSourcingMoveEvalObservation,
+  type RecordedModelUsage,
+} from "./autonomous-sourcing-judge-evals.ts";
 export { FakeCalcomApi, fakeCalcomSecretCipher } from "./calcom-fakes.ts";
 export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
 export { FakeLinkedInDeliveryStore } from "./linkedin-delivery-store-fake.ts";

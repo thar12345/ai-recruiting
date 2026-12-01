@@ -1,9 +1,12 @@
 import {
   buildAutonomousSourcingLearningRequest,
+  buildAutonomousSourcingPersonaLearningRequest,
   buildAutonomousTargetCompanyRequest,
   resolveAutonomousSourcingLearningAnswer,
+  resolveAutonomousSourcingPersonaLearningAnswer,
   resolveAutonomousTargetCompanyAnswer,
   type AutonomousSourcingLearningContext,
+  type AutonomousSourcingPersonaLearningContext,
 } from "@provena/application";
 import { autonomousSourcingJudgeOutputSchema } from "@provena/contracts";
 import { describe, expect, it } from "vitest";
@@ -401,6 +404,114 @@ describe("FakeAutonomousSourcingLearningAgent", () => {
       outcome: "failed",
     });
     expect(agent.requests).toHaveLength(2);
+  });
+});
+
+// Decisions d1 to d3 are rejections and d4 to d6 approvals, all found by persona 1; d7 is an
+// approval of persona 2 and d8 a rejection no persona found.
+const personaLearningContext: AutonomousSourcingPersonaLearningContext = {
+  ...learningContext,
+  decisions: [
+    ...learningContext.decisions,
+    {
+      ...learningContext.decisions[0]!,
+      number: 8,
+    },
+  ].map((entry, index) => ({
+    ...entry,
+    inferredMustHaves: index === 7 ? null : 1,
+    persona: index === 7 ? null : index === 6 ? 2 : 1,
+    personaLabel:
+      index === 7 ? null : index === 6 ? "Staff engineers" : "Payments leads",
+    source: index === 7 ? null : ("company" as const),
+  })),
+  personas: [
+    { active: true, label: "Payments leads", number: 1 },
+    { active: true, label: "Staff engineers", number: 2 },
+  ],
+};
+const personaBuilt = buildAutonomousSourcingPersonaLearningRequest(
+  {
+    jsonSchema: {},
+    model: "gpt-6-sol",
+    promptTemplate: "template",
+    reasoningEffort: "medium",
+  },
+  personaLearningContext,
+);
+
+async function personaResolved(
+  scenario: AutonomousSourcingLearningAgentFakeScenario,
+) {
+  const outcome = await new FakeAutonomousSourcingLearningAgent(
+    scenario,
+  ).draftLearnings(personaBuilt.request);
+  if (outcome.outcome !== "succeeded") throw new Error(outcome.errorCode);
+  return resolveAutonomousSourcingPersonaLearningAnswer(
+    outcome.output,
+    personaBuilt.mapping,
+  );
+}
+
+describe("FakeAutonomousSourcingLearningAgent, persona-aware input", () => {
+  it("answers a persona-aware request with lines only, and no examples key", async () => {
+    const outcome = await new FakeAutonomousSourcingLearningAgent(
+      "success",
+    ).draftLearnings(personaBuilt.request);
+    expect(outcome).toMatchObject({ outcome: "succeeded" });
+    if (outcome.outcome === "succeeded") {
+      expect(Object.keys(outcome.output as object)).toEqual(["lines"]);
+    }
+    const result = await personaResolved("success");
+    expect(result.outcome).toBe("resolved");
+    if (result.outcome === "resolved") {
+      expect(result.answer.lines.map((line) => line.persona)).toEqual([
+        null,
+        null,
+      ]);
+    }
+  });
+
+  it("answers persona_success with a line about each persona that found three decisions of one outcome", async () => {
+    const result = await personaResolved("persona_success");
+    expect(result.outcome).toBe("resolved");
+    if (result.outcome === "resolved") {
+      expect(
+        result.answer.lines.map((line) => [line.persona, line.decisions]),
+      ).toEqual([
+        [1, [1, 2, 3]],
+        [1, [4, 5, 6]],
+        [null, [1, 2, 3]],
+        [null, [4, 5, 6]],
+      ]);
+      expect(Object.values(result.counts).every((count) => count === 0)).toBe(
+        true,
+      );
+    }
+  });
+
+  it("answers persona_success to the first request version as it answers success", async () => {
+    const first = await new FakeAutonomousSourcingLearningAgent(
+      "persona_success",
+    ).draftLearnings(learningBuilt.request);
+    const plain = await new FakeAutonomousSourcingLearningAgent(
+      "success",
+    ).draftLearnings(learningBuilt.request);
+    expect(first).toEqual(plain);
+  });
+
+  it("keeps the weak, mixed and protected answers in the persona-aware shape for the resolver to drop", async () => {
+    expect(await personaResolved("weak")).toMatchObject({
+      answer: { lines: [] },
+      counts: { droppedUncited: 2 },
+    });
+    expect(await personaResolved("mixed")).toMatchObject({
+      answer: { lines: [] },
+      counts: { droppedMixedOutcome: 1 },
+    });
+    expect(await personaResolved("protected")).toMatchObject({
+      counts: { droppedProtected: 1 },
+    });
   });
 });
 

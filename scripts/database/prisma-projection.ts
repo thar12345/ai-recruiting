@@ -66,6 +66,37 @@ const inferredManyRelationCorrections = Object.freeze([
     "candidate_evaluations",
   ],
   [
+    "context_brain_versions",
+    "context_brains_context_brains_current_version_id_idTocontext_brain_versions",
+    "context_brains",
+  ],
+  // An item is extracted again after a failure, so it has many attempts; the partial unique keys on
+  // item_id (one live and one extracted attempt) make Prisma infer a 1:1 inverse it cannot validate.
+  ["context_items", "context_item_extractions", "context_item_extractions"],
+  // A Brain has many builds and so does a version it read or made, but the partial unique keys on
+  // brain_id (one queued and one composing build) make Prisma infer a 1:1 inverse from each foreign
+  // key that starts with brain_id.
+  [
+    "context_brain_versions",
+    "context_brain_builds_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions",
+    "context_brain_builds",
+  ],
+  [
+    "context_brain_versions",
+    "context_brain_builds_context_brain_builds_version_id_brain_idTocontext_brain_versions",
+    "context_brain_builds",
+  ],
+  [
+    "context_brains",
+    "context_brain_builds_context_brain_builds_brain_id_company_id_scopeTocontext_brains",
+    "context_brain_builds",
+  ],
+  [
+    "context_brains",
+    "context_brain_builds_context_brain_builds_brain_id_role_idTocontext_brains",
+    "context_brain_builds",
+  ],
+  [
     "role_brain_versions",
     "role_brains_role_brains_current_version_id_idTorole_brain_versions",
     "role_brains",

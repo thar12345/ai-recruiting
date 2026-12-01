@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import {
+  maintenanceProjectDomainsMatch,
   prepareStagingMaintenance,
   protectedBootstrapCurlArguments,
   stagingMaintenanceProjectRef,
@@ -56,6 +57,13 @@ function fixture(
   const sourceHead = stagingMaintenanceSources[profile].head;
   const sourceFloor = stagingMaintenanceSources[profile].floor;
   const canonical = { web: "dpl_oldweb", worker: "dpl_oldworker" };
+  const bootstrapSubstate: Record<"web" | "worker", string | undefined> = {
+    web: fault === "staged_bootstrap" ? "STAGED" : "PROMOTED",
+    worker: fault === "staged_bootstrap" ? "STAGED" : "PROMOTED",
+  };
+  if (fault === "staged_web_bootstrap") bootstrapSubstate.web = "STAGED";
+  if (fault === "rolling_bootstrap") bootstrapSubstate.web = "ROLLING";
+  if (fault === "unknown_substate") bootstrapSubstate.worker = undefined;
   const posts: string[] = [];
   const gets: string[] = [];
   const reads = { web: 0, worker: 0 };
@@ -100,14 +108,29 @@ function fixture(
       let status = 200;
       if (init?.method === "POST") {
         assert.equal(url.origin, "https://api.vercel.com");
+        assert.equal(url.searchParams.get("teamId"), env.VERCEL_ORG_ID);
+        const runtime = url.pathname.includes("prj_worker") ? "worker" : "web";
+        const target = runtime === "worker" ? "dpl_bootworker" : "dpl_bootweb";
+        const project = runtime === "worker" ? "prj_worker" : "prj_web";
         assert.ok(
-          url.pathname === "/v1/projects/prj_worker/rollback/dpl_bootworker" ||
-            url.pathname === "/v1/projects/prj_web/rollback/dpl_bootweb",
+          url.pathname === `/v1/projects/${project}/rollback/${target}` ||
+            url.pathname === `/v10/projects/${project}/promote/${target}`,
         );
         posts.push(url.pathname);
-        const runtime = url.pathname.includes("prj_worker") ? "worker" : "web";
-        canonical[runtime] =
-          runtime === "worker" ? "dpl_bootworker" : "dpl_bootweb";
+        if (fault === "rollback_refused")
+          return new Response('{"error":{"code":"synthetic"}}', {
+            status: 400,
+          });
+        // Vercel refuses to roll back to a build that never served traffic.
+        if (
+          url.pathname.includes("/rollback/") &&
+          bootstrapSubstate[runtime] !== "PROMOTED"
+        )
+          return new Response('{"error":{"code":"synthetic"}}', {
+            status: 422,
+          });
+        canonical[runtime] = target;
+        bootstrapSubstate[runtime] = "PROMOTED";
         if (fault === "lost_ack") throw new Error("synthetic_lost_ack");
         return new Response("{}", { status: 202 });
       }
@@ -155,11 +178,18 @@ function fixture(
               ? "dpl_unexpected"
               : canonical[runtime]
             : url.pathname.split("/").at(-1)!;
+          const substate =
+            id === "dpl_bootweb"
+              ? bootstrapSubstate.web
+              : id === "dpl_bootworker"
+                ? bootstrapSubstate.worker
+                : "PROMOTED";
           data = {
             id,
             name,
             projectId,
             readyState: "READY",
+            ...(substate === undefined ? {} : { readySubstate: substate }),
             target: fault === "preview" ? "preview" : "production",
             url: `${runtime}-bootstrap.vercel.app`,
           };
@@ -167,6 +197,17 @@ function fixture(
           data = {
             domains: [
               { name: `${name}.vercel.app`, verified: true, redirect: null },
+              ...(name === "provena-web-production"
+                ? [
+                    { name: "useprovena.ai", verified: true, redirect: null },
+                    {
+                      name: "www.useprovena.ai",
+                      verified: true,
+                      redirect: "useprovena.ai",
+                      redirectStatusCode: 308,
+                    },
+                  ]
+                : []),
               ...(fault === "domain"
                 ? [{ name: "production.example.com" }]
                 : []),
@@ -200,7 +241,8 @@ function fixture(
           const sendingReleaseEnabled =
             profile !== "sending" &&
             profile !== "submissions" &&
-            profile !== "client_mailbox_staging";
+            profile !== "client_mailbox_staging" &&
+            (profile !== "linkedin" || production);
           data = {
             status: "ready",
             schemaRevision: sourceHead,
@@ -221,7 +263,8 @@ function fixture(
                         profile === "company_brain" ||
                         profile === "chat_sourcing_exa" ||
                         profile === "client_mailbox_staging" ||
-                        profile === "client_mailbox_production"
+                        profile === "client_mailbox_production" ||
+                        profile === "linkedin"
                       ? stagingMaintenanceSources[profile][
                           runtime === "worker" ? "workerMinimum" : "webMinimum"
                         ]
@@ -269,11 +312,13 @@ test("verifies both destinations before restoring workflows then web, and stops 
   );
 });
 
-test("prepares each client-mailbox source with its recorded sending gate", async () => {
-  for (const production of [false, true]) {
-    const profile = production
-      ? "client_mailbox_production"
-      : "client_mailbox_staging";
+test("prepares each client-mailbox and LinkedIn source with its recorded sending gate", async () => {
+  for (const [production, profile] of [
+    [false, "client_mailbox_staging"],
+    [true, "client_mailbox_production"],
+    [false, "linkedin"],
+    [true, "linkedin"],
+  ] as const) {
     const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
     const surface = {
       ...env,
@@ -304,6 +349,28 @@ test("prepares each client-mailbox source with its recorded sending gate", async
     );
     assert.deepEqual(changedGate.posts, []);
   }
+});
+
+test("prepares the exact LinkedIn staging source and rejects an enabled sending gate", async () => {
+  const profile = "linkedin";
+  const accepted = fixture("", profile);
+  await prepareStagingMaintenance(
+    { ...request, sourceProfile: profile },
+    env,
+    accepted.ports,
+  );
+  assert.equal(accepted.posts.length, 2);
+
+  const refused = fixture("source_gate", profile);
+  await assert.rejects(
+    prepareStagingMaintenance(
+      { ...request, sourceProfile: profile },
+      env,
+      refused.ports,
+    ),
+    /source_readiness_sending_release/u,
+  );
+  assert.deepEqual(refused.posts, []);
 });
 test("prepares only the exact Slack current-main source with the hosted Slack gate off", async () => {
   const f = fixture("", "slack");
@@ -342,6 +409,8 @@ for (const fault of [
   "domain",
   "web_health",
   "protected_auth",
+  "rolling_bootstrap",
+  "unknown_substate",
 ]) {
   test(`refuses ${fault} before either routing mutation`, async () => {
     const f = fixture(fault);
@@ -447,6 +516,85 @@ test("will not overwrite a raced web deployment after workflows entered maintena
     "/v1/projects/prj_worker/rollback/dpl_bootworker",
   ]);
   assert.equal(f.canonical.worker, "dpl_bootworker");
+});
+test("a refused routing request names the runtime and HTTP status without moving traffic", async () => {
+  const f = fixture("rollback_refused");
+  await assert.rejects(
+    prepareStagingMaintenance(request, env, f.ports),
+    /^Error: staging_maintenance_preparation_failed:workflow_routing_http_400$/u,
+  );
+  assert.deepEqual(f.posts, [
+    "/v1/projects/prj_worker/rollback/dpl_bootworker",
+  ]);
+  assert.notEqual(f.canonical.worker, "dpl_bootworker");
+});
+test("a never-promoted (STAGED) bootstrap is promoted, never rolled back", async () => {
+  const f = fixture("staged_bootstrap");
+  const result = await prepareStagingMaintenance(request, env, f.ports);
+  assert.deepEqual(f.posts, [
+    "/v10/projects/prj_worker/promote/dpl_bootworker",
+    "/v10/projects/prj_web/promote/dpl_bootweb",
+  ]);
+  assert.equal(result.workflowDeploymentId, "dpl_bootworker");
+  assert.equal(result.webDeploymentId, "dpl_bootweb");
+  assert.deepEqual(f.canonical, {
+    web: "dpl_bootweb",
+    worker: "dpl_bootworker",
+  });
+});
+test("each runtime picks its routing write from its own bootstrap substate", async () => {
+  const f = fixture("staged_web_bootstrap");
+  await prepareStagingMaintenance(request, env, f.ports);
+  assert.deepEqual(f.posts, [
+    "/v1/projects/prj_worker/rollback/dpl_bootworker",
+    "/v10/projects/prj_web/promote/dpl_bootweb",
+  ]);
+});
+test("an unrecognised bootstrap substate names the stage without moving traffic", async () => {
+  for (const [fault, runtime] of [
+    ["rolling_bootstrap", "web"],
+    ["unknown_substate", "workflow"],
+  ] as const) {
+    const f = fixture(fault);
+    await assert.rejects(
+      prepareStagingMaintenance(request, env, f.ports),
+      new RegExp(`:${runtime}_bootstrap_substate$`, "u"),
+    );
+    assert.deepEqual(f.posts, []);
+  }
+});
+test("a bootstrap that changes substate after preflight is refused before its routing write", async () => {
+  const f = fixture();
+  const fetchApi = f.ports.fetchApi;
+  let preflightDone = false;
+  const ports: StagingMaintenancePorts = {
+    ...f.ports,
+    fetchApi: async (input, init) => {
+      const response = await fetchApi(input, init);
+      const url = new URL(String(input));
+      if (url.pathname === "/v13/deployments/dpl_bootworker") {
+        if (!preflightDone) {
+          preflightDone = true;
+          return response;
+        }
+        const body = (await response.json()) as Record<string, unknown>;
+        return Response.json({ ...body, readySubstate: "ROLLING" });
+      }
+      return response;
+    },
+  };
+  await assert.rejects(
+    prepareStagingMaintenance(request, env, ports),
+    /:workflow_routing_bootstrap_substate$/u,
+  );
+  assert.deepEqual(f.posts, []);
+});
+test("a raced canonical deployment names the routing confirmation stage", async () => {
+  const f = fixture("race");
+  await assert.rejects(
+    prepareStagingMaintenance(request, env, f.ports),
+    /:web_routing_identity$/u,
+  );
 });
 test("ambiguous routing acknowledgement is not retried; a fresh identity-checked run resumes partial maintenance", async () => {
   const f = fixture("lost_ack");
@@ -641,4 +789,82 @@ test("production cannot admit legacy maintenance profiles or a substituted proje
     assert.equal(f.posts.length, 0);
     assert.equal(f.gets.length, 0);
   }
+});
+
+test("maintenance admits only the canonical route, plus the public origin on production web", () => {
+  const route = (name: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    verified: true,
+    redirect: null,
+    ...extra,
+  });
+  const www = route("www.useprovena.ai", {
+    redirect: "useprovena.ai",
+    redirectStatusCode: 308,
+  });
+  const web = "provena-web-production";
+  const publicDomains = [
+    route(`${web}.vercel.app`),
+    route("useprovena.ai"),
+    www,
+  ];
+  for (const project of [
+    "provena-web-staging",
+    "provena-workflows-staging",
+    "provena-workflows-production",
+    web,
+  ])
+    assert.equal(
+      maintenanceProjectDomainsMatch(project, {
+        domains: [route(`${project}.vercel.app`)].concat(
+          project === web ? [route("useprovena.ai")] : [],
+        ),
+      }),
+      true,
+    );
+  assert.equal(
+    maintenanceProjectDomainsMatch(web, { domains: publicDomains }),
+    true,
+  );
+  assert.equal(
+    maintenanceProjectDomainsMatch(web, {
+      domains: publicDomains,
+      pagination: { next: null },
+    }),
+    true,
+  );
+  for (const domains of [
+    [route(`${web}.vercel.app`)],
+    [route("useprovena.ai"), www],
+    [...publicDomains, route("production.example.com")],
+    [...publicDomains, route("useprovena.ai")],
+    [route(`${web}.vercel.app`), route("useprovena.ai", { verified: false })],
+    [route(`${web}.vercel.app`), route("useprovena.ai", { redirect: "x" })],
+    [route(`${web}.vercel.app`), route("useprovena.ai", { gitBranch: "main" })],
+    [
+      route(`${web}.vercel.app`),
+      route("useprovena.ai"),
+      route("www.useprovena.ai"),
+    ],
+    [
+      route(`${web}.vercel.app`),
+      route("useprovena.ai"),
+      { ...www, redirectStatusCode: 307 },
+    ],
+  ])
+    assert.equal(maintenanceProjectDomainsMatch(web, { domains }), false);
+  assert.equal(
+    maintenanceProjectDomainsMatch(web, {
+      domains: publicDomains,
+      pagination: { next: 1 },
+    }),
+    false,
+  );
+  for (const project of ["provena-web-staging", "provena-workflows-production"])
+    assert.equal(
+      maintenanceProjectDomainsMatch(project, {
+        domains: [route(`${project}.vercel.app`), route("useprovena.ai")],
+      }),
+      false,
+    );
 });

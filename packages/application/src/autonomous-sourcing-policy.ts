@@ -24,6 +24,10 @@ export type AutonomousSourcingCurrentPolicy = Readonly<{
   reason: string | null;
   /** Every whole-number setting by column name, in the unit the column stores. */
   settings: Readonly<Record<string, number>>;
+  /** Every on-or-off setting by column name. */
+  switchSettings: Readonly<Record<string, boolean>>;
+  /** Every calendar-day setting by column name, as `YYYY-MM-DD`; null while unset. */
+  dateSettings: Readonly<Record<string, string | null>>;
   /** The stored market signal rules document: the fades of the original ten kinds and every threshold, without the talent intelligence fades. */
   marketSignalRules: MarketSignalRulesDocument;
 }>;
