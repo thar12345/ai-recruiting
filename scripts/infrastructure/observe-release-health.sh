@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 99 and
+      .data.functionCount == 108 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -70,18 +70,9 @@ test "${app_verified}" = true
 functions_file="${RUNNER_TEMP}/staging-inngest-functions.json"
 functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  if curl --silent --show-error \
-    --fail-with-body \
-    --retry 3 \
-    --retry-all-errors \
-    --retry-delay 2 \
-    --connect-timeout 10 \
-    --max-time 30 \
-    --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-    --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=99" && \
+  if bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}" && \
     jq --exit-status '
-      (.data | length) == 99 and
+      (.data | length) == 108 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -90,6 +81,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "accept-reply-v1",
     "accept-reply-v1-failure",
     "admit-linkedin-candidates-v1",
+    "advance-autonomous-sourcing-personas-v1",
     "advance-autonomous-sourcing-v1",
     "backfill-market-headcount-v1",
     "backfill-market-headcount-v1-failure",
@@ -114,6 +106,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "enrich-campaign-member-v1",
     "enrich-campaign-member-v1-failure",
     "enrich-publication-v1",
+    "enrol-autonomous-sourcing-roles-v1",
     "evaluate-sourcing-run-v1",
     "evaluate-sourcing-run-v1-failure",
     "execute-provider-command-v1",
@@ -141,6 +134,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "notify-calcom-booking-v1",
     "notify-interested-reply-v1",
     "notify-interested-reply-v1-failure",
+    "notify-landing-search-request-v1",
     "observe-linkedin-delivery-v1",
     "poll-linkedin-inbox-v1",
     "post-submission-card-v1",
@@ -165,6 +159,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "refresh-market-company-v1-failure",
     "release-sends-v1",
     "renew-sending-days-v1",
+    "replay-autonomous-sourcing-fit-judgement-v1",
+    "replay-autonomous-sourcing-fit-judgement-v1-failure",
     "replay-autonomous-sourcing-judgement-v1",
     "replay-autonomous-sourcing-judgement-v1-failure",
     "request-linkedin-enrollment-stage-v1",
@@ -176,6 +172,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "respond-sourcing-chat-v1-failure",
     "run-autonomous-sourcing-cycle-v1",
     "run-autonomous-sourcing-cycle-v1-failure",
+    "run-autonomous-sourcing-persona-cycle-v1",
+    "run-autonomous-sourcing-persona-cycle-v1-failure",
     "send-linkedin-reply-v1",
     "send-triage-reply-v1",
     "send-triage-reply-v1-failure",
@@ -185,12 +183,15 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "sync-slack-threads-v1",
     "update-autonomous-sourcing-learnings-v1",
     "update-autonomous-sourcing-learnings-v1-failure",
-    "update-submission-card-v1"
+    "update-submission-card-v1",
+    "write-autonomous-sourcing-personas-v1",
+    "write-autonomous-sourcing-personas-v1-failure"
       ] and
       ([.data[] | [.id, (.triggers | length)]] | sort) == [
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
     ["admit-linkedin-candidates-v1", 2],
+    ["advance-autonomous-sourcing-personas-v1", 2],
     ["advance-autonomous-sourcing-v1", 1],
     ["backfill-market-headcount-v1", 2],
     ["backfill-market-headcount-v1-failure", 1],
@@ -215,6 +216,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
+    ["enrol-autonomous-sourcing-roles-v1", 1],
     ["evaluate-sourcing-run-v1", 1],
     ["evaluate-sourcing-run-v1-failure", 1],
     ["execute-provider-command-v1", 1],
@@ -242,6 +244,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
+    ["notify-landing-search-request-v1", 2],
     ["observe-linkedin-delivery-v1", 1],
     ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
@@ -266,6 +269,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["refresh-market-company-v1-failure", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["replay-autonomous-sourcing-fit-judgement-v1", 1],
+    ["replay-autonomous-sourcing-fit-judgement-v1-failure", 1],
     ["replay-autonomous-sourcing-judgement-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1-failure", 1],
     ["request-linkedin-enrollment-stage-v1", 2],
@@ -277,6 +282,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["respond-sourcing-chat-v1-failure", 1],
     ["run-autonomous-sourcing-cycle-v1", 1],
     ["run-autonomous-sourcing-cycle-v1-failure", 1],
+    ["run-autonomous-sourcing-persona-cycle-v1", 1],
+    ["run-autonomous-sourcing-persona-cycle-v1-failure", 1],
     ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
@@ -286,7 +293,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["sync-slack-threads-v1", 1],
     ["update-autonomous-sourcing-learnings-v1", 1],
     ["update-autonomous-sourcing-learnings-v1-failure", 1],
-    ["update-submission-card-v1", 1]
+    ["update-submission-card-v1", 1],
+    ["write-autonomous-sourcing-personas-v1", 1],
+    ["write-autonomous-sourcing-personas-v1-failure", 1]
       ] and
       (.page.hasMore // false) == false
     ' "${functions_file}" > /dev/null; then
@@ -325,6 +334,7 @@ run_id="$(jq --exit-status --raw-output '
 printf 'Release canary: run_id=%s\n' "$run_id"
 run_file="$RUNNER_TEMP/staging-inngest-canary-run.json"
 completed=false
+# Inngest's run lookup can report a finished run as queued for over a minute.
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
   run_http_status="$(curl --silent --show-error \
     --retry 3 \
@@ -337,7 +347,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25
     --write-out "%{http_code}" \
     "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
   if [[ "${run_http_status}" == "404" ]]; then
-    if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+    if [[ "${attempt}" != "30" ]]; then sleep 10; fi
     continue
   fi
   test "${run_http_status}" = "200"
@@ -364,7 +374,7 @@ case "$run_status" in
   COMPLETED|RUNNING|QUEUED) ;;
   *) printf 'Release canary failed: reason=unexpected_status\n' >&2; exit 1 ;;
 esac
-  if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+  if [[ "${attempt}" != "30" ]]; then sleep 10; fi
 done
 if [[ "$completed" != true ]]; then
   printf 'Release canary failed: reason=completion_not_observed\n' >&2

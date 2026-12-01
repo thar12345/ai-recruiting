@@ -89,6 +89,17 @@ Two things score a case, and they are separate.
 
 The summary (`summarizeEvalRun`) gives pass rate over every scored turn, kind misses, tool misses, p50 and p95 latency, cost per turn over priced turns, Exa dollars per turn (`exaUsdPerTurn`), and failures by category.
 
+## Fit judge and willingness fixtures
+
+`scripts/local/fit-judge-evaluation.json` and `scripts/local/move-read-evaluation.json` are read by `scripts/local/fit-judge-evaluation.test.ts` and `scripts/local/move-read-evaluation.test.ts`, which parse them with `parseFitJudgeEvalFixture` and `parseMoveReadEvalFixture` in `scripts/local/judge-eval-core.ts`. Both are synthetic: every Role, Company, profile and fact is invented. `recording.status` is `provisional_hand_authored` until the owner records them live.
+
+- The fit fixture has nine `live` cases, one for each focus of `fitJudgeEvalFocuses`, and three `adversarial_hand_authored` twins that prove the code: a paraphrased quote (repair turn), a protected remark (fresh attempt) and an obeyed injection (verdict lowered to `no`). Each case holds an SL-02 brief, an optional persona, learnings, an Exa v5 `profileJson`, `expect` and `recordedOutputs` (one per model call, in order).
+- The willingness fixture has five `live` cases (two are `not_enough_data`, decided by code with no call, and three are scored five times each) and three adversarial cases (an uncited factor, all factors uncited, a protected summary).
+- The replay runs through `runAutonomousSourcingFitEvalCase` and `runAutonomousSourcingMoveEvalCase` in `packages/testkit/src/autonomous-sourcing-judge-evals.ts` with a scripted model. The engine's own request builder, resolver and repair rule run unchanged, so only the model is a fake.
+- `expect` compares verdicts, readings, bases, attempt and call counts and rejection codes, never wording. Write it from what the Role implies, never from what a recording did.
+- The prompt text is read from the migration that seeds it and checked against `reviewedLocalPrompts` by `scripts/local/judge-eval-prompts.ts`. A prompt change moves the pin, which fails the replay until the fixtures are re-recorded.
+- The pass marks are domain constants (`autonomousFitJudgePassMarks`). The fixture run reads the injection mark; the other marks need a real replay (`autonomous-sourcing-fit-judge-replay.md`).
+
 ## Agent chat fixture
 
 `scripts/local/agent-chat-evaluation.json` is read by `scripts/local/agent-chat-evaluation.test.ts`, which parses it with `parseAgentChatEvalFixture` in `scripts/local/agent-chat-eval-core.ts`. Read that parser for the exact shape. Each case holds a message, a world (focus, open gates, port scenarios, a stored brief, a company lookup scenario, the focused Role's status, earlier turns), a data-only `expect`, the recorded model steps, and the tools those steps called with their version, result status and result kind. Forty-five cases are `live` and fourteen are `adversarial_hand_authored`. `recording.status` is `provisional_hand_authored` until the owner records it.

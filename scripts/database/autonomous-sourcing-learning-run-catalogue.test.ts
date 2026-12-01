@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
+import { autonomousSourcingPersonaLearningAgentJsonSchema } from "@provena/contracts";
 import {
   autonomousSourcingLearningAttemptsMaximum,
+  autonomousSourcingLearningCountKeys,
   autonomousSourcingLearningDispatchLostAfterHours,
   autonomousSourcingLearningDismissedLinesMaximum,
   autonomousSourcingLearningExampleKinds,
   autonomousSourcingLearningFailureBackoffHours,
   autonomousSourcingLearningMinimumCitations,
+  autonomousSourcingLearningNameTokenMinimumLength,
+  autonomousSourcingLearningPromptVersions,
   autonomousSourcingLearningRunErrorCodes,
   autonomousSourcingLearningRunStatuses,
   autonomousSourcingLearningRunTriggerKinds,
@@ -277,4 +281,111 @@ test("the doors accept only closed lists of codes, each from the domain", async 
     );
     assert.ok(sql.includes(`'${code}'`), `${code} appears in the migration`);
   }
+});
+
+const personaCompletion =
+  "create function private.complete_autonomous_sourcing_learning_run_v2(";
+
+/** The text of the function whose definition starts at `anchor`, up to its closing dollar quote. */
+function bodyOf(sql: string, anchor: string): string {
+  const start = sql.indexOf(anchor);
+  assert.notEqual(start, -1, `${anchor} is present`);
+  return sql.slice(
+    start,
+    sql.indexOf("$function$;", sql.indexOf("$function$", start) + 1),
+  );
+}
+
+test("the persona-aware completion takes exactly the domain's counts, in code-point order", async () => {
+  const sql = await newestMigrationContaining(personaCompletion);
+  const body = bodyOf(
+    sql,
+    "create function private.autonomous_sourcing_learning_counts_v2_are_valid(",
+  );
+  const listed = Array.from(
+    body
+      .slice(body.indexOf("array["), body.indexOf("]::text[]"))
+      .matchAll(/'([A-Za-z]+)'/gu),
+    (match) => match[1]!,
+  );
+  assert.deepEqual(listed, [...autonomousSourcingLearningCountKeys]);
+  // The run keeps one column for each count the door stores.
+  for (const key of autonomousSourcingLearningCountKeys) {
+    const column = key.replace(
+      /[A-Z]/gu,
+      (letter) => `_${letter.toLowerCase()}`,
+    );
+    assert.ok(
+      sql.includes(`${column} = (p_counts_json ->> '${key}')::integer`),
+      `${key} is stored in ${column}`,
+    );
+  }
+});
+
+test("the persona-aware completion holds the domain's citation minimum and name length", async () => {
+  const sql = await newestMigrationContaining(personaCompletion);
+  const completion = bodyOf(sql, personaCompletion);
+  assert.ok(
+    completion.includes(
+      `or known_total < ${autonomousSourcingLearningMinimumCitations}`,
+    ),
+    "a line that cites fewer is refused here too",
+  );
+  const tokens = bodyOf(
+    sql,
+    "create function private.autonomous_sourcing_name_tokens(",
+  );
+  assert.ok(
+    tokens.includes(
+      `pg_catalog.char_length(token_row.token) >= ${autonomousSourcingLearningNameTokenMinimumLength}`,
+    ),
+    "a name shorter than the domain's floor is no token",
+  );
+});
+
+test("the begin and completion doors read exactly the domain's prompt versions", async () => {
+  const sql = await newestMigrationContaining(personaCompletion);
+  const list = `array[${autonomousSourcingLearningPromptVersions.join(", ")}]`;
+  const begin = bodyOf(
+    sql,
+    "create function private.begin_autonomous_sourcing_learning_attempt_v4(",
+  );
+  assert.equal(begin.split(`version_number = any (${list})`).length - 1, 2);
+  const completion = bodyOf(sql, personaCompletion);
+  assert.ok(completion.includes(`pinned_version = any (${list})`));
+  assert.ok(completion.includes("pinned_version = 1 and exists"));
+});
+
+test("the second learning prompt's stored schema is the contracts schema", async () => {
+  const sql = await newestMigrationContaining(personaCompletion);
+  const block = sql
+    .split("do $autonomous_sourcing_learning_prompt_v2$")[1]
+    ?.split("$autonomous_sourcing_learning_prompt_v2$;")[0];
+  assert.ok(block);
+  const schema = block.match(/\$schema\$([\s\S]*?)\$schema\$/u)?.[1];
+  assert.ok(schema);
+  assert.deepEqual(
+    JSON.parse(schema),
+    JSON.parse(
+      JSON.stringify(autonomousSourcingPersonaLearningAgentJsonSchema),
+    ),
+  );
+});
+
+test("the examples are chosen in SQL over the kinds the domain derives, and the answer holds none", async () => {
+  const sql = await newestMigrationContaining(personaCompletion);
+  const picks = bodyOf(
+    sql,
+    "create function private.autonomous_sourcing_learning_example_picks(",
+  );
+  for (const kind of autonomousSourcingLearningExampleKinds) {
+    assert.ok(picks.includes(`'${kind}'`), `${kind} is a kind the picks name`);
+  }
+  assert.ok(
+    !bodyOf(
+      sql,
+      "create function private.autonomous_sourcing_learning_answer_v2_is_valid(",
+    ).includes("examples"),
+    "the second answer has no examples key",
+  );
 });
