@@ -1,10 +1,13 @@
-import { autonomousSourcingPolicySettings } from "@provena/domain";
+import {
+  autonomousSourcingPolicySettings,
+  type AutonomousSourcingPolicySetting,
+} from "@provena/domain";
 import { z } from "zod";
 
 /**
  * What an operator may ask of the autonomous sourcing policy: a reason, the version the operator read,
  * the Member who answers for the change, and the settings to change, keyed by column name. Money is in
- * integer millionths of a US dollar.
+ * integer millionths of a US dollar. A switch is a boolean and a date is `YYYY-MM-DD` or null.
  *
  * This reads the request's shape only. A key that is not a setting is refused here, but whether a value
  * is inside its limits is left to the database door, which holds the same limits as the domain
@@ -31,10 +34,23 @@ const reasonSchema = z
   .max(autonomousSourcingPolicyReasonMaximum)
   .regex(/^\S(?:[\s\S]*\S)?$/u);
 
+function shapeOf(setting: AutonomousSourcingPolicySetting): z.ZodType {
+  switch (setting.kind) {
+    case "integer":
+      return z.int();
+    case "switch":
+      return z.boolean();
+    case "date":
+      return z.iso.date().nullable();
+    case "rules":
+      return z.record(z.string(), z.unknown());
+  }
+}
+
 const settingShape: Record<string, z.ZodType> = Object.fromEntries(
   autonomousSourcingPolicySettings.map((setting) => [
     setting.key,
-    setting.kind === "integer" ? z.int() : z.record(z.string(), z.unknown()),
+    shapeOf(setting),
   ]),
 );
 
@@ -66,6 +82,8 @@ export type AutonomousSourcingPolicyRequestProblem = Readonly<{
   code:
     | AutonomousSourcingPolicyRequestProblemCode
     | "invalid_rules"
+    | "not_a_boolean"
+    | "not_a_date"
     | "not_an_integer"
     | "unknown_setting";
 }>;
@@ -104,7 +122,14 @@ function problemsOf(
       );
       add({
         setting: key,
-        code: setting?.kind === "rules" ? "invalid_rules" : "not_an_integer",
+        code:
+          setting?.kind === "rules"
+            ? "invalid_rules"
+            : setting?.kind === "switch"
+              ? "not_a_boolean"
+              : setting?.kind === "date"
+                ? "not_a_date"
+                : "not_an_integer",
       });
     } else if (head === "changes" && issue.code === "unrecognized_keys") {
       for (const unknown of issue.keys) {

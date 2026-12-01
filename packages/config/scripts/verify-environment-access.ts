@@ -125,6 +125,18 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-autonomous-sourcing-persona-search-plan-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-role-persona-edit-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-review-decision-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/operators/production-sending-credential.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
@@ -134,6 +146,18 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   [
     "scripts/infrastructure/observe-release-health.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
+    "scripts/infrastructure/read-inngest-functions.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
+    "scripts/infrastructure/schema-floor-advisory.ts",
+    new Set(["argv", "stdout"]),
+  ],
+  [
+    "scripts/infrastructure/schema-floor-advisory.test.ts",
     new Set(["execPath"]),
   ],
   [
@@ -335,6 +359,12 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
   ["scripts/local/ai-account-canary.ts", new Set(["argv", "exitCode", "pid"])],
   ["scripts/local/agent-chat-eval-record.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/fit-judge-eval-record.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/move-read-eval-record.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/local/autonomous-sourcing-persona-writer-eval.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/local/sourcing-chat-eval-record.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/sourcing-canary.ts", new Set(["argv", "exitCode"])],
   [
@@ -655,6 +685,11 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["dispatchEvent"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
+  ["packages/domain/src/autonomous-sourcing/brief.ts", new Set(["crypto"])],
+  [
+    "packages/domain/src/autonomous-sourcing/persona-search-plan.ts",
+    new Set(["crypto"]),
+  ],
   ["packages/domain/src/context-brain.ts", new Set(["crypto"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],

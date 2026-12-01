@@ -1,0 +1,373 @@
+{
+  "schemaVersion": 1,
+  "weekStart": [
+    {
+      "name": "a Wednesday in UTC",
+      "at": "2026-11-25T12:00:00Z",
+      "timeZone": "UTC",
+      "expected": "2026-11-23"
+    },
+    {
+      "name": "Monday 00:00:00 UTC starts its own week",
+      "at": "2026-11-23T00:00:00Z",
+      "timeZone": "UTC",
+      "expected": "2026-11-23"
+    },
+    {
+      "name": "Sunday 23:59:59 UTC belongs to the week before",
+      "at": "2026-11-22T23:59:59Z",
+      "timeZone": "UTC",
+      "expected": "2026-11-16"
+    },
+    {
+      "name": "Sunday 23:59:59 in Chicago (CST) is still the old week",
+      "at": "2026-11-23T05:59:59Z",
+      "timeZone": "America/Chicago",
+      "expected": "2026-11-16"
+    },
+    {
+      "name": "Monday 00:00:00 in Chicago (CST) starts the new week",
+      "at": "2026-11-23T06:00:00Z",
+      "timeZone": "America/Chicago",
+      "expected": "2026-11-23"
+    },
+    {
+      "name": "the hour before the spring change in Chicago, a Sunday",
+      "at": "2026-03-08T07:59:59Z",
+      "timeZone": "America/Chicago",
+      "expected": "2026-03-02"
+    },
+    {
+      "name": "Sunday 23:59:59 in Chicago (CDT) the night after the spring change",
+      "at": "2026-03-09T04:59:59Z",
+      "timeZone": "America/Chicago",
+      "expected": "2026-03-02"
+    },
+    {
+      "name": "Monday 00:00:00 in Chicago (CDT) after the spring change",
+      "at": "2026-03-09T05:00:00Z",
+      "timeZone": "America/Chicago",
+      "expected": "2026-03-09"
+    },
+    {
+      "name": "Sunday 23:59:59 in Chicago (CST) after the fall change",
+      "at": "2026-11-02T05:59:59Z",
+      "timeZone": "America/Chicago",
+      "expected": "2026-10-26"
+    },
+    {
+      "name": "Monday 00:00:00 in Chicago (CST) after the fall change",
+      "at": "2026-11-02T06:00:00Z",
+      "timeZone": "America/Chicago",
+      "expected": "2026-11-02"
+    },
+    {
+      "name": "Auckland is already Monday while UTC is still Sunday",
+      "at": "2026-11-22T11:30:00Z",
+      "timeZone": "Pacific/Auckland",
+      "expected": "2026-11-23"
+    },
+    {
+      "name": "the same instant in UTC is the week before",
+      "at": "2026-11-22T11:30:00Z",
+      "timeZone": "UTC",
+      "expected": "2026-11-16"
+    },
+    {
+      "name": "a Friday on New Year's Day starts in December",
+      "at": "2027-01-01T12:00:00Z",
+      "timeZone": "UTC",
+      "expected": "2026-12-28"
+    },
+    {
+      "name": "the last Sunday of the year 2026 stays in the week of December 28",
+      "at": "2027-01-03T23:00:00Z",
+      "timeZone": "UTC",
+      "expected": "2026-12-28"
+    },
+    {
+      "name": "a leap day in 2028",
+      "at": "2028-02-29T00:00:00Z",
+      "timeZone": "UTC",
+      "expected": "2028-02-28"
+    }
+  ],
+  "hold": [
+    {
+      "name": "a pause wins at the target",
+      "memberPaused": true,
+      "approved": 3,
+      "target": 3,
+      "extraRoundOpen": false,
+      "expected": "member_paused"
+    },
+    {
+      "name": "a pause wins with nothing approved",
+      "memberPaused": true,
+      "approved": 0,
+      "target": 3,
+      "extraRoundOpen": false,
+      "expected": "member_paused"
+    },
+    {
+      "name": "a pause wins over an open extra round",
+      "memberPaused": true,
+      "approved": 3,
+      "target": 3,
+      "extraRoundOpen": true,
+      "expected": "member_paused"
+    },
+    {
+      "name": "two of three does not hold",
+      "memberPaused": false,
+      "approved": 2,
+      "target": 3,
+      "extraRoundOpen": false,
+      "expected": null
+    },
+    {
+      "name": "three of three holds",
+      "memberPaused": false,
+      "approved": 3,
+      "target": 3,
+      "extraRoundOpen": false,
+      "expected": "weekly_target_met"
+    },
+    {
+      "name": "four of three holds",
+      "memberPaused": false,
+      "approved": 4,
+      "target": 3,
+      "extraRoundOpen": false,
+      "expected": "weekly_target_met"
+    },
+    {
+      "name": "an open extra round lifts the target hold",
+      "memberPaused": false,
+      "approved": 3,
+      "target": 3,
+      "extraRoundOpen": true,
+      "expected": null
+    },
+    {
+      "name": "target one with none approved does not hold",
+      "memberPaused": false,
+      "approved": 0,
+      "target": 1,
+      "extraRoundOpen": false,
+      "expected": null
+    },
+    {
+      "name": "target one with one approved holds",
+      "memberPaused": false,
+      "approved": 1,
+      "target": 1,
+      "extraRoundOpen": false,
+      "expected": "weekly_target_met"
+    },
+    {
+      "name": "target fifty with forty-nine does not hold",
+      "memberPaused": false,
+      "approved": 49,
+      "target": 50,
+      "extraRoundOpen": false,
+      "expected": null
+    },
+    {
+      "name": "target fifty with fifty holds",
+      "memberPaused": false,
+      "approved": 50,
+      "target": 50,
+      "extraRoundOpen": false,
+      "expected": "weekly_target_met"
+    }
+  ],
+  "displayedPause": [
+    {
+      "name": "queue_full yields to the weekly target",
+      "stored": "queue_full",
+      "hold": "weekly_target_met",
+      "expected": "weekly_target_met"
+    },
+    {
+      "name": "low_approval yields to the weekly target",
+      "stored": "low_approval",
+      "hold": "weekly_target_met",
+      "expected": "weekly_target_met"
+    },
+    {
+      "name": "targets_exhausted yields to the weekly target",
+      "stored": "targets_exhausted",
+      "hold": "weekly_target_met",
+      "expected": "weekly_target_met"
+    },
+    {
+      "name": "monthly_cap_reached outranks the weekly target",
+      "stored": "monthly_cap_reached",
+      "hold": "weekly_target_met",
+      "expected": "monthly_cap_reached"
+    },
+    {
+      "name": "role_inactive outranks a Member pause",
+      "stored": "role_inactive",
+      "hold": "member_paused",
+      "expected": "role_inactive"
+    },
+    {
+      "name": "role_brain_not_approved outranks a Member pause",
+      "stored": "role_brain_not_approved",
+      "hold": "member_paused",
+      "expected": "role_brain_not_approved"
+    },
+    {
+      "name": "a Member pause outranks monthly_cap_reached",
+      "stored": "monthly_cap_reached",
+      "hold": "member_paused",
+      "expected": "member_paused"
+    },
+    {
+      "name": "a Member pause outranks queue_full",
+      "stored": "queue_full",
+      "hold": "member_paused",
+      "expected": "member_paused"
+    },
+    {
+      "name": "no stored reason shows a Member pause",
+      "stored": null,
+      "hold": "member_paused",
+      "expected": "member_paused"
+    },
+    {
+      "name": "no stored reason shows the weekly target",
+      "stored": null,
+      "hold": "weekly_target_met",
+      "expected": "weekly_target_met"
+    },
+    {
+      "name": "a stored reason with no hold stays",
+      "stored": "queue_full",
+      "hold": null,
+      "expected": "queue_full"
+    },
+    {
+      "name": "nothing stored and no hold shows nothing",
+      "stored": null,
+      "hold": null,
+      "expected": null
+    }
+  ],
+  "nextRound": [
+    {
+      "name": "a Role that is off is not scheduled",
+      "enabled": false,
+      "pauseReason": null,
+      "state": "not_enabled",
+      "expected": "not_scheduled"
+    },
+    {
+      "name": "a Role that is off is not scheduled whatever else holds",
+      "enabled": false,
+      "pauseReason": "weekly_target_met",
+      "state": "waiting_for_cycle",
+      "expected": "not_scheduled"
+    },
+    {
+      "name": "the weekly target holds until next week while a round runs",
+      "enabled": true,
+      "pauseReason": "weekly_target_met",
+      "state": "waiting_for_cycle",
+      "expected": "held_until_next_week"
+    },
+    {
+      "name": "the weekly target holds until next week when paused",
+      "enabled": true,
+      "pauseReason": "weekly_target_met",
+      "state": "paused",
+      "expected": "held_until_next_week"
+    },
+    {
+      "name": "a Member pause is paused",
+      "enabled": true,
+      "pauseReason": "member_paused",
+      "state": "starting",
+      "expected": "paused"
+    },
+    {
+      "name": "a stored pause is paused",
+      "enabled": true,
+      "pauseReason": "queue_full",
+      "state": "paused",
+      "expected": "paused"
+    },
+    {
+      "name": "a paused state with no reason is paused",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "paused",
+      "expected": "paused"
+    },
+    {
+      "name": "a round in flight waits for review",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "waiting_for_cycle",
+      "expected": "when_reviewed"
+    },
+    {
+      "name": "a round that is not decided enough waits for review",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "waiting_for_decisions",
+      "expected": "when_reviewed"
+    },
+    {
+      "name": "a Role ready to start starts shortly",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "starting",
+      "expected": "starting_shortly"
+    },
+    {
+      "name": "a learning run in flight starts shortly",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "waiting_for_learning",
+      "expected": "starting_shortly"
+    },
+    {
+      "name": "a target list build in flight starts shortly",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "waiting_for_target_list_build",
+      "expected": "starting_shortly"
+    },
+    {
+      "name": "a sourcing run in flight starts shortly",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "waiting_for_sourcing_run",
+      "expected": "starting_shortly"
+    },
+    {
+      "name": "a missing Company Brain is not scheduled",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "company_brain_missing",
+      "expected": "not_scheduled"
+    },
+    {
+      "name": "an unknown client stage is not scheduled",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "client_stage_unknown",
+      "expected": "not_scheduled"
+    },
+    {
+      "name": "a missing seniority band is not scheduled",
+      "enabled": true,
+      "pauseReason": null,
+      "state": "seniority_band_missing",
+      "expected": "not_scheduled"
+    }
+  ]
+}

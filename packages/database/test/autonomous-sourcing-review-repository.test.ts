@@ -28,11 +28,14 @@ const ids = {
   company: "dddddddd-dddd-4ddd-8ddd-dddddddddd01",
   correlation: "44444444-4444-4444-8444-444444444444",
   decision: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01",
+  decisionTwo: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02",
   key: "33333333-3333-4333-8333-333333333333",
   member: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   persona: "99999999-9999-4999-8999-999999999999",
   result: "11111111-1111-4111-8111-111111111101",
   resultTwo: "11111111-1111-4111-8111-111111111102",
+  resultThree: "11111111-1111-4111-8111-111111111103",
+  resultFour: "11111111-1111-4111-8111-111111111104",
   role: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
   search: "77777777-7777-4777-8777-777777777777",
   user: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -232,6 +235,54 @@ describe("autonomous sourcing review queue read", () => {
     ]);
     expect(Object.isFrozen(result.queue.cards[1]?.seniority)).toBe(true);
     expect(Object.isFrozen(result.queue.cards[1]?.seniority.band)).toBe(true);
+  });
+
+  it("leaves out the decisions that take another back and still reads the answers", async () => {
+    const approvalUndone = {
+      ...decidedRejection,
+      canApprove: false,
+      candidacyId: ids.candidacy,
+      decision: "approval_undone",
+      decisionId: ids.candidacy,
+      quickPicks: [],
+      resultId: ids.resultThree,
+    };
+    const rejectionUndone = {
+      ...decidedRejection,
+      canApprove: false,
+      decision: "rejection_undone",
+      decisionId: ids.decisionTwo,
+      quickPicks: [],
+      resultId: ids.resultFour,
+    };
+    const { port } = repository([
+      {
+        ...loaded,
+        decidedJson: [approvalUndone, decidedRejection, rejectionUndone],
+      },
+    ]);
+    const result = await port.loadAutonomousSourcingReviewQueue(
+      actor,
+      ids.role,
+    );
+    if (result.outcome !== "loaded") throw new Error("expected loaded");
+    expect(result.queue.decided.map((entry) => entry.decisionId)).toEqual([
+      ids.decision,
+    ]);
+  });
+
+  it("still refuses a decision kind it does not know", async () => {
+    const { port } = repository([
+      {
+        ...loaded,
+        decidedJson: [
+          { ...decidedRejection, canApprove: false, decision: "withdrawn" },
+        ],
+      },
+    ]);
+    await expect(
+      port.loadAutonomousSourcingReviewQueue(actor, ids.role),
+    ).rejects.toThrow();
   });
 
   it("reads a drawn judge rejection after the strong card and counts it", async () => {

@@ -19,7 +19,7 @@ import {
   type AutonomousSourcingRole,
 } from "./autonomous-sourcing-fixture";
 import { expectHydrated } from "./hydration";
-import { waitForLandmark } from "./landmarks";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
   deleteMarketCompanies,
   insertMarketCompanyForTarget,
@@ -487,7 +487,7 @@ approvalTest.describe("the approval of each company", () => {
         }
 
         await expect(
-          page.getByText(
+          workspaceMain(page).getByText(
             "Inside a group, companies whose people you approve more often come first. A company that isn't pinned is dropped once it has 10 decisions and under 10% of them are approvals. People the AI rejected aren't counted.",
             { exact: true },
           ),

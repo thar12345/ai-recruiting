@@ -328,6 +328,14 @@ web only. The worker cannot call either door, and no suggestion door writes a
 Role Brain table. See
 [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
 
+The brief snapshot reads the approved current Role Brain version, the current Company Brain version and the
+client stage through `private.load_autonomous_sourcing_brief_inputs`, which only reads and is worker only.
+It reads the sections `must_have`, `nice_to_have`, `anti_pattern`, `target_background`, `seniority`,
+`location_rule` and `target_company` of the Role Brain and `what_they_do`, `customers_and_business_model`,
+`stage_and_funding` and `growth_and_momentum` of the Company Brain. The save door takes the Role Brain and
+Company Brain rows for share, so an approval and a save cannot both pass. See
+[autonomous-sourcing-brief.md](autonomous-sourcing-brief.md).
+
 A second, separate Role Brain store holds the Context Role Brain. `build-context-brain-v1`
 composes its versions from the checked Role facts of the Role's job description, transcripts
 and other client items, and a version goes live when it is written, with its seniority band,
