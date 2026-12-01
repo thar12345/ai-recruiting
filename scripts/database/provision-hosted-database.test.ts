@@ -3342,6 +3342,108 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 507"]),
     version: "20261129093717",
   }),
+  Object.freeze({
+    filename: "20261129105209_autonomous_sourcing_persona_mode.sql",
+    name: "autonomous_sourcing_persona_mode",
+    statements: Object.freeze(["select 508"]),
+    version: "20261129105209",
+  }),
+  Object.freeze({
+    filename: "20261129121209_autonomous_sourcing_brief_snapshot.sql",
+    name: "autonomous_sourcing_brief_snapshot",
+    statements: Object.freeze(["select 509"]),
+    version: "20261129121209",
+  }),
+  Object.freeze({
+    filename: "20261129130512_autonomous_sourcing_role_personas.sql",
+    name: "autonomous_sourcing_role_personas",
+    statements: Object.freeze(["select 510"]),
+    version: "20261129130512",
+  }),
+  Object.freeze({
+    filename: "20261129133957_autonomous_sourcing_persona_writer.sql",
+    name: "autonomous_sourcing_persona_writer",
+    statements: Object.freeze(["select 511"]),
+    version: "20261129133957",
+  }),
+  Object.freeze({
+    filename: "20261129145229_autonomous_sourcing_role_persona_edits.sql",
+    name: "autonomous_sourcing_role_persona_edits",
+    statements: Object.freeze(["select 512"]),
+    version: "20261129145229",
+  }),
+  Object.freeze({
+    filename: "20261129162814_autonomous_sourcing_persona_search_plan.sql",
+    name: "autonomous_sourcing_persona_search_plan",
+    statements: Object.freeze(["select 513"]),
+    version: "20261129162814",
+  }),
+  Object.freeze({
+    filename: "20261129175350_autonomous_sourcing_persona_search_run.sql",
+    name: "autonomous_sourcing_persona_search_run",
+    statements: Object.freeze(["select 514"]),
+    version: "20261129175350",
+  }),
+  Object.freeze({
+    filename: "20261129200342_autonomous_sourcing_role_persona_upkeep.sql",
+    name: "autonomous_sourcing_role_persona_upkeep",
+    statements: Object.freeze(["select 515"]),
+    version: "20261129200342",
+  }),
+  Object.freeze({
+    filename: "20261129214437_autonomous_sourcing_persona_cycle.sql",
+    name: "autonomous_sourcing_persona_cycle",
+    statements: Object.freeze(["select 516"]),
+    version: "20261129214437",
+  }),
+  Object.freeze({
+    filename: "20261129235314_autonomous_sourcing_auto_start.sql",
+    name: "autonomous_sourcing_auto_start",
+    statements: Object.freeze(["select 517"]),
+    version: "20261129235314",
+  }),
+  Object.freeze({
+    filename: "20261130022912_autonomous_sourcing_fit_judge.sql",
+    name: "autonomous_sourcing_fit_judge",
+    statements: Object.freeze(["select 518"]),
+    version: "20261130022912",
+  }),
+  Object.freeze({
+    filename: "20261130041901_autonomous_sourcing_next_round.sql",
+    name: "autonomous_sourcing_next_round",
+    statements: Object.freeze(["select 519"]),
+    version: "20261130041901",
+  }),
+  Object.freeze({
+    filename: "20261130055611_autonomous_sourcing_move_read.sql",
+    name: "autonomous_sourcing_move_read",
+    statements: Object.freeze(["select 520"]),
+    version: "20261130055611",
+  }),
+  Object.freeze({
+    filename: "20261130074140_autonomous_sourcing_one_click_review.sql",
+    name: "autonomous_sourcing_one_click_review",
+    statements: Object.freeze(["select 521"]),
+    version: "20261130074140",
+  }),
+  Object.freeze({
+    filename: "20261130105750_autonomous_sourcing_fit_judge_replay.sql",
+    name: "autonomous_sourcing_fit_judge_replay",
+    statements: Object.freeze(["select 522"]),
+    version: "20261130105750",
+  }),
+  Object.freeze({
+    filename: "20261130123050_autonomous_sourcing_role_review_queue.sql",
+    name: "autonomous_sourcing_role_review_queue",
+    statements: Object.freeze(["select 523"]),
+    version: "20261130123050",
+  }),
+  Object.freeze({
+    filename: "20261130133836_autonomous_sourcing_persona_lessons.sql",
+    name: "autonomous_sourcing_persona_lessons",
+    statements: Object.freeze(["select 524"]),
+    version: "20261130133836",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5134,7 +5236,7 @@ test("client-mailbox maintenance admits all reviewed intermediate boundaries", (
   );
 });
 
-test("admits only the reviewed LinkedIn staging bridge and keeps older bridges closed", async () => {
+test("retires both LinkedIn bridges past their reviewed target and keeps older bridges closed", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261030235629";
   let floor = "20261030202059";
@@ -5230,8 +5332,8 @@ test("admits only the reviewed LinkedIn staging bridge and keeps older bridges c
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261129093717");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261127081500");
+    assert.equal(MAX_SCHEMA_REVISION, "20261130133836");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130074140");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
@@ -5280,8 +5382,9 @@ test("admits only the reviewed LinkedIn staging bridge and keeps older bridges c
     ] as const) {
       revision = head;
       floor = minimum;
-      await verifyLinkedInStaging();
-      await verifyLinkedInProduction();
+      // Both bridges were reviewed only for schema head 20261129093717.
+      await assert.rejects(verifyLinkedInStaging());
+      await assert.rejects(verifyLinkedInProduction());
       floor = "20261117094324";
       await assert.rejects(verifyLinkedInStaging());
       await assert.rejects(verifyLinkedInProduction());

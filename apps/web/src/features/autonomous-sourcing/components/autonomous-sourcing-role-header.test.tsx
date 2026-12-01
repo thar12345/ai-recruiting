@@ -14,6 +14,7 @@ const view: AutonomousSourcingRoleView = Object.freeze({
   companyName: "Alpha Co",
   cycle: null,
   enabled: true,
+  personaMode: "per_company",
   roleId: "00000000-0000-4000-8000-000000000201",
   roleTitle: "Staff Engineer",
   spend: Object.freeze({ monthUsd: 0, monthlyCapUsd: 500 }),

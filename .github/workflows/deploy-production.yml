@@ -275,6 +275,7 @@ jobs:
           CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
+          AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: ${{ vars.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           EXA_SEARCH_AVAILABLE: ${{ vars.EXA_SEARCH_AVAILABLE }}
           TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
@@ -1287,6 +1288,7 @@ jobs:
           CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
+          AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: ${{ vars.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
@@ -1347,6 +1349,7 @@ jobs:
             --env="CONTACT_ENRICHMENT_ENABLED=${CONTACT_ENRICHMENT_ENABLED}" \
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
+            --env="AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED=${AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
             --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
             --env="SLACK_CORE_MEMBER_USER_IDS=${SLACK_CORE_MEMBER_USER_IDS}" \
@@ -1493,7 +1496,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 100 and
+            .function_count == 108 and
             .has_event_key == true and
             .has_signing_key == true and
             .env == null and
@@ -1681,7 +1684,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 100 and
+              .function_count == 108 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -1829,7 +1832,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 100 and
+            .data.functionCount == 108 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1840,7 +1843,7 @@ jobs:
           functions_file="${RUNNER_TEMP}/production-inngest-functions.json"
           bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}"
           jq --exit-status '
-            (.data | length) == 100 and
+            (.data | length) == 108 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1849,6 +1852,7 @@ jobs:
               "accept-reply-v1",
               "accept-reply-v1-failure",
               "admit-linkedin-candidates-v1",
+              "advance-autonomous-sourcing-personas-v1",
               "advance-autonomous-sourcing-v1",
               "backfill-market-headcount-v1",
               "backfill-market-headcount-v1-failure",
@@ -1873,6 +1877,7 @@ jobs:
               "enrich-campaign-member-v1",
               "enrich-campaign-member-v1-failure",
               "enrich-publication-v1",
+              "enrol-autonomous-sourcing-roles-v1",
               "evaluate-sourcing-run-v1",
               "evaluate-sourcing-run-v1-failure",
               "execute-provider-command-v1",
@@ -1925,6 +1930,8 @@ jobs:
               "refresh-market-company-v1-failure",
               "release-sends-v1",
               "renew-sending-days-v1",
+              "replay-autonomous-sourcing-fit-judgement-v1",
+              "replay-autonomous-sourcing-fit-judgement-v1-failure",
               "replay-autonomous-sourcing-judgement-v1",
               "replay-autonomous-sourcing-judgement-v1-failure",
               "request-linkedin-enrollment-stage-v1",
@@ -1936,6 +1943,8 @@ jobs:
               "respond-sourcing-chat-v1-failure",
               "run-autonomous-sourcing-cycle-v1",
               "run-autonomous-sourcing-cycle-v1-failure",
+              "run-autonomous-sourcing-persona-cycle-v1",
+              "run-autonomous-sourcing-persona-cycle-v1-failure",
               "send-linkedin-reply-v1",
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
@@ -1945,12 +1954,15 @@ jobs:
               "sync-slack-threads-v1",
               "update-autonomous-sourcing-learnings-v1",
               "update-autonomous-sourcing-learnings-v1-failure",
-              "update-submission-card-v1"
+              "update-submission-card-v1",
+              "write-autonomous-sourcing-personas-v1",
+              "write-autonomous-sourcing-personas-v1-failure"
             ] and
             ([.data[] | [.id, (.triggers | length)]] | sort) == [
               ["accept-reply-v1", 1],
               ["accept-reply-v1-failure", 1],
               ["admit-linkedin-candidates-v1", 2],
+              ["advance-autonomous-sourcing-personas-v1", 2],
               ["advance-autonomous-sourcing-v1", 1],
               ["backfill-market-headcount-v1", 2],
               ["backfill-market-headcount-v1-failure", 1],
@@ -1975,6 +1987,7 @@ jobs:
               ["enrich-campaign-member-v1", 1],
               ["enrich-campaign-member-v1-failure", 1],
               ["enrich-publication-v1", 1],
+              ["enrol-autonomous-sourcing-roles-v1", 1],
               ["evaluate-sourcing-run-v1", 1],
               ["evaluate-sourcing-run-v1-failure", 1],
               ["execute-provider-command-v1", 1],
@@ -2027,6 +2040,8 @@ jobs:
               ["refresh-market-company-v1-failure", 1],
               ["release-sends-v1", 1],
               ["renew-sending-days-v1", 1],
+              ["replay-autonomous-sourcing-fit-judgement-v1", 1],
+              ["replay-autonomous-sourcing-fit-judgement-v1-failure", 1],
               ["replay-autonomous-sourcing-judgement-v1", 1],
               ["replay-autonomous-sourcing-judgement-v1-failure", 1],
               ["request-linkedin-enrollment-stage-v1", 2],
@@ -2038,6 +2053,8 @@ jobs:
               ["respond-sourcing-chat-v1-failure", 1],
               ["run-autonomous-sourcing-cycle-v1", 1],
               ["run-autonomous-sourcing-cycle-v1-failure", 1],
+              ["run-autonomous-sourcing-persona-cycle-v1", 1],
+              ["run-autonomous-sourcing-persona-cycle-v1-failure", 1],
               ["send-linkedin-reply-v1", 1],
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
@@ -2047,7 +2064,9 @@ jobs:
               ["sync-slack-threads-v1", 1],
               ["update-autonomous-sourcing-learnings-v1", 1],
               ["update-autonomous-sourcing-learnings-v1-failure", 1],
-              ["update-submission-card-v1", 1]
+              ["update-submission-card-v1", 1],
+              ["write-autonomous-sourcing-personas-v1", 1],
+              ["write-autonomous-sourcing-personas-v1-failure", 1]
             ] and
             (.page.hasMore // false) == false
           ' "${functions_file}" > /dev/null
@@ -2148,6 +2167,7 @@ jobs:
           EXA_SEARCH_AVAILABLE: ${{ vars.EXA_SEARCH_AVAILABLE }}
           TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
+          AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: ${{ vars.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
@@ -2196,6 +2216,7 @@ jobs:
             --env="EXA_SEARCH_AVAILABLE=${EXA_SEARCH_AVAILABLE}" \
             --env="TRIAGE_INBOX_ENABLED=${TRIAGE_INBOX_ENABLED}" \
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
+            --env="AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED=${AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
             --env="NEXT_PUBLIC_APP_ENV=production" \
             --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
@@ -2842,8 +2863,8 @@ jobs:
           recovered_workflow_runtime_minimum="${PREVIOUS_WORKFLOW_RUNTIME_MINIMUM}"
           if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
             recovered_workflow_format=window
-            recovered_workflow_function_count=100
-            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["admit-linkedin-candidates-v1",2],["advance-autonomous-sourcing-v1",1],["backfill-market-headcount-v1",2],["backfill-market-headcount-v1-failure",1],["build-autonomous-sourcing-target-list-v1",1],["build-autonomous-sourcing-target-list-v1-failure",1],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["confirm-autonomous-sourcing-target-company-v1",1],["confirm-autonomous-sourcing-target-company-v1-failure",1],["connect-client-mailboxes-v1",1],["deliver-linkedin-actions-v1",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["draw-sourcing-label-samples-v1",1],["enqueue-due-company-brain-refreshes-v1",1],["enqueue-market-data-refresh-v1",1],["enqueue-market-news-research-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["import-linkedin-profiles-v1",1],["import-linkedin-profiles-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["notify-calcom-booking-v1",2],["notify-interested-reply-v1",2],["notify-interested-reply-v1-failure",1],["notify-landing-search-request-v1",2],["observe-linkedin-delivery-v1",1],["poll-linkedin-inbox-v1",1],["post-submission-card-v1",2],["prepare-linkedin-stage-v1",2],["process-calcom-inbox-v1",2],["process-linkedin-controls-v1",1],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["raise-unbooked-candidate-tasks-v1",1],["reconcile-calcom-bookings-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-agent-transcripts-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["refresh-market-company-v1",1],["refresh-market-company-v1-failure",1],["release-sends-v1",1],["renew-sending-days-v1",1],["replay-autonomous-sourcing-judgement-v1",1],["replay-autonomous-sourcing-judgement-v1-failure",1],["request-linkedin-enrollment-stage-v1",2],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["research-market-news-v1",1],["research-market-news-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["run-autonomous-sourcing-cycle-v1",1],["run-autonomous-sourcing-cycle-v1-failure",1],["send-linkedin-reply-v1",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["setup-calcom-connection-v1",2],["stop-enrollment-v1",2],["sweep-linkedin-replies-v1",1],["sync-slack-threads-v1",1],["update-autonomous-sourcing-learnings-v1",1],["update-autonomous-sourcing-learnings-v1-failure",1],["update-submission-card-v1",1]]'
+            recovered_workflow_function_count=108
+            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["admit-linkedin-candidates-v1",2],["advance-autonomous-sourcing-personas-v1",2],["advance-autonomous-sourcing-v1",1],["backfill-market-headcount-v1",2],["backfill-market-headcount-v1-failure",1],["build-autonomous-sourcing-target-list-v1",1],["build-autonomous-sourcing-target-list-v1-failure",1],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["confirm-autonomous-sourcing-target-company-v1",1],["confirm-autonomous-sourcing-target-company-v1-failure",1],["connect-client-mailboxes-v1",1],["deliver-linkedin-actions-v1",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["draw-sourcing-label-samples-v1",1],["enqueue-due-company-brain-refreshes-v1",1],["enqueue-market-data-refresh-v1",1],["enqueue-market-news-research-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["enrol-autonomous-sourcing-roles-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["import-linkedin-profiles-v1",1],["import-linkedin-profiles-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["notify-calcom-booking-v1",2],["notify-interested-reply-v1",2],["notify-interested-reply-v1-failure",1],["notify-landing-search-request-v1",2],["observe-linkedin-delivery-v1",1],["poll-linkedin-inbox-v1",1],["post-submission-card-v1",2],["prepare-linkedin-stage-v1",2],["process-calcom-inbox-v1",2],["process-linkedin-controls-v1",1],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["raise-unbooked-candidate-tasks-v1",1],["reconcile-calcom-bookings-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-agent-transcripts-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["refresh-market-company-v1",1],["refresh-market-company-v1-failure",1],["release-sends-v1",1],["renew-sending-days-v1",1],["replay-autonomous-sourcing-fit-judgement-v1",1],["replay-autonomous-sourcing-fit-judgement-v1-failure",1],["replay-autonomous-sourcing-judgement-v1",1],["replay-autonomous-sourcing-judgement-v1-failure",1],["request-linkedin-enrollment-stage-v1",2],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["research-market-news-v1",1],["research-market-news-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["run-autonomous-sourcing-cycle-v1",1],["run-autonomous-sourcing-cycle-v1-failure",1],["run-autonomous-sourcing-persona-cycle-v1",1],["run-autonomous-sourcing-persona-cycle-v1-failure",1],["send-linkedin-reply-v1",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["setup-calcom-connection-v1",2],["stop-enrollment-v1",2],["sweep-linkedin-replies-v1",1],["sync-slack-threads-v1",1],["update-autonomous-sourcing-learnings-v1",1],["update-autonomous-sourcing-learnings-v1-failure",1],["update-submission-card-v1",1],["write-autonomous-sourcing-personas-v1",1],["write-autonomous-sourcing-personas-v1-failure",1]]'
             recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
             recovered_workflow_runtime_minimum="${TARGET_WORKER_RUNTIME_MINIMUM}"
           fi

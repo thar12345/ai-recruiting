@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 100 and
+      .data.functionCount == 108 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -72,7 +72,7 @@ functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}" && \
     jq --exit-status '
-      (.data | length) == 100 and
+      (.data | length) == 108 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -81,6 +81,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "accept-reply-v1",
     "accept-reply-v1-failure",
     "admit-linkedin-candidates-v1",
+    "advance-autonomous-sourcing-personas-v1",
     "advance-autonomous-sourcing-v1",
     "backfill-market-headcount-v1",
     "backfill-market-headcount-v1-failure",
@@ -105,6 +106,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "enrich-campaign-member-v1",
     "enrich-campaign-member-v1-failure",
     "enrich-publication-v1",
+    "enrol-autonomous-sourcing-roles-v1",
     "evaluate-sourcing-run-v1",
     "evaluate-sourcing-run-v1-failure",
     "execute-provider-command-v1",
@@ -157,6 +159,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "refresh-market-company-v1-failure",
     "release-sends-v1",
     "renew-sending-days-v1",
+    "replay-autonomous-sourcing-fit-judgement-v1",
+    "replay-autonomous-sourcing-fit-judgement-v1-failure",
     "replay-autonomous-sourcing-judgement-v1",
     "replay-autonomous-sourcing-judgement-v1-failure",
     "request-linkedin-enrollment-stage-v1",
@@ -168,6 +172,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "respond-sourcing-chat-v1-failure",
     "run-autonomous-sourcing-cycle-v1",
     "run-autonomous-sourcing-cycle-v1-failure",
+    "run-autonomous-sourcing-persona-cycle-v1",
+    "run-autonomous-sourcing-persona-cycle-v1-failure",
     "send-linkedin-reply-v1",
     "send-triage-reply-v1",
     "send-triage-reply-v1-failure",
@@ -177,12 +183,15 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "sync-slack-threads-v1",
     "update-autonomous-sourcing-learnings-v1",
     "update-autonomous-sourcing-learnings-v1-failure",
-    "update-submission-card-v1"
+    "update-submission-card-v1",
+    "write-autonomous-sourcing-personas-v1",
+    "write-autonomous-sourcing-personas-v1-failure"
       ] and
       ([.data[] | [.id, (.triggers | length)]] | sort) == [
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
     ["admit-linkedin-candidates-v1", 2],
+    ["advance-autonomous-sourcing-personas-v1", 2],
     ["advance-autonomous-sourcing-v1", 1],
     ["backfill-market-headcount-v1", 2],
     ["backfill-market-headcount-v1-failure", 1],
@@ -207,6 +216,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
+    ["enrol-autonomous-sourcing-roles-v1", 1],
     ["evaluate-sourcing-run-v1", 1],
     ["evaluate-sourcing-run-v1-failure", 1],
     ["execute-provider-command-v1", 1],
@@ -259,6 +269,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["refresh-market-company-v1-failure", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["replay-autonomous-sourcing-fit-judgement-v1", 1],
+    ["replay-autonomous-sourcing-fit-judgement-v1-failure", 1],
     ["replay-autonomous-sourcing-judgement-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1-failure", 1],
     ["request-linkedin-enrollment-stage-v1", 2],
@@ -270,6 +282,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["respond-sourcing-chat-v1-failure", 1],
     ["run-autonomous-sourcing-cycle-v1", 1],
     ["run-autonomous-sourcing-cycle-v1-failure", 1],
+    ["run-autonomous-sourcing-persona-cycle-v1", 1],
+    ["run-autonomous-sourcing-persona-cycle-v1-failure", 1],
     ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
@@ -279,7 +293,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["sync-slack-threads-v1", 1],
     ["update-autonomous-sourcing-learnings-v1", 1],
     ["update-autonomous-sourcing-learnings-v1-failure", 1],
-    ["update-submission-card-v1", 1]
+    ["update-submission-card-v1", 1],
+    ["write-autonomous-sourcing-personas-v1", 1],
+    ["write-autonomous-sourcing-personas-v1-failure", 1]
       ] and
       (.page.hasMore // false) == false
     ' "${functions_file}" > /dev/null; then

@@ -57,11 +57,20 @@ import {
   unavailableSourcingChatAgent,
 } from "@provena/integrations/sourcing-chat/openai";
 import {
+  noAutonomousSourcingPersonaSearchHints,
   unavailableSourcingCompanyLookup,
   unavailableSourcingProfileJudge,
   type SourcingEvidenceWarningSink,
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
+import {
+  createOpenAIAutonomousSourcingFitJudge,
+  unavailableAutonomousSourcingFitJudge,
+} from "@provena/integrations/autonomous-sourcing/openai-fit-judge";
+import {
+  createOpenAIAutonomousSourcingMoveReader,
+  unavailableAutonomousSourcingMoveReader,
+} from "@provena/integrations/autonomous-sourcing/openai-move-reader";
 import {
   createOpenAIAutonomousSourcingPersonaAgent,
   unavailableAutonomousSourcingPersonaAgent,
@@ -78,6 +87,10 @@ import {
   createOpenAIAutonomousSourcingLearningAgent,
   unavailableAutonomousSourcingLearningAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-learning-agent";
+import {
+  createOpenAIAutonomousSourcingRolePersonaWriter,
+  unavailableAutonomousSourcingRolePersonaWriter,
+} from "@provena/integrations/autonomous-sourcing/openai-role-persona-writer";
 import {
   createOpenAIMarketNewsResearch,
   unavailableMarketNewsResearch,
@@ -106,9 +119,14 @@ import { createResearchMarketNews } from "../../../inngest/research-market-news"
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
+import { createRunAutonomousSourcingPersonaCycle } from "../../../inngest/run-autonomous-sourcing-persona-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
+import { createAdvanceAutonomousSourcingPersonas } from "../../../inngest/advance-autonomous-sourcing-personas";
+import { createEnrolAutonomousSourcingRoles } from "../../../inngest/enrol-autonomous-sourcing-roles";
+import { createReplayAutonomousSourcingFitJudgement } from "../../../inngest/replay-autonomous-sourcing-fit-judgement";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
+import { createWriteAutonomousSourcingPersonas } from "../../../inngest/write-autonomous-sourcing-personas";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
@@ -271,6 +289,18 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingProfileJudge
       : createOpenAIAutonomousSourcingProfileJudge(config.openAiApiKey);
+  // The fit judge prompt ships inactive, so a persona round ends as not available at its
+  // gate before this judge is ever called.
+  const autonomousSourcingFitJudge =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingFitJudge
+      : createOpenAIAutonomousSourcingFitJudge(config.openAiApiKey);
+  // The willingness prompt ships inactive, so a persona round writes a skipped read for each result
+  // at its stage before this reader is ever called.
+  const autonomousSourcingMoveReader =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingMoveReader
+      : createOpenAIAutonomousSourcingMoveReader(config.openAiApiKey);
   // The target company prompt ships inactive, so a build ends as not available at
   // its begin door before this agent is ever called.
   const autonomousTargetCompanyAgent =
@@ -284,6 +314,13 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingLearningAgent
       : createOpenAIAutonomousSourcingLearningAgent(config.openAiApiKey);
+  // The persona writer prompt ships inactive and the gate off, and nothing queues a run yet, so no
+  // run exists to reach this adapter. Without the key a run that does end ends
+  // configuration_unavailable at no cost. The hints are none until a source of them is chosen.
+  const autonomousSourcingRolePersonaWriter =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingRolePersonaWriter
+      : createOpenAIAutonomousSourcingRolePersonaWriter(config.openAiApiKey);
   // The market news prompt ships inactive, so the daily function queues no task and no task
   // reaches this adapter until the prompt is activated.
   const marketNewsResearch =
@@ -674,6 +711,17 @@ function createHandlers(config: WorkflowsConfig) {
           autonomousSourcingProfileJudge,
           autonomousSourcingCompanyGrowth,
         ),
+        createRunAutonomousSourcingPersonaCycle(
+          client,
+          database,
+          exaSourcing.companyLookup,
+          exaSourcing.peopleSearch,
+          autonomousSourcingCompanyGrowth,
+          config.autonomousSourcingRolePersonasEnabled,
+          autonomousSourcingFitJudge,
+          autonomousSourcingMoveReader,
+          database,
+        ),
         createConfirmAutonomousSourcingTargetCompany(
           client,
           database,
@@ -710,16 +758,38 @@ function createHandlers(config: WorkflowsConfig) {
           marketNewsAvailable,
         ),
         createAdvanceAutonomousSourcing(client, database),
+        createAdvanceAutonomousSourcingPersonas(
+          client,
+          database,
+          config.autonomousSourcingRolePersonasEnabled,
+        ),
+        createEnrolAutonomousSourcingRoles(
+          client,
+          database,
+          config.autonomousSourcingRolePersonasEnabled,
+        ),
         createUpdateAutonomousSourcingLearnings(
           client,
           database,
           autonomousSourcingLearningAgent,
+        ),
+        createWriteAutonomousSourcingPersonas(
+          client,
+          database,
+          autonomousSourcingRolePersonaWriter,
+          noAutonomousSourcingPersonaSearchHints,
+          config.autonomousSourcingRolePersonasEnabled,
         ),
         createReplayAutonomousSourcingJudgement(
           client,
           database,
           autonomousSourcingProfileJudge,
           autonomousSourcingLearningAgent,
+        ),
+        createReplayAutonomousSourcingFitJudgement(
+          client,
+          database,
+          autonomousSourcingFitJudge,
         ),
         createAcceptReply(
           client,

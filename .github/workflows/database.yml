@@ -128,6 +128,9 @@ jobs:
       - name: Verify autonomous sourcing search concurrency
         run: pnpm test:autonomous-sourcing-search-concurrency
 
+      - name: Verify autonomous sourcing persona search plan concurrency
+        run: pnpm test:autonomous-sourcing-persona-search-plan-concurrency
+
       - name: Verify autonomous sourcing target list concurrency
         run: pnpm test:autonomous-sourcing-target-list-concurrency
 
@@ -142,6 +145,12 @@ jobs:
 
       - name: Verify autonomous sourcing judge replay concurrency
         run: pnpm test:autonomous-sourcing-judge-replay-concurrency
+
+      - name: Verify autonomous sourcing role persona edit concurrency
+        run: pnpm test:autonomous-sourcing-role-persona-edit-concurrency
+
+      - name: Verify autonomous sourcing review decision concurrency
+        run: pnpm test:autonomous-sourcing-review-decision-concurrency
 
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup
