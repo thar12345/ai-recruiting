@@ -103,6 +103,8 @@ const clientDomain = (input: RankingFixture) =>
 const namedDomain = (input: RankingFixture) =>
   `named-${input.suffix}.example.invalid`;
 const namedName = (input: RankingFixture) => `Namedbyname ${input.suffix}`;
+const excludedName = (input: RankingFixture) =>
+  `Excluded Works ${input.suffix}`;
 
 async function insertMarketCompany(
   owner: Client,
@@ -118,11 +120,12 @@ async function insertMarketCompany(
 ): Promise<void> {
   await owner.query(
     `insert into app.market_companies (
-       id, exa_company_id, name, domain, crust_company_id, industries,
-       latest_headcount, entry_reason, tracking_status, openness_score,
+       id, exa_company_id, name, domain, crust_company_id, crust_match_confidence,
+       industries, latest_headcount, entry_reason, tracking_status, openness_score,
        openness_scored_on, openness_policy_version_id, openness_rule_version
      ) values (
-       $1::uuid, $2::text, $3::text, $4::text, $5::text, array[$6::text],
+       $1::uuid, $2::text, $3::text, $4::text, $5::text,
+       case when $5::text is null then null else 1 end, array[$6::text],
        $7::integer, 'role_target', 'tracked', $8::integer,
        case when $8::integer is null then null
          else pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp())) end,
@@ -234,6 +237,8 @@ async function insertFixture(
     const targets = [
       `https://www.${namedDomain(input)}/`,
       namedName(input).toUpperCase(),
+      // A named target reaches the ranking exclusion counter. The industry scan filters it first.
+      excludedName(input),
       `No Such Company ${input.suffix}`,
     ];
     for (const [ordinal, text] of targets.entries()) {
@@ -316,7 +321,7 @@ async function insertFixture(
       domain: `excluded-${input.suffix}.example.invalid`,
       headcount: 60,
       id: input.excludedId,
-      name: `Excluded Works ${input.suffix}`,
+      name: excludedName(input),
       openness: 40,
     });
     await owner.query(
