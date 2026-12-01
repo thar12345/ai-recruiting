@@ -1,0 +1,1926 @@
+{
+  "asOf": "2026-11-29T12:00:00.000Z",
+  "base": {
+    "criteria": {
+      "scope": "company",
+      "searchedTargetCompanyId": "t-a",
+      "titles": ["Payments Engineer"],
+      "employment": "current",
+      "locations": ["London"],
+      "experienceYears": {
+        "min": 3,
+        "max": 12
+      },
+      "minTenureMonths": 12,
+      "educationLevel": "bachelor",
+      "sourceCompanies": [
+        {
+          "targetCompanyId": "t-a",
+          "providerCompanyId": "prov-a"
+        },
+        {
+          "targetCompanyId": "t-b",
+          "providerCompanyId": "prov-b"
+        }
+      ],
+      "pastEmployersNamed": true,
+      "pastEmployerProviderIds": ["prov-c"],
+      "blockedEmployers": [
+        {
+          "targetCompanyId": null,
+          "providerCompanyId": null,
+          "domain": "runclient.example.test",
+          "name": "Run Client"
+        },
+        {
+          "targetCompanyId": null,
+          "providerCompanyId": "prov-x",
+          "domain": null,
+          "name": "Echo Excluded"
+        }
+      ]
+    },
+    "profile": {
+      "schemaVersion": 5,
+      "fullName": "Fixture Person",
+      "location": "London, United Kingdom",
+      "currentEmployment": [
+        {
+          "providerCompanyId": "prov-a",
+          "employerName": "Aurora Pay",
+          "title": "Senior Payments Engineer",
+          "startDate": {
+            "precision": "month",
+            "value": "2021-01"
+          },
+          "endDate": null,
+          "location": "London, United Kingdom"
+        }
+      ],
+      "pastEmployment": [
+        {
+          "providerCompanyId": "prov-c",
+          "employerName": "Cobalt Ledger",
+          "title": "Software Engineer",
+          "startDate": {
+            "precision": "month",
+            "value": "2017-03"
+          },
+          "endDate": {
+            "precision": "month",
+            "value": "2020-12"
+          },
+          "location": "Leeds"
+        }
+      ],
+      "schools": [
+        {
+          "name": "Fixture University",
+          "degree": "B.Sc. Computer Science",
+          "startYear": 2013,
+          "endYear": 2017
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "a dated current job at the searched source company matches and is stored for it",
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a profile at another source company than the one searched is stored for that company",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-b",
+            "employerName": "Brightwell",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-b"
+      }
+    },
+    {
+      "name": "two source companies fit: the searched one is preferred",
+      "criteria": {
+        "searchedTargetCompanyId": "t-b"
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          },
+          {
+            "providerCompanyId": "prov-b",
+            "employerName": "Brightwell",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-02"
+            },
+            "endDate": null
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-b"
+      }
+    },
+    {
+      "name": "two source companies fit and the searched one does not: the first in the persona's order",
+      "criteria": {
+        "searchedTargetCompanyId": "t-z"
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-b",
+            "employerName": "Brightwell",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-02"
+            },
+            "endDate": null
+          },
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "no job at a source company fails the employer check",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-z",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "a company with the same name and another id is a different employer",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-other",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "an undated job at a source company is not a job there",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": null,
+            "endDate": null
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "a profile with no jobs fails the employer check",
+      "profile": {
+        "currentEmployment": [],
+        "pastEmployment": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "a persona with no resolvable source company fails the employer check",
+      "criteria": {
+        "sourceCompanies": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "employment current: a former job at the source company does not count",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-z",
+            "employerName": "Elsewhere",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          }
+        ],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2018-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            },
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-03"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2017-12"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "employment former: a dated job that ended at the source company counts",
+      "criteria": {
+        "employment": "former",
+        "minTenureMonths": 12,
+        "pastEmployersNamed": false
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-z",
+            "employerName": "Elsewhere",
+            "title": "Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          }
+        ],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            },
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "employment former: a job that is still current does not count",
+      "criteria": {
+        "employment": "former"
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "employment either: a current job counts",
+      "criteria": {
+        "employment": "either"
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "employment either: a former job counts",
+      "criteria": {
+        "employment": "either",
+        "pastEmployersNamed": false
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-z",
+            "employerName": "Elsewhere",
+            "title": "Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          }
+        ],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            },
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a past-array entry with no end date is still current",
+      "criteria": {
+        "pastEmployersNamed": false
+      },
+      "profile": {
+        "currentEmployment": [],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "market: a dated current job with a company id matches and is stored for no company",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-m",
+            "employerName": "Foxtrot Payments",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": null
+      }
+    },
+    {
+      "name": "market: no current job fails the employer check",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "market: a current job with no company id fails the employer check",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": null,
+            "employerName": "Foxtrot Payments",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "market: an undated current job fails the employer check",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-m",
+            "employerName": "Foxtrot Payments",
+            "title": "Payments Engineer",
+            "startDate": null,
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "market: a former job alone is not a current employer",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-m",
+            "employerName": "Foxtrot Payments",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2018-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            },
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "market: the current job that started latest is the employer, and its title is the one checked",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-m",
+            "employerName": "Foxtrot Payments",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2020-01"
+            },
+            "endDate": null,
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-n",
+            "employerName": "Golf Ledger",
+            "title": "Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2022-06"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "title"
+      }
+    },
+    {
+      "name": "market: ties on the start go to the job listed first",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-m",
+            "employerName": "Foxtrot Payments",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-n",
+            "employerName": "Golf Ledger",
+            "title": "Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": null
+      }
+    },
+    {
+      "name": "market: a dated job beats an undated one whatever the order",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-n",
+            "employerName": "Golf Ledger",
+            "title": "Chef",
+            "startDate": null,
+            "endDate": null,
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-m",
+            "employerName": "Foxtrot Payments",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": null
+      }
+    },
+    {
+      "name": "market: the persona's employment state is not read, the job is read as current",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null,
+        "employment": "former"
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-m",
+            "employerName": "Foxtrot Payments",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": null
+      }
+    },
+    {
+      "name": "nobody now at a company the Role excluded, by its company id, in a company search",
+      "criteria": {
+        "employment": "either"
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-x",
+            "employerName": "Renamed Rival",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2022-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2018-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2021-12"
+            },
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-03"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2017-12"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "excludedEmployer"
+      }
+    },
+    {
+      "name": "nobody now at a company the Role excluded, by its name",
+      "criteria": {
+        "employment": "either"
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-y",
+            "employerName": "Echo Excluded Inc",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2022-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2018-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2021-12"
+            },
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-03"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2017-12"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "excludedEmployer"
+      }
+    },
+    {
+      "name": "nobody now at the client, by its name",
+      "criteria": {
+        "employment": "either"
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-y",
+            "employerName": "Run Client Ltd",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2022-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2018-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2021-12"
+            },
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-03"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2017-12"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "excludedEmployer"
+      }
+    },
+    {
+      "name": "market: nobody now at the client",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-m",
+            "employerName": "The Run Client",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "excludedEmployer"
+      }
+    },
+    {
+      "name": "market: nobody now at an excluded company by its company id",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-x",
+            "employerName": "Anything",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "excludedEmployer"
+      }
+    },
+    {
+      "name": "a company whose name only mentions the client is not the client",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-y",
+            "employerName": "Careers at Run Client Labs",
+            "title": "Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2020-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "the client as a former employer does not exclude anyone",
+      "criteria": {
+        "employment": "either"
+      },
+      "profile": {
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-03"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            }
+          },
+          {
+            "providerCompanyId": "prov-y",
+            "employerName": "Run Client",
+            "title": "Intern",
+            "startDate": {
+              "precision": "month",
+              "value": "2016-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2016-12"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "the excluded employer check precedes the title check",
+      "criteria": {
+        "scope": "market",
+        "searchedTargetCompanyId": null
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-x",
+            "employerName": "Anything",
+            "title": "Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "excludedEmployer"
+      }
+    },
+    {
+      "name": "a title that does not come close fails",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Head Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "title"
+      }
+    },
+    {
+      "name": "a job with no title fails",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": null,
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "title"
+      }
+    },
+    {
+      "name": "a close title matches: an abbreviation and another kind of seniority",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Sr. Payments Eng.",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a title elsewhere does not help: the title is read at the company",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Head Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-z",
+            "employerName": "Elsewhere",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "title"
+      }
+    },
+    {
+      "name": "a second title of the persona matches",
+      "criteria": {
+        "titles": ["Chef", "Payments Engineer"]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a title on an undated job at the company is not read",
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Head Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": null,
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "title"
+      }
+    },
+    {
+      "name": "a profile with no place at all fails the place check",
+      "profile": {
+        "location": null,
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          }
+        ],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-03"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "location"
+      }
+    },
+    {
+      "name": "a persona with no place leaves it open",
+      "criteria": {
+        "locations": []
+      },
+      "profile": {
+        "location": null,
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "the profile's place is another city",
+      "criteria": {
+        "locations": ["Paris"]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "location"
+      }
+    },
+    {
+      "name": "a job's place at the company matches when the profile's does not",
+      "profile": {
+        "location": "Manchester, United Kingdom",
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "only the first part of the persona's place is read",
+      "criteria": {
+        "locations": ["London, United Kingdom"]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a place is read as whole words",
+      "criteria": {
+        "locations": ["Lon"]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "location"
+      }
+    },
+    {
+      "name": "the country's two spellings read the same",
+      "criteria": {
+        "locations": ["United Kingdom"]
+      },
+      "profile": {
+        "location": "UK"
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "experience below the minimum fails",
+      "criteria": {
+        "experienceYears": {
+          "min": 12,
+          "max": null
+        }
+      },
+      "expect": {
+        "matched": false,
+        "reason": "experience"
+      }
+    },
+    {
+      "name": "experience above the maximum fails",
+      "criteria": {
+        "experienceYears": {
+          "min": 0,
+          "max": 5
+        }
+      },
+      "expect": {
+        "matched": false,
+        "reason": "experience"
+      }
+    },
+    {
+      "name": "experience inside the range passes",
+      "criteria": {
+        "experienceYears": {
+          "min": 9,
+          "max": 9
+        }
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "an open range from zero passes any known experience",
+      "criteria": {
+        "experienceYears": {
+          "min": 0,
+          "max": null
+        }
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "unknown experience fails a range with a minimum",
+      "criteria": {
+        "experienceYears": {
+          "min": 1,
+          "max": null
+        },
+        "minTenureMonths": 0
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2030-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ],
+        "pastEmployment": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "experience"
+      }
+    },
+    {
+      "name": "unknown experience fails a range with a maximum",
+      "criteria": {
+        "experienceYears": {
+          "min": 0,
+          "max": 10
+        },
+        "minTenureMonths": 0
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2030-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ],
+        "pastEmployment": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "experience"
+      }
+    },
+    {
+      "name": "unknown experience passes a range that sets nothing",
+      "criteria": {
+        "experienceYears": {
+          "min": 0,
+          "max": null
+        },
+        "minTenureMonths": 0,
+        "pastEmployersNamed": false
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2030-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ],
+        "pastEmployment": []
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "tenure below the minimum fails",
+      "criteria": {
+        "minTenureMonths": 90
+      },
+      "expect": {
+        "matched": false,
+        "reason": "tenure"
+      }
+    },
+    {
+      "name": "tenure exactly the minimum passes",
+      "criteria": {
+        "minTenureMonths": 69
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "tenure one month short of the minimum fails",
+      "criteria": {
+        "minTenureMonths": 70
+      },
+      "expect": {
+        "matched": false,
+        "reason": "tenure"
+      }
+    },
+    {
+      "name": "a minimum of zero reads no tenure",
+      "criteria": {
+        "minTenureMonths": 0
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "tenure is read at the company that fits: a short stint at the searched company, a long one at another",
+      "criteria": {
+        "minTenureMonths": 24
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2026-06"
+            },
+            "endDate": null,
+            "location": "London"
+          },
+          {
+            "providerCompanyId": "prov-b",
+            "employerName": "Brightwell",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2020-01"
+            },
+            "endDate": null,
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-b"
+      }
+    },
+    {
+      "name": "a stint that is not current does not give tenure when the persona wants current",
+      "profile": {
+        "currentEmployment": [],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Payments Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2015-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            },
+            "location": "London"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "a named past employer the profile never worked for fails",
+      "profile": {
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-d",
+            "employerName": "Delta Rails",
+            "title": "Software Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-03"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "pastEmployer"
+      }
+    },
+    {
+      "name": "a named past employer with an undated job fails",
+      "profile": {
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": null,
+            "endDate": null
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "pastEmployer"
+      }
+    },
+    {
+      "name": "a named past employer with a job that has a start and no end fails",
+      "profile": {
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": {
+              "precision": "month",
+              "value": "2017-03"
+            },
+            "endDate": null
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "pastEmployer"
+      }
+    },
+    {
+      "name": "a named past employer with a job that has an end and no start fails",
+      "profile": {
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-c",
+            "employerName": "Cobalt Ledger",
+            "title": "Software Engineer",
+            "startDate": null,
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "pastEmployer"
+      }
+    },
+    {
+      "name": "a past employer the persona names but no lookup resolved fails closed",
+      "criteria": {
+        "pastEmployerProviderIds": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "pastEmployer"
+      }
+    },
+    {
+      "name": "a persona that names no past employer reads none",
+      "criteria": {
+        "pastEmployersNamed": false,
+        "pastEmployerProviderIds": []
+      },
+      "profile": {
+        "pastEmployment": []
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a dated past job at one of several named employers passes",
+      "criteria": {
+        "pastEmployerProviderIds": ["prov-q", "prov-c"]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a persona that sets no level reads no school",
+      "criteria": {
+        "educationLevel": "none"
+      },
+      "profile": {
+        "schools": []
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a level that is set fails a profile with no school",
+      "profile": {
+        "schools": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "education"
+      }
+    },
+    {
+      "name": "a degree that names no level fails",
+      "profile": {
+        "schools": [
+          {
+            "name": "Fixture College",
+            "degree": "Diploma",
+            "startYear": 2013,
+            "endYear": 2017
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "education"
+      }
+    },
+    {
+      "name": "a school with no degree fails",
+      "profile": {
+        "schools": [
+          {
+            "name": "Fixture College",
+            "degree": null,
+            "startYear": 2013,
+            "endYear": 2017
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "education"
+      }
+    },
+    {
+      "name": "a higher degree meets a lower level",
+      "profile": {
+        "schools": [
+          {
+            "name": "Fixture College",
+            "degree": "Master of Arts",
+            "startYear": 2013,
+            "endYear": 2017
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a lower degree fails a higher level",
+      "criteria": {
+        "educationLevel": "master"
+      },
+      "expect": {
+        "matched": false,
+        "reason": "education"
+      }
+    },
+    {
+      "name": "one qualifying degree among several is enough",
+      "criteria": {
+        "educationLevel": "master"
+      },
+      "profile": {
+        "schools": [
+          {
+            "name": "A",
+            "degree": "B.Sc.",
+            "startYear": 2010,
+            "endYear": 2013
+          },
+          {
+            "name": "B",
+            "degree": "MBA",
+            "startYear": 2014,
+            "endYear": 2016
+          }
+        ]
+      },
+      "expect": {
+        "matched": true,
+        "targetCompanyId": "t-a"
+      }
+    },
+    {
+      "name": "a doctorate level needs a doctorate",
+      "criteria": {
+        "educationLevel": "doctorate"
+      },
+      "profile": {
+        "schools": [
+          {
+            "name": "B",
+            "degree": "MBA",
+            "startYear": 2014,
+            "endYear": 2016
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "education"
+      }
+    },
+    {
+      "name": "the employer check comes first",
+      "criteria": {
+        "titles": ["Chef"],
+        "locations": ["Paris"],
+        "experienceYears": {
+          "min": 30,
+          "max": null
+        },
+        "educationLevel": "doctorate"
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-z",
+            "employerName": "Elsewhere",
+            "title": "Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "Paris"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "employer"
+      }
+    },
+    {
+      "name": "then the excluded employer",
+      "criteria": {
+        "titles": ["Chef"],
+        "locations": ["Paris"],
+        "educationLevel": "doctorate",
+        "employment": "either"
+      },
+      "profile": {
+        "currentEmployment": [
+          {
+            "providerCompanyId": "prov-x",
+            "employerName": "Anything",
+            "title": "Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2021-01"
+            },
+            "endDate": null,
+            "location": "Paris"
+          }
+        ],
+        "pastEmployment": [
+          {
+            "providerCompanyId": "prov-a",
+            "employerName": "Aurora Pay",
+            "title": "Chef",
+            "startDate": {
+              "precision": "month",
+              "value": "2018-01"
+            },
+            "endDate": {
+              "precision": "month",
+              "value": "2020-12"
+            },
+            "location": "Paris"
+          }
+        ]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "excludedEmployer"
+      }
+    },
+    {
+      "name": "then the title",
+      "criteria": {
+        "locations": ["Paris"],
+        "experienceYears": {
+          "min": 30,
+          "max": null
+        },
+        "educationLevel": "doctorate",
+        "titles": ["Chef"]
+      },
+      "expect": {
+        "matched": false,
+        "reason": "title"
+      }
+    },
+    {
+      "name": "then the place",
+      "criteria": {
+        "locations": ["Paris"],
+        "experienceYears": {
+          "min": 30,
+          "max": null
+        },
+        "educationLevel": "doctorate"
+      },
+      "expect": {
+        "matched": false,
+        "reason": "location"
+      }
+    },
+    {
+      "name": "then the experience",
+      "criteria": {
+        "experienceYears": {
+          "min": 30,
+          "max": null
+        },
+        "minTenureMonths": 600,
+        "educationLevel": "doctorate"
+      },
+      "expect": {
+        "matched": false,
+        "reason": "experience"
+      }
+    },
+    {
+      "name": "then the tenure",
+      "criteria": {
+        "minTenureMonths": 600,
+        "educationLevel": "doctorate",
+        "pastEmployerProviderIds": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "tenure"
+      }
+    },
+    {
+      "name": "then the past employer",
+      "criteria": {
+        "educationLevel": "doctorate",
+        "pastEmployerProviderIds": []
+      },
+      "expect": {
+        "matched": false,
+        "reason": "pastEmployer"
+      }
+    },
+    {
+      "name": "then the education",
+      "criteria": {
+        "educationLevel": "doctorate"
+      },
+      "expect": {
+        "matched": false,
+        "reason": "education"
+      }
+    }
+  ]
+}

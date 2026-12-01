@@ -9,11 +9,17 @@ const baseURL = "http://127.0.0.1:3100";
 // boundary whatever a developer's `.env.local` opens; the Triage suite owns
 // the gate-on server. The Slack client-approval gate is blank the same way,
 // so `company-slack-channel-gate-off.spec.ts` proves that boundary here and
-// the Slack suite owns the gate-on stories.
+// the Slack suite owns the gate-on stories. The connector origin is pinned to
+// its local value so the client connect spec reads the same address whatever a
+// developer's `.env.local` holds.
 export default createBrowserSuite({
   baseURL,
   command: "pnpm exec next start --hostname 127.0.0.1 --port 3100",
-  environment: { HEYREACH_MANUAL_REPLY_ENABLED: "", TRIAGE_INBOX_ENABLED: "" },
+  environment: {
+    HEYREACH_MANUAL_REPLY_ENABLED: "",
+    MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
+    TRIAGE_INBOX_ENABLED: "",
+  },
   readinessPath: "/api/health",
   reportName: "production",
   testIgnore: [

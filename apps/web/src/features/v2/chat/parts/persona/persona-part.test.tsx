@@ -5,7 +5,7 @@ import englishMessages from "../../../../../../messages/en.json";
 import { personaSample } from "@/features/v2/sample-data/chat/persona";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { PersonaPart } from "./persona-part";
 import type { PersonaData } from "./schema";
 

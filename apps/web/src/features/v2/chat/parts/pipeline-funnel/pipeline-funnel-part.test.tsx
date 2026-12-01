@@ -5,7 +5,7 @@ import englishMessages from "../../../../../../messages/en.json";
 import { pipelineFunnelSample } from "@/features/v2/sample-data/chat/pipeline-funnel";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { PipelineFunnelPart } from "./pipeline-funnel-part";
 import type { PipelineFunnelData } from "./schema";
 

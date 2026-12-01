@@ -30,6 +30,8 @@ describe("autonomous sourcing policy", () => {
           ),
         ),
       ),
+      switchSettings: Object.freeze({ move_read_enabled: true }),
+      dateSettings: Object.freeze({ autostart_roles_created_from: null }),
       versionNumber: 1,
     });
     const loaded = Object.freeze({ outcome: "loaded" as const, policy });

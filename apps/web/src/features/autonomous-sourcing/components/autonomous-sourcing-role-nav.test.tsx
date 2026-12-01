@@ -34,6 +34,25 @@ describe("AutonomousSourcingRoleNav", () => {
     ]);
   });
 
+  it("leaves Searches out of the tabs of a Role in Role personas and keeps every other page", () => {
+    renderWithIntl(
+      <AutonomousSourcingRoleNav roleId={roleId} withoutSearches />,
+    );
+
+    expect(
+      screen
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      [copy.review, `/beta/autonomous-sourcing/${roleId}/review`],
+      [copy.companies, `/beta/autonomous-sourcing/${roleId}/companies`],
+      [copy.learnings, `/beta/autonomous-sourcing/${roleId}/learnings`],
+      [copy.activity, `/beta/autonomous-sourcing/${roleId}/activity`],
+      [copy.metrics, `/beta/autonomous-sourcing/${roleId}/metrics`],
+    ]);
+    expect(screen.queryByRole("link", { name: copy.searches })).toBeNull();
+  });
+
   it("marks Review current on its own page", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}/review`;
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
