@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 
 import { deploymentEnvironmentAccent } from "@/design-system/environment-accent";
 import { v2FontVariables } from "@/features/v2/fonts";
-import { sampleHeldReplyIds } from "@/features/v2/sample-data/triage";
+import { sampleHeldReplyCountPlaceholder } from "@/features/v2/shell/held-reply-count-placeholder";
 import { V2ShellProvider } from "@/features/v2/shell/v2-shell-provider";
 import { V2Sidebar } from "@/features/v2/shell/v2-sidebar";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,7 @@ export default async function V2Layout({ children }: LayoutProps<"/v2">) {
       </a>
       <V2ShellProvider
         fontClassName={v2FontVariables}
-        initialHeldReplyCount={sampleHeldReplyIds.length}
+        initialHeldReplyCount={sampleHeldReplyCountPlaceholder}
       >
         <V2Sidebar environment={deploymentEnvironmentAccent} />
         <main
