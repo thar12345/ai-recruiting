@@ -284,7 +284,7 @@ test("the prompt row embeds the contract's schema and the reviewed template", as
   );
   const tap = await readFile(
     new URL(
-      "../../supabase/tests/372_context_brain_builds.test.sql",
+      "../../supabase/tests/389_context_brain_builds.test.sql",
       import.meta.url,
     ),
     "utf8",

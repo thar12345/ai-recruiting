@@ -115,7 +115,9 @@ describe("authorize route", () => {
       scopes: ["context:write", "offline_access"],
       state: "state-secret-value",
     });
-    expect(rig.close).toHaveBeenCalledTimes(1);
+    // One store to load the client and one to store the request, each closed.
+    expect(rig.openStore).toHaveBeenCalledTimes(2);
+    expect(rig.close).toHaveBeenCalledTimes(2);
     expectLog("redirect", 302, "dynamic");
   });
 
@@ -135,6 +137,47 @@ describe("authorize route", () => {
       mcpRigCimdClientId,
     );
     expectLog("redirect", 302, "cimd");
+  });
+
+  it("holds no database connection open while it fetches a metadata document", async () => {
+    const rig = mcpRig();
+    const openDuringFetch: number[] = [];
+    rig.fetcher.fetch.mockImplementation(async () => {
+      openDuringFetch.push(
+        rig.openStore.mock.calls.length - rig.close.mock.calls.length,
+      );
+      return {
+        ok: true,
+        document: {
+          client_id: mcpRigCimdClientId,
+          redirect_uris: ["http://localhost/callback"],
+        },
+      };
+    });
+    const response = await createAuthorizeHandler(rig.dependencies)(
+      authorizeRequest({
+        client_id: mcpRigCimdClientId,
+        redirect_uri: "http://localhost:53682/callback",
+      }),
+    );
+    expect(response.status).toBe(302);
+    expect(openDuringFetch).toStrictEqual([0]);
+    expect(rig.openStore).toHaveBeenCalledTimes(3);
+    expect(rig.close).toHaveBeenCalledTimes(3);
+  });
+
+  it("closes the store before a stalled or failed fetch ends the request", async () => {
+    const rig = mcpRig();
+    rig.fetcher.fetch.mockResolvedValue({ ok: false, reason: "timeout" });
+    const response = await createAuthorizeHandler(rig.dependencies)(
+      authorizeRequest({
+        client_id: mcpRigCimdClientId,
+        redirect_uri: "http://localhost:53682/callback",
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(rig.openStore).toHaveBeenCalledTimes(1);
+    expect(rig.close).toHaveBeenCalledTimes(1);
   });
 
   it.each([

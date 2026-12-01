@@ -6,6 +6,9 @@ import {
   autonomousSourcingLearningAgentOutputSchema,
   autonomousSourcingLearningDecisionRefPattern,
   autonomousSourcingLearningLineRefPattern,
+  autonomousSourcingLearningPersonaRefPattern,
+  autonomousSourcingPersonaLearningAgentJsonSchema,
+  autonomousSourcingPersonaLearningAgentOutputSchema,
 } from "../src/index.ts";
 
 const validOutput = {
@@ -282,6 +285,174 @@ describe("learning agent JSON schema", () => {
     for (const fixture of fixtures) {
       expect(satisfies(schema, fixture), JSON.stringify(fixture)).toBe(
         parses(fixture),
+      );
+    }
+  });
+});
+
+const personaOutput = {
+  lines: [
+    {
+      basedOnLineRef: null,
+      decisionRefs: ["d1", "d2", "d3"],
+      personaRef: "p1",
+      text: "People found by this persona who only did agency work were rejected.",
+    },
+    {
+      basedOnLineRef: "l2",
+      decisionRefs: ["d4", "d5", "d6"],
+      personaRef: null,
+      text: "Approved candidates all led a payments team.",
+    },
+  ],
+};
+
+function parsesPersona(value: unknown): boolean {
+  return autonomousSourcingPersonaLearningAgentOutputSchema.safeParse(value)
+    .success;
+}
+
+function personaLine(overrides: Record<string, unknown> = {}) {
+  return { ...personaOutput.lines[0]!, ...overrides };
+}
+
+describe("persona-aware learning agent output (prompt version 2)", () => {
+  it("accepts lines with a persona ref or none, and no lines", () => {
+    expect(parsesPersona(personaOutput)).toBe(true);
+    expect(parsesPersona({ lines: [] })).toBe(true);
+  });
+
+  it("refuses an examples key: the database chooses the examples", () => {
+    expect(parsesPersona({ ...personaOutput, examples: [] })).toBe(false);
+    expect(parsesPersona({ ...personaOutput, summary: "x" })).toBe(false);
+  });
+
+  it("refuses an extra or a missing key in a line", () => {
+    expect(parsesPersona({ lines: [personaLine({ confidence: 1 })] })).toBe(
+      false,
+    );
+    for (const key of [
+      "basedOnLineRef",
+      "decisionRefs",
+      "personaRef",
+      "text",
+    ]) {
+      const without = Object.fromEntries(
+        Object.entries(personaLine()).filter(([entry]) => entry !== key),
+      );
+      expect(parsesPersona({ lines: [without] })).toBe(false);
+    }
+  });
+
+  it("holds the persona ref to its pattern", () => {
+    for (const ref of ["p1", "p12", "p99"]) {
+      expect(autonomousSourcingLearningPersonaRefPattern.test(ref)).toBe(true);
+    }
+    for (const ref of ["p", "p100", "P1", "q1", "d1", "p1 ", "p-1", "p0.5"]) {
+      expect(autonomousSourcingLearningPersonaRefPattern.test(ref)).toBe(false);
+    }
+    expect(parsesPersona({ lines: [personaLine({ personaRef: "q1" })] })).toBe(
+      false,
+    );
+    expect(parsesPersona({ lines: [personaLine({ personaRef: "d1" })] })).toBe(
+      false,
+    );
+  });
+
+  it("keeps version 1's bounds on the lines, the text and the citations", () => {
+    expect(
+      parsesPersona({
+        lines: Array.from({ length: 15 }, () => personaLine()),
+      }),
+    ).toBe(true);
+    expect(
+      parsesPersona({
+        lines: Array.from({ length: 16 }, () => personaLine()),
+      }),
+    ).toBe(false);
+    expect(parsesPersona({ lines: [personaLine({ text: "" })] })).toBe(false);
+    expect(
+      parsesPersona({ lines: [personaLine({ text: "a".repeat(301) })] }),
+    ).toBe(false);
+    expect(
+      parsesPersona({
+        lines: [
+          personaLine({
+            decisionRefs: Array.from({ length: 21 }, (_, index) => `d${index}`),
+          }),
+        ],
+      }),
+    ).toBe(false);
+    // A line that cites too few decisions is not an invalid answer: code drops it.
+    expect(parsesPersona({ lines: [personaLine({ decisionRefs: [] })] })).toBe(
+      true,
+    );
+  });
+});
+
+describe("persona-aware learning agent JSON schema", () => {
+  const schema =
+    autonomousSourcingPersonaLearningAgentJsonSchema as JsonSchemaNode;
+
+  it("is strict: every object is closed and lists every key as required", () => {
+    const objects = strictObjects(schema);
+    expect(objects).toHaveLength(2);
+    for (const node of objects) {
+      expect(node.additionalProperties).toBe(false);
+      expect([...(node.required ?? [])].sort()).toEqual(
+        Object.keys(node.properties ?? {}).sort(),
+      );
+    }
+    expect(Object.keys(schema.properties ?? {})).toEqual(["lines"]);
+  });
+
+  it("never uses a nullable array, which strict mode does not accept", () => {
+    expect(JSON.stringify(schema)).not.toContain('"array","null"');
+    expect(JSON.stringify(schema)).not.toContain('["array"');
+  });
+
+  it("states the same limits and patterns as Zod", () => {
+    const limits = autonomousSourcingLearningAgentLimits;
+    const lines = schema.properties?.lines;
+    expect(lines?.maxItems).toBe(limits.linesMaximum);
+    const properties = lines?.items?.properties ?? {};
+    expect(properties.text?.maxLength).toBe(limits.lineTextLength);
+    expect(properties.text?.minLength).toBe(1);
+    expect(properties.decisionRefs?.maxItems).toBe(
+      limits.decisionRefsPerLineMaximum,
+    );
+    expect(properties.decisionRefs?.items?.pattern).toBe(
+      autonomousSourcingLearningDecisionRefPattern.source,
+    );
+    expect(properties.personaRef?.anyOf?.[0]?.pattern).toBe(
+      autonomousSourcingLearningPersonaRefPattern.source,
+    );
+    expect(properties.basedOnLineRef?.anyOf?.[0]?.pattern).toBe(
+      autonomousSourcingLearningLineRefPattern.source,
+    );
+  });
+
+  it("agrees with Zod on valid and invalid output", () => {
+    const fixtures: readonly unknown[] = [
+      personaOutput,
+      { lines: [] },
+      { lines: [personaLine({ decisionRefs: [] })] },
+      { ...personaOutput, examples: [] },
+      { ...personaOutput, summary: "x" },
+      { lines: [personaLine({ confidence: 1 })] },
+      { lines: [personaLine({ personaRef: "q1" })] },
+      { lines: [personaLine({ personaRef: "p100" })] },
+      { lines: [personaLine({ text: "" })] },
+      { lines: [personaLine({ text: "a".repeat(301) })] },
+      { lines: [personaLine({ basedOnLineRef: "d1" })] },
+      { lines: Array.from({ length: 16 }, () => personaLine()) },
+      null,
+      [],
+      "text",
+    ];
+    for (const fixture of fixtures) {
+      expect(satisfies(schema, fixture), JSON.stringify(fixture)).toBe(
+        parsesPersona(fixture),
       );
     }
   });

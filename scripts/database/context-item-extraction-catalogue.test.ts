@@ -330,11 +330,11 @@ test("the prompt row embeds the contract's schema and the reviewed template", as
 
   assert.match(
     sql,
-    /'ac000000-0000-4000-8000-000000000001'::uuid, 'context_item_extraction', 1, 'openai',\s*'gpt-5\.6-luna', new_prompt, new_schema, new_schema_hash, 'low',/u,
+    /'2a744c6e-bd25-41c8-a291-a6da75e00e11'::uuid, 'context_item_extraction', 1, 'openai',\s*'gpt-5\.6-luna', new_prompt, new_schema, new_schema_hash, 'low',/u,
   );
   const tap = await readFile(
     new URL(
-      "../../supabase/tests/371_context_item_extraction.test.sql",
+      "../../supabase/tests/388_context_item_extraction.test.sql",
       import.meta.url,
     ),
     "utf8",

@@ -208,6 +208,39 @@ describe("token route", () => {
       "invalid_request",
     ],
     [
+      "an empty redirect_uri",
+      { ...authorizationCode, redirect_uri: "" },
+      "invalid_request",
+    ],
+    [
+      "an empty resource",
+      { ...authorizationCode, resource: "" },
+      "invalid_request",
+    ],
+    [
+      "an over-long redirect_uri",
+      {
+        ...authorizationCode,
+        redirect_uri: `https://x.test/${"a".repeat(2048)}`,
+      },
+      "invalid_grant",
+    ],
+    [
+      "an over-long resource",
+      { ...authorizationCode, resource: "r".repeat(2049) },
+      "invalid_grant",
+    ],
+    [
+      "an empty refresh resource",
+      { ...refreshGrant, resource: "" },
+      "invalid_request",
+    ],
+    [
+      "an over-long refresh resource",
+      { ...refreshGrant, resource: "r".repeat(2049) },
+      "invalid_grant",
+    ],
+    [
       "no client_id",
       { ...authorizationCode, client_id: undefined },
       "invalid_request",

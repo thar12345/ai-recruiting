@@ -1539,6 +1539,7 @@ export {
   type AiRunClock,
 } from "./ai-run-cost.ts";
 export * from "./campaign-sending-state.ts";
+export * from "./autonomous-sourcing/index.ts";
 export {
   sendingReplyAmbiguousCodes,
   sendingReplyRejectionCodes,
@@ -3808,6 +3809,7 @@ export {
   type AutonomousSourcingLearningAgentOutcome,
   type AutonomousSourcingLearningAgentPort,
   type AutonomousSourcingLearningAgentRequest,
+  type AutonomousSourcingLearningAgentRequestV1,
   type AutonomousSourcingLearningAnswer,
   type AutonomousSourcingLearningAnswerCounts,
   type AutonomousSourcingLearningAttemptStepDependencies,
@@ -4157,6 +4159,15 @@ export {
 } from "./linkedin-reply/send.ts";
 
 export {
+  deliverLandingSearchRequest,
+  readLandingSearchRequest,
+  type LandingSearchDeliveryPort,
+  type LandingSearchDeliveryPorts,
+  type LandingSearchDeliveryStatus,
+  type LandingSearchIntakePort,
+  type LandingSearchIntakeResult,
+} from "./landing-search-request.ts";
+export {
   beginMcpAuthorization,
   classifyMcpClientId,
   exchangeMcpToken,
@@ -4165,6 +4176,7 @@ export {
   type BeginMcpAuthorizationResult,
   type ExchangeMcpTokenResult,
   type McpAuthenticateTokenResult,
+  type McpAuthorizeDependencies,
   type McpAuthorizePageReason,
   type McpBeginAuthorizationCommand,
   type McpBeginAuthorizationResult,
@@ -4181,6 +4193,7 @@ export {
   type McpOAuthCrypto,
   type McpOAuthDependencies,
   type McpOAuthStore,
+  type McpOAuthStoreScope,
   type McpRefreshTokenCommand,
   type McpRefreshTokenResult,
   type McpRegisterClientCommand,

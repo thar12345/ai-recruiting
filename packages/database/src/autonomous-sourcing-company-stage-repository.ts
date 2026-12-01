@@ -239,7 +239,7 @@ function requireRoundDate(value: string | null): string | null {
   return value;
 }
 
-function readClaim(
+export function readClaim(
   value: unknown,
 ): ClaimAutonomousSourcingStageLookupsPortResult {
   const row = readSingleRow(value, claimKeys);
