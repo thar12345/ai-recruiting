@@ -28,7 +28,7 @@ const functions = [...source.matchAll(/\["([a-z0-9-]+)", ([0-9]+)\]/gu)].map(
     triggers: Array.from({ length: Number(match[2]) }, () => ({})),
   }),
 );
-assert.equal(functions.length, 108);
+assert.equal(functions.length, 114);
 
 const curlStub = [
   "#!" + process.execPath,
@@ -42,7 +42,14 @@ const curlStub = [
   ' body = { readyState:"READY", target:"production", projectId:app, name:"provena-"+app+"-staging", meta:{provenaReleaseSha:process.env.GITHUB_SHA} };',
   '} else if (url.endsWith("/api/health")) body={status:"ok"};',
   'else if (url.endsWith("/api/ready")) body={...fixtures.ready,runtimeMinimumSchemaRevision:url.includes("provena-web-") ? fixtures.webMinimum : fixtures.workerMinimum};',
-  'else if (url.includes("/functions?")) body={data:fixtures.functions,page:{hasMore:false}};',
+  'else if (url.includes("/functions?")) {',
+  ' const query=new URL(url).searchParams; const limit=Number(query.get("limit"));',
+  ' if(limit>100) {status="400"; body={errors:[{code:"invalid_field_format",message:"Limit cannot exceed 100"}]};}',
+  " else {",
+  '  const start=Number(query.get("cursor")??0); const end=start+limit;',
+  "  body={data:fixtures.functions.slice(start,end),page:{limit,hasMore:end<fixtures.functions.length,...(end<fixtures.functions.length?{cursor:String(end)}:{})}};",
+  " }",
+  "}",
   'else if (url.endsWith("/apps/provena-workflows")) body=fixtures.app;',
   'else if (url.endsWith("/invoke")) {',
   ' const data=JSON.parse(args[args.indexOf("--data")+1]);',

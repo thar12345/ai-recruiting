@@ -59,6 +59,29 @@ export {
   type CompanyBrainResearchSectionName,
 } from "./company-brain-research.ts";
 export {
+  contextBrainItemTextRefusal,
+  type ContextBrainItemTextRefusal,
+} from "./context-brain.ts";
+export {
+  contextItemExtractionJsonSchema,
+  contextItemExtractionOutputSchema,
+  contextItemExtractionSchemaVersion,
+  contextItemExtractionSectionNames,
+  type ContextItemExtractionOutput,
+} from "./context-item-extraction.ts";
+export {
+  contextBrainCompositionJsonSchema,
+  contextBrainCompositionOutputSchema,
+  contextBrainCompositionSchemaVersion,
+  type ContextBrainCompositionOutput,
+} from "./context-brain-composition.ts";
+export {
+  roleContextBrainCompositionJsonSchema,
+  roleContextBrainCompositionOutputSchema,
+  roleContextBrainCompositionSchemaVersion,
+  type RoleContextBrainCompositionOutput,
+} from "./role-context-brain-composition.ts";
+export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   autonomousSourcingCycleRequestedEnvelopeSchema,
@@ -162,6 +185,17 @@ export {
   interestedReplyNotifyRequestedEnvelopeSchema,
   interestedReplyNotifyRequestedEventName,
   type InterestedReplyNotifyRequestedEnvelope,
+  contextBrainBuildRequestedEnvelopeSchema,
+  contextBrainBuildRequestedEventName,
+  contextBrainComposeRequestedEnvelopeSchema,
+  contextBrainComposeRequestedEventName,
+  type ContextBrainComposeRequestedEnvelope,
+  contextItemExtractionRequestedEnvelopeSchema,
+  contextItemExtractionRequestedEventName,
+  contextItemRemovedEnvelopeSchema,
+  contextItemRemovedEventName,
+  contextRequestQueuedEnvelopeSchema,
+  contextRequestQueuedEventName,
   webhookProcessRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
@@ -177,6 +211,8 @@ export {
   type MessageDraftGenerateRequestedEnvelope,
   type TriageClassificationRunRequestedEnvelope,
   type TriageReplySendRequestedEnvelope,
+  type ContextItemExtractionRequestedEnvelope,
+  type ContextRequestQueuedEnvelope,
   type WebhookProcessRequestedEnvelope,
 } from "./outbox-events.ts";
 export {
@@ -1010,3 +1046,31 @@ export {
   landingSearchSubmissionSchema,
   type LandingSearchRequest,
 } from "./landing-search-request.ts";
+export {
+  maximumMcpClientNameLength,
+  maximumMcpRedirectUris,
+  mcpAuthorizationResponseUrl,
+  mcpAuthorizationServerMetadata,
+  mcpClientMetadataDocumentSchema,
+  mcpClientRegistrationRequestSchema,
+  mcpClientRegistrationResponseSchema,
+  mcpIssuer,
+  mcpOAuthErrorCodes,
+  mcpProtectedResourceMetadata,
+  mcpResourcePath,
+  mcpResourceUrl,
+  mcpTokenResponseSchema,
+  type McpAuthorizationResponse,
+  type McpClientMetadataDocument,
+  type McpClientRegistrationRequest,
+  type McpClientRegistrationResponse,
+  type McpOAuthErrorCode,
+  type McpTokenResponse,
+} from "./mcp-oauth.ts";
+
+export {
+  mcpSyncPromptDescription,
+  mcpSyncPromptName,
+  mcpSyncPromptText,
+  mcpSyncPromptTitle,
+} from "./mcp-sync-prompt.ts";

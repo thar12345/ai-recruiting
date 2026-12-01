@@ -51,6 +51,7 @@ test("hostile provider values are blank through child and grandchild processes",
     CRUSTDATA_API_KEY: "synthetic-crust-secret",
     EXA_API_KEY: "synthetic-exa-secret",
     MARKET_REFRESH_ENABLED: "1",
+    MCP_CONNECT_ENABLED: "1",
     OPENAI_API_KEY: "synthetic-openai-secret",
     SLACK_CLIENT_APPROVAL_ENABLED: "1",
     SLACK_SIGNING_SECRET: "synthetic-slack-signing-secret",
@@ -77,7 +78,7 @@ test("hostile provider values are blank through child and grandchild processes",
     childValues(isolated),
     providerNames.map(() => ""),
   );
-  assert.equal(providerNames.length, 34);
+  assert.equal(providerNames.length, 35);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
@@ -129,7 +130,7 @@ test("blank child overrides take precedence over Next local environment files", 
   try {
     await writeFile(
       path.join(directory, ".env.local"),
-      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nINSTANTLY_WEBHOOK_SECRET=synthetic-file-instantly-webhook\nCRUSTDATA_API_KEY=synthetic-file-crust\nEXA_API_KEY=synthetic-file-exa\nSND06_INACTIVE_CAMPAIGN_ENABLED=1\nSENDING_RELEASE_ENABLED=1\nSENDING_AUTHORITY_POLICY=scoped_acceptance_v1\nSENDING_SCOPED_GRANT_ID=00000000-0000-4000-8000-000000000001\nTRIAGE_REPLY_DRILL_SEND_ID=00000000-0000-4000-8000-000000000002\nTRIAGE_REPLY_DRILL_EXPIRES_AT=2026-09-19T12:20:00.000Z\nINSTANTLY_PROVIDER_EXECUTION_ENABLED=1\nCONTACT_ENRICHMENT_ENABLED=1\nMARKET_REFRESH_ENABLED=1\nSLACK_CLIENT_APPROVAL_ENABLED=1\nSLACK_SIGNING_SECRET=synthetic-file-slack-signing\nHEYREACH_WORKSPACE_ID=123\nHEYREACH_API_KEY=synthetic-file-heyreach\nHEYREACH_CONNECTION_ENABLED=1\nHEYREACH_PREPARATION_ENABLED=1\nHEYREACH_INBOX_ENABLED=1\nHEYREACH_CONTROLS_ENABLED=1\nHEYREACH_DELIVERY_ENABLED=1\nHEYREACH_MANUAL_REPLY_ENABLED=1\nSLACK_BOT_TOKEN=synthetic-file-slack-bot\nSLACK_CORE_MEMBER_USER_IDS=U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1\nSLACK_INTERESTED_REPLY_CHANNEL_ID=C0INTERNAL1\nCALCOM_OAUTH_CLIENT_ID=synthetic-file-calcom-client\nCALCOM_OAUTH_CLIENT_SECRET=synthetic-file-calcom-secret\nSLACK_BOOKING_ALERT_CHANNEL_ID=C0BOOKINGS1\nSLACK_SEARCH_REQUEST_CHANNEL_ID=C0SEARCH1\n",
+      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nINSTANTLY_WEBHOOK_SECRET=synthetic-file-instantly-webhook\nCRUSTDATA_API_KEY=synthetic-file-crust\nEXA_API_KEY=synthetic-file-exa\nSND06_INACTIVE_CAMPAIGN_ENABLED=1\nSENDING_RELEASE_ENABLED=1\nSENDING_AUTHORITY_POLICY=scoped_acceptance_v1\nSENDING_SCOPED_GRANT_ID=00000000-0000-4000-8000-000000000001\nTRIAGE_REPLY_DRILL_SEND_ID=00000000-0000-4000-8000-000000000002\nTRIAGE_REPLY_DRILL_EXPIRES_AT=2026-09-19T12:20:00.000Z\nINSTANTLY_PROVIDER_EXECUTION_ENABLED=1\nCONTACT_ENRICHMENT_ENABLED=1\nMARKET_REFRESH_ENABLED=1\nSLACK_CLIENT_APPROVAL_ENABLED=1\nSLACK_SIGNING_SECRET=synthetic-file-slack-signing\nHEYREACH_WORKSPACE_ID=123\nHEYREACH_API_KEY=synthetic-file-heyreach\nHEYREACH_CONNECTION_ENABLED=1\nHEYREACH_PREPARATION_ENABLED=1\nHEYREACH_INBOX_ENABLED=1\nHEYREACH_CONTROLS_ENABLED=1\nHEYREACH_DELIVERY_ENABLED=1\nHEYREACH_MANUAL_REPLY_ENABLED=1\nSLACK_BOT_TOKEN=synthetic-file-slack-bot\nSLACK_CORE_MEMBER_USER_IDS=U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1\nSLACK_INTERESTED_REPLY_CHANNEL_ID=C0INTERNAL1\nCALCOM_OAUTH_CLIENT_ID=synthetic-file-calcom-client\nCALCOM_OAUTH_CLIENT_SECRET=synthetic-file-calcom-secret\nSLACK_BOOKING_ALERT_CHANNEL_ID=C0BOOKINGS1\nSLACK_SEARCH_REQUEST_CHANNEL_ID=C0SEARCH1\nMCP_CONNECT_ENABLED=1\n",
     );
     const source = `
       const { loadEnvConfig } = require("@next/env");
@@ -164,6 +165,7 @@ test("blank child overrides take precedence over Next local environment files", 
       "synthetic-file-instantly-webhook",
       "synthetic-file-crust",
       "synthetic-file-exa",
+      "1",
       "1",
       "1",
       "synthetic-file-slack-signing",

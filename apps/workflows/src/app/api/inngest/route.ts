@@ -48,6 +48,14 @@ import {
   unavailableCompanyBrainResearch,
 } from "@provena/integrations/company-brain/openai";
 import {
+  createOpenAIContextBrainComposer,
+  unavailableContextBrainComposer,
+} from "@provena/integrations/context-brain/openai-composition";
+import {
+  createOpenAIContextItemExtractor,
+  unavailableContextItemExtractor,
+} from "@provena/integrations/context-brain/openai-extraction";
+import {
   createOpenAICampaignCopyDrafter,
   unavailableCampaignCopyDrafter,
 } from "@provena/integrations/campaign-copy/openai";
@@ -118,6 +126,7 @@ import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
+import { createBuildContextBrain } from "../../../inngest/build-context-brain";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createRunAutonomousSourcingPersonaCycle } from "../../../inngest/run-autonomous-sourcing-persona-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
@@ -133,6 +142,7 @@ import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-accou
 import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createLinkedInProfileEnrich } from "../../../lib/linkedin-profile-enrich";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
+import { createExtractContextItem } from "../../../inngest/extract-context-item";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
@@ -155,6 +165,7 @@ import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbo
 import { createProcessSlackInbox } from "../../../inngest/process-slack-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createRedactAgentTranscripts } from "../../../inngest/redact-agent-transcripts";
+import { createRedactContextItems } from "../../../inngest/redact-context-items";
 import { createRedactFilteredProfileSnapshots } from "../../../inngest/redact-filtered-profile-snapshots";
 import { createDrawSourcingLabelSamples } from "../../../inngest/draw-sourcing-label-samples";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
@@ -175,6 +186,7 @@ import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-bookin
 import { createCalcomRuntime } from "../../../lib/calcom";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
+import { createSweepContextRequests } from "../../../inngest/sweep-context-requests";
 import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
 import { createSlackThreadRuntime } from "../../../lib/slack-threads";
 import { createProvisionSlackChannel } from "../../../inngest/provision-slack-channel";
@@ -261,6 +273,18 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableRoleBrainDiffExtractor
       : createOpenAIRoleBrainDiffExtractor(config.openAiApiKey);
+  // The extraction function runs only with MCP Connect on. Without the key every window fails
+  // closed as a configuration failure, at no cost.
+  const contextItemExtractor =
+    config.openAiApiKey === undefined
+      ? unavailableContextItemExtractor
+      : createOpenAIContextItemExtractor(config.openAiApiKey);
+  // The build function runs only with MCP Connect on. Without the key every call fails closed as a
+  // configuration failure, at no cost.
+  const contextBrainComposer =
+    config.openAiApiKey === undefined
+      ? unavailableContextBrainComposer
+      : createOpenAIContextBrainComposer(config.openAiApiKey);
   const companyResearch =
     config.openAiApiKey === undefined
       ? unavailableCompanyBrainResearch
@@ -640,6 +664,7 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createRedactWebhookPayloads(client, database),
         createRedactAgentTranscripts(client, database),
+        createRedactContextItems(client, database),
         createConnectClientMailboxes(
           client,
           database,
@@ -820,6 +845,23 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           config.slackClientApprovalEnabled === true,
+        ),
+        createExtractContextItem(
+          client,
+          database,
+          contextItemExtractor,
+          config.mcpConnect !== undefined,
+        ),
+        createBuildContextBrain(
+          client,
+          database,
+          contextBrainComposer,
+          config.mcpConnect !== undefined,
+        ),
+        createSweepContextRequests(
+          client,
+          database,
+          config.mcpConnect !== undefined,
         ),
         createSetupCalcomConnection(client, calcom),
         createProcessCalcomInbox(client, database),

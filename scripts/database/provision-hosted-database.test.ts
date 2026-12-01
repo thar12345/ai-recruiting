@@ -3444,6 +3444,96 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 524"]),
     version: "20261130133836",
   }),
+  Object.freeze({
+    filename: "20261130133837_client_connect_invitations.sql",
+    name: "client_connect_invitations",
+    statements: Object.freeze(["select 525"]),
+    version: "20261130133837",
+  }),
+  Object.freeze({
+    filename: "20261130133838_mcp_oauth.sql",
+    name: "mcp_oauth",
+    statements: Object.freeze(["select 526"]),
+    version: "20261130133838",
+  }),
+  Object.freeze({
+    filename: "20261130133839_client_connect_consent.sql",
+    name: "client_connect_consent",
+    statements: Object.freeze(["select 527"]),
+    version: "20261130133839",
+  }),
+  Object.freeze({
+    filename: "20261130133840_client_connection_calls.sql",
+    name: "client_connection_calls",
+    statements: Object.freeze(["select 528"]),
+    version: "20261130133840",
+  }),
+  Object.freeze({
+    filename: "20261130133841_client_connection_controls.sql",
+    name: "client_connection_controls",
+    statements: Object.freeze(["select 529"]),
+    version: "20261130133841",
+  }),
+  Object.freeze({
+    filename: "20261130133842_context_items.sql",
+    name: "context_items",
+    statements: Object.freeze(["select 530"]),
+    version: "20261130133842",
+  }),
+  Object.freeze({
+    filename: "20261130133843_context_requests.sql",
+    name: "context_requests",
+    statements: Object.freeze(["select 531"]),
+    version: "20261130133843",
+  }),
+  Object.freeze({
+    filename: "20261130133844_context_sync_tools.sql",
+    name: "context_sync_tools",
+    statements: Object.freeze(["select 532"]),
+    version: "20261130133844",
+  }),
+  Object.freeze({
+    filename: "20261130133845_context_manual_items.sql",
+    name: "context_manual_items",
+    statements: Object.freeze(["select 533"]),
+    version: "20261130133845",
+  }),
+  Object.freeze({
+    filename: "20261130133846_context_brains.sql",
+    name: "context_brains",
+    statements: Object.freeze(["select 534"]),
+    version: "20261130133846",
+  }),
+  Object.freeze({
+    filename: "20261130133847_context_item_extraction.sql",
+    name: "context_item_extraction",
+    statements: Object.freeze(["select 535"]),
+    version: "20261130133847",
+  }),
+  Object.freeze({
+    filename: "20261130133848_context_brain_builds.sql",
+    name: "context_brain_builds",
+    statements: Object.freeze(["select 536"]),
+    version: "20261130133848",
+  }),
+  Object.freeze({
+    filename: "20261130133849_role_context_brain_builds.sql",
+    name: "role_context_brain_builds",
+    statements: Object.freeze(["select 537"]),
+    version: "20261130133849",
+  }),
+  Object.freeze({
+    filename: "20261130133850_context_retention.sql",
+    name: "context_retention",
+    statements: Object.freeze(["select 538"]),
+    version: "20261130133850",
+  }),
+  Object.freeze({
+    filename: "20261130133851_context_follow_ups.sql",
+    name: "context_follow_ups",
+    statements: Object.freeze(["select 539"]),
+    version: "20261130133851",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5332,7 +5422,7 @@ test("retires both LinkedIn bridges past their reviewed target and keeps older b
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261130133836");
+    assert.equal(MAX_SCHEMA_REVISION, "20261130133851");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130074140");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

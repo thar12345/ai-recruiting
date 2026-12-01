@@ -1258,7 +1258,66 @@ describe("schema compatibility", () => {
     // and the web minimum stay at the previous head. The worker calls the two learning doors, the
     // fit judge's examples door and the writer's lesson door, which an older database lacks, so its
     // minimum moves with the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130133836");
+    // Client connect invitations add a table and three web-only doors. The
+    // ledger floor stays where it was because the migration is additive, and
+    // only the web minimum moves, so an older database fails readiness
+    // instead of at the Member's click or the client's link.
+    // MCP OAuth adds four tables and worker-only doors. The ledger floor and
+    // the web minimum stay, and only the worker minimum moves, so an older
+    // database fails the connector worker's readiness instead of an assistant's
+    // token request.
+    // Client connect consent adds two tables, a composite foreign key from the
+    // grants and three web-only doors. The ledger floor and the worker minimum
+    // stay, and only the web minimum moves, so an older database fails the web
+    // build's readiness instead of the client's Allow click.
+    // The MCP endpoint call log and its worker-only doors replace the token
+    // door so an inactive connection stops authenticating. The web minimum and
+    // the ledger floor stay, and only the worker minimum moves, so an older
+    // database fails the connector worker's readiness instead of an
+    // assistant's tool call.
+    // Connection controls add three web-only Member doors and two nullable
+    // columns, and replace the grant revocation helper under the same
+    // signature. The ledger floor and the worker minimum stay, and only the web
+    // minimum moves, so an older database fails the web build's readiness
+    // instead of a Member's disconnect click.
+    // Context items add five tables and one worker-only door that nothing
+    // calls yet, plus an internal splitter. The web minimum and the ledger
+    // floor stay, and only the worker minimum moves, so an older database
+    // fails the connector worker's readiness instead of an assistant's
+    // submission.
+    // Context requests add three tables, a worker sweep door, and doors the
+    // MCP tools and Role screen will call. The replaced accept, status and
+    // connection read doors keep their signature and shape, so only the worker
+    // minimum moves, and an older database fails the worker's readiness
+    // instead of its first sweep.
+    // Sync tools re-sign the item door and add keys to the open-asks and
+    // Member connection reads. Both runtimes' readers require the new shape,
+    // and no released build ever called the old shapes, so the ledger floor
+    // stays and the web and worker minimums move with the head.
+    // The manual path adds a worker import the sweep calls and Member doors
+    // nothing calls yet, so only the worker minimum moves. The segment text
+    // column only loosens, and no released build reads a redacted item.
+    // The Brain store adds tables and doors nothing calls yet, so only the head moves and
+    // both runtime minimums and the ledger floor stay.
+    // Context item extraction adds worker doors the extraction function calls and a Member retry
+    // door nothing calls yet, so the head and the worker minimum move together: an older database
+    // fails the worker's readiness instead of its first extraction. The web minimum and the
+    // ledger floor stay.
+    // The Company Brain build adds worker doors the build function calls and a Member door nothing
+    // calls yet, so the head and the worker minimum move together again: an older database fails
+    // the worker's readiness instead of its first build. The web minimum and the ledger floor stay.
+    // The Role Brain build replaces doors the build function calls and adds a settle door that carries
+    // the seniority band, and the worker parses the Role answers, so the head and the worker minimum
+    // move together once more. The old settle signature stays as a wrapper, so no deployed caller
+    // loses an object: the web minimum and the ledger floor stay.
+    // Context retention adds worker doors the redaction function calls and a Member door nothing
+    // calls yet, and replaces doors with the same signatures and answers, so the head and the worker
+    // minimum move together: an older database fails the worker's readiness instead of the first
+    // tick of the job. The web minimum and the ledger floor stay.
+    // Context follow-ups add worker doors the build function calls and Member doors nothing calls
+    // yet, and the open-ask read gains a key an older worker's exact-key reader would refuse, so the
+    // head and the worker minimum move together. The web minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130133851");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1431,8 +1490,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130074140");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130133836");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130133844");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130133851");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130074140");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

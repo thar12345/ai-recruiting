@@ -75,7 +75,7 @@ test("loads the checked production classification", () => {
       name: "app.slack_client_policy",
     },
   ]);
-  assert.equal(exported.length, 300);
+  assert.equal(exported.length, 332);
   for (const name of [
     "app.landing_search_requests",
     "app.candidacy_booking_refs",

@@ -110,6 +110,30 @@ jobs:
       - name: Verify standalone Company creation concurrency
         run: pnpm test:company-creation-concurrency
 
+      - name: Verify MCP OAuth code and refresh concurrency
+        run: pnpm test:mcp-oauth-concurrency
+
+      - name: Verify client connect consent concurrency
+        run: pnpm test:client-connect-consent-concurrency
+
+      - name: Verify MCP call admission concurrency
+        run: pnpm test:mcp-call-admission-concurrency
+
+      - name: Verify client connection control concurrency
+        run: pnpm test:client-connection-control-concurrency
+
+      - name: Verify context item intake concurrency
+        run: pnpm test:context-item-intake-concurrency
+
+      - name: Verify context request concurrency
+        run: pnpm test:context-request-concurrency
+
+      - name: Verify context brain build concurrency
+        run: pnpm test:context-brain-build-concurrency
+
+      - name: Verify context retention concurrency
+        run: pnpm test:context-retention-concurrency
+
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 

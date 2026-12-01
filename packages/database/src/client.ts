@@ -49,6 +49,19 @@ import type {
   LandingSearchIntakePort,
   CalcomConnectionPort,
   CalcomConnectionWorkerPort,
+  ClientConnectConsentPort,
+  ClientConnectInvitationPort,
+  ClientConnectionCallPort,
+  ClientConnectionPort,
+  ClientContextIntakePort,
+  ClientContextFollowUpPort,
+  ClientContextManualPort,
+  ClientContextRequestPort,
+  ClientContextRetentionPort,
+  ContextBrainBuildPort,
+  ContextBrainPort,
+  ContextItemExtractionPort,
+  McpOAuthStore,
   CalcomBookingAlertStore,
   CalcomBookingReviewPort,
   CalcomRetentionStore,
@@ -62,6 +75,19 @@ import {
   createCalcomConnectionRepository,
   createCalcomConnectionWorkerRepository,
 } from "./calcom-connection-repository.ts";
+import { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
+import { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
+import { createClientConnectionRepository } from "./client-connection-repository.ts";
+import { createClientContextItemRepository } from "./client-context-item-repository.ts";
+import { createClientContextFollowUpRepository } from "./client-context-follow-up-repository.ts";
+import { createClientContextManualRepository } from "./client-context-manual-repository.ts";
+import { createClientContextRetentionRepository } from "./client-context-retention-repository.ts";
+import { createClientContextRequestRepository } from "./client-context-request-repository.ts";
+import { createContextBrainBuildRepository } from "./context-brain-build-repository.ts";
+import { createContextBrainRepository } from "./context-brain-repository.ts";
+import { createContextItemExtractionRepository } from "./context-item-extraction-repository.ts";
+import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
+import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
   createCalcomBookingRepository,
   type CalcomWebhookIntakeStore,
@@ -577,12 +603,19 @@ import {
 export type DatabaseRuntime =
   "web-readiness" | "worker-readiness" | "web" | "worker";
 
+export type DatabaseExecutionProfile = "slack-interaction" | "mcp-call";
+
 export interface CreateDatabaseOptions {
   readonly readDiagnostics?: ReadDiagnosticReporter | undefined;
   readonly onError?: () => void;
   readonly runtime: DatabaseRuntime;
-  /** Fixed short server-enforced bounds for Slack's synchronous interaction ACK. */
-  readonly executionProfile?: "slack-interaction";
+  /**
+   * Fixed short server-enforced bounds: `slack-interaction` for Slack's
+   * synchronous ACK on the web runtime, `mcp-call` for a connector request on
+   * the worker runtime, whose few sequential queries must all finish inside the
+   * request's own deadline.
+   */
+  readonly executionProfile?: DatabaseExecutionProfile;
   /**
    * The authenticated session the guarded suppression functions verify as a
    * pair. Suppression commands are unavailable without it, because
@@ -809,6 +842,19 @@ export interface Database
     ClientMailboxPort,
     ClientMailboxWorkerPort,
     CalcomConnectionPort,
+    ClientConnectConsentPort,
+    ClientConnectInvitationPort,
+    ClientConnectionCallPort,
+    ClientConnectionPort,
+    ClientContextIntakePort,
+    ClientContextFollowUpPort,
+    ClientContextManualPort,
+    ClientContextRequestPort,
+    ClientContextRetentionPort,
+    ContextBrainBuildPort,
+    ContextBrainPort,
+    ContextItemExtractionPort,
+    McpOAuthStore,
     CalcomConnectionWorkerPort,
     CalcomWebhookIntakeStore,
     CalcomInboxStore,
@@ -866,8 +912,20 @@ export class RuntimeDatabaseError extends Error {
 
 function runtimeSettings(
   runtime: DatabaseRuntime,
-  executionProfile?: "slack-interaction",
+  executionProfile?: DatabaseExecutionProfile,
 ) {
+  if (executionProfile === "mcp-call") {
+    if (runtime !== "worker") throw new RuntimeDatabaseError();
+    return {
+      applicationName: "provena_workflows_mcp",
+      connectionTimeout: 5_000,
+      idleTransactionTimeout: 5_000,
+      maximumConnections: 1,
+      statementTimeout: 5_000,
+      transactionMaxWait: 2_000,
+      transactionTimeout: 5_000,
+    };
+  }
   if (executionProfile !== undefined) {
     if (executionProfile !== "slack-interaction" || runtime !== "web")
       throw new RuntimeDatabaseError();
@@ -927,7 +985,7 @@ function runtimeMinimumSchemaRevision(runtime: DatabaseRuntime): string {
 export function createDatabasePoolConfig(
   connectionString: string,
   runtime: DatabaseRuntime,
-  executionProfile?: "slack-interaction",
+  executionProfile?: DatabaseExecutionProfile,
 ): Readonly<PoolConfig> {
   const settings = runtimeSettings(runtime, executionProfile);
   const transport = verifiedPostgresConnection(connectionString);
@@ -947,6 +1005,11 @@ export function createDatabasePoolConfig(
   if (runtime === "web")
     poolConfig.lock_timeout =
       executionProfile === "slack-interaction" ? 500 : lockTimeoutMilliseconds;
+  if (executionProfile === "mcp-call") {
+    // A lock wait fails well before the statement bound, and the client gives up just after it.
+    poolConfig.lock_timeout = 2_000;
+    poolConfig.query_timeout = 5_500;
+  }
   if (executionProfile === "slack-interaction") {
     // PostgreSQL17 enforces the transaction deadline even if the client disconnects.
     poolConfig.options = "-c transaction_timeout=1500";
@@ -1834,6 +1897,58 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const calcomConnections = createCalcomConnectionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientConnectInvitations = createClientConnectInvitationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientConnectConsent = createClientConnectConsentRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const mcpOAuth = createMcpOAuthRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientConnectionCalls = createClientConnectionCallRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientConnections = createClientConnectionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextItems = createClientContextItemRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextManual = createClientContextManualRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextRetention = createClientContextRetentionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextRequests = createClientContextRequestRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientContextFollowUps = createClientContextFollowUpRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const contextBrains = createContextBrainRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const contextBrainBuilds = createContextBrainBuildRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const contextItemExtractions = createContextItemExtractionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3186,6 +3301,409 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return calcomConnections.disconnectCalcomByInvitation(...args);
+    },
+    createClientConnectInvitation: async (
+      ...args: Parameters<
+        ClientConnectInvitationPort["createClientConnectInvitation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectInvitations.createClientConnectInvitation(...args);
+    },
+    revokeClientConnectInvitation: async (
+      ...args: Parameters<
+        ClientConnectInvitationPort["revokeClientConnectInvitation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectInvitations.revokeClientConnectInvitation(...args);
+    },
+    openClientConnectInvitation: async (
+      ...args: Parameters<
+        ClientConnectInvitationPort["openClientConnectInvitation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectInvitations.openClientConnectInvitation(...args);
+    },
+    loadCompanyClientConnections: async (
+      ...args: Parameters<ClientConnectionPort["loadCompanyClientConnections"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnections.loadCompanyClientConnections(...args);
+    },
+    disconnectClientConnection: async (
+      ...args: Parameters<ClientConnectionPort["disconnectClientConnection"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnections.disconnectClientConnection(...args);
+    },
+    narrowClientConnectionSources: async (
+      ...args: Parameters<ClientConnectionPort["narrowClientConnectionSources"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnections.narrowClientConnectionSources(...args);
+    },
+    loadClientConnectConsent: async (
+      ...args: Parameters<ClientConnectConsentPort["loadClientConnectConsent"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectConsent.loadClientConnectConsent(...args);
+    },
+    acceptClientConnection: async (
+      ...args: Parameters<ClientConnectConsentPort["acceptClientConnection"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectConsent.acceptClientConnection(...args);
+    },
+    declineClientConnectConsent: async (
+      ...args: Parameters<
+        ClientConnectConsentPort["declineClientConnectConsent"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientConnectConsent.declineClientConnectConsent(...args);
+    },
+    registerMcpOAuthClient: async (
+      ...args: Parameters<McpOAuthStore["registerMcpOAuthClient"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.registerMcpOAuthClient(...args);
+    },
+    loadMcpOAuthClient: async (
+      ...args: Parameters<McpOAuthStore["loadMcpOAuthClient"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.loadMcpOAuthClient(...args);
+    },
+    beginMcpAuthorization: async (
+      ...args: Parameters<McpOAuthStore["beginMcpAuthorization"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.beginMcpAuthorization(...args);
+    },
+    exchangeMcpAuthorizationCode: async (
+      ...args: Parameters<McpOAuthStore["exchangeMcpAuthorizationCode"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.exchangeMcpAuthorizationCode(...args);
+    },
+    refreshMcpToken: async (
+      ...args: Parameters<McpOAuthStore["refreshMcpToken"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.refreshMcpToken(...args);
+    },
+    revokeMcpGrant: async (
+      ...args: Parameters<McpOAuthStore["revokeMcpGrant"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.revokeMcpGrant(...args);
+    },
+    authenticateMcpToken: async (
+      ...args: Parameters<McpOAuthStore["authenticateMcpToken"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return mcpOAuth.authenticateMcpToken(...args);
+    },
+    admitClientConnectionCall: async (
+      ...args: Parameters<ClientConnectionCallPort["admitClientConnectionCall"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientConnectionCalls.admitClientConnectionCall(...args);
+    },
+    recordClientConnectionCall: async (
+      ...args: Parameters<
+        ClientConnectionCallPort["recordClientConnectionCall"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientConnectionCalls.recordClientConnectionCall(...args);
+    },
+    loadClientConnectionStatus: async (
+      ...args: Parameters<
+        ClientConnectionCallPort["loadClientConnectionStatus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientConnectionCalls.loadClientConnectionStatus(...args);
+    },
+    recordReportedContextSources: async (
+      ...args: Parameters<
+        ClientConnectionCallPort["recordReportedContextSources"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientConnectionCalls.recordReportedContextSources(...args);
+    },
+    acceptContextItemPart: async (
+      ...args: Parameters<ClientContextIntakePort["acceptContextItemPart"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextItems.acceptContextItemPart(...args);
+    },
+    addMemberContextItem: async (
+      ...args: Parameters<ClientContextManualPort["addMemberContextItem"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextManual.addMemberContextItem(...args);
+    },
+    removeMemberContextItem: async (
+      ...args: Parameters<ClientContextManualPort["removeMemberContextItem"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextManual.removeMemberContextItem(...args);
+    },
+    importRoleInputsAsContext: async (
+      ...args: Parameters<ClientContextManualPort["importRoleInputsAsContext"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextManual.importRoleInputsAsContext(...args);
+    },
+    requestContextDeletion: async (
+      ...args: Parameters<ClientContextRetentionPort["requestContextDeletion"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextRetention.requestContextDeletion(...args);
+    },
+    processContextDeletionRequests: async (
+      ...args: Parameters<
+        ClientContextRetentionPort["processContextDeletionRequests"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRetention.processContextDeletionRequests(...args);
+    },
+    redactExpiredContextItems: async (
+      ...args: Parameters<
+        ClientContextRetentionPort["redactExpiredContextItems"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRetention.redactExpiredContextItems(...args);
+    },
+    deleteExpiredContextRecords: async (
+      ...args: Parameters<
+        ClientContextRetentionPort["deleteExpiredContextRecords"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRetention.deleteExpiredContextRecords(...args);
+    },
+    publishContextBrainVersion: async (
+      ...args: Parameters<ContextBrainPort["publishContextBrainVersion"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrains.publishContextBrainVersion(...args);
+    },
+    loadContextBrainForBuild: async (
+      ...args: Parameters<ContextBrainPort["loadContextBrainForBuild"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrains.loadContextBrainForBuild(...args);
+    },
+    loadContextBrain: async (
+      ...args: Parameters<ContextBrainPort["loadContextBrain"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return contextBrains.loadContextBrain(...args);
+    },
+    listContextBrainVersions: async (
+      ...args: Parameters<ContextBrainPort["listContextBrainVersions"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return contextBrains.listContextBrainVersions(...args);
+    },
+    queueContextBrainBuildForTrigger: async (
+      ...args: Parameters<
+        ContextBrainBuildPort["queueContextBrainBuildForTrigger"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.queueContextBrainBuildForTrigger(...args);
+    },
+    claimContextBrainBuild: async (
+      ...args: Parameters<ContextBrainBuildPort["claimContextBrainBuild"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.claimContextBrainBuild(...args);
+    },
+    beginContextBrainComposition: async (
+      ...args: Parameters<ContextBrainBuildPort["beginContextBrainComposition"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.beginContextBrainComposition(...args);
+    },
+    settleContextBrainBuild: async (
+      ...args: Parameters<ContextBrainBuildPort["settleContextBrainBuild"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.settleContextBrainBuild(...args);
+    },
+    deadLetterContextBrainBuild: async (
+      ...args: Parameters<ContextBrainBuildPort["deadLetterContextBrainBuild"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.deadLetterContextBrainBuild(...args);
+    },
+    queueDueContextBrainBuilds: async (
+      ...args: Parameters<ContextBrainBuildPort["queueDueContextBrainBuilds"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextBrainBuilds.queueDueContextBrainBuilds(...args);
+    },
+    requestContextBrainBuild: async (
+      ...args: Parameters<ContextBrainBuildPort["requestContextBrainBuild"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return contextBrainBuilds.requestContextBrainBuild(...args);
+    },
+    startContextItemExtraction: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["startContextItemExtraction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.startContextItemExtraction(...args);
+    },
+    beginContextExtractionWindow: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["beginContextExtractionWindow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.beginContextExtractionWindow(...args);
+    },
+    recordContextExtractionWindow: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["recordContextExtractionWindow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.recordContextExtractionWindow(...args);
+    },
+    completeContextItemExtraction: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["completeContextItemExtraction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.completeContextItemExtraction(...args);
+    },
+    deadLetterContextItemExtraction: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["deadLetterContextItemExtraction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.deadLetterContextItemExtraction(...args);
+    },
+    requeueContextItemExtractions: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["requeueContextItemExtractions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contextItemExtractions.requeueContextItemExtractions(...args);
+    },
+    retryContextItemExtraction: async (
+      ...args: Parameters<
+        ContextItemExtractionPort["retryContextItemExtraction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return contextItemExtractions.retryContextItemExtraction(...args);
+    },
+    requestRoleContext: async (
+      ...args: Parameters<ClientContextRequestPort["requestRoleContext"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextRequests.requestRoleContext(...args);
+    },
+    requestContextRefresh: async (
+      ...args: Parameters<ClientContextRequestPort["requestContextRefresh"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextRequests.requestContextRefresh(...args);
+    },
+    sweepContextRequests: async (
+      ...args: Parameters<ClientContextRequestPort["sweepContextRequests"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRequests.sweepContextRequests(...args);
+    },
+    loadOpenContextAsks: async (
+      ...args: Parameters<ClientContextRequestPort["loadOpenContextAsks"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRequests.loadOpenContextAsks(...args);
+    },
+    recordContextAskResults: async (
+      ...args: Parameters<ClientContextRequestPort["recordContextAskResults"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextRequests.recordContextAskResults(...args);
+    },
+    loadContextFollowUpPlan: async (
+      ...args: Parameters<ClientContextFollowUpPort["loadContextFollowUpPlan"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextFollowUps.loadContextFollowUpPlan(...args);
+    },
+    requestContextFollowUp: async (
+      ...args: Parameters<ClientContextFollowUpPort["requestContextFollowUp"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientContextFollowUps.requestContextFollowUp(...args);
+    },
+    askClientAssistant: async (
+      ...args: Parameters<ClientContextFollowUpPort["askClientAssistant"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextFollowUps.askClientAssistant(...args);
+    },
+    loadContextFollowUpStatus: async (
+      ...args: Parameters<
+        ClientContextFollowUpPort["loadContextFollowUpStatus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientContextFollowUps.loadContextFollowUpStatus(...args);
     },
     claimCalcomConnectionWork: async (
       ...args: Parameters<

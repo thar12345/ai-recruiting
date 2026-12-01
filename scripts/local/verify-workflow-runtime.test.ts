@@ -8,6 +8,7 @@ import {
   formatEnrollmentControlIntegrationDiagnostic,
   invokeFunction,
   parseEnrichmentIntegrationFailureStage,
+  registeredFunctionEntries,
   requireAvailableLocalPorts,
   runWorkflowRuntimeCheck,
   runWorkflowRuntimeIntegrationChild,
@@ -127,6 +128,42 @@ test("a failing integration child names its scenario step when it reports one", 
   ]);
 });
 
+test("a failing simulated-assistant child is named with its stage and step and nothing it printed", async () => {
+  const reported: string[] = [];
+  await assert.rejects(
+    runWorkflowRuntimeIntegrationChild(
+      "simulated-assistant",
+      evalChild(
+        "process.stderr.write('Wren Calloway: synthetic-private-output\\nprovena_workflow_runtime_failure:exercise/items Error\\nprovena_workflow_runtime_failure:cleanup Error\\n'); process.exitCode = 1;",
+      ),
+      { report: (line) => reported.push(line) },
+    ),
+    (thrown: unknown) =>
+      thrown instanceof WorkflowRuntimeCheckFailure &&
+      smokeFailure.test(thrown.message),
+  );
+  assert.deepEqual(reported, [
+    "Workflow runtime check failed: check=simulated-assistant reason=exit_nonzero stage=exercise step=items cause=Error.",
+  ]);
+});
+
+test("a refused simulated-assistant check is named once with a redacted cause", async () => {
+  const reported: string[] = [];
+  await assert.rejects(
+    runWorkflowRuntimeCheck(
+      "simulated-assistant",
+      () => {
+        throw new Error("synthetic-private-output");
+      },
+      (line) => reported.push(line),
+    ),
+    WorkflowRuntimeCheckFailure,
+  );
+  assert.equal(reported.length, 1);
+  assert.match(reported[0] ?? "", /check=simulated-assistant reason=failed/u);
+  assert.doesNotMatch(reported[0] ?? "", /synthetic-private-output/u);
+});
+
 test("an integration child past its deadline is stopped and named", async () => {
   const reported: string[] = [];
   await assert.rejects(
@@ -146,8 +183,15 @@ test("an integration child past its deadline is stopped and named", async () => 
   ]);
 });
 
+test("the expected functions are listed in the order the registry check compares them", () => {
+  const sorted = [...workflowRuntimeExpectedFunctions].sort(([left], [right]) =>
+    left.localeCompare(right),
+  );
+  assert.deepEqual(workflowRuntimeExpectedFunctions, sorted);
+});
+
 test("local workflow smoke expects the current function registry", () => {
-  assert.equal(workflowRuntimeFunctionCount, 108);
+  assert.equal(workflowRuntimeFunctionCount, 114);
   assert.equal(
     workflowRuntimeExpectedFunctions.length,
     workflowRuntimeFunctionCount,
@@ -550,4 +594,83 @@ test("independent logical invocations use different keys", async () => {
   await invokeFunction("dispatch-outbox-v1", dependencies);
   assert.equal(keys.length, 2);
   assert.notEqual(keys[0], keys[1]);
+});
+
+function functionsPage(
+  ids: readonly string[],
+  page: Record<string, unknown>,
+): Record<string, unknown> {
+  return { data: ids.map((id) => ({ id })), page };
+}
+
+test("reads the function registry across pages by following the cursor", async () => {
+  const requested: string[] = [];
+  const pages = new Map<string, Record<string, unknown>>([
+    [
+      "limit=100",
+      functionsPage(["a", "b"], { hasMore: true, cursor: "next page" }),
+    ],
+    ["limit=100&cursor=next+page", functionsPage(["c"], { hasMore: false })],
+  ]);
+  const entries = await registeredFunctionEntries(async (pathname) => {
+    const query = pathname.split("?")[1] ?? "";
+    requested.push(query);
+    return pages.get(query);
+  });
+  assert.deepEqual(entries, [{ id: "a" }, { id: "b" }, { id: "c" }]);
+  assert.deepEqual(requested, ["limit=100", "limit=100&cursor=next+page"]);
+});
+
+test("reads a one-page function registry with a single request", async () => {
+  let requests = 0;
+  const entries = await registeredFunctionEntries(async () => {
+    requests += 1;
+    return functionsPage(["a"], { hasMore: false });
+  });
+  assert.deepEqual(entries, [{ id: "a" }]);
+  assert.equal(requests, 1);
+});
+
+test("refuses a function registry that is unreadable, malformed or unbounded", async () => {
+  assert.equal(
+    await registeredFunctionEntries(async () => undefined),
+    undefined,
+  );
+  assert.equal(
+    await registeredFunctionEntries(async () => ({ data: "not a list" })),
+    undefined,
+  );
+  assert.equal(
+    await registeredFunctionEntries(async () =>
+      functionsPage(["a"], { hasMore: true }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    await registeredFunctionEntries(async () =>
+      functionsPage(["a"], { hasMore: true, cursor: "" }),
+    ),
+    undefined,
+  );
+  let requests = 0;
+  assert.equal(
+    await registeredFunctionEntries(async () => {
+      requests += 1;
+      return functionsPage(["a"], { hasMore: true, cursor: "again" });
+    }),
+    undefined,
+  );
+  assert.equal(requests, 5);
+});
+
+test("refuses a function registry whose second page cannot be read", async () => {
+  let requests = 0;
+  const entries = await registeredFunctionEntries(async () => {
+    requests += 1;
+    return requests === 1
+      ? functionsPage(["a"], { hasMore: true, cursor: "next" })
+      : undefined;
+  });
+  assert.equal(entries, undefined);
+  assert.equal(requests, 2);
 });

@@ -62,6 +62,12 @@
   from the chat both reach it through `createCompany`
   (`packages/application/src/company-creation.ts`); the chat path is described in
   [agent-chat.md](agent-chat.md#approvals).
+- A client's consent is a second caller. `private.accept_client_connection`
+  calls `private.create_company` as owner with the inviting Member as the actor
+  and the invite id as the idempotency key, so a Company created at consent is
+  attributed to that Member and carries the invite's data-use choice. A name
+  that matches another Company stops the connection for review instead of
+  attaching to it. See [client-connect.md](client-connect.md#consent).
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.
@@ -330,6 +336,14 @@ It reads the sections `must_have`, `nice_to_have`, `anti_pattern`, `target_backg
 Company Brain rows for share, so an approval and a save cannot both pass. See
 [autonomous-sourcing-brief.md](autonomous-sourcing-brief.md).
 
+A second, separate Role Brain store holds the Context Role Brain. `build-context-brain-v1`
+composes its versions from the checked Role facts of the Role's job description, transcripts
+and other client items, and a version goes live when it is written, with its seniority band,
+without approval. Nothing reads that store yet. The Role Brain above, its approval gate and
+every consumer of an approved Role Brain are unchanged, and a Context Role Brain build
+neither reads nor writes `role_brains`, `role_brain_versions` or their items. See
+[context-brain-builds.md](context-brain-builds.md).
+
 The Role page records a transcript and requests extraction as two Member actions.
 The chat's transcript card is a second caller of the same doors:
 `submitRoleTranscriptForExtraction`
@@ -409,6 +423,11 @@ an unrelated edit preserves its saved contents.
 - Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
+- Context Brain: a second, separate store for a Company's knowledge. `build-context-brain-v1`
+  reads the current version, items and sources of these tables without locking or changing
+  them and composes a new Context Brain version from them and from client context.
+  Nothing in the current app reads that store. See
+  [context-brain-builds.md](context-brain-builds.md).
 - Client stage: a Company's headcount, growth, funding round and total funding are
   structured data in `app.client_company_stages`, read after a Brain job by the step
   `capture-client-stage` or entered by a Member on the Company page. Autonomous

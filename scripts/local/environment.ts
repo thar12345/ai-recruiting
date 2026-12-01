@@ -49,6 +49,7 @@ export function createLocalEnvironmentBundle(
     ...sharedEnvironment,
     OTEL_SERVICE_NAME: "provena-web",
     WORKFLOWS_ORIGIN: "http://127.0.0.1:3001",
+    MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
     WORKFLOWS_INTERNAL_BASE_URL: "http://127.0.0.1:3001",
     NEXT_PUBLIC_APP_ENV: "local",
     NEXT_PUBLIC_SUPABASE_URL: supabase.url,
@@ -75,6 +76,10 @@ export function createLocalEnvironmentBundle(
   const workflows = {
     ...sharedEnvironment,
     OTEL_SERVICE_NAME: "provena-workflows",
+    MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
+    MCP_CONNECT_ENABLED: "",
+    MCP_OAUTH_REDIRECT_ALLOWLIST:
+      "https://claude.ai/api/mcp/auth_callback,http://localhost/callback,http://127.0.0.1/callback",
     WORKER_DATABASE_URL: localWorkerDatabaseUrl,
     INNGEST_SIGNING_KEY: "fake-local-only",
     INNGEST_SIGNING_KEY_FALLBACK: "",

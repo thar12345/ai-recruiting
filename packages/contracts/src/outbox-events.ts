@@ -364,6 +364,144 @@ export type WebhookProcessRequestedEnvelope = z.infer<
   typeof webhookProcessRequestedEnvelopeSchema
 >;
 
+export const contextItemExtractionRequestedEventName =
+  "provena/context-item.extraction.requested.v1" as const;
+
+/**
+ * A context item completing, through `private.accept_context_item_part`, is the
+ * producer for this event, and extraction is its consumer. `recordId` is the
+ * `app.context_items.id`. The text is read inside the step that uses it, never
+ * carried here. Produced by MC-07; consumed by MC-14.
+ *
+ * `roleId` is the Role the item is about, or null for a Company-wide item.
+ * `companyId` is always set because the door derives it from the connection.
+ */
+export const contextItemExtractionRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextItemExtractionRequestedEnvelope = z.infer<
+  typeof contextItemExtractionRequestedEnvelopeSchema
+>;
+
+export const contextBrainBuildRequestedEventName =
+  "provena/context-brain.build.requested.v1" as const;
+
+/**
+ * The extraction of a context item finishing with facts, through
+ * `private.complete_context_item_extraction`, is the producer for this event: one event for the
+ * Company Brain when a Company fact was kept and one for each Role Brain with a Role fact. The
+ * build that composes a Brain from checked facts is its consumer. `recordId` is the
+ * `app.context_item_extractions.id`, so the build reads the facts of that extraction and nothing
+ * else here carries them. Produced by MC-14; consumed by `build-context-brain-v1`, which builds
+ * the Company Brain (MC-15) or, when `roleId` is set, that Role's Brain (MC-16).
+ *
+ * `roleId` is the Role whose Brain is to be built, or null for the Company Brain.
+ */
+export const contextBrainBuildRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextBrainBuildRequestedEnvelope = z.infer<
+  typeof contextBrainBuildRequestedEnvelopeSchema
+>;
+
+export const contextBrainComposeRequestedEventName =
+  "provena/context-brain.compose.requested.v1" as const;
+
+/**
+ * One queued Company or Role Brain build asking for its run. The producers are the context sweep, which
+ * queues a build when the research version changed or an extraction finished after the last build,
+ * the Member door that asks for a rebuild, and the settle door when a stale Brain ends a build and
+ * a new one is queued, all through `private.queue_context_brain_build`. `recordId` is the
+ * `app.context_brain_builds.id`, so the consumer reads nothing from the event but ids.
+ * Consumed by `build-context-brain-v1`.
+ *
+ * `roleId` is the Role whose Brain the build makes, or null for a Company Brain build.
+ */
+export const contextBrainComposeRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextBrainComposeRequestedEnvelope = z.infer<
+  typeof contextBrainComposeRequestedEnvelopeSchema
+>;
+
+export const contextItemRemovedEventName =
+  "provena/context-item.removed.v1" as const;
+
+/**
+ * A Member removing a Member or imported context item, through
+ * `private.remove_member_context_item`, is the producer for this event. The
+ * Brain builds that must forget the item's text are its consumers. `recordId`
+ * is the `app.context_items.id`, whose text is already cleared by the time the
+ * event exists. Produced by MC-10; consumed by `build-context-brain-v1`, which queues the Brain the
+ * item belongs to: the Company Brain for a Company-wide item (MC-15), that Role's Brain for a Role
+ * item (MC-16).
+ *
+ * `roleId` is the Role the item was about, or null for a Company-wide item.
+ */
+export const contextItemRemovedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid().nullable(),
+  })
+  .strict();
+
+export type ContextItemRemovedEnvelope = z.infer<
+  typeof contextItemRemovedEnvelopeSchema
+>;
+
+export const contextRequestQueuedEventName =
+  "provena/context-request.queued.v1" as const;
+
+/**
+ * Queueing a context request, through `private.queue_context_request`, is the
+ * producer for this event, and the bell is its consumer. `recordId` is the
+ * `app.context_requests.id`. The request's asks are read by the consumer, never
+ * carried here. Produced by MC-08 (a client connecting, a Member's door and the
+ * sweep); consumed by MC-21.
+ *
+ * `roleId` is the Role a Role request is about, or null for a Company request.
+ */
+export const contextRequestQueuedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid().nullable(),
+  })
+  .strict();
+
+export type ContextRequestQueuedEnvelope = z.infer<
+  typeof contextRequestQueuedEnvelopeSchema
+>;
+
 /** Publish pins the batch and canonical initial outbox UUID; retries retain IDs-only lineage. */
 export const publicationEnrichmentRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -1102,6 +1240,31 @@ const outboxEventRegistrySource = {
   "provena/company-brain.generate.requested.v1": Object.freeze({
     lane: "bulk",
     schema: companyBrainGenerationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextBrainBuildRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextBrainBuildRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextBrainComposeRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextBrainComposeRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextItemExtractionRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextItemExtractionRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextItemRemovedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: contextItemRemovedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextRequestQueuedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: contextRequestQueuedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/enrollment.resume.requested.v1": Object.freeze({

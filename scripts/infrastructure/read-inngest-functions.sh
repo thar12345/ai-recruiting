@@ -23,15 +23,19 @@ test -n "${INNGEST_API_KEY:-}"
 
 page_limit=100
 maximum_pages=20
-page_file="${output_file}.page"
-trap 'rm -f "${page_file}"' EXIT
+work_dir="$(mktemp -d "${output_file}.work.XXXXXX")"
+trap 'rm -rf "${work_dir}"' EXIT
+page_file="${work_dir}/page.json"
+accumulated_file="${work_dir}/functions.json"
+next_file="${work_dir}/next.json"
 
 fail() {
   echo "Inngest functions read failed: ${1}." >&2
   exit 1
 }
 
-functions='[]'
+# The accumulated listing can exceed the size of a process argument.
+printf '[]\n' > "${accumulated_file}"
 cursor=""
 seen_cursors=$'\n'
 pages=0
@@ -66,8 +70,9 @@ while true; do
     ((.page.hasMore // false) == false or
       ((.page.cursor | type == "string") and (.page.cursor | length > 0)))
   ' "${page_file}" > /dev/null || fail "malformed page ${pages}"
-  functions="$(jq --compact-output --argjson accumulated "${functions}" \
-    '$accumulated + .data' "${page_file}")"
+  jq --compact-output --slurpfile accumulated "${accumulated_file}" \
+    '$accumulated[0] + .data' "${page_file}" > "${next_file}"
+  mv "${next_file}" "${accumulated_file}"
   if [[ "$(jq --raw-output '.page.hasMore // false' "${page_file}")" == "false" ]]; then
     break
   fi
@@ -76,10 +81,10 @@ while true; do
   seen_cursors="${seen_cursors}${cursor}"$'\n'
 done
 
-jq --null-input --exit-status --compact-output --argjson functions "${functions}" '
+jq --exit-status --compact-output '
   select(
-    all($functions[]; (.id | type == "string")) and
-    ([$functions[].id] | length) == ([$functions[].id] | unique | length)
-  ) | {data: $functions, page: {hasMore: false}}
-' > "${page_file}" || fail "a function was listed twice or has no id"
-mv "${page_file}" "${output_file}"
+    all(.[]; (.id | type == "string")) and
+    ([.[].id] | length) == ([.[].id] | unique | length)
+  ) | {data: ., page: {hasMore: false}}
+' "${accumulated_file}" > "${next_file}" || fail "a function was listed twice or has no id"
+mv "${next_file}" "${output_file}"

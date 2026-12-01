@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -28,7 +29,7 @@ const curlStub = [
   'const body = pages[url.searchParams.get("cursor") ?? ""];',
   "if (body === undefined) process.exit(90);",
   'fs.writeFileSync(args[args.indexOf("--output") + 1], JSON.stringify(body));',
-  'process.stdout.write(process.env.TEST_STATUS ?? "200");',
+  'process.stdout.write(String(body.httpStatus ?? process.env.TEST_STATUS ?? "200"));',
 ].join("\n");
 
 function listed(index: number) {
@@ -77,6 +78,10 @@ function fixture(pages: Record<string, unknown>, status = "200") {
   writeFileSync(requestsFile, "");
   return {
     output,
+    workDirectories: () =>
+      readdirSync(directory).filter((name) =>
+        name.startsWith("functions.json.work."),
+      ),
     run: (app = "provena-workflows", key: string | null = apiKey) =>
       spawnSync("bash", [reader, app, output], {
         env: {
@@ -129,7 +134,7 @@ function assertFailsClosed(
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, expected);
     assert.equal(existsSync(run.output), false, "no partial registry is left");
-    assert.equal(existsSync(`${run.output}.page`), false);
+    assert.deepEqual(run.workDirectories(), []);
     assert.equal(result.stdout.includes(apiKey), false);
     assert.equal(result.stderr.includes(apiKey), false);
   } finally {
@@ -276,6 +281,49 @@ test("an HTTP error reports its status and error codes but never the credential"
     /HTTP 403\.\nforbidden: denied/u,
     "403",
   );
+});
+
+test("a second-page HTTP error leaves no registry file", () => {
+  const run = fixture({
+    "": { data: [listed(0)], page: { hasMore: true, cursor: "next" } },
+    next: { httpStatus: 403, errors: [{ code: "forbidden" }] },
+  });
+  try {
+    const result = run.run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /HTTP 403/u);
+    assert.equal(run.requests().length, 2);
+    assert.equal(existsSync(run.output), false);
+    assert.deepEqual(run.workDirectories(), []);
+  } finally {
+    run.cleanup();
+  }
+});
+
+test("merges page data that exceeds the maximum process argument size", () => {
+  const entries = Array.from({ length: 102 }, (_, index) => ({
+    ...listed(index),
+    description: "x".repeat(12_000),
+  }));
+  const run = fixture({
+    "": {
+      data: entries.slice(0, 100),
+      page: { hasMore: true, cursor: "next" },
+    },
+    next: { data: entries.slice(100), page: { hasMore: false } },
+  });
+  try {
+    const result = run.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(run.merged().page.hasMore, false);
+    assert.deepEqual(run.workDirectories(), []);
+    assert.deepEqual(
+      run.merged().data.map(({ id }) => id),
+      entries.map(({ id }) => id),
+    );
+  } finally {
+    run.cleanup();
+  }
 });
 
 test("a missing credential or an invalid app id is refused before any request", () => {

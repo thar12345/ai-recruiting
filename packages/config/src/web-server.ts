@@ -15,6 +15,7 @@ function readEnvironment() {
     APP_VERSION: process.env.APP_VERSION,
     APP_ORIGIN: process.env.APP_ORIGIN,
     WORKFLOWS_ORIGIN: process.env.WORKFLOWS_ORIGIN,
+    MCP_PUBLIC_ORIGIN: process.env.MCP_PUBLIC_ORIGIN,
     WORKFLOWS_INTERNAL_BASE_URL: process.env.WORKFLOWS_INTERNAL_BASE_URL,
     LOG_LEVEL: process.env.LOG_LEVEL,
     OTEL_SERVICE_NAME: process.env.OTEL_SERVICE_NAME,

@@ -47,6 +47,7 @@ describe("provider-free test environment", () => {
       CRUSTDATA_API_KEY: "",
       EXA_API_KEY: "",
       MARKET_REFRESH_ENABLED: "",
+      MCP_CONNECT_ENABLED: "",
       OPENAI_API_KEY: "",
       SLACK_CLIENT_APPROVAL_ENABLED: "",
       SLACK_SIGNING_SECRET: "",
@@ -79,6 +80,10 @@ describe("provider-free test environment", () => {
       CRUSTDATA_API_KEY: "synthetic-crust-key",
       EXA_API_KEY: "synthetic-exa-key",
       MARKET_REFRESH_ENABLED: "1",
+      MCP_CONNECT_ENABLED: "1",
+      MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
+      MCP_OAUTH_REDIRECT_ALLOWLIST:
+        "https://claude.ai/api/mcp/auth_callback,http://localhost/callback",
       OPENAI_API_KEY: "synthetic-openai-key",
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       HEYREACH_WORKSPACE_ID: "123456",
@@ -113,6 +118,8 @@ describe("provider-free test environment", () => {
     expect(parsed.heyReachDeliveryEnabled).toBe(false);
     expect(parsed.heyReachManualReplyEnabled).toBe(false);
     expect(parsed.openAiApiKey).toBeUndefined();
+    expect(parsed.mcpConnect).toBeUndefined();
+    expect(isolated.MCP_PUBLIC_ORIGIN).toBe("http://127.0.0.1:3001");
     expect(parsed.instantlyApiKey).toBeUndefined();
     expect(parsed.instantlyProviderExecutionEnabled).toBe(false);
     expect(parsed.crustDataApiKey).toBeUndefined();

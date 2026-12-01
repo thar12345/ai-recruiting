@@ -93,6 +93,10 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/client-connect/simulate-assistant.ts",
+    new Set(["argv", "exitCode", "off", "once"]),
+  ],
+  [
     "scripts/operators/instantly-staging-rollover.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
@@ -485,6 +489,38 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-mcp-oauth-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-client-connect-consent-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-mcp-call-admission-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-client-connection-control-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-context-item-intake-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-context-request-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-context-brain-build-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-context-retention-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-agent-turn-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -658,6 +694,7 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     "packages/domain/src/autonomous-sourcing/persona-search-plan.ts",
     new Set(["crypto"]),
   ],
+  ["packages/domain/src/context-brain.ts", new Set(["crypto"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],

@@ -314,6 +314,26 @@
       "disposition": "exported"
     },
     {
+      "name": "app.client_connect_invitations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_call_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_calls",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_source_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connections",
+      "disposition": "exported"
+    },
+    {
       "name": "app.client_linkedin_attempts",
       "disposition": "exported"
     },
@@ -403,6 +423,98 @@
     },
     {
       "name": "app.contact_safety_subjects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_ask_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_build_inputs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_builds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_composition_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_item_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_sections",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brains",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_extraction_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_fact_quotes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_extraction_windows",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_extractions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_imports",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_parts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_refusals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_segments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_redactions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_request_asks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_requests",
       "disposition": "exported"
     },
     {
@@ -735,6 +847,22 @@
     },
     {
       "name": "app.market_signals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_authorization_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_clients",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_tokens",
       "disposition": "exported"
     },
     {

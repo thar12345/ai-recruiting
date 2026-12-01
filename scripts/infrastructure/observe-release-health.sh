@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 108 and
+      .data.functionCount == 114 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -72,7 +72,7 @@ functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}" && \
     jq --exit-status '
-      (.data | length) == 108 and
+      (.data | length) == 114 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -87,6 +87,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "backfill-market-headcount-v1-failure",
     "build-autonomous-sourcing-target-list-v1",
     "build-autonomous-sourcing-target-list-v1-failure",
+    "build-context-brain-v1",
+    "build-context-brain-v1-failure",
     "check-slack-channels-v1",
     "classify-reply-v1",
     "classify-reply-v1-failure",
@@ -115,6 +117,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "execute-sourcing-run-v1-failure",
     "execute-sourcing-scan-v1",
     "execute-sourcing-scan-v1-failure",
+    "extract-context-item-v1",
+    "extract-context-item-v1-failure",
     "generate-company-brain-v1",
     "generate-company-brain-v1-failure",
     "generate-message-draft-v1",
@@ -153,6 +157,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "reconcile-sending-v1",
     "recover-scoped-sending-stops-v1",
     "redact-agent-transcripts-v1",
+    "redact-context-items-v1",
     "redact-filtered-profile-snapshots-v1",
     "redact-webhook-payloads-v1",
     "refresh-market-company-v1",
@@ -179,6 +184,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "send-triage-reply-v1-failure",
     "setup-calcom-connection-v1",
     "stop-enrollment-v1",
+    "sweep-context-requests-v1",
     "sweep-linkedin-replies-v1",
     "sync-slack-threads-v1",
     "update-autonomous-sourcing-learnings-v1",
@@ -197,6 +203,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["backfill-market-headcount-v1-failure", 1],
     ["build-autonomous-sourcing-target-list-v1", 1],
     ["build-autonomous-sourcing-target-list-v1-failure", 1],
+    ["build-context-brain-v1", 3],
+    ["build-context-brain-v1-failure", 1],
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
@@ -225,6 +233,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["execute-sourcing-run-v1-failure", 1],
     ["execute-sourcing-scan-v1", 1],
     ["execute-sourcing-scan-v1-failure", 1],
+    ["extract-context-item-v1", 1],
+    ["extract-context-item-v1-failure", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
     ["generate-message-draft-v1", 1],
@@ -263,6 +273,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],
     ["redact-agent-transcripts-v1", 1],
+    ["redact-context-items-v1", 1],
     ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["refresh-market-company-v1", 1],
@@ -289,6 +300,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["send-triage-reply-v1-failure", 1],
     ["setup-calcom-connection-v1", 2],
     ["stop-enrollment-v1", 2],
+    ["sweep-context-requests-v1", 1],
     ["sweep-linkedin-replies-v1", 1],
     ["sync-slack-threads-v1", 1],
     ["update-autonomous-sourcing-learnings-v1", 1],
