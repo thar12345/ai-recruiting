@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import {
   calcomAppOrigin,
@@ -15,27 +15,32 @@ export {
   type CalcomCipherKey,
 } from "./secret-cipher.ts";
 
-/** A fresh OAuth state and PKCE verifier for one authorization attempt. */
+/**
+ * A fresh OAuth state and PKCE verifier for one authorization attempt. The
+ * verifier is recorded but not yet sent; see calcomAuthorizationUrl.
+ */
 export function createCalcomOAuthAttempt(): Readonly<{
   state: string;
   verifier: string;
-  challenge: string;
 }> {
-  const verifier = randomBytes(32).toString("base64url");
   return Object.freeze({
     state: randomBytes(32).toString("base64url"),
-    verifier,
-    challenge: createHash("sha256").update(verifier).digest("base64url"),
+    verifier: randomBytes(32).toString("base64url"),
   });
 }
 
-/** The cal.com consent URL. Web only redirects to it; it never calls cal.com. */
+/**
+ * The cal.com consent URL. Web only redirects to it; it never calls cal.com.
+ * It carries no PKCE challenge: Provena is a confidential client, and cal.com
+ * enforces PKCE on a confidential code that has a challenge while refusing a
+ * `code_verifier` beside a `client_secret`, so such a code can never be
+ * exchanged. The client secret and the hashed one-time state protect the grant.
+ */
 export function calcomAuthorizationUrl(
   input: Readonly<{
     clientId: string;
     redirectUri: string;
     state: string;
-    challenge: string;
   }>,
 ): `https://${string}` {
   const url = new URL(calcomAuthorizePath, calcomAppOrigin);
@@ -44,8 +49,6 @@ export function calcomAuthorizationUrl(
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", calcomOAuthScopes.join(" "));
   url.searchParams.set("state", input.state);
-  url.searchParams.set("code_challenge", input.challenge);
-  url.searchParams.set("code_challenge_method", "S256");
   // The origin is the fixed https cal.com app origin above.
   return url.toString() as `https://${string}`;
 }
