@@ -48,14 +48,14 @@ that records what it did and changed, and a manual run reuses the doors above un
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Domain vocabulary | `packages/domain/src/market-signals/tracking.ts`                                                                                                |
 | Migration         | `supabase/migrations/20261122154202_market_company_tracking.sql`                                                                                |
-| Entry reasons     | `supabase/migrations/20261129071357_talent_intelligence_company_tracking.sql`, which replaces the check and `private.track_market_company`      |
+| Entry reasons     | `supabase/migrations/20261130133854_talent_intelligence_company_tracking.sql`, which replaces the check and `private.track_market_company`      |
 | Database tests    | `supabase/tests/340_market_company_tracking.test.sql`                                                                                           |
 | Catalogue test    | `scripts/database/market-signals-tracking-catalogue.test.ts`                                                                                    |
 | Fit rule          | `packages/domain/src/market-signals/fit.ts`                                                                                                     |
 | Group migration   | `supabase/migrations/20261123191615_autonomous_sourcing_market_group.sql`                                                                       |
 | Group tests       | `supabase/tests/349_autonomous_sourcing_market_group.test.sql`                                                                                  |
 | Group scripts     | `scripts/database/market-signals-fit-vectors.test.ts` and `scripts/database/market-signals-fit-catalogue.test.ts`                               |
-| Refresh runs      | `supabase/migrations/20261129095038_talent_intelligence_market_refresh_runs.sql`, described in [market-refresh-runs.md](market-refresh-runs.md) |
+| Refresh runs      | `supabase/migrations/20261130133855_talent_intelligence_market_refresh_runs.sql`, described in [market-refresh-runs.md](market-refresh-runs.md) |
 | Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                                           |
 
 The signals and the score are in [market-openness-score.md](market-openness-score.md). The domain file
@@ -162,6 +162,10 @@ in TypeScript calls them, and no provider is called.
   is missing or stale, and an empty array when it is scored with nothing company-wide live. A signal that names a function is left out. No persona, request or judge input
   reads it. The judge's begin doors name no market table, and the repository reader accepts exactly the keys of a
   row, so the judge never receives a signal or a score.
+- **Willingness read.** `private.read_autonomous_sourcing_move_signals` reads one employer's headcount points, funding
+  round, signals and openness score without a lock and returns figures and dates only. It reads the employer the
+  person's profile names, and answers `untracked` for a company with no market row. See
+  [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
 - **Gate.** `private.autonomous_sourcing_cycle_blocker` and `private.autonomous_sourcing_targets_exhausted` count a
   candidate as something to plan, so a Role whose only options are market companies is neither refused nor paused. A
   candidate exists only while the group has room, so with no room the Role is refused `no_target_companies` and the

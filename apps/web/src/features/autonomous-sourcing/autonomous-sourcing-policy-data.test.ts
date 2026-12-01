@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadAutonomousSourcingPolicy: vi.fn(),
+  loadAutonomousSourcingWeekRule: vi.fn(),
   loadWebServerConfig: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock("@/lib/auth/require-member", () => ({
 import { loadAutonomousSourcingPolicyData } from "./autonomous-sourcing-policy-data";
 import {
   currentPolicyFixture,
+  policyWeekTimeZone,
   seedPolicyFixture,
 } from "./autonomous-sourcing-policy-test-fixtures";
 import { toAutonomousSourcingPolicyView } from "./autonomous-sourcing-policy-view-model";
@@ -40,6 +42,11 @@ describe("loadAutonomousSourcingPolicyData", () => {
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
       loadAutonomousSourcingPolicy: mocks.loadAutonomousSourcingPolicy,
+      loadAutonomousSourcingWeekRule: mocks.loadAutonomousSourcingWeekRule,
+    });
+    mocks.loadAutonomousSourcingWeekRule.mockResolvedValue({
+      outcome: "loaded",
+      timeZone: policyWeekTimeZone,
     });
     mocks.close.mockResolvedValue(undefined);
   });
@@ -53,7 +60,7 @@ describe("loadAutonomousSourcingPolicyData", () => {
 
     await expect(loadAutonomousSourcingPolicyData()).resolves.toEqual({
       status: "ready",
-      view: toAutonomousSourcingPolicyView(policy),
+      view: toAutonomousSourcingPolicyView(policy, policyWeekTimeZone),
     });
     expect(mocks.loadAutonomousSourcingPolicy).toHaveBeenCalledExactlyOnceWith({
       actorAuthUserId: actor.authUserId,
@@ -63,7 +70,49 @@ describe("loadAutonomousSourcingPolicyData", () => {
       "postgresql://synthetic-only",
       { runtime: "web" },
     );
+    expect(
+      mocks.loadAutonomousSourcingWeekRule,
+    ).toHaveBeenCalledExactlyOnceWith({
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+    });
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("carries the time zone the approval week runs on", async () => {
+    mocks.loadAutonomousSourcingPolicy.mockResolvedValue({
+      outcome: "loaded",
+      policy: currentPolicyFixture(),
+    });
+    mocks.loadAutonomousSourcingWeekRule.mockResolvedValue({
+      outcome: "loaded",
+      timeZone: "Pacific/Auckland",
+    });
+
+    await expect(loadAutonomousSourcingPolicyData()).resolves.toMatchObject({
+      status: "ready",
+      view: { weekTimeZone: "Pacific/Auckland" },
+    });
+  });
+
+  it("reports the week rule refused or thrown as unavailable, never the settings without their week", async () => {
+    mocks.loadAutonomousSourcingPolicy.mockResolvedValue({
+      outcome: "loaded",
+      policy: currentPolicyFixture(),
+    });
+    mocks.loadAutonomousSourcingWeekRule.mockResolvedValueOnce({
+      outcome: "actor_forbidden",
+    });
+    await expect(loadAutonomousSourcingPolicyData()).resolves.toEqual({
+      status: "unavailable",
+    });
+    mocks.loadAutonomousSourcingWeekRule.mockRejectedValueOnce(
+      new Error("down"),
+    );
+    await expect(loadAutonomousSourcingPolicyData()).resolves.toEqual({
+      status: "unavailable",
+    });
+    expect(mocks.close).toHaveBeenCalledTimes(2);
   });
 
   it("projects the seeded version as the default settings", async () => {

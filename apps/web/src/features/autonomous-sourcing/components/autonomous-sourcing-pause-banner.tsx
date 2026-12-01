@@ -18,9 +18,11 @@ import type { AutonomousSourcingAdvanceView } from "@/features/autonomous-sourci
 import { cn } from "@/lib/utils";
 
 /**
- * Why the engine paused itself for this Role, and how the pause clears. It sits under
+ * Why sourcing is paused for this Role, and how the pause clears. It sits under
  * the Role's header, so every Role page shows it. Resume is offered only for the two
- * pauses a Member can lift; the others say what clears them. Each press posts a fresh
+ * pauses a Member can lift here; the others say what clears them. A Member's pause and
+ * the weekly approval target are holds, not stored pauses, and carry no Resume button on
+ * this page: the week's target says the Monday it lifts in the time zone it is counted in. Each press posts a fresh
  * idempotency key and the lock version the page was drawn from, so a pause that
  * changed meanwhile is refused instead of lifted blind. The notice stays mounted when
  * the pause is gone, so the confirmation is announced after the page refreshes.
@@ -40,6 +42,18 @@ export function AutonomousSourcingPauseBanner({
   const confirmation = useRef<HTMLParagraphElement>(null);
   const { pauseReason } = advance;
   const confirmed = pauseReason === null && state.status === "success";
+  // The monthly pause lifts at the next UTC month; the weekly target lifts when the approval week
+  // turns over, which is Monday in the time zone the week is counted in.
+  const resetDate =
+    pauseReason === "weekly_target_met"
+      ? format.dateTime(new Date(advance.weekResetsAt), {
+          dateStyle: "long",
+          timeZone: advance.weekTimeZone,
+        })
+      : format.dateTime(new Date(advance.monthResetsAt), {
+          dateStyle: "long",
+          timeZone: "UTC",
+        });
 
   // The Resume button leaves with the pause, so focus moves to the confirmation
   // instead of falling back to the top of the page.
@@ -87,11 +101,9 @@ export function AutonomousSourcingPauseBanner({
           <p id={reasonId}>
             {t(`pause.reasons.${pauseReason}`, {
               count: advance.undecidedTotal,
-              date: format.dateTime(new Date(advance.monthResetsAt), {
-                dateStyle: "long",
-                timeZone: "UTC",
-              }),
+              date: resetDate,
               limit: advance.queueLimit,
+              timeZone: advance.weekTimeZone,
             })}
           </p>
           {advance.overridable ? (

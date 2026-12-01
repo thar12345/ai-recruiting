@@ -1,0 +1,745 @@
+{
+  "schemaVersion": 1,
+  "lowApproval": [
+    {
+      "name": "retires at 15 decisions with no approval",
+      "approved": 0,
+      "rejected": 15,
+      "min": 15,
+      "percent": 5,
+      "expected": true
+    },
+    {
+      "name": "keeps 14 decisions with no approval",
+      "approved": 0,
+      "rejected": 14,
+      "min": 15,
+      "percent": 5,
+      "expected": false
+    },
+    {
+      "name": "keeps 1 approval in 20 decisions, exactly 5 percent",
+      "approved": 1,
+      "rejected": 19,
+      "min": 15,
+      "percent": 5,
+      "expected": false
+    },
+    {
+      "name": "retires 1 approval in 21 decisions",
+      "approved": 1,
+      "rejected": 20,
+      "min": 15,
+      "percent": 5,
+      "expected": true
+    },
+    {
+      "name": "never retires at a percent of 0",
+      "approved": 0,
+      "rejected": 40,
+      "min": 15,
+      "percent": 0,
+      "expected": false
+    },
+    {
+      "name": "keeps 15 approvals in 15 decisions at a percent of 100",
+      "approved": 15,
+      "rejected": 0,
+      "min": 15,
+      "percent": 100,
+      "expected": false
+    },
+    {
+      "name": "retires 14 approvals in 15 decisions at a percent of 100",
+      "approved": 14,
+      "rejected": 1,
+      "min": 15,
+      "percent": 100,
+      "expected": true
+    },
+    {
+      "name": "retires 1 of 15 approved at 100 percent bar",
+      "approved": 1,
+      "rejected": 14,
+      "min": 15,
+      "percent": 100,
+      "expected": true
+    },
+    {
+      "name": "keeps a persona with no decision",
+      "approved": 0,
+      "rejected": 0,
+      "min": 1,
+      "percent": 5,
+      "expected": false
+    },
+    {
+      "name": "retires a first rejection at a minimum of 1",
+      "approved": 0,
+      "rejected": 1,
+      "min": 1,
+      "percent": 5,
+      "expected": true
+    }
+  ],
+  "retirements": [
+    {
+      "name": "retires the bad one and keeps the good one",
+      "min": 15,
+      "percent": 5,
+      "personas": [
+        {
+          "id": "a",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        },
+        {
+          "id": "b",
+          "held": false,
+          "t": "2026-01-02T00:00:00.000000Z",
+          "a": 10,
+          "r": 10
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "retired",
+          "b": "kept"
+        },
+        "retireFloor": false
+      }
+    },
+    {
+      "name": "keeps the best by approval rate when every persona is bad and none is held",
+      "min": 15,
+      "percent": 10,
+      "personas": [
+        {
+          "id": "a",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 20
+        },
+        {
+          "id": "b",
+          "held": false,
+          "t": "2026-01-02T00:00:00.000000Z",
+          "a": 1,
+          "r": 19
+        },
+        {
+          "id": "c",
+          "held": false,
+          "t": "2026-01-03T00:00:00.000000Z",
+          "a": 0,
+          "r": 16
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "retired",
+          "b": "floor_kept",
+          "c": "retired"
+        },
+        "retireFloor": true
+      }
+    },
+    {
+      "name": "breaks a rate tie by more decisions",
+      "min": 15,
+      "percent": 10,
+      "personas": [
+        {
+          "id": "a",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        },
+        {
+          "id": "b",
+          "held": false,
+          "t": "2026-01-02T00:00:00.000000Z",
+          "a": 0,
+          "r": 20
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "retired",
+          "b": "floor_kept"
+        },
+        "retireFloor": true
+      }
+    },
+    {
+      "name": "breaks a tie of decisions by the newest persona",
+      "min": 15,
+      "percent": 10,
+      "personas": [
+        {
+          "id": "a",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        },
+        {
+          "id": "b",
+          "held": false,
+          "t": "2026-01-02T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "retired",
+          "b": "floor_kept"
+        },
+        "retireFloor": true
+      }
+    },
+    {
+      "name": "breaks a full tie by the smallest id",
+      "min": 15,
+      "percent": 10,
+      "personas": [
+        {
+          "id": "b",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        },
+        {
+          "id": "a",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "floor_kept",
+          "b": "retired"
+        },
+        "retireFloor": true
+      }
+    },
+    {
+      "name": "prefers the higher rate over more decisions",
+      "min": 15,
+      "percent": 20,
+      "personas": [
+        {
+          "id": "a",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 3,
+          "r": 17
+        },
+        {
+          "id": "b",
+          "held": false,
+          "t": "2026-01-02T00:00:00.000000Z",
+          "a": 4,
+          "r": 26
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "floor_kept",
+          "b": "retired"
+        },
+        "retireFloor": true
+      }
+    },
+    {
+      "name": "flags a held persona below the bar and retires the other",
+      "min": 15,
+      "percent": 5,
+      "personas": [
+        {
+          "id": "a",
+          "held": true,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        },
+        {
+          "id": "b",
+          "held": false,
+          "t": "2026-01-02T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "flagged",
+          "b": "retired"
+        },
+        "retireFloor": false
+      }
+    },
+    {
+      "name": "needs no floor when a held persona stays active",
+      "min": 15,
+      "percent": 5,
+      "personas": [
+        {
+          "id": "a",
+          "held": true,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "flagged"
+        },
+        "retireFloor": false
+      }
+    },
+    {
+      "name": "retires nothing below the minimum",
+      "min": 15,
+      "percent": 5,
+      "personas": [
+        {
+          "id": "a",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 14
+        },
+        {
+          "id": "b",
+          "held": false,
+          "t": "2026-01-02T00:00:00.000000Z",
+          "a": 0,
+          "r": 3
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "kept",
+          "b": "kept"
+        },
+        "retireFloor": false
+      }
+    },
+    {
+      "name": "keeps a single persona that is bad as the floor",
+      "min": 15,
+      "percent": 5,
+      "personas": [
+        {
+          "id": "a",
+          "held": false,
+          "t": "2026-01-01T00:00:00.000000Z",
+          "a": 0,
+          "r": 15
+        }
+      ],
+      "expected": {
+        "actions": {
+          "a": "floor_kept"
+        },
+        "retireFloor": true
+      }
+    },
+    {
+      "name": "decides nothing for no persona",
+      "min": 15,
+      "percent": 5,
+      "personas": [],
+      "expected": {
+        "actions": {},
+        "retireFloor": false
+      }
+    }
+  ],
+  "exhausted": [
+    {
+      "name": "plan found every pair exhausted",
+      "planStatus": "exhausted",
+      "sent": 0,
+      "persisted": 0,
+      "newPeople": 0,
+      "unsettled": 0,
+      "expected": true
+    },
+    {
+      "name": "planned, every send persisted and found nobody new",
+      "planStatus": "planned",
+      "sent": 3,
+      "persisted": 3,
+      "newPeople": 0,
+      "unsettled": 0,
+      "expected": true
+    },
+    {
+      "name": "planned, one send found someone new",
+      "planStatus": "planned",
+      "sent": 3,
+      "persisted": 3,
+      "newPeople": 1,
+      "unsettled": 0,
+      "expected": false
+    },
+    {
+      "name": "planned, one send failed",
+      "planStatus": "planned",
+      "sent": 3,
+      "persisted": 2,
+      "newPeople": 0,
+      "unsettled": 0,
+      "expected": false
+    },
+    {
+      "name": "planned, one search still unsettled",
+      "planStatus": "planned",
+      "sent": 3,
+      "persisted": 3,
+      "newPeople": 0,
+      "unsettled": 1,
+      "expected": false
+    },
+    {
+      "name": "planned but nothing sent",
+      "planStatus": "planned",
+      "sent": 0,
+      "persisted": 0,
+      "newPeople": 0,
+      "unsettled": 0,
+      "expected": false
+    },
+    {
+      "name": "not reached by the plan",
+      "planStatus": "not_reached",
+      "sent": 0,
+      "persisted": 0,
+      "newPeople": 0,
+      "unsettled": 0,
+      "expected": false
+    },
+    {
+      "name": "exhausted even with unsettled searches",
+      "planStatus": "exhausted",
+      "sent": 0,
+      "persisted": 0,
+      "newPeople": 0,
+      "unsettled": 2,
+      "expected": true
+    }
+  ],
+  "clusterNew": [
+    {
+      "name": "first time a cluster exists",
+      "clusters": 1,
+      "totalRejects": 3,
+      "answeredTotalRejects": null,
+      "minRejects": 3,
+      "expected": true
+    },
+    {
+      "name": "answered at 3, 4 now",
+      "clusters": 1,
+      "totalRejects": 4,
+      "answeredTotalRejects": 3,
+      "minRejects": 3,
+      "expected": false
+    },
+    {
+      "name": "answered at 3, 5 now",
+      "clusters": 1,
+      "totalRejects": 5,
+      "answeredTotalRejects": 3,
+      "minRejects": 3,
+      "expected": false
+    },
+    {
+      "name": "answered at 3, 6 now",
+      "clusters": 1,
+      "totalRejects": 6,
+      "answeredTotalRejects": 3,
+      "minRejects": 3,
+      "expected": true
+    },
+    {
+      "name": "no clusters",
+      "clusters": 0,
+      "totalRejects": 9,
+      "answeredTotalRejects": null,
+      "minRejects": 3,
+      "expected": false
+    },
+    {
+      "name": "no clusters, answered",
+      "clusters": 0,
+      "totalRejects": 9,
+      "answeredTotalRejects": 3,
+      "minRejects": 3,
+      "expected": false
+    },
+    {
+      "name": "a minimum of 1 asks again on the next reject",
+      "clusters": 1,
+      "totalRejects": 4,
+      "answeredTotalRejects": 3,
+      "minRejects": 1,
+      "expected": true
+    }
+  ],
+  "reasons": [
+    {
+      "name": "reuses when nothing changed",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": false,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 0,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "reuse",
+        "reasons": [],
+        "trigger": null
+      }
+    },
+    {
+      "name": "starts with no active persona",
+      "input": {
+        "activePersonaCount": 0,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": false,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 0,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["first"],
+        "trigger": "first"
+      }
+    },
+    {
+      "name": "starts when no run ever completed",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": false,
+        "briefChanged": false,
+        "lessonsChanged": false,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 0,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["first"],
+        "trigger": "first"
+      }
+    },
+    {
+      "name": "rewrites after a brief change",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": true,
+        "lessonsChanged": false,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 0,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["brief_changed"],
+        "trigger": "brief_changed"
+      }
+    },
+    {
+      "name": "rewrites when the floor kept a persona",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": false,
+        "retireFloor": true,
+        "allExhausted": false,
+        "newClusterCount": 0,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["retire_floor"],
+        "trigger": "feedback"
+      }
+    },
+    {
+      "name": "rewrites when every persona is exhausted",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": false,
+        "retireFloor": false,
+        "allExhausted": true,
+        "newClusterCount": 0,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["all_exhausted"],
+        "trigger": "feedback"
+      }
+    },
+    {
+      "name": "rewrites after a new cluster",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": false,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 1,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["feedback"],
+        "trigger": "feedback"
+      }
+    },
+    {
+      "name": "rewrites after a new lessons version",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": true,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 0,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["lessons"],
+        "trigger": "lessons"
+      }
+    },
+    {
+      "name": "rewrites when a top company is uncovered",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": false,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 0,
+        "newUncoveredCount": 2
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["uncovered_companies"],
+        "trigger": "feedback"
+      }
+    },
+    {
+      "name": "names every reason in order and starts with the first",
+      "input": {
+        "activePersonaCount": 0,
+        "hasCompletedRun": true,
+        "briefChanged": true,
+        "lessonsChanged": true,
+        "retireFloor": true,
+        "allExhausted": true,
+        "newClusterCount": 1,
+        "newUncoveredCount": 1
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": [
+          "first",
+          "brief_changed",
+          "retire_floor",
+          "all_exhausted",
+          "feedback",
+          "lessons",
+          "uncovered_companies"
+        ],
+        "trigger": "first"
+      }
+    },
+    {
+      "name": "records a brief change before the rest",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": true,
+        "lessonsChanged": true,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 2,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["brief_changed", "feedback", "lessons"],
+        "trigger": "brief_changed"
+      }
+    },
+    {
+      "name": "maps lessons before uncovered companies",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": true,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 0,
+        "newUncoveredCount": 1
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["lessons", "uncovered_companies"],
+        "trigger": "lessons"
+      }
+    },
+    {
+      "name": "maps a cluster before lessons",
+      "input": {
+        "activePersonaCount": 2,
+        "hasCompletedRun": true,
+        "briefChanged": false,
+        "lessonsChanged": true,
+        "retireFloor": false,
+        "allExhausted": false,
+        "newClusterCount": 1,
+        "newUncoveredCount": 0
+      },
+      "expected": {
+        "decision": "write",
+        "reasons": ["feedback", "lessons"],
+        "trigger": "feedback"
+      }
+    }
+  ]
+}

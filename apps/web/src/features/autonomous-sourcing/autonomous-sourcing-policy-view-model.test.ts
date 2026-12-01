@@ -8,6 +8,7 @@ import englishMessages from "../../../messages/en.json";
 import type { AutonomousSourcingPolicyRowView } from "./autonomous-sourcing-policy-state";
 import {
   currentPolicyFixture,
+  policyWeekTimeZone,
   seedPolicyFixture,
 } from "./autonomous-sourcing-policy-test-fixtures";
 import {
@@ -73,6 +74,26 @@ const expectedGroups = {
     "weight_medium",
     "weight_high",
   ],
+  role_personas: [
+    "personas_per_role_max",
+    "persona_source_companies_max",
+    "persona_company_pool",
+    "searches_per_cycle_max",
+    "profiles_per_search",
+    "market_searches_per_persona",
+    "market_spend_share_max_percent",
+    "search_min_new_percent",
+    "search_cooldown_days",
+    "judged_per_cycle_max",
+    "persona_retire_min_decisions",
+    "persona_retire_max_approval_percent",
+    "unverifiable_must_have_percent",
+    "unverifiable_must_have_min_judged",
+    "review_undo_hours",
+    "learning_outcome_weight_percent",
+    "autostart_roles_created_from",
+    "move_read_enabled",
+  ],
 } as const;
 
 function rowsOf(view: ReturnType<typeof toAutonomousSourcingPolicyView>) {
@@ -83,7 +104,10 @@ function rowsOf(view: ReturnType<typeof toAutonomousSourcingPolicyView>) {
 
 describe("toAutonomousSourcingPolicyView", () => {
   it("puts every setting in the catalogue into exactly one group, in the catalogue's order", () => {
-    const view = toAutonomousSourcingPolicyView(currentPolicyFixture());
+    const view = toAutonomousSourcingPolicyView(
+      currentPolicyFixture(),
+      policyWeekTimeZone,
+    );
 
     expect(view.groups.map((group) => group.group)).toEqual([
       ...autonomousSourcingPolicyGroups,
@@ -98,12 +122,12 @@ describe("toAutonomousSourcingPolicyView", () => {
     ).toEqual(expectedGroups);
     expect(
       view.groups.reduce((total, group) => total + group.rows.length, 0),
-    ).toBe(49);
+    ).toBe(67);
     expect(
       autonomousSourcingPolicySettings.filter(
         (setting) => setting.kind === "integer",
       ),
-    ).toHaveLength(36);
+    ).toHaveLength(52);
   });
 
   it("has a label for every row, a title and a description for every group, and no label without a row", () => {
@@ -121,7 +145,12 @@ describe("toAutonomousSourcingPolicyView", () => {
   });
 
   it("shows money in dollars, percents as fractions, and other units as stored", () => {
-    const rows = rowsOf(toAutonomousSourcingPolicyView(currentPolicyFixture()));
+    const rows = rowsOf(
+      toAutonomousSourcingPolicyView(
+        currentPolicyFixture(),
+        policyWeekTimeZone,
+      ),
+    );
 
     expect(rows.get("cycle_cap_micro_usd")?.value).toEqual({
       kind: "money",
@@ -153,8 +182,92 @@ describe("toAutonomousSourcingPolicyView", () => {
     });
   });
 
+  it("shows the persona numbers, hours included, in the same units", () => {
+    const rows = rowsOf(
+      toAutonomousSourcingPolicyView(
+        currentPolicyFixture(),
+        policyWeekTimeZone,
+      ),
+    );
+
+    expect(rows.get("review_undo_hours")?.value).toEqual({
+      kind: "hours",
+      value: 24,
+    });
+    expect(rows.get("market_spend_share_max_percent")?.value).toEqual({
+      kind: "percent",
+      value: 0.25,
+    });
+    expect(rows.get("search_cooldown_days")?.value).toEqual({
+      kind: "days",
+      value: 30,
+    });
+    expect(rows.get("personas_per_role_max")?.value).toEqual({
+      kind: "count",
+      value: 15,
+    });
+  });
+
+  it("shows the willingness step as on or off and the go-live date as the day or unset", () => {
+    const seeded = rowsOf(
+      toAutonomousSourcingPolicyView(seedPolicyFixture(), policyWeekTimeZone),
+    );
+    expect(seeded.get("move_read_enabled")?.value).toEqual({ kind: "on" });
+    expect(seeded.get("autostart_roles_created_from")?.value).toEqual({
+      kind: "unset",
+    });
+
+    const changed = rowsOf(
+      toAutonomousSourcingPolicyView(
+        currentPolicyFixture({
+          dateSettings: { autostart_roles_created_from: "2026-12-01" },
+          switchSettings: { move_read_enabled: false },
+        }),
+        policyWeekTimeZone,
+      ),
+    );
+    expect(changed.get("move_read_enabled")?.value).toEqual({ kind: "off" });
+    expect(changed.get("autostart_roles_created_from")?.value).toEqual({
+      kind: "date",
+      value: "2026-12-01",
+    });
+    expect(
+      [
+        "autostart_roles_created_from",
+        "move_read_enabled",
+        "review_undo_hours",
+        "learning_outcome_weight_percent",
+      ].map((id) => [id, changed.get(id)?.appliesAt]),
+    ).toEqual([
+      ["autostart_roles_created_from", "next_sweep"],
+      ["move_read_enabled", "next_cycle"],
+      ["review_undo_hours", "at_once"],
+      ["learning_outcome_weight_percent", "next_sweep"],
+    ]);
+  });
+
+  it("refuses a policy that lacks a switch or a date, rather than showing it empty", () => {
+    expect(() =>
+      toAutonomousSourcingPolicyView(
+        currentPolicyFixture({ switchSettings: {} }),
+        policyWeekTimeZone,
+      ),
+    ).toThrow("Missing policy setting");
+    expect(() =>
+      toAutonomousSourcingPolicyView(
+        currentPolicyFixture({ dateSettings: {} }),
+        policyWeekTimeZone,
+      ),
+    ).toThrow("Missing policy setting");
+  });
+
   it("shows the rules' fades and weights, and a fade that holds while its data rule does", () => {
-    const rows = rowsOf(toAutonomousSourcingPolicyView(currentPolicyFixture()));
+    const rows = rowsOf(
+      toAutonomousSourcingPolicyView(
+        currentPolicyFixture(),
+        policyWeekTimeZone,
+      ),
+    );
 
     expect(rows.get("fade_layoffs")?.value).toEqual({
       kind: "fadeMonths",
@@ -175,7 +288,12 @@ describe("toAutonomousSourcingPolicyView", () => {
   });
 
   it("carries when each change takes effect from the catalogue", () => {
-    const rows = rowsOf(toAutonomousSourcingPolicyView(currentPolicyFixture()));
+    const rows = rowsOf(
+      toAutonomousSourcingPolicyView(
+        currentPolicyFixture(),
+        policyWeekTimeZone,
+      ),
+    );
 
     expect(
       [
@@ -205,18 +323,25 @@ describe("toAutonomousSourcingPolicyView", () => {
   });
 
   it("describes an operator's version with its number, UTC time and reason", () => {
-    const view = toAutonomousSourcingPolicyView(currentPolicyFixture());
+    const view = toAutonomousSourcingPolicyView(
+      currentPolicyFixture(),
+      policyWeekTimeZone,
+    );
 
     expect(view).toMatchObject({
       changedAt: "2026-11-24T23:59:59.000Z",
       isDefault: false,
       reason: "Raise the cycle cap for the pilot Roles",
       versionNumber: 3,
+      weekTimeZone: "America/Chicago",
     });
   });
 
   it("describes the seeded version as the defaults, with no reason", () => {
-    const view = toAutonomousSourcingPolicyView(seedPolicyFixture());
+    const view = toAutonomousSourcingPolicyView(
+      seedPolicyFixture(),
+      policyWeekTimeZone,
+    );
 
     expect(view).toMatchObject({
       changedAt: "2026-11-19T16:56:36.000Z",
@@ -232,12 +357,18 @@ describe("toAutonomousSourcingPolicyView", () => {
     delete settings.low_approval_cycle_count;
 
     expect(() =>
-      toAutonomousSourcingPolicyView({ ...policy, settings }),
+      toAutonomousSourcingPolicyView(
+        { ...policy, settings },
+        policyWeekTimeZone,
+      ),
     ).toThrow("Missing policy setting.");
   });
 
   it("is frozen and serialisable", () => {
-    const view = toAutonomousSourcingPolicyView(currentPolicyFixture());
+    const view = toAutonomousSourcingPolicyView(
+      currentPolicyFixture(),
+      policyWeekTimeZone,
+    );
 
     expect(Object.isFrozen(view)).toBe(true);
     expect(Object.isFrozen(view.groups)).toBe(true);

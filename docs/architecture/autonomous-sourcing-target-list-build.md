@@ -13,7 +13,9 @@ proposal, cost and outcome, and a background function does the work.
    run, the build and one audit row. A Role has one active build, so a second request
    returns it.
 2. Three things request one. Switching the engine on calls it from `private.set_autonomous_sourcing`
-   and asks for the first cycle when the build ends (`switch_on`). A Member presses Refresh on the
+   and asks for the first cycle when the build ends (`switch_on`). The start of a `role_personas` Role
+   queues a `switch_on` build that does not ask for a cycle, see
+   [autonomous-sourcing-auto-start.md](autonomous-sourcing-auto-start.md). A Member presses Refresh on the
    Companies page (`member_refresh`). A cycle claim finds that no build has read the
    current inputs (`inputs_changed`).
 3. The outbox dispatcher publishes `provena/autonomous-sourcing-target-list.build.requested.v1`.
@@ -179,7 +181,8 @@ Each confirmed proposal keeps the size and funding its Exa answer carried, so th
 company passes is not paid for twice. See
 [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
 
-A `switch_on` build opens the first cycle when it ends, whether it completed or failed.
+A `switch_on` build that asked for it opens the first cycle when it ends, whether it completed or failed.
+The first round of a `role_personas` Role is opened by the sweep of its start instead.
 `private.open_autonomous_sourcing_cycle` applies the cycle gate and records
 `opened` or the reason: `not_enabled`, `paused`, `role_inactive`, `role_brain_not_approved`,
 `company_brain_missing`, `client_stage_unknown`, `seniority_band_missing`, `cycle_active`, `sourcing_search_active`,

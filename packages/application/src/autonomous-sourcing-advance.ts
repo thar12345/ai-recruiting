@@ -62,6 +62,10 @@ export type AutonomousSourcingAdvanceView = Readonly<{
   runNowBlocker: AutonomousSourcingRunNowBlocker | null;
   /** The first instant of the next UTC month, when the monthly cap pause lifts. */
   monthResetsAt: Date;
+  /** The instant the next approval week begins, when the weekly target hold lifts. */
+  weekResetsAt: Date;
+  /** The time zone the approval week runs on: the sending policy's. */
+  weekTimeZone: string;
 }>;
 
 export type LoadAutonomousSourcingAdvancePortResult =
